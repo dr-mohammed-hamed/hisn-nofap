@@ -3154,6 +3154,30 @@
     <string name="freeze_summary_all">All new apps</string>
     <string name="shield_active_freeze_custom_desc">Instant freezing and restriction of newly installed apps matching your selected categories or rules until approved.</string>
     <string name="freeze_summary_custom">Custom (%1$s, %2$s)</string>
+    <!-- Auto-Freeze New Installs v2 Redesign -->
+    <string name="freeze_share_receiver_label">Auto-Freeze in Hisn</string>
+    <string name="freeze_share_invalid_play_link">Please share a Google Play Store app link</string>
+    <string name="freeze_mode_off_desc">Allow newly installed apps without automatic freezing</string>
+    <string name="freeze_mode_all_desc">Freeze every newly installed app until approved</string>
+    <string name="freeze_mode_custom_desc">Automatically freeze only selected categories or apps</string>
+    <string name="freeze_live_summary_off">Automatic freeze for new installs is off</string>
+    <string name="freeze_live_summary_all">All newly installed apps will be frozen automatically</string>
+    <string name="freeze_live_summary_custom_empty">Select at least one category, detector, or app</string>
+    <string name="freeze_live_summary_custom_prefix">Auto-blocking: %1$s</string>
+    <string name="freeze_summary_part_categories">%1$d categories (%2$d apps)</string>
+    <string name="freeze_summary_part_smart_vpn">Any VPN</string>
+    <string name="freeze_summary_part_smart_browsers">Any unmanaged browser</string>
+    <string name="freeze_summary_part_custom_apps">%1$d custom apps</string>
+    <string name="freeze_smart_vpn_subtitle">Automatically detects and freezes any new VPN app</string>
+    <string name="freeze_smart_browsers_subtitle">Automatically freezes any browser lacking safe-browsing controls</string>
+    <string name="freeze_category_preview_btn">View (%1$d)</string>
+    <string name="freeze_category_preview_title">Apps included in %1$s</string>
+    <string name="freeze_category_covered_by_smart_vpn">Already covered by Any VPN detection</string>
+    <string name="freeze_btn_paste_play_link">Paste Play Link</string>
+    <string name="freeze_btn_open_play_store">Open Play Store</string>
+    <string name="freeze_play_store_tip">Find the app in Google Play, tap Share → Auto-Freeze in Hisn</string>
+    <string name="freeze_clipboard_no_play_link">No Google Play app link found in clipboard</string>
+    <string name="freeze_added_app_toast">Added %1$s to auto-freeze list</string>
     <plurals name="freeze_rules_count">
         <item quantity="one">%1$d rule</item>
         <item quantity="other">%1$d rules</item>
@@ -3400,4 +3424,29 @@
     <string name="coach_pip_msg_capturing">Reading screen...</string>
     <string name="coach_pip_msg_analyzing">Analyzing next step...</string>
     <string name="coach_pip_msg_capture_blank">Screen is blank or protected. Open phone settings and tap Ask again.</string>
+
+    <!-- App Control Sheet v2 Redesign -->
+    <string name="app_sheet_mode_open">Allowed</string>
+    <string name="app_sheet_mode_limited">Time-Limited</string>
+    <string name="app_sheet_mode_frozen">Frozen 24/7</string>
+    <string name="app_sheet_frozen_mode_banner">This app is fully frozen 24/7. Switch to Allowed or Time-Limited to configure timers or schedules.</string>
+    <string name="app_sheet_row_time_title">Daily &amp; Session Limit</string>
+    <string name="app_sheet_row_time_none">No limit</string>
+    <string name="app_sheet_row_schedule_title">Lock Schedule</string>
+    <string name="app_sheet_row_schedule_none">All day</string>
+    <string name="app_sheet_section_content_filters">In-App Content Filters</string>
+    <string name="app_sheet_content_filters_more">Advanced</string>
+    <string name="app_sheet_waqfa_toggle_title">Enable Waqfa Pause</string>
+    <string name="app_sheet_waqfa_toggle_subtitle">Brief mindful pause before opening this app</string>
+    <string name="app_sheet_waqfa_customize">Customize</string>
+    <string name="app_sheet_section_advanced">Advanced Settings</string>
+    <string name="app_sheet_hidden_browser_title">Hidden Browser Shield</string>
+    <string name="app_sheet_hidden_browser_subtitle">Block in-app browsers (WebView / Custom Tabs)</string>
+    <string name="app_sheet_badge_beta">Beta</string>
+    <string name="app_sheet_copy_package_desc">Copy package name</string>
+    <string name="app_sheet_package_copied">Package name copied</string>
+    <string name="app_sheet_time_summary_both">%1$d m · %2$d m session</string>
+    <string name="app_sheet_time_summary_daily">%1$d m / day</string>
+    <string name="app_sheet_time_summary_session">%1$d m session</string>
+    <string name="app_sheet_advanced_active_count">%1$d on</string>
 </resources>

@@ -282,6 +282,85 @@ class RemoteAppManagerSaveUseCase(
                 state.newInstallFreezeConfig.normalized()
             ).normalized()
 
+            val waqfaChanged = state.waqfaTargetPackages != state.initialWaqfaTargetPackages
+            val mergedWaqfa = if (waqfaChanged) {
+                val baseTargets = if (latest.waqfaConfig.isEnabled) latest.waqfaConfig.targetPackages else emptySet()
+                val mergedTargets = PolicyMergeUtils.mergeSet(
+                    baseTargets,
+                    state.initialWaqfaTargetPackages,
+                    state.waqfaTargetPackages
+                )
+                latest.waqfaConfig.copy(
+                    isEnabled = if (mergedTargets.isNotEmpty()) true else latest.waqfaConfig.isEnabled,
+                    targetPackages = mergedTargets
+                )
+            } else {
+                latest.waqfaConfig
+            }
+
+            val pageShieldChanged = state.pageShieldEnabledPages != state.initialPageShieldEnabledPages
+            val mergedPageShield = if (pageShieldChanged) {
+                val updatedPolicies = LinkedHashMap<String, com.drmohammed.antiporn.pageshield.model.AppPageShieldPolicy>()
+                if (latest.pageShieldConfig.isEnabled) {
+                    for ((rawPkg, rawPolicy) in latest.pageShieldConfig.appPolicies) {
+                        val canonical = com.drmohammed.antiporn.pageshield.registry.PageShieldRegistry.canonicalPackageName(rawPkg)
+                        val existing = updatedPolicies[canonical]
+                        updatedPolicies[canonical] = if (existing == null) {
+                            rawPolicy.copy(packageName = canonical)
+                        } else {
+                            existing.copy(enabledPageIds = existing.enabledPageIds + rawPolicy.enabledPageIds)
+                        }
+                    }
+                }
+                val touchedPkgs = state.initialPageShieldEnabledPages.keys + state.pageShieldEnabledPages.keys
+                for (pkg in touchedPkgs) {
+                    val canonical = com.drmohammed.antiporn.pageshield.registry.PageShieldRegistry.canonicalPackageName(pkg)
+                    val initSet = state.initialPageShieldEnabledPages[pkg].orEmpty()
+                    val draftSet = state.pageShieldEnabledPages[pkg].orEmpty()
+                    if (initSet == draftSet) continue
+                    val existingPolicy = updatedPolicies[canonical]
+                    val mergedPages = PolicyMergeUtils.mergeSet(
+                        existingPolicy?.enabledPageIds.orEmpty(),
+                        initSet,
+                        draftSet
+                    )
+                    if (mergedPages.isEmpty()) {
+                        updatedPolicies.remove(canonical)
+                    } else {
+                        updatedPolicies[canonical] = (existingPolicy ?: com.drmohammed.antiporn.pageshield.model.AppPageShieldPolicy(packageName = canonical))
+                            .copy(enabledPageIds = mergedPages)
+                    }
+                }
+                latest.pageShieldConfig.copy(
+                    isEnabled = if (updatedPolicies.isNotEmpty()) true else latest.pageShieldConfig.isEnabled,
+                    appPolicies = updatedPolicies
+                )
+            } else {
+                latest.pageShieldConfig
+            }
+
+            val hiddenBrowserChanged = state.hiddenBrowserPackages != state.initialHiddenBrowserPackages
+            val mergedHiddenBrowser = if (hiddenBrowserChanged) {
+                val latestNorm = latest.hiddenBrowserShieldConfig.normalized()
+                val baseKeys = if (latestNorm.isEnabled) latestNorm.appRules.keys else emptySet()
+                val mergedKeys = PolicyMergeUtils.mergeSet(
+                    baseKeys,
+                    state.initialHiddenBrowserPackages,
+                    state.hiddenBrowserPackages
+                )
+                val nextRules = LinkedHashMap<String, com.drmohammed.antiporn.hiddenbrowser.model.HiddenBrowserBlockMode>()
+                for (pkg in mergedKeys) {
+                    nextRules[pkg] = latestNorm.appRules[pkg]
+                        ?: com.drmohammed.antiporn.hiddenbrowser.model.HiddenBrowserBlockMode.BOTH
+                }
+                latestNorm.copy(
+                    isEnabled = if (nextRules.isNotEmpty()) true else latestNorm.isEnabled,
+                    appRules = nextRules
+                ).normalized()
+            } else {
+                latest.hiddenBrowserShieldConfig
+            }
+
             return latest.copy(
                 customBlacklistPackages = PolicyMergeUtils.mergeSet(
                     latest.customBlacklistPackages,
@@ -317,6 +396,9 @@ class RemoteAppManagerSaveUseCase(
                 newInstallFreezeConfig = mergedFreezeConfig,
                 appTimerConfig = mergedTimer,
                 appScheduleConfig = mergedSchedule,
+                waqfaConfig = mergedWaqfa,
+                pageShieldConfig = mergedPageShield,
+                hiddenBrowserShieldConfig = mergedHiddenBrowser,
                 guardianLockedTargets = if (!state.isLocalMode) {
                     PolicyMergeUtils.mergeMap(
                         latest = latest.guardianLockedTargets,

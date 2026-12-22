@@ -29,6 +29,10 @@ object NewInstallFreezeCatalog {
 
     private val PACKAGE_NAME_REGEX = Regex("^[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z][a-zA-Z0-9_]*)+$")
     private val PLAY_STORE_ID_REGEX = Regex("[?&]id=([a-zA-Z0-9_.]+)")
+    private val PLAY_STORE_URL_ID_REGEX = Regex(
+        """(?:^|\s)https?://play\.google\.com/store/apps/details\?(?:[^\s#]*&)?id=([a-zA-Z][a-zA-Z0-9_]*(?:\.[a-zA-Z][a-zA-Z0-9_]*)+)(?=[&#\s]|$)""",
+        RegexOption.IGNORE_CASE
+    )
 
     private fun registryPackages(category: String): Set<String> =
         AppPolicyRegistry.RULES
@@ -88,7 +92,47 @@ object NewInstallFreezeCatalog {
         CatalogAppEntry("com.nordvpn.android", "NordVPN", CAT_VPN),
         CatalogAppEntry("com.cloudflare.onedotonedotonedotone", "1.1.1.1 + WARP", CAT_VPN),
         CatalogAppEntry("com.psiphon3", "Psiphon", CAT_VPN),
-        CatalogAppEntry("org.torproject.android", "Orbot", CAT_VPN)
+        CatalogAppEntry("org.torproject.android", "Orbot", CAT_VPN),
+        // Social & Messaging
+        CatalogAppEntry("com.twitter.android", "X (Twitter)"),
+        CatalogAppEntry("com.reddit.frontpage", "Reddit"),
+        CatalogAppEntry("com.tumblr", "Tumblr"),
+        CatalogAppEntry("com.whatsapp", "WhatsApp"),
+        CatalogAppEntry("com.whatsapp.w4b", "WhatsApp Business"),
+        CatalogAppEntry("org.telegram.messenger", "Telegram", CAT_TELEGRAM),
+        CatalogAppEntry("org.telegram.messenger.web", "Telegram Direct", CAT_TELEGRAM),
+        CatalogAppEntry("com.zhiliaoapp.musically", "TikTok", CAT_TIKTOK),
+        CatalogAppEntry("com.ss.android.ugc.trill", "TikTok Asia", CAT_TIKTOK),
+        CatalogAppEntry("com.instagram.barcelona", "Threads"),
+        CatalogAppEntry("com.vkontakte.android", "VK"),
+        CatalogAppEntry("kik.android", "Kik"),
+        CatalogAppEntry("com.viber.voip", "Viber"),
+        CatalogAppEntry("com.imo.android.imoim", "imo"),
+        CatalogAppEntry("com.bigo.live", "Bigo Live"),
+        CatalogAppEntry("com.kwai.video", "Kwai"),
+        // Browsers
+        CatalogAppEntry("com.opera.browser", "Opera", CAT_PROXY_BROWSERS),
+        CatalogAppEntry("com.opera.mini.native", "Opera Mini", CAT_PROXY_BROWSERS),
+        CatalogAppEntry("com.opera.gx", "Opera GX", CAT_PROXY_BROWSERS),
+        CatalogAppEntry("org.mozilla.firefox", "Firefox", CAT_PROXY_BROWSERS),
+        CatalogAppEntry("com.brave.browser", "Brave"),
+        CatalogAppEntry("com.duckduckgo.mobile.android", "DuckDuckGo", CAT_PROXY_BROWSERS),
+        CatalogAppEntry("com.UCMobile.intl", "UC Browser", CAT_PROXY_BROWSERS),
+        CatalogAppEntry("com.yandex.browser", "Yandex Browser", CAT_PROXY_BROWSERS),
+        CatalogAppEntry("com.kiwibrowser.browser", "Kiwi Browser", CAT_PROXY_BROWSERS),
+        CatalogAppEntry("com.microsoft.emmx", "Microsoft Edge"),
+        CatalogAppEntry("com.sec.android.app.sbrowser", "Samsung Internet"),
+        CatalogAppEntry("org.torproject.torbrowser", "Tor Browser", CAT_PROXY_BROWSERS),
+        // Streaming & Gaming
+        CatalogAppEntry("com.netflix.mediaclient", "Netflix"),
+        CatalogAppEntry("com.amazon.avod.thirdpartyclient", "Prime Video"),
+        CatalogAppEntry("com.disney.disneyplus", "Disney+"),
+        CatalogAppEntry("com.roblox.client", "Roblox"),
+        CatalogAppEntry("com.tencent.ig", "PUBG Mobile"),
+        CatalogAppEntry("com.dts.freefireth", "Free Fire"),
+        CatalogAppEntry("com.supercell.clashroyale", "Clash Royale"),
+        CatalogAppEntry("com.supercell.clashofclans", "Clash of Clans"),
+        CatalogAppEntry("com.mobile.legends", "Mobile Legends")
     )
 
     val SEARCHABLE_CATALOG: List<CatalogAppEntry> by lazy {
@@ -135,6 +179,32 @@ object NewInstallFreezeCatalog {
         val extracted = PLAY_STORE_ID_REGEX.find(trimmed)?.groupValues?.getOrNull(1) ?: trimmed
         val candidate = extracted.trim()
         return if (PACKAGE_NAME_REGEX.matches(candidate)) candidate.lowercase() else null
+    }
+
+    /**
+     * Strictly extracts a valid Android package name from a Google Play Store URL
+     * embedded in shared text (e.g., Android ACTION_SEND Share Sheet text).
+     * Returns null if no valid play.google.com/store/apps/details?id=... URL is present.
+     */
+    fun parsePlayStoreUrl(sharedText: String): String? {
+        val match = PLAY_STORE_URL_ID_REGEX.find(sharedText) ?: return null
+        val candidate = match.groupValues.getOrNull(1)?.trim().orEmpty()
+        return if (PACKAGE_NAME_REGEX.matches(candidate)) candidate.lowercase() else null
+    }
+
+    fun getCategoryPreviewApps(categoryId: String): List<CatalogAppEntry> {
+        val spec = CATEGORY_BY_ID[categoryId.trim().lowercase()] ?: return emptyList()
+        val nameByPkg = SEARCHABLE_CATALOG.associate { it.packageName.lowercase() to it.displayName }
+        return spec.packages
+            .map { pkg ->
+                val norm = pkg.lowercase()
+                CatalogAppEntry(
+                    packageName = norm,
+                    displayName = nameByPkg[norm] ?: norm,
+                    categoryId = spec.id
+                )
+            }
+            .sortedBy { it.displayName.lowercase() }
     }
 
     fun searchCatalog(query: String, limit: Int = 12): List<CatalogAppEntry> {

@@ -92,6 +92,8 @@ data class ManagedAppOverview(
     val pageShieldEnabledCount: Int,
     val isWordShieldFrozen: Boolean,
     val isHiddenBrowserFrozen: Boolean = false,
+    val isHiddenBrowserTargeted: Boolean = false,
+    val enabledPageShieldIds: Set<String> = emptySet(),
     val isApprovalPending: Boolean,
     val isApprovalRejected: Boolean,
     val scheduleWindows: List<com.drmohammed.antiporn.core.model.AppScheduleWindow> = emptyList(),
@@ -105,7 +107,8 @@ data class ManagedAppOverview(
         get() = scheduleWindows.any { it.isEnabled && it.isValid() }
 
     val hasAnyShieldProtection: Boolean
-        get() = isProtected || isWaqfaTargeted || hasPageShieldRules || isAiScanActive || isWordShieldFrozen || isHiddenBrowserFrozen
+        get() = isProtected || isWaqfaTargeted || hasPageShieldRules || isAiScanActive ||
+            isWordShieldFrozen || isHiddenBrowserFrozen || isHiddenBrowserTargeted
 
     fun matchesFilter(filter: ManagedAppFilter): Boolean = when (filter) {
         ManagedAppFilter.ALL -> true

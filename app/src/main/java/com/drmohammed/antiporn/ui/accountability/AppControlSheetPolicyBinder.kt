@@ -4,21 +4,22 @@ import android.content.Context
 import android.content.Intent
 import android.view.View
 import androidx.core.content.ContextCompat
+import androidx.core.view.isVisible
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.appmanager.domain.ActiveFreezeReason
 import com.drmohammed.antiporn.appmanager.domain.ManagedAppOverview
 import com.drmohammed.antiporn.core.freeze.FreezeLeaseStore
 import com.drmohammed.antiporn.databinding.BottomSheetAppControlBinding
 import com.drmohammed.antiporn.pageshield.ui.PageShieldSettingsActivity
-import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
-import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
+import com.drmohammed.antiporn.ui.common.HisnHaptics
 import com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds
 import com.drmohammed.antiporn.waqfa.ui.settings.WaqfaSettingsActivity
+import com.google.android.material.button.MaterialButtonToggleGroup
 import com.google.android.material.color.MaterialColors
 
 /**
- * Binds Sections 1 (Live Status), 3 (Rules & Protection Switches), and 4 (Shields Summary & Shortcuts)
- * for [AppControlBottomSheet] so UI logic stays concise and well within constitution limits.
+ * Binds Live Status pill, 3-mode segmented selector, Rule Switches, and sub-screen launchers
+ * for [AppControlBottomSheet].
  */
 internal class AppControlSheetPolicyBinder(
     private val viewModel: RemoteAppManagerViewModel,
@@ -40,28 +41,32 @@ internal class AppControlSheetPolicyBinder(
         onRevert: () -> Unit,
         onAllowed: () -> Unit
     ) -> Unit = { _, _, _, _, _, allow -> allow() },
-    private val onRuleStrengthened: (targetId: String) -> Unit = {}
+    private val onRuleStrengthened: (targetId: String) -> Unit = {},
+    private val onResyncUi: () -> Unit = {}
 ) {
+
+    private var modeCheckedListener: MaterialButtonToggleGroup.OnButtonCheckedListener? = null
 
     fun bindLiveStatus(binding: BottomSheetAppControlBinding, overview: ManagedAppOverview) {
         val ctx = binding.root.context
         binding.tvSheetLiveStatus.text = AppOverviewFormatter.formatFreezeReason(ctx, overview.activeFreezeReason)
 
-        val statusColor = when {
+        val (statusBgRes, statusColor) = when {
             overview.isFrozen247 ||
                 overview.isDailyTimerExhausted ||
                 overview.activeFreezeReason == ActiveFreezeReason.APP_SCHEDULE ||
                 overview.isApprovalRejected ->
-                ContextCompat.getColor(ctx, R.color.status_red)
+                R.drawable.bg_shield_status_badge_red to ContextCompat.getColor(ctx, R.color.status_red)
             overview.isFrozenNow ->
-                ContextCompat.getColor(ctx, R.color.shield_amber_calm)
+                R.drawable.bg_shield_status_badge_amber to ContextCompat.getColor(ctx, R.color.shield_amber_calm)
             else ->
-                MaterialColors.getColor(binding.root, androidx.appcompat.R.attr.colorPrimary)
+                R.drawable.bg_shield_status_badge to MaterialColors.getColor(binding.root, androidx.appcompat.R.attr.colorPrimary)
         }
+        binding.tvSheetLiveStatus.setBackgroundResource(statusBgRes)
         binding.tvSheetLiveStatus.setTextColor(statusColor)
 
         val freezeUntilText = AppOverviewFormatter.formatFreezeUntil(ctx, overview)
-        binding.tvSheetFreezeUntil.visibility = if (freezeUntilText != null) View.VISIBLE else View.GONE
+        binding.tvSheetFreezeUntil.isVisible = freezeUntilText != null
         binding.tvSheetFreezeUntil.text = freezeUntilText.orEmpty()
 
         val blockedHint: String? = when {
@@ -79,24 +84,87 @@ internal class AppControlSheetPolicyBinder(
             else -> null
         }
 
-        if (blockedHint != null) {
-            binding.tvSheetUnsuspendBlockedHint.visibility = View.VISIBLE
-            binding.tvSheetUnsuspendBlockedHint.text = blockedHint
-        } else {
-            binding.tvSheetUnsuspendBlockedHint.visibility = View.GONE
-        }
+        binding.tvSheetUnsuspendBlockedHint.isVisible = blockedHint != null
+        binding.tvSheetUnsuspendBlockedHint.text = blockedHint.orEmpty()
 
         if (overview.canQuickUnsuspend) {
-            binding.btnSheetQuickUnsuspend.visibility = View.VISIBLE
+            binding.btnSheetQuickUnsuspend.isVisible = true
             binding.btnSheetQuickUnsuspend.setOnClickListener {
                 onQuickUnsuspendIntercept(overview) {
                     onRequestQuickUnsuspendConfirm(overview)
                 }
             }
         } else {
-            binding.btnSheetQuickUnsuspend.visibility = View.GONE
+            binding.btnSheetQuickUnsuspend.isVisible = false
             binding.btnSheetQuickUnsuspend.setOnClickListener(null)
         }
+
+        binding.cardSheetActionBanner.isVisible = (blockedHint != null || overview.canQuickUnsuspend)
+    }
+
+    fun bindModeSelector(
+        binding: BottomSheetAppControlBinding,
+        overview: ManagedAppOverview,
+        state: RemoteAppManagerUiState,
+        onExpandTimeSection: () -> Unit
+    ) {
+        val pkg = overview.packageName
+        val isEditable = (state.isLocalMode || !state.isPolicyLoadFailed) &&
+            !state.isSaving && !state.isLoading && !state.isRepairing
+        val hasTimeLimitOrSchedule = overview.dailyLimitMinutes != null ||
+            overview.hasActiveSchedule ||
+            state.maxSessionMinutes[pkg] != null
+
+        val activeModeId = when {
+            overview.isFrozen247 -> R.id.btnModeFrozen
+            hasTimeLimitOrSchedule -> R.id.btnModeLimited
+            else -> R.id.btnModeOpen
+        }
+
+        modeCheckedListener?.let { binding.toggleGroupAppMode.removeOnButtonCheckedListener(it) }
+        binding.toggleGroupAppMode.check(activeModeId)
+        binding.btnModeOpen.isEnabled = isEditable
+        binding.btnModeLimited.isEnabled = isEditable
+        binding.btnModeFrozen.isEnabled = isEditable
+
+        binding.tvSheetFrozenBanner.isVisible = overview.isFrozen247
+        binding.cardSheetTimeAndSchedule.isVisible = !overview.isFrozen247
+
+        val listener = MaterialButtonToggleGroup.OnButtonCheckedListener { group, checkedId, isChecked ->
+            if (!isChecked) return@OnButtonCheckedListener
+            HisnHaptics.toggle(group)
+            val targetId = LockTargetIds.appFreeze247(pkg)
+            when (checkedId) {
+                R.id.btnModeFrozen -> {
+                    if (!overview.isFrozen247) {
+                        onRuleStrengthened(targetId)
+                        viewModel.setFreeze247(pkg, true)
+                    }
+                }
+                R.id.btnModeOpen, R.id.btnModeLimited -> {
+                    val tappedLimited = (checkedId == R.id.btnModeLimited)
+                    if (overview.isFrozen247) {
+                        if (state.isLocalMode) {
+                            onRuleWeakeningIntercept(
+                                targetId,
+                                "req_sheet_freeze_$pkg",
+                                onResyncUi
+                            ) {
+                                viewModel.setFreeze247(pkg, false)
+                                if (tappedLimited) onExpandTimeSection()
+                            }
+                        } else {
+                            viewModel.setFreeze247(pkg, false)
+                            if (tappedLimited) onExpandTimeSection()
+                        }
+                    } else if (tappedLimited) {
+                        onExpandTimeSection()
+                    }
+                }
+            }
+        }
+        modeCheckedListener = listener
+        binding.toggleGroupAppMode.addOnButtonCheckedListener(listener)
     }
 
     fun bindRuleSwitches(
@@ -108,27 +176,24 @@ internal class AppControlSheetPolicyBinder(
         val isEditable = (state.isLocalMode || !state.isPolicyLoadFailed) &&
             !state.isSaving && !state.isLoading && !state.isRepairing
 
-        binding.switchSheetFreeze247.setOnCheckedChangeListener(null)
         binding.switchSheetAllowInCurfew.setOnCheckedChangeListener(null)
         binding.switchSheetAllowCurfewInternet.setOnCheckedChangeListener(null)
         binding.switchSheetProtect.setOnCheckedChangeListener(null)
         binding.switchSheetAiScanTarget.setOnCheckedChangeListener(null)
 
-        binding.switchSheetFreeze247.isEnabled = isEditable
-        binding.switchSheetFreeze247.isChecked = overview.isFrozen247
-
+        binding.layoutCurfewGroup.isVisible = !overview.isFrozen247
         val canAllowInCurfew = isEditable && !overview.isFrozen247
         binding.switchSheetAllowInCurfew.isEnabled = canAllowInCurfew
         binding.switchSheetAllowInCurfew.alpha = if (canAllowInCurfew) 1.0f else 0.4f
         binding.switchSheetAllowInCurfew.isChecked = overview.isCurfewWhitelisted
-        binding.tvSheetCurfewDisabledHint.visibility = if (overview.isFrozen247) View.VISIBLE else View.GONE
+        binding.tvSheetCurfewDisabledHint.visibility = View.GONE
 
+        binding.layoutCurfewInternetRow.isVisible = overview.isCurfewWhitelisted && !overview.isFrozen247
         val canAllowCurfewInternet = isEditable && overview.isCurfewWhitelisted && !overview.isFrozen247
         binding.switchSheetAllowCurfewInternet.isEnabled = canAllowCurfewInternet
         binding.switchSheetAllowCurfewInternet.alpha = if (canAllowCurfewInternet) 1.0f else 0.4f
         binding.switchSheetAllowCurfewInternet.isChecked = overview.isCurfewVpnBypassed
-        binding.tvSheetCurfewInternetDisabledHint.visibility =
-            if (!overview.isCurfewWhitelisted) View.VISIBLE else View.GONE
+        binding.tvSheetCurfewInternetDisabledHint.visibility = View.GONE
 
         binding.switchSheetProtect.isEnabled = isEditable
         binding.switchSheetProtect.isChecked = overview.isProtected
@@ -139,19 +204,6 @@ internal class AppControlSheetPolicyBinder(
         binding.switchSheetAiScanTarget.isChecked = if (state.isScreenAiEnabledGlobally) overview.isAiScanConfigured else false
         binding.tvSheetAiScanDisabledHint.visibility = if (!state.isScreenAiEnabledGlobally) View.VISIBLE else View.GONE
 
-        binding.switchSheetFreeze247.setOnCheckedChangeListener { _, isChecked ->
-            val targetId = LockTargetIds.appFreeze247(pkg)
-            if (!isChecked && state.isLocalMode) {
-                onRuleWeakeningIntercept(
-                    targetId,
-                    "req_sheet_freeze_$pkg",
-                    { bindRuleSwitches(binding, overview, state) }
-                ) { viewModel.setFreeze247(pkg, false) }
-            } else {
-                if (isChecked) onRuleStrengthened(targetId)
-                viewModel.setFreeze247(pkg, isChecked)
-            }
-        }
         binding.switchSheetAllowInCurfew.setOnCheckedChangeListener { _, isChecked ->
             val targetId = LockTargetIds.appCurfewAllow(pkg)
             if (isChecked && state.isLocalMode) {
@@ -160,7 +212,7 @@ internal class AppControlSheetPolicyBinder(
                     true,
                     overview.isCurfewVpnBypassed,
                     "req_sheet_curfew_allow_$pkg",
-                    { bindRuleSwitches(binding, overview, state) }
+                    onResyncUi
                 ) { viewModel.setCurfewWhitelist(pkg, true) }
             } else {
                 if (!isChecked && !overview.isCurfewVpnBypassed) onRuleStrengthened(targetId)
@@ -175,7 +227,7 @@ internal class AppControlSheetPolicyBinder(
                     overview.isCurfewWhitelisted,
                     true,
                     "req_sheet_curfew_net_$pkg",
-                    { bindRuleSwitches(binding, overview, state) }
+                    onResyncUi
                 ) { viewModel.setCurfewVpnBypass(pkg, true) }
             } else {
                 if (!isChecked && !overview.isCurfewWhitelisted) onRuleStrengthened(targetId)
@@ -188,7 +240,7 @@ internal class AppControlSheetPolicyBinder(
                 onRuleWeakeningIntercept(
                     targetId,
                     "req_sheet_protect_$pkg",
-                    { bindRuleSwitches(binding, overview, state) }
+                    onResyncUi
                 ) { viewModel.setProtectedApp(pkg, false) }
             } else {
                 if (isChecked) onRuleStrengthened(targetId)
@@ -200,62 +252,29 @@ internal class AppControlSheetPolicyBinder(
         }
     }
 
-    fun bindOtherShields(
-        binding: BottomSheetAppControlBinding,
-        overview: ManagedAppOverview,
-        state: RemoteAppManagerUiState
-    ) {
-        val ctx = binding.root.context
-        binding.tvSheetWaqfaStatus.text = if (overview.isWaqfaTargeted) {
-            ctx.getString(R.string.app_sheet_shield_waqfa_active)
-        } else {
-            ctx.getString(R.string.app_sheet_shield_waqfa_inactive)
-        }
-        binding.tvSheetPageShieldStatus.text = if (overview.hasPageShieldRules) {
-            ctx.resources.getQuantityString(
-                R.plurals.app_sheet_shield_page_active,
-                overview.pageShieldEnabledCount,
-                overview.pageShieldEnabledCount
-            )
-        } else {
-            ctx.getString(R.string.app_sheet_shield_page_inactive)
-        }
-
-        val waqfaAllowed = !state.isLocalMode || SelfControlAccessGateRegistry.isSectionPermitted(ctx, SelfControlSection.WAQFA)
-        val pageAllowed = !state.isLocalMode || SelfControlAccessGateRegistry.isSectionPermitted(ctx, SelfControlSection.PAGE_SHIELD)
-
-        binding.btnSheetOpenWaqfa.isEnabled = waqfaAllowed && (state.isLocalMode || !state.isPolicyLoadFailed)
-        binding.btnSheetOpenPageShield.isEnabled = pageAllowed && (state.isLocalMode || !state.isPolicyLoadFailed)
-
-        binding.btnSheetOpenWaqfa.setOnClickListener {
-            launchWaqfaSettings(ctx, state)
-            onNavigateAway()
-        }
-        binding.btnSheetOpenPageShield.setOnClickListener {
-            launchPageShieldSettings(ctx, state)
-            onNavigateAway()
-        }
-    }
-
-    private fun launchWaqfaSettings(context: Context, state: RemoteAppManagerUiState) {
+    fun openWaqfaSettings(context: Context, state: RemoteAppManagerUiState) {
         val intent = Intent(context, WaqfaSettingsActivity::class.java).apply {
             if (!state.isLocalMode) {
+                val draftMerged = RemoteAppManagerViewModel.applyAppManagerDiffOntoLatest(state.currentPolicy, state)
                 putExtra(WaqfaSettingsActivity.EXTRA_IS_REMOTE, true)
                 putExtra(WaqfaSettingsActivity.EXTRA_WARD_ID, state.wardId)
-                putExtra(WaqfaSettingsActivity.EXTRA_POLICY_JSON, state.currentPolicy.toJson())
+                putExtra(WaqfaSettingsActivity.EXTRA_POLICY_JSON, draftMerged.toJson())
             }
         }
         onLaunchSubScreen(intent)
+        onNavigateAway()
     }
 
-    private fun launchPageShieldSettings(context: Context, state: RemoteAppManagerUiState) {
+    fun openPageShieldSettings(context: Context, state: RemoteAppManagerUiState) {
         val intent = Intent(context, PageShieldSettingsActivity::class.java).apply {
             if (!state.isLocalMode) {
+                val draftMerged = RemoteAppManagerViewModel.applyAppManagerDiffOntoLatest(state.currentPolicy, state)
                 putExtra(PageShieldSettingsActivity.EXTRA_IS_REMOTE, true)
                 putExtra(PageShieldSettingsActivity.EXTRA_WARD_ID, state.wardId)
-                putExtra(PageShieldSettingsActivity.EXTRA_POLICY_JSON, state.currentPolicy.toJson())
+                putExtra(PageShieldSettingsActivity.EXTRA_POLICY_JSON, draftMerged.toJson())
             }
         }
         onLaunchSubScreen(intent)
+        onNavigateAway()
     }
 }

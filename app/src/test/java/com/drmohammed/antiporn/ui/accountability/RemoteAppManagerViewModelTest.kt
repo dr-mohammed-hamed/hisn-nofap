@@ -344,4 +344,105 @@ class RemoteAppManagerViewModelTest {
             )
         )
     }
+
+    @Test
+    fun `applyAppManagerDiffOntoLatest does not resurrect disabled waqfa targets and auto-enables waqfa`() {
+        val latest = DevicePolicyBundle.defaultPolicy().copy(
+            waqfaConfig = WaqfaConfig(isEnabled = false, targetPackages = setOf("com.stale"))
+        )
+        val state = RemoteAppManagerUiState(
+            isLocalMode = true,
+            initialWaqfaTargetPackages = emptySet(),
+            waqfaTargetPackages = setOf("com.added")
+        )
+
+        val merged = RemoteAppManagerViewModel.applyAppManagerDiffOntoLatest(latest, state)
+
+        assertTrue(merged.waqfaConfig.isEnabled)
+        assertEquals(setOf("com.added"), merged.waqfaConfig.targetPackages)
+    }
+
+    @Test
+    fun `applyAppManagerDiffOntoLatest merges inline page shield toggle and preserves reaction`() {
+        val existingPolicy = AppPageShieldPolicy(
+            packageName = "com.google.android.youtube",
+            enabledPageIds = setOf("existing_page"),
+            reaction = com.drmohammed.antiporn.pageshield.model.PageShieldReaction.EXIT_AND_FREEZE,
+            freezeDurationMinutes = 30
+        )
+        val latest = DevicePolicyBundle.defaultPolicy().copy(
+            pageShieldConfig = PageShieldConfig(
+                isEnabled = true,
+                appPolicies = mapOf("com.google.android.youtube" to existingPolicy)
+            )
+        )
+        val state = RemoteAppManagerUiState(
+            isLocalMode = true,
+            initialPageShieldEnabledPages = mapOf("com.google.android.youtube" to setOf("existing_page")),
+            pageShieldEnabledPages = mapOf("com.google.android.youtube" to setOf("existing_page", "youtube_shorts"))
+        )
+
+        val merged = RemoteAppManagerViewModel.applyAppManagerDiffOntoLatest(latest, state)
+        val yt = merged.pageShieldConfig.appPolicies["com.google.android.youtube"]
+
+        assertTrue(merged.pageShieldConfig.isEnabled)
+        assertEquals(setOf("existing_page", "youtube_shorts"), yt?.enabledPageIds)
+        assertEquals(com.drmohammed.antiporn.pageshield.model.PageShieldReaction.EXIT_AND_FREEZE, yt?.reaction)
+        assertEquals(30, yt?.freezeDurationMinutes)
+    }
+
+    @Test
+    fun `applyAppManagerDiffOntoLatest merges inline hidden browser toggle defaults to BOTH and preserves custom mode`() {
+        val latest = DevicePolicyBundle.defaultPolicy().copy(
+            hiddenBrowserShieldConfig = com.drmohammed.antiporn.hiddenbrowser.model.HiddenBrowserShieldConfig(
+                isEnabled = true,
+                appRules = mapOf(
+                    "com.existing" to com.drmohammed.antiporn.hiddenbrowser.model.HiddenBrowserBlockMode.WEBVIEW_ONLY
+                )
+            )
+        )
+        val state = RemoteAppManagerUiState(
+            isLocalMode = true,
+            initialHiddenBrowserPackages = setOf("com.existing"),
+            hiddenBrowserPackages = setOf("com.existing", "com.new.app")
+        )
+
+        val merged = RemoteAppManagerViewModel.applyAppManagerDiffOntoLatest(latest, state)
+
+        assertTrue(merged.hiddenBrowserShieldConfig.isEnabled)
+        assertEquals(
+            com.drmohammed.antiporn.hiddenbrowser.model.HiddenBrowserBlockMode.WEBVIEW_ONLY,
+            merged.hiddenBrowserShieldConfig.appRules["com.existing"]
+        )
+        assertEquals(
+            com.drmohammed.antiporn.hiddenbrowser.model.HiddenBrowserBlockMode.BOTH,
+            merged.hiddenBrowserShieldConfig.appRules["com.new.app"]
+        )
+    }
+
+    @Test
+    fun `applyAppManagerDiffOntoLatest does not resurrect disabled hidden browser rules`() {
+        val latest = DevicePolicyBundle.defaultPolicy().copy(
+            hiddenBrowserShieldConfig = com.drmohammed.antiporn.hiddenbrowser.model.HiddenBrowserShieldConfig(
+                isEnabled = false,
+                appRules = mapOf(
+                    "com.stale" to com.drmohammed.antiporn.hiddenbrowser.model.HiddenBrowserBlockMode.WEBVIEW_ONLY
+                )
+            )
+        )
+        val state = RemoteAppManagerUiState(
+            isLocalMode = true,
+            initialHiddenBrowserPackages = emptySet(),
+            hiddenBrowserPackages = setOf("com.new.app")
+        )
+
+        val merged = RemoteAppManagerViewModel.applyAppManagerDiffOntoLatest(latest, state)
+
+        assertTrue(merged.hiddenBrowserShieldConfig.isEnabled)
+        assertEquals(setOf("com.new.app"), merged.hiddenBrowserShieldConfig.appRules.keys)
+        assertEquals(
+            com.drmohammed.antiporn.hiddenbrowser.model.HiddenBrowserBlockMode.BOTH,
+            merged.hiddenBrowserShieldConfig.appRules["com.new.app"]
+        )
+    }
 }

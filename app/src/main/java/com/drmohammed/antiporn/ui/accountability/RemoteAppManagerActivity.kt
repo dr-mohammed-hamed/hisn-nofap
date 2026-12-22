@@ -69,6 +69,7 @@ class RemoteAppManagerActivity : AppCompatActivity() {
     private val authorizedCurfewStates = mutableMapOf<String, Pair<Boolean, Boolean>>()
     private var pendingNewInstallFreezeConfigJson: String? = null
     private var authorizedNewInstallFreezeConfigJson: String? = null
+    private var pendingPrefillFreezePackage: String? = null
 
     fun isTargetAuthorizedInDraft(targetId: String): Boolean = targetId in authorizedTargetsInDraft
 
@@ -311,8 +312,32 @@ class RemoteAppManagerActivity : AppCompatActivity() {
         intent.getStringExtra(EXTRA_FOCUS_PACKAGE)?.takeIf { it.isNotBlank() }?.let { pkg ->
             binding.etSearch.setText(pkg)
         }
+        if (savedInstanceState == null) {
+            pendingPrefillFreezePackage = intent.getStringExtra(EXTRA_PREFILL_FREEZE_PACKAGE)
+                ?.takeIf { it.isNotBlank() }
+        }
 
         viewModel.initialize(isLocalMode, wardId, wardName)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        val incomingIsLocal = intent.getBooleanExtra(EXTRA_IS_LOCAL, true)
+        if (incomingIsLocal != isLocalMode) {
+            val relaunch = Intent(intent).apply {
+                flags = intent.flags and Intent.FLAG_ACTIVITY_SINGLE_TOP.inv()
+            }
+            startActivity(relaunch)
+            finish()
+            return
+        }
+        setIntent(intent)
+        intent.getStringExtra(EXTRA_PREFILL_FREEZE_PACKAGE)?.takeIf { it.isNotBlank() }?.let { pkg ->
+            pendingPrefillFreezePackage = pkg
+            if (!viewModel.uiState.value.isLoading) {
+                consumePendingPrefillFreezePackage(viewModel.uiState.value)
+            }
+        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -696,6 +721,20 @@ class RemoteAppManagerActivity : AppCompatActivity() {
 
         renderFilterChips(state.selectedFilter, state.filterCounts, state.isLocalMode)
         adapter.submitList(state.displayedOverviews)
+
+        if (!state.isLoading && pendingPrefillFreezePackage != null) {
+            consumePendingPrefillFreezePackage(state)
+        }
+    }
+
+    private fun consumePendingPrefillFreezePackage(state: RemoteAppManagerUiState) {
+        val pkg = pendingPrefillFreezePackage ?: return
+        pendingPrefillFreezePackage = null
+        if (state.isLocalMode && !SelfControlAccessGateRegistry.isSectionPermitted(this, SelfControlSection.NEW_APPS)) {
+            Toast.makeText(this, R.string.self_control_section_locked_by_guardian, Toast.LENGTH_SHORT).show()
+            return
+        }
+        openNewInstallFreezeConfigSheet(prefillPackage = pkg)
     }
 
     private fun renderFilterChips(
@@ -740,7 +779,7 @@ class RemoteAppManagerActivity : AppCompatActivity() {
         chip.alpha = HisnChipBarMath.filterChipAlpha(count = count, isChecked = checked, isAllFilter = isAllFilter)
     }
 
-    private fun openNewInstallFreezeConfigSheet() {
+    private fun openNewInstallFreezeConfigSheet(prefillPackage: String? = null) {
         if (isFinishing || isDestroyed) return
         val state = viewModel.uiState.value
         val installedArgs = ArrayList(
@@ -749,7 +788,8 @@ class RemoteAppManagerActivity : AppCompatActivity() {
         supportFragmentManager.showSafely(NewInstallFreezeConfigBottomSheet.TAG) {
             NewInstallFreezeConfigBottomSheet.newInstance(
                 initialConfig = state.newInstallFreezeConfig,
-                installedApps = installedArgs
+                installedApps = installedArgs,
+                prefillPackage = prefillPackage
             )
         }
     }
@@ -888,6 +928,7 @@ class RemoteAppManagerActivity : AppCompatActivity() {
         const val EXTRA_WARD_NAME = "extra_ward_name"
         const val EXTRA_IS_LOCAL = "extra_is_local"
         const val EXTRA_FOCUS_PACKAGE = "extra_focus_package"
+        const val EXTRA_PREFILL_FREEZE_PACKAGE = "extra_prefill_freeze_package"
         private const val REQ_DISCARD_CHANGES = "req_ram_discard_changes"
         private const val TAG_DISCARD_CHANGES = "tag_ram_discard_changes"
         private const val REQ_CONFIRM_FREEZE_ALL = "req_ram_confirm_freeze_all"

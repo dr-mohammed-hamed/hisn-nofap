@@ -6,6 +6,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Toast
+import android.transition.TransitionManager
 import androidx.core.content.ContextCompat
 import androidx.core.os.bundleOf
 import androidx.core.view.isVisible
@@ -18,6 +19,7 @@ import com.drmohammed.antiporn.core.model.AppScheduleWindow
 import com.drmohammed.antiporn.core.model.AppTimerConfig
 import com.drmohammed.antiporn.databinding.BottomSheetAppControlBinding
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
+import com.drmohammed.antiporn.ui.common.HisnHaptics
 import com.drmohammed.antiporn.ui.common.TextInputDialogFragment
 import com.drmohammed.antiporn.ui.common.applyBottomSheetInsets
 import com.drmohammed.antiporn.ui.common.configureLandscapeFriendlySheet
@@ -57,7 +59,12 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
     private lateinit var targetPackageName: String
     private lateinit var policyBinder: AppControlSheetPolicyBinder
     private lateinit var scheduleBinder: AppControlSheetScheduleBinder
+    private lateinit var inlineShieldsBinder: AppControlSheetInlineShieldsBinder
     private var lastBoundPillSignature: String? = null
+    private var hasInitializedExpansion: Boolean = false
+    private var isDailyTimerExpanded: Boolean = false
+    private var isScheduleExpanded: Boolean = false
+    private var isAdvancedExpanded: Boolean = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -166,12 +173,23 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
             },
             onRuleStrengthened = { targetId ->
                 (activity as? RemoteAppManagerActivity)?.clearTargetAuthorizedInDraft(targetId)
-            }
+            },
+            onResyncUi = ::resyncSheetUi
         )
         scheduleBinder = AppControlSheetScheduleBinder(
             viewModel = viewModel,
             fragmentManager = childFragmentManager,
             onApplyScheduleWindows = ::applyScheduleWindowsWithLockCheck
+        )
+        inlineShieldsBinder = AppControlSheetInlineShieldsBinder(
+            viewModel = viewModel,
+            onRuleWeakeningIntercept = { targetId, reqKey, onRevert, onAllowed ->
+                interceptPerAppWeakening(targetId, reqKey, onRevert, onAllowed)
+            },
+            onRuleStrengthened = { targetId ->
+                (activity as? RemoteAppManagerActivity)?.clearTargetAuthorizedInDraft(targetId)
+            },
+            onResyncUi = ::resyncSheetUi
         )
 
         setupStaticChipLabels()
@@ -352,6 +370,13 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
         }
     }
 
+    private fun resyncSheetUi() {
+        if (_binding == null || !isAdded) return
+        val latestState = viewModel.uiState.value
+        val overview = latestState.allOverviews.firstOrNull { it.packageName == targetPackageName } ?: return
+        bindOverview(overview, latestState)
+    }
+
     private fun resyncDailyTimerUi() {
         val b = _binding ?: return
         val latestState = viewModel.uiState.value
@@ -402,6 +427,21 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
 
     private fun setupClickListeners() {
         binding.btnSheetDone.setOnClickListener { dismiss() }
+        binding.rowExpandDailyTimer.setOnClickListener {
+            HisnHaptics.toggle(it)
+            isDailyTimerExpanded = !isDailyTimerExpanded
+            applyAccordionState(animate = true)
+        }
+        binding.rowExpandSchedule.setOnClickListener {
+            HisnHaptics.toggle(it)
+            isScheduleExpanded = !isScheduleExpanded
+            applyAccordionState(animate = true)
+        }
+        binding.rowExpandAdvanced.setOnClickListener {
+            HisnHaptics.toggle(it)
+            isAdvancedExpanded = !isAdvancedExpanded
+            applyAccordionState(animate = true)
+        }
         binding.chipTimerUnlimited.setOnClickListener { applyDailyLimitWithLockCheck(null) }
         binding.chipTimer15m.setOnClickListener { applyDailyLimitWithLockCheck(15) }
         binding.chipTimer30m.setOnClickListener { applyDailyLimitWithLockCheck(30) }
@@ -439,12 +479,47 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
             isLocalMode = state.isLocalMode
         )
 
+        if (!hasInitializedExpansion) {
+            hasInitializedExpansion = true
+            isDailyTimerExpanded = overview.dailyLimitMinutes != null ||
+                state.maxSessionMinutes[overview.packageName] != null
+            isScheduleExpanded = overview.hasActiveSchedule
+            isAdvancedExpanded = false
+            applyAccordionState(animate = false)
+        }
+
         policyBinder.bindLiveStatus(b, overview)
+        policyBinder.bindModeSelector(b, overview, state) {
+            if (!isDailyTimerExpanded) {
+                isDailyTimerExpanded = true
+                applyAccordionState(animate = true)
+            }
+        }
         bindDailyTimer(overview, state)
         scheduleBinder.bindSchedule(b, overview, state)
+        inlineShieldsBinder.bindInlinePageShield(b, overview, state) {
+            policyBinder.openPageShieldSettings(requireContext(), state)
+        }
+        inlineShieldsBinder.bindWaqfaToggle(b, overview, state) {
+            policyBinder.openWaqfaSettings(requireContext(), state)
+        }
         policyBinder.bindRuleSwitches(b, overview, state)
-        policyBinder.bindOtherShields(b, overview, state)
+        inlineShieldsBinder.bindAdvancedSection(b, overview, state)
         bindPerAppLockPills(b, overview, state)
+    }
+
+    private fun applyAccordionState(animate: Boolean) {
+        val b = _binding ?: return
+        if (animate) {
+            TransitionManager.beginDelayedTransition(b.layoutSheetContent)
+        }
+        b.layoutDailyTimerContent.isVisible = isDailyTimerExpanded
+        b.layoutScheduleContent.isVisible = isScheduleExpanded
+        b.layoutAdvancedContent.isVisible = isAdvancedExpanded
+        val dur = if (animate) 180L else 0L
+        b.ivChevronDailyTimer.animate().rotation(if (isDailyTimerExpanded) 180f else 0f).setDuration(dur).start()
+        b.ivChevronSchedule.animate().rotation(if (isScheduleExpanded) 180f else 0f).setDuration(dur).start()
+        b.ivChevronAdvanced.animate().rotation(if (isAdvancedExpanded) 180f else 0f).setDuration(dur).start()
     }
 
     private fun bindPerAppLockPills(
@@ -476,11 +551,15 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
             return
         }
         val sig = "${overview.packageName}|${overview.isDailyLimitLockedByGuardian}|${overview.isScheduleLockedByGuardian}"
+        pills.forEach { (pill, targetId, guardianLocked) ->
+            pill.isVisible = true
+            val isLocked = guardianLocked || lockStore.isTargetEffectivelyLocked(targetId, state.currentPolicy)
+            pill.alpha = if (isLocked) 1.0f else 0.45f
+        }
         if (sig == lastBoundPillSignature) return
         lastBoundPillSignature = sig
         val ctx = requireContext()
         pills.forEach { (pill, targetId, guardianLocked) ->
-            pill.isVisible = true
             optionLockHelper.attachTargetLockPill(
                 pill = pill,
                 targetId = targetId,
@@ -569,6 +648,13 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
             val allowedBySessionFloor = sessionFloor == null || (mins != null && mins <= sessionFloor)
             applyChipAvailability(chip, enabled = isEditable && !lockedAll && allowedBySessionFloor)
             chip.isChecked = (sessionLimit == mins)
+        }
+
+        b.tvDailyTimerRowSummary.text = when {
+            limit != null && sessionLimit != null -> getString(R.string.app_sheet_time_summary_both, limit, sessionLimit)
+            limit != null -> getString(R.string.app_sheet_time_summary_daily, limit)
+            sessionLimit != null -> getString(R.string.app_sheet_time_summary_session, sessionLimit)
+            else -> getString(R.string.app_sheet_row_time_none)
         }
     }
 

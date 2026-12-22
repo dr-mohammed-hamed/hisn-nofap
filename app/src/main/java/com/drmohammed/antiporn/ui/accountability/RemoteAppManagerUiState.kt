@@ -41,6 +41,9 @@ data class RemoteAppManagerUiState(
     val appTimersMinutes: Map<String, Int> = emptyMap(),
     val maxSessionMinutes: Map<String, Int> = emptyMap(),
     val appSchedules: Map<String, List<com.drmohammed.antiporn.core.model.AppScheduleWindow>> = emptyMap(),
+    val waqfaTargetPackages: Set<String> = emptySet(),
+    val pageShieldEnabledPages: Map<String, Set<String>> = emptyMap(),
+    val hiddenBrowserPackages: Set<String> = emptySet(),
     val guardianLockedTargets: Map<String, String> = emptyMap(),
     val initialBlacklist: Set<String> = emptySet(),
     val initialCurfewWhitelist: Set<String> = emptySet(),
@@ -54,6 +57,9 @@ data class RemoteAppManagerUiState(
     val initialAppTimersMinutes: Map<String, Int> = emptyMap(),
     val initialMaxSessionMinutes: Map<String, Int> = emptyMap(),
     val initialAppSchedules: Map<String, List<com.drmohammed.antiporn.core.model.AppScheduleWindow>> = emptyMap(),
+    val initialWaqfaTargetPackages: Set<String> = emptySet(),
+    val initialPageShieldEnabledPages: Map<String, Set<String>> = emptyMap(),
+    val initialHiddenBrowserPackages: Set<String> = emptySet(),
     val initialGuardianLockedTargets: Map<String, String> = emptyMap(),
     val localActiveLeasesByPkg: Map<String, List<FreezeLeaseStore.FreezeLease>> = emptyMap(),
     val localTodayUsageMillisByPkg: Map<String, Long> = emptyMap(),
@@ -74,6 +80,9 @@ data class RemoteAppManagerUiState(
             appTimersMinutes != initialAppTimersMinutes ||
             maxSessionMinutes != initialMaxSessionMinutes ||
             appSchedules != initialAppSchedules ||
+            waqfaTargetPackages != initialWaqfaTargetPackages ||
+            pageShieldEnabledPages != initialPageShieldEnabledPages ||
+            hiddenBrowserPackages != initialHiddenBrowserPackages ||
             (!isLocalMode && guardianLockedTargets != initialGuardianLockedTargets)
 
     val isSaveEnabled: Boolean

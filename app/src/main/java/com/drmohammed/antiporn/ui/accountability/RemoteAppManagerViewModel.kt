@@ -224,6 +224,18 @@ class RemoteAppManagerViewModel(
         _uiState.update { RemoteAppManagerStateReducer.toggleProtectedApp(it, packageName, isProtected, aggregator) }
     }
 
+    fun setWaqfaTarget(packageName: String, enabled: Boolean) {
+        _uiState.update { RemoteAppManagerStateReducer.toggleWaqfaTarget(it, packageName, enabled, aggregator) }
+    }
+
+    fun setPageShieldPage(packageName: String, pageId: String, enabled: Boolean) {
+        _uiState.update { RemoteAppManagerStateReducer.togglePageShieldPage(it, packageName, pageId, enabled, aggregator) }
+    }
+
+    fun setHiddenBrowserTarget(packageName: String, enabled: Boolean) {
+        _uiState.update { RemoteAppManagerStateReducer.toggleHiddenBrowserTarget(it, packageName, enabled, aggregator) }
+    }
+
     fun setAiScanTarget(packageName: String, isTarget: Boolean) {
         _uiState.update { RemoteAppManagerStateReducer.toggleAiScanTarget(it, packageName, isTarget, aggregator) }
     }

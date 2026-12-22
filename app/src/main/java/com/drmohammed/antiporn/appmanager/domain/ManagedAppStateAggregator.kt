@@ -29,7 +29,10 @@ data class ManagedAppAggregationInput(
     val isCurfewActiveNow: Boolean = false,
     val curfewTargetPkgs: Set<String> = emptySet(),
     val isLocalMode: Boolean = true,
-    val nowEpochMs: Long = System.currentTimeMillis()
+    val nowEpochMs: Long = System.currentTimeMillis(),
+    val draftWaqfaTargets: Set<String>? = null,
+    val draftPageShieldPages: Map<String, Set<String>>? = null,
+    val draftHiddenBrowserTargets: Set<String>? = null
 )
 
 /**
@@ -57,10 +60,12 @@ class ManagedAppStateAggregator {
         }
         val lockedSchedulesMap = policy.appScheduleConfig.guardianLockedSchedules
         val isTimerLockedByGuardian = input.isLocalMode && policy.isSupervised && !policy.selfControlAppsAllowed
-        val waqfaEnabled = policy.waqfaConfig.isEnabled
-        val waqfaTargets = policy.waqfaConfig.targetPackages
-        val pageShieldEnabled = policy.pageShieldConfig.isEnabled
+        val waqfaTargets = input.draftWaqfaTargets
+            ?: if (policy.waqfaConfig.isEnabled) policy.waqfaConfig.targetPackages else emptySet()
+        val hiddenBrowserTargets = input.draftHiddenBrowserTargets
+            ?: if (policy.hiddenBrowserShieldConfig.isEnabled) policy.hiddenBrowserShieldConfig.appRules.keys else emptySet()
         val pageShieldConfig = policy.pageShieldConfig
+        val pageShieldEnabled = pageShieldConfig.isEnabled
 
         var frozenNowCount = 0
         var dailyTimerCount = 0
@@ -114,8 +119,16 @@ class ManagedAppStateAggregator {
                 (pkg in input.draftCustomAiScan || AiExemptionRegistry.isTarget(pkg)) &&
                 pkg !in input.draftExcludedAiScan
             val isAiActive = policy.isScreenAiEnabledGlobally && isAiConfigured
-            val isWaqfaTargeted = waqfaEnabled && pkg in waqfaTargets
-            val pageCount = if (pageShieldEnabled) pageShieldConfig.policyForPackage(pkg)?.enabledPageIds?.size ?: 0 else 0
+            val isWaqfaTargeted = pkg in waqfaTargets
+            val canonicalPkg = com.drmohammed.antiporn.pageshield.registry.PageShieldRegistry.canonicalPackageName(pkg)
+            val enabledPageIds: Set<String> = if (input.draftPageShieldPages != null) {
+                input.draftPageShieldPages[canonicalPkg].orEmpty()
+            } else if (pageShieldEnabled) {
+                pageShieldConfig.policyForPackage(pkg)?.enabledPageIds.orEmpty()
+            } else {
+                emptySet()
+            }
+            val isHiddenBrowserTargeted = pkg in hiddenBrowserTargets
             val isCurfewAllowed = !isFrozen247 && pkg in input.draftCurfewWhitelist
             val isCurfewVpnBypassed = isCurfewAllowed && pkg in input.draftCurfewVpnBypass
             val isProtected = pkg in input.draftProtectedApps
@@ -153,10 +166,12 @@ class ManagedAppStateAggregator {
                 isAiScanConfigured = isAiConfigured,
                 isAiScanActive = isAiActive,
                 isWaqfaTargeted = isWaqfaTargeted,
-                hasPageShieldRules = pageCount > 0,
-                pageShieldEnabledCount = pageCount,
+                hasPageShieldRules = enabledPageIds.isNotEmpty(),
+                pageShieldEnabledCount = enabledPageIds.size,
                 isWordShieldFrozen = isWordFrozen,
                 isHiddenBrowserFrozen = isHiddenBrowserFrozen,
+                isHiddenBrowserTargeted = isHiddenBrowserTargeted,
+                enabledPageShieldIds = enabledPageIds,
                 isApprovalPending = isPending,
                 isApprovalRejected = isRejected,
                 scheduleWindows = appScheduleWindows,

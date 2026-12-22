@@ -53,4 +53,28 @@ class NewInstallFreezeCatalogTest {
         val byPkg = NewInstallFreezeCatalog.searchCatalog("org.mozilla.firefox")
         assertTrue(byPkg.any { it.packageName == "org.mozilla.firefox" })
     }
+
+    @Test
+    fun parsePlayStoreUrl_extractsPackageFromShareSheetMessage() {
+        val shared = "Check out Telegram: https://play.google.com/store/apps/details?id=org.telegram.messenger&hl=ar"
+        assertEquals("org.telegram.messenger", NewInstallFreezeCatalog.parsePlayStoreUrl(shared))
+    }
+
+    @Test
+    fun parsePlayStoreUrl_rejectsNonPlayStoreUrls() {
+        assertNull(NewInstallFreezeCatalog.parsePlayStoreUrl("https://evil.example.com/?id=com.foo.bar"))
+        assertNull(NewInstallFreezeCatalog.parsePlayStoreUrl("https://evil.example.com/?r=https://play.google.com/store/apps/details?id=com.foo.bar"))
+        assertNull(NewInstallFreezeCatalog.parsePlayStoreUrl("https://play.google.com/store/apps/details?hl=en#id=com.foo.bar"))
+        assertNull(NewInstallFreezeCatalog.parsePlayStoreUrl("https://play.google.com/store/apps/details?foo-id=com.foo.bar"))
+        assertNull(NewInstallFreezeCatalog.parsePlayStoreUrl("https://play.google.com/store/apps/details?id=com.foo.bar-beta"))
+        assertNull(NewInstallFreezeCatalog.parsePlayStoreUrl("com.instagram.android"))
+    }
+
+    @Test
+    fun getCategoryPreviewApps_returnsNonEmptySortedEntries() {
+        val preview = NewInstallFreezeCatalog.getCategoryPreviewApps(NewInstallFreezeCatalog.CAT_ADULT_DATING)
+        assertTrue(preview.isNotEmpty())
+        val tinder = preview.firstOrNull { it.packageName == "com.tinder" }
+        assertEquals("Tinder", tinder?.displayName)
+    }
 }

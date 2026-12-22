@@ -1,777 +1,1257 @@
 <?xml version="1.0" encoding="utf-8"?>
-<androidx.core.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
-    android:id="@+id/scrollAppControlSheet"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:clipToPadding="false"
-    android:fillViewport="true">
+    android:orientation="vertical">
 
-    <LinearLayout
-        android:id="@+id/layoutSheetContent"
+    <View
+        style="@style/Widget.Hisn.BottomSheet.Handle"
+        android:layout_marginTop="12dp"
+        android:layout_marginBottom="8dp" />
+
+    <androidx.core.widget.NestedScrollView
+        android:id="@+id/scrollAppControlSheet"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:paddingHorizontal="20dp"
-        android:paddingTop="12dp"
-        android:paddingBottom="24dp">
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:clipToPadding="false"
+        android:fillViewport="true">
 
-        <View
-            style="@style/Widget.Hisn.BottomSheet.Handle"
-            android:layout_marginBottom="16dp" />
-
-        <!-- Header: App Icon + Name + Package + High Risk -->
         <LinearLayout
+            android:id="@+id/layoutSheetContent"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="16dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
+            android:orientation="vertical"
+            android:paddingHorizontal="20dp"
+            android:paddingTop="8dp"
+            android:paddingBottom="16dp">
 
-            <com.google.android.material.imageview.ShapeableImageView
-                android:id="@+id/ivSheetAppIcon"
-                android:layout_width="48dp"
-                android:layout_height="48dp"
-                android:layout_marginEnd="14dp"
-                android:contentDescription="@null"
-                android:scaleType="fitCenter"
-                app:shapeAppearanceOverlay="@style/ShapeAppearance.Antiporn.RoundedAppIcon"
-                tools:src="@drawable/ic_launcher_background" />
-
+            <!-- Block 1: Hero App Identity Header -->
             <LinearLayout
-                android:layout_width="0dp"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
+                android:layout_marginBottom="14dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <com.google.android.material.imageview.ShapeableImageView
+                    android:id="@+id/ivSheetAppIcon"
+                    android:layout_width="52dp"
+                    android:layout_height="52dp"
+                    android:layout_marginEnd="14dp"
+                    android:contentDescription="@null"
+                    android:scaleType="fitCenter"
+                    app:shapeAppearanceOverlay="@style/ShapeAppearance.Antiporn.RoundedAppIcon"
+                    tools:src="@drawable/ic_launcher_background" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/tvSheetAppName"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:maxLines="2"
+                        android:textAppearance="@style/TextAppearance.Hisn.TitleLarge"
+                        android:textColor="?attr/colorOnSurface"
+                        tools:text="YouTube" />
+
+                    <LinearLayout
+                        android:id="@+id/layoutLiveStatusRow"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:id="@+id/tvSheetLiveStatus"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/bg_shield_status_badge"
+                            android:paddingHorizontal="10dp"
+                            android:paddingVertical="3dp"
+                            android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
+                            android:textColor="?attr/colorPrimary"
+                            tools:text="نشط بدون تجميد" />
+
+                        <TextView
+                            android:id="@+id/tvSheetHighRiskBadge"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="6dp"
+                            android:background="@drawable/bg_shield_status_badge_red"
+                            android:paddingHorizontal="8dp"
+                            android:paddingVertical="3dp"
+                            android:text="@string/badge_high_risk_app"
+                            android:textAppearance="@style/TextAppearance.Hisn.Overline"
+                            android:textColor="@color/status_red"
+                            android:visibility="gone"
+                            tools:visibility="visible" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/tvSheetFreezeUntil"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="3dp"
+                        android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                        android:textColor="?attr/colorOnSurfaceVariant"
+                        android:visibility="gone"
+                        tools:text="حتى منتصف الليل"
+                        tools:visibility="visible" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- Conditional Action Banner (shown only when unsuspend hint or button is visible) -->
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/cardSheetActionBanner"
+                style="@style/Widget.Hisn.Card.Surface"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="12dp"
+                android:visibility="gone"
+                app:cardCornerRadius="16dp"
+                tools:visibility="visible">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="12dp">
+
+                    <TextView
+                        android:id="@+id/tvSheetUnsuspendBlockedHint"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                        android:textColor="@color/shield_amber_calm"
+                        android:visibility="gone"
+                        tools:text="لا يمكن فك التجميد يدوياً بعد انتهاء الوقت المتاح اليوم" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnSheetQuickUnsuspend"
+                        style="@style/Widget.Hisn.Button.Tonal"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text="@string/btn_quick_unsuspend"
+                        android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
+                        android:visibility="gone"
+                        tools:visibility="visible" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <!-- Block 2: 3-Mode Hero Segmented Control -->
+            <LinearLayout
+                android:id="@+id/layoutModeSelector"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="12dp"
                 android:orientation="vertical">
 
-                <TextView
-                    android:id="@+id/tvSheetAppName"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:ellipsize="end"
-                    android:maxLines="2"
-                    android:textAppearance="@style/TextAppearance.Hisn.TitleLarge"
-                    android:textColor="?attr/colorOnSurface"
-                    tools:text="YouTube" />
-
-                <TextView
-                    android:id="@+id/tvSheetPackageName"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:textAppearance="@style/TextAppearance.Hisn.Monospace"
-                    android:textColor="?attr/colorOutline"
-                    tools:text="com.google.android.youtube" />
-
-                <TextView
-                    android:id="@+id/tvSheetHighRiskBadge"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:background="@drawable/bg_shield_status_badge_red"
-                    android:text="@string/badge_high_risk_app"
-                    android:textAppearance="@style/TextAppearance.Hisn.Overline"
-                    android:textColor="@color/status_red"
-                    android:visibility="gone"
-                    tools:visibility="visible" />
-            </LinearLayout>
-        </LinearLayout>
-
-        <!-- Section 1: Live Status Now -->
-        <com.google.android.material.card.MaterialCardView
-            android:id="@+id/cardSheetLiveStatus"
-            style="@style/Widget.Hisn.Card.Surface"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="12dp"
-            app:cardCornerRadius="14dp">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:padding="14dp">
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="@string/app_sheet_section_live_status"
-                    android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
-                    android:textColor="?attr/colorPrimary" />
-
-                <TextView
-                    android:id="@+id/tvSheetLiveStatus"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
-                    android:textColor="?attr/colorOnSurface"
-                    tools:text="انتهى الوقت المتاح اليوم" />
-
-                <TextView
-                    android:id="@+id/tvSheetFreezeUntil"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:textAppearance="@style/TextAppearance.Hisn.Caption"
-                    android:textColor="?attr/colorOnSurfaceVariant"
-                    android:visibility="gone"
-                    tools:text="حتى منتصف الليل"
-                    tools:visibility="visible" />
-
-                <TextView
-                    android:id="@+id/tvSheetUnsuspendBlockedHint"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:textAppearance="@style/TextAppearance.Hisn.Caption"
-                    android:textColor="@color/shield_amber_calm"
-                    android:visibility="gone"
-                    tools:text="لا يمكن فك التجميد يدوياً بعد انتهاء الوقت المتاح اليوم" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnSheetQuickUnsuspend"
-                    style="@style/Widget.Hisn.Button.Tonal"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:text="@string/btn_quick_unsuspend"
-                    android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
-                    android:visibility="gone"
-                    tools:visibility="visible" />
-            </LinearLayout>
-        </com.google.android.material.card.MaterialCardView>
-
-        <!-- Section 2: Daily App Timer (الوقت المتاح للتطبيق) -->
-        <com.google.android.material.card.MaterialCardView
-            android:id="@+id/cardSheetDailyTimer"
-            style="@style/Widget.Hisn.Card.Surface"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="12dp"
-            app:cardCornerRadius="14dp">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:padding="14dp">
-
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:gravity="center_vertical"
                     android:orientation="horizontal">
 
-                    <TextView
+                    <LinearLayout
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="@string/app_sheet_section_daily_timer"
-                        android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
-                        android:textColor="?attr/colorPrimary" />
+                        android:background="@drawable/bg_hisn_segmented_track"
+                        android:padding="4dp">
 
-                    <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
-                        android:id="@+id/pillLockAppDailyTimer"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:visibility="gone" />
-                </LinearLayout>
-
-                <TextView
-                    android:id="@+id/tvSheetTimerPolicyHint"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:textAppearance="@style/TextAppearance.Hisn.Caption"
-                    android:textColor="@color/shield_amber_calm"
-                    android:visibility="gone" />
-
-                <TextView
-                    android:id="@+id/tvSheetDailyUsageStats"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
-                    android:textColor="?attr/colorOnSurface"
-                    tools:text="المستهلك اليوم: 10 د من 30 د (متبقي 20 د)" />
-
-                <com.google.android.material.progressindicator.LinearProgressIndicator
-                    android:id="@+id/progressDailyUsage"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:max="100"
-                    android:progress="33"
-                    android:visibility="gone"
-                    app:trackCornerRadius="4dp"
-                    app:trackThickness="8dp"
-                    tools:visibility="visible" />
-
-                <HorizontalScrollView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:fadingEdgeLength="24dp"
-                    android:requiresFadingEdge="horizontal"
-                    android:scrollbars="none">
-
-                    <com.google.android.material.chip.ChipGroup
-                        android:id="@+id/cgTimerPresets"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        app:chipSpacingHorizontal="8dp"
-                        app:selectionRequired="true"
-                        app:singleLine="true"
-                        app:singleSelection="true">
-
-                        <com.google.android.material.chip.Chip
-                            android:id="@+id/chipTimerUnlimited"
-                            style="@style/Widget.Hisn.Chip.Filter"
-                            android:layout_width="wrap_content"
+                        <com.google.android.material.button.MaterialButtonToggleGroup
+                            android:id="@+id/toggleGroupAppMode"
+                            android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="@string/app_timer_chip_unlimited" />
+                            app:selectionRequired="true"
+                            app:singleSelection="true">
 
-                        <com.google.android.material.chip.Chip
-                            android:id="@+id/chipTimer15m"
-                            style="@style/Widget.Hisn.Chip.Filter"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content" />
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btnModeOpen"
+                                style="@style/Widget.Material3.Button.TextButton"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:insetTop="0dp"
+                                android:insetBottom="0dp"
+                                android:maxLines="1"
+                                android:minHeight="48dp"
+                                android:paddingHorizontal="6dp"
+                                android:text="@string/app_sheet_mode_open"
+                                android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
+                                android:textColor="@color/hisn_mode_segment_text"
+                                app:backgroundTint="@color/hisn_mode_segment_bg"
+                                app:cornerRadius="12dp"
+                                app:strokeWidth="0dp" />
 
-                        <com.google.android.material.chip.Chip
-                            android:id="@+id/chipTimer30m"
-                            style="@style/Widget.Hisn.Chip.Filter"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content" />
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btnModeLimited"
+                                style="@style/Widget.Material3.Button.TextButton"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:insetTop="0dp"
+                                android:insetBottom="0dp"
+                                android:maxLines="1"
+                                android:minHeight="48dp"
+                                android:paddingHorizontal="6dp"
+                                android:text="@string/app_sheet_mode_limited"
+                                android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
+                                android:textColor="@color/hisn_mode_segment_text"
+                                app:backgroundTint="@color/hisn_mode_segment_bg"
+                                app:cornerRadius="12dp"
+                                app:strokeWidth="0dp" />
 
-                        <com.google.android.material.chip.Chip
-                            android:id="@+id/chipTimer45m"
-                            style="@style/Widget.Hisn.Chip.Filter"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content" />
-
-                        <com.google.android.material.chip.Chip
-                            android:id="@+id/chipTimer60m"
-                            style="@style/Widget.Hisn.Chip.Filter"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content" />
-
-                        <com.google.android.material.chip.Chip
-                            android:id="@+id/chipTimerCustom"
-                            style="@style/Widget.Hisn.Chip.Filter"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="@string/app_timer_chip_custom" />
-                    </com.google.android.material.chip.ChipGroup>
-                </HorizontalScrollView>
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <TextView
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="@string/app_session_limit_section_label"
-                        android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
-                        android:textColor="?attr/colorOnSurfaceVariant" />
-
-                    <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
-                        android:id="@+id/pillLockAppSessionLimit"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:visibility="gone" />
-                </LinearLayout>
-
-                <HorizontalScrollView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:fadingEdgeLength="24dp"
-                    android:requiresFadingEdge="horizontal"
-                    android:scrollbars="none">
-
-                    <com.google.android.material.chip.ChipGroup
-                        android:id="@+id/cgMaxSessionPresets"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        app:chipSpacingHorizontal="8dp"
-                        app:selectionRequired="true"
-                        app:singleLine="true"
-                        app:singleSelection="true">
-
-                        <com.google.android.material.chip.Chip
-                            android:id="@+id/chipSessionOff"
-                            style="@style/Widget.Hisn.Chip.Filter"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="@string/app_session_limit_off" />
-
-                        <com.google.android.material.chip.Chip
-                            android:id="@+id/chipSession10m"
-                            style="@style/Widget.Hisn.Chip.Filter"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content" />
-
-                        <com.google.android.material.chip.Chip
-                            android:id="@+id/chipSession15m"
-                            style="@style/Widget.Hisn.Chip.Filter"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content" />
-
-                        <com.google.android.material.chip.Chip
-                            android:id="@+id/chipSession20m"
-                            style="@style/Widget.Hisn.Chip.Filter"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content" />
-
-                        <com.google.android.material.chip.Chip
-                            android:id="@+id/chipSession30m"
-                            style="@style/Widget.Hisn.Chip.Filter"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content" />
-                    </com.google.android.material.chip.ChipGroup>
-                </HorizontalScrollView>
-            </LinearLayout>
-        </com.google.android.material.card.MaterialCardView>
-
-        <!-- Section 2B: Per-App Daily Lock Schedule -->
-        <com.google.android.material.card.MaterialCardView
-            android:id="@+id/cardSheetAppSchedule"
-            style="@style/Widget.Hisn.Card.Surface"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="12dp"
-            app:cardCornerRadius="14dp">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:padding="14dp">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <TextView
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="@string/app_sheet_section_app_schedule"
-                        android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
-                        android:textColor="?attr/colorPrimary" />
-
-                    <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
-                        android:id="@+id/pillLockAppSchedule"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:visibility="gone" />
-                </LinearLayout>
-
-                <TextView
-                    android:id="@+id/tvSheetSchedulePolicyHint"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:textAppearance="@style/TextAppearance.Hisn.Caption"
-                    android:textColor="@color/shield_amber_calm"
-                    android:visibility="gone" />
-
-                <TextView
-                    android:id="@+id/tvSheetScheduleSummary"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
-                    android:textColor="?attr/colorOnSurfaceVariant" />
-
-                <HorizontalScrollView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:fadingEdgeLength="24dp"
-                    android:requiresFadingEdge="horizontal"
-                    android:scrollbars="none">
-
-                    <com.google.android.material.chip.ChipGroup
-                        android:id="@+id/chipGroupAppSchedule"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        app:chipSpacingHorizontal="8dp"
-                        app:selectionRequired="true"
-                        app:singleLine="true"
-                        app:singleSelection="true">
-
-                        <com.google.android.material.chip.Chip
-                            android:id="@+id/chipScheduleOff"
-                            style="@style/Widget.Hisn.Chip.Filter"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="@string/app_schedule_chip_off" />
-
-                        <com.google.android.material.chip.Chip
-                            android:id="@+id/chipScheduleNight"
-                            style="@style/Widget.Hisn.Chip.Filter"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="@string/app_schedule_chip_night" />
-
-                        <com.google.android.material.chip.Chip
-                            android:id="@+id/chipScheduleWork"
-                            style="@style/Widget.Hisn.Chip.Filter"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="@string/app_schedule_chip_work" />
-
-                        <com.google.android.material.chip.Chip
-                            android:id="@+id/chipScheduleCustom"
-                            style="@style/Widget.Hisn.Chip.Filter"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="@string/app_schedule_chip_custom" />
-                    </com.google.android.material.chip.ChipGroup>
-                </HorizontalScrollView>
-
-                <LinearLayout
-                    android:id="@+id/layoutScheduleTimeRow"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:orientation="horizontal"
-                    android:visibility="gone">
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnScheduleStartTime"
-                        style="@style/Widget.Material3.Button.OutlinedButton"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="6dp"
-                        android:layout_weight="1" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnScheduleEndTime"
-                        style="@style/Widget.Material3.Button.OutlinedButton"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="6dp"
-                        android:layout_weight="1" />
-                </LinearLayout>
-
-                <com.google.android.material.chip.ChipGroup
-                    android:id="@+id/chipGroupScheduleDays"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:visibility="gone"
-                    app:chipSpacingHorizontal="6dp"
-                    app:chipSpacingVertical="4dp"
-                    app:singleSelection="false">
-
-                    <com.google.android.material.chip.Chip
-                        android:id="@+id/chipDayMon"
-                        style="@style/Widget.Hisn.Chip.Filter"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/day_short_mon" />
-
-                    <com.google.android.material.chip.Chip
-                        android:id="@+id/chipDayTue"
-                        style="@style/Widget.Hisn.Chip.Filter"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/day_short_tue" />
-
-                    <com.google.android.material.chip.Chip
-                        android:id="@+id/chipDayWed"
-                        style="@style/Widget.Hisn.Chip.Filter"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/day_short_wed" />
-
-                    <com.google.android.material.chip.Chip
-                        android:id="@+id/chipDayThu"
-                        style="@style/Widget.Hisn.Chip.Filter"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/day_short_thu" />
-
-                    <com.google.android.material.chip.Chip
-                        android:id="@+id/chipDayFri"
-                        style="@style/Widget.Hisn.Chip.Filter"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/day_short_fri" />
-
-                    <com.google.android.material.chip.Chip
-                        android:id="@+id/chipDaySat"
-                        style="@style/Widget.Hisn.Chip.Filter"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/day_short_sat" />
-
-                    <com.google.android.material.chip.Chip
-                        android:id="@+id/chipDaySun"
-                        style="@style/Widget.Hisn.Chip.Filter"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/day_short_sun" />
-                </com.google.android.material.chip.ChipGroup>
-
-                <LinearLayout
-                    android:id="@+id/layoutScheduleWindowsList"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:orientation="vertical"
-                    android:visibility="gone" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnAddScheduleWindow"
-                    style="@style/Widget.Material3.Button.TextButton"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:text="@string/app_schedule_add_window"
-                    android:visibility="gone" />
-            </LinearLayout>
-        </com.google.android.material.card.MaterialCardView>
-
-        <!-- Section 3: Rules & Protection Toggles -->
-        <com.google.android.material.card.MaterialCardView
-            android:id="@+id/cardSheetRules"
-            style="@style/Widget.Hisn.Card.Surface"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="12dp"
-            app:cardCornerRadius="14dp">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:padding="14dp">
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginBottom="6dp"
-                    android:text="@string/app_sheet_section_rules"
-                    android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
-                    android:textColor="?attr/colorPrimary" />
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <com.google.android.material.materialswitch.MaterialSwitch
-                        android:id="@+id/switchSheetFreeze247"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="@string/remote_app_manager_freeze_switch"
-                        android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
-                        android:textColor="@color/status_red" />
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btnModeFrozen"
+                                style="@style/Widget.Material3.Button.TextButton"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:insetTop="0dp"
+                                android:insetBottom="0dp"
+                                android:maxLines="1"
+                                android:minHeight="48dp"
+                                android:paddingHorizontal="6dp"
+                                android:text="@string/app_sheet_mode_frozen"
+                                android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
+                                android:textColor="@color/hisn_mode_segment_text"
+                                app:backgroundTint="@color/hisn_mode_segment_bg"
+                                app:cornerRadius="12dp"
+                                app:strokeWidth="0dp" />
+                        </com.google.android.material.button.MaterialButtonToggleGroup>
+                    </LinearLayout>
 
                     <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
                         android:id="@+id/pillLockAppFreeze247"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="4dp"
-                        android:visibility="gone" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <com.google.android.material.materialswitch.MaterialSwitch
-                        android:id="@+id/switchSheetAllowInCurfew"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="@string/remote_app_manager_curfew_switch"
-                        android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
-                        android:textColor="?attr/colorOnSurface" />
-
-                    <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
-                        android:id="@+id/pillLockAppCurfewAllow"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="4dp"
+                        android:layout_marginStart="6dp"
                         android:visibility="gone" />
                 </LinearLayout>
 
                 <TextView
-                    android:id="@+id/tvSheetCurfewDisabledHint"
+                    android:id="@+id/tvSheetFrozenBanner"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="@string/remote_app_manager_curfew_disabled_hint"
-                    android:textAppearance="@style/TextAppearance.Hisn.Micro"
-                    android:textColor="@color/status_orange"
-                    android:visibility="gone" />
-
-                <com.google.android.material.materialswitch.MaterialSwitch
-                    android:id="@+id/switchSheetAllowCurfewInternet"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:text="@string/remote_app_manager_curfew_internet_switch"
-                    android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
-                    android:textColor="?attr/colorOnSurface" />
-
-                <TextView
-                    android:id="@+id/tvSheetCurfewInternetDisabledHint"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="@string/remote_app_manager_curfew_internet_disabled_hint"
-                    android:textAppearance="@style/TextAppearance.Hisn.Micro"
-                    android:textColor="@color/status_orange"
-                    android:visibility="gone" />
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <com.google.android.material.materialswitch.MaterialSwitch
-                        android:id="@+id/switchSheetProtect"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="@string/remote_app_manager_protect_switch"
-                        android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
-                        android:textColor="?attr/colorOnSurface" />
-
-                    <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
-                        android:id="@+id/pillLockAppProtect"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="4dp"
-                        android:visibility="gone" />
-                </LinearLayout>
-
-                <com.google.android.material.materialswitch.MaterialSwitch
-                    android:id="@+id/switchSheetAiScanTarget"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:text="@string/remote_app_manager_ai_scan_switch"
-                    android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
-                    android:textColor="?attr/colorOnSurface" />
-
-                <TextView
-                    android:id="@+id/tvSheetAiScanDisabledHint"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="@string/remote_app_manager_ai_scan_disabled_hint"
-                    android:textAppearance="@style/TextAppearance.Hisn.Micro"
-                    android:textColor="@color/status_orange"
+                    android:layout_marginTop="8dp"
+                    android:background="@drawable/bg_shield_status_badge_red"
+                    android:paddingHorizontal="12dp"
+                    android:paddingVertical="10dp"
+                    android:text="@string/app_sheet_frozen_mode_banner"
+                    android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                    android:textColor="@color/status_red"
                     android:visibility="gone" />
             </LinearLayout>
-        </com.google.android.material.card.MaterialCardView>
 
-        <!-- Section 4: Other Shields Summary & Shortcuts -->
-        <com.google.android.material.card.MaterialCardView
-            android:id="@+id/cardSheetOtherShields"
-            style="@style/Widget.Hisn.Card.Surface"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="16dp"
-            app:cardCornerRadius="14dp">
-
-            <LinearLayout
+            <!-- Block 3: Time & Schedule Accordion Card -->
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/cardSheetTimeAndSchedule"
+                style="@style/Widget.Hisn.Card.Surface"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:padding="14dp">
+                android:layout_marginBottom="12dp"
+                app:cardCornerRadius="18dp">
 
-                <TextView
+                <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="@string/app_sheet_section_shields"
-                    android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
-                    android:textColor="?attr/colorPrimary" />
+                    android:orientation="vertical"
+                    android:paddingHorizontal="14dp"
+                    android:paddingVertical="6dp">
 
-                <TextView
-                    android:id="@+id/tvSheetWaqfaStatus"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:textAppearance="@style/TextAppearance.Hisn.Caption"
-                    android:textColor="?attr/colorOnSurfaceVariant"
-                    tools:text="وَقْفَة: غير مشمول" />
-
-                <TextView
-                    android:id="@+id/tvSheetPageShieldStatus"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="3dp"
-                    android:textAppearance="@style/TextAppearance.Hisn.Caption"
-                    android:textColor="?attr/colorOnSurfaceVariant"
-                    tools:text="درع الصفحات: لا توجد قواعد" />
-
-                <androidx.constraintlayout.widget.ConstraintLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp">
-
-                    <androidx.constraintlayout.helper.widget.Flow
-                        android:layout_width="0dp"
+                    <!-- Accordion Row 1: Daily & Session Timer -->
+                    <LinearLayout
+                        android:id="@+id/rowExpandDailyTimer"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        app:constraint_referenced_ids="btnSheetOpenWaqfa,btnSheetOpenPageShield"
-                        app:flow_horizontalGap="8dp"
-                        app:flow_horizontalStyle="spread"
-                        app:flow_verticalGap="8dp"
-                        app:flow_wrapMode="chain"
-                        app:layout_constraintBottom_toBottomOf="parent"
-                        app:layout_constraintEnd_toEndOf="parent"
-                        app:layout_constraintStart_toStartOf="parent"
-                        app:layout_constraintTop_toTopOf="parent" />
+                        android:background="?attr/selectableItemBackground"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:minHeight="56dp"
+                        android:orientation="horizontal"
+                        android:paddingVertical="8dp">
 
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnSheetOpenWaqfa"
-                        style="@style/Widget.Hisn.Button.Outlined"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/app_sheet_btn_open_waqfa"
-                        android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
-                        app:layout_constrainedWidth="true" />
+                        <ImageView
+                            android:layout_width="36dp"
+                            android:layout_height="36dp"
+                            android:layout_marginEnd="12dp"
+                            android:background="@drawable/bg_hisn_icon_badge"
+                            android:contentDescription="@null"
+                            android:padding="8dp"
+                            android:src="@drawable/ic_shield_time"
+                            app:tint="?attr/colorPrimary" />
 
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnSheetOpenPageShield"
-                        style="@style/Widget.Hisn.Button.Outlined"
-                        android:layout_width="wrap_content"
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="@string/app_sheet_row_time_title"
+                                android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
+                                android:textColor="?attr/colorOnSurface" />
+
+                            <TextView
+                                android:id="@+id/tvDailyTimerRowSummary"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:text="@string/app_sheet_row_time_none"
+                                android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                                android:textColor="?attr/colorOnSurfaceVariant" />
+                        </LinearLayout>
+
+                        <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
+                            android:id="@+id/pillLockAppDailyTimer"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="4dp"
+                            android:visibility="gone" />
+
+                        <ImageView
+                            android:id="@+id/ivChevronDailyTimer"
+                            android:layout_width="24dp"
+                            android:layout_height="24dp"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_expand_more"
+                            app:tint="?attr/colorOnSurfaceVariant" />
+                    </LinearLayout>
+
+                    <!-- Expandable Body 1: Daily & Session Timer -->
+                    <LinearLayout
+                        android:id="@+id/layoutDailyTimerContent"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="@string/app_sheet_btn_open_page_shield"
-                        android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
-                        app:layout_constrainedWidth="true" />
-                </androidx.constraintlayout.widget.ConstraintLayout>
-            </LinearLayout>
-        </com.google.android.material.card.MaterialCardView>
+                        android:orientation="vertical"
+                        android:paddingBottom="10dp"
+                        android:visibility="gone">
+
+                        <TextView
+                            android:id="@+id/tvSheetTimerPolicyHint"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                            android:textColor="@color/shield_amber_calm"
+                            android:visibility="gone" />
+
+                        <TextView
+                            android:id="@+id/tvSheetDailyUsageStats"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+                            android:textColor="?attr/colorOnSurface"
+                            tools:text="المستهلك اليوم: 10 د من 30 د (متبقي 20 د)" />
+
+                        <com.google.android.material.progressindicator.LinearProgressIndicator
+                            android:id="@+id/progressDailyUsage"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:max="100"
+                            android:progress="33"
+                            android:visibility="gone"
+                            app:trackCornerRadius="4dp"
+                            app:trackThickness="8dp"
+                            tools:visibility="visible" />
+
+                        <HorizontalScrollView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="10dp"
+                            android:fadingEdgeLength="24dp"
+                            android:requiresFadingEdge="horizontal"
+                            android:scrollbars="none">
+
+                            <com.google.android.material.chip.ChipGroup
+                                android:id="@+id/cgTimerPresets"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                app:chipSpacingHorizontal="8dp"
+                                app:selectionRequired="true"
+                                app:singleLine="true"
+                                app:singleSelection="true">
+
+                                <com.google.android.material.chip.Chip
+                                    android:id="@+id/chipTimerUnlimited"
+                                    style="@style/Widget.Hisn.Chip.Filter"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:text="@string/app_timer_chip_unlimited" />
+
+                                <com.google.android.material.chip.Chip
+                                    android:id="@+id/chipTimer15m"
+                                    style="@style/Widget.Hisn.Chip.Filter"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content" />
+
+                                <com.google.android.material.chip.Chip
+                                    android:id="@+id/chipTimer30m"
+                                    style="@style/Widget.Hisn.Chip.Filter"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content" />
+
+                                <com.google.android.material.chip.Chip
+                                    android:id="@+id/chipTimer45m"
+                                    style="@style/Widget.Hisn.Chip.Filter"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content" />
+
+                                <com.google.android.material.chip.Chip
+                                    android:id="@+id/chipTimer60m"
+                                    style="@style/Widget.Hisn.Chip.Filter"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content" />
+
+                                <com.google.android.material.chip.Chip
+                                    android:id="@+id/chipTimerCustom"
+                                    style="@style/Widget.Hisn.Chip.Filter"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:text="@string/app_timer_chip_custom" />
+                            </com.google.android.material.chip.ChipGroup>
+                        </HorizontalScrollView>
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="12dp"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:text="@string/app_session_limit_section_label"
+                                android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
+                                android:textColor="?attr/colorOnSurfaceVariant" />
+
+                            <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
+                                android:id="@+id/pillLockAppSessionLimit"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:visibility="gone" />
+                        </LinearLayout>
+
+                        <HorizontalScrollView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:fadingEdgeLength="24dp"
+                            android:requiresFadingEdge="horizontal"
+                            android:scrollbars="none">
+
+                            <com.google.android.material.chip.ChipGroup
+                                android:id="@+id/cgMaxSessionPresets"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                app:chipSpacingHorizontal="8dp"
+                                app:selectionRequired="true"
+                                app:singleLine="true"
+                                app:singleSelection="true">
+
+                                <com.google.android.material.chip.Chip
+                                    android:id="@+id/chipSessionOff"
+                                    style="@style/Widget.Hisn.Chip.Filter"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:text="@string/app_session_limit_off" />
+
+                                <com.google.android.material.chip.Chip
+                                    android:id="@+id/chipSession10m"
+                                    style="@style/Widget.Hisn.Chip.Filter"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content" />
+
+                                <com.google.android.material.chip.Chip
+                                    android:id="@+id/chipSession15m"
+                                    style="@style/Widget.Hisn.Chip.Filter"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content" />
+
+                                <com.google.android.material.chip.Chip
+                                    android:id="@+id/chipSession20m"
+                                    style="@style/Widget.Hisn.Chip.Filter"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content" />
+
+                                <com.google.android.material.chip.Chip
+                                    android:id="@+id/chipSession30m"
+                                    style="@style/Widget.Hisn.Chip.Filter"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content" />
+                            </com.google.android.material.chip.ChipGroup>
+                        </HorizontalScrollView>
+                    </LinearLayout>
+
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:alpha="0.35"
+                        android:background="?attr/colorOutlineVariant" />
+
+                    <!-- Accordion Row 2: Lock Schedule -->
+                    <LinearLayout
+                        android:id="@+id/rowExpandSchedule"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:background="?attr/selectableItemBackground"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:minHeight="56dp"
+                        android:orientation="horizontal"
+                        android:paddingVertical="8dp">
+
+                        <ImageView
+                            android:layout_width="36dp"
+                            android:layout_height="36dp"
+                            android:layout_marginEnd="12dp"
+                            android:background="@drawable/bg_hisn_icon_badge"
+                            android:contentDescription="@null"
+                            android:padding="8dp"
+                            android:src="@drawable/ic_shield_curfew"
+                            app:tint="?attr/colorPrimary" />
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="@string/app_sheet_row_schedule_title"
+                                android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
+                                android:textColor="?attr/colorOnSurface" />
+
+                            <TextView
+                                android:id="@+id/tvSheetScheduleSummary"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:text="@string/app_sheet_row_schedule_none"
+                                android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                                android:textColor="?attr/colorOnSurfaceVariant" />
+                        </LinearLayout>
+
+                        <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
+                            android:id="@+id/pillLockAppSchedule"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="4dp"
+                            android:visibility="gone" />
+
+                        <ImageView
+                            android:id="@+id/ivChevronSchedule"
+                            android:layout_width="24dp"
+                            android:layout_height="24dp"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_expand_more"
+                            app:tint="?attr/colorOnSurfaceVariant" />
+                    </LinearLayout>
+
+                    <!-- Expandable Body 2: Lock Schedule -->
+                    <LinearLayout
+                        android:id="@+id/layoutScheduleContent"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:paddingBottom="10dp"
+                        android:visibility="gone">
+
+                        <TextView
+                            android:id="@+id/tvSheetSchedulePolicyHint"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                            android:textColor="@color/shield_amber_calm"
+                            android:visibility="gone" />
+
+                        <HorizontalScrollView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:fadingEdgeLength="24dp"
+                            android:requiresFadingEdge="horizontal"
+                            android:scrollbars="none">
+
+                            <com.google.android.material.chip.ChipGroup
+                                android:id="@+id/chipGroupAppSchedule"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                app:chipSpacingHorizontal="8dp"
+                                app:selectionRequired="true"
+                                app:singleLine="true"
+                                app:singleSelection="true">
+
+                                <com.google.android.material.chip.Chip
+                                    android:id="@+id/chipScheduleOff"
+                                    style="@style/Widget.Hisn.Chip.Filter"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:text="@string/app_schedule_chip_off" />
+
+                                <com.google.android.material.chip.Chip
+                                    android:id="@+id/chipScheduleNight"
+                                    style="@style/Widget.Hisn.Chip.Filter"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:text="@string/app_schedule_chip_night" />
+
+                                <com.google.android.material.chip.Chip
+                                    android:id="@+id/chipScheduleWork"
+                                    style="@style/Widget.Hisn.Chip.Filter"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:text="@string/app_schedule_chip_work" />
+
+                                <com.google.android.material.chip.Chip
+                                    android:id="@+id/chipScheduleCustom"
+                                    style="@style/Widget.Hisn.Chip.Filter"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:text="@string/app_schedule_chip_custom" />
+                            </com.google.android.material.chip.ChipGroup>
+                        </HorizontalScrollView>
+
+                        <LinearLayout
+                            android:id="@+id/layoutScheduleTimeRow"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="10dp"
+                            android:orientation="horizontal"
+                            android:visibility="gone">
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btnScheduleStartTime"
+                                style="@style/Widget.Material3.Button.OutlinedButton"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginEnd="6dp"
+                                android:layout_weight="1" />
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btnScheduleEndTime"
+                                style="@style/Widget.Material3.Button.OutlinedButton"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="6dp"
+                                android:layout_weight="1" />
+                        </LinearLayout>
+
+                        <com.google.android.material.chip.ChipGroup
+                            android:id="@+id/chipGroupScheduleDays"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="10dp"
+                            android:visibility="gone"
+                            app:chipSpacingHorizontal="6dp"
+                            app:chipSpacingVertical="4dp"
+                            app:singleSelection="false">
+
+                            <com.google.android.material.chip.Chip
+                                android:id="@+id/chipDayMon"
+                                style="@style/Widget.Hisn.Chip.Filter"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/day_short_mon" />
+
+                            <com.google.android.material.chip.Chip
+                                android:id="@+id/chipDayTue"
+                                style="@style/Widget.Hisn.Chip.Filter"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/day_short_tue" />
+
+                            <com.google.android.material.chip.Chip
+                                android:id="@+id/chipDayWed"
+                                style="@style/Widget.Hisn.Chip.Filter"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/day_short_wed" />
+
+                            <com.google.android.material.chip.Chip
+                                android:id="@+id/chipDayThu"
+                                style="@style/Widget.Hisn.Chip.Filter"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/day_short_thu" />
+
+                            <com.google.android.material.chip.Chip
+                                android:id="@+id/chipDayFri"
+                                style="@style/Widget.Hisn.Chip.Filter"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/day_short_fri" />
+
+                            <com.google.android.material.chip.Chip
+                                android:id="@+id/chipDaySat"
+                                style="@style/Widget.Hisn.Chip.Filter"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/day_short_sat" />
+
+                            <com.google.android.material.chip.Chip
+                                android:id="@+id/chipDaySun"
+                                style="@style/Widget.Hisn.Chip.Filter"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/day_short_sun" />
+                        </com.google.android.material.chip.ChipGroup>
+
+                        <LinearLayout
+                            android:id="@+id/layoutScheduleWindowsList"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="10dp"
+                            android:orientation="vertical"
+                            android:visibility="gone" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnAddScheduleWindow"
+                            style="@style/Widget.Material3.Button.TextButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:text="@string/app_schedule_add_window"
+                            android:visibility="gone" />
+                    </LinearLayout>
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <!-- Block 4: Smart In-App Content Filters Card (Page Shield) -->
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/cardSheetContentFilters"
+                style="@style/Widget.Hisn.Card.Surface"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="12dp"
+                android:visibility="gone"
+                app:cardCornerRadius="18dp"
+                tools:visibility="visible">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="14dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <ImageView
+                            android:layout_width="36dp"
+                            android:layout_height="36dp"
+                            android:layout_marginEnd="12dp"
+                            android:background="@drawable/bg_hisn_icon_badge"
+                            android:contentDescription="@null"
+                            android:padding="8dp"
+                            android:src="@drawable/ic_shield_page"
+                            app:tint="?attr/colorPrimary" />
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="@string/app_sheet_section_content_filters"
+                            android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
+                            android:textColor="?attr/colorOnSurface" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnSheetOpenPageShield"
+                            style="@style/Widget.Material3.Button.TextButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:minWidth="0dp"
+                            android:paddingHorizontal="8dp"
+                            android:text="@string/app_sheet_content_filters_more"
+                            android:textAppearance="@style/TextAppearance.Hisn.LabelSmall" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/layoutInlinePageShieldSwitches"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:orientation="vertical" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <!-- Block 5: Protection & Waqfa Card -->
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/cardSheetRules"
+                style="@style/Widget.Hisn.Card.Surface"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="12dp"
+                app:cardCornerRadius="18dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="14dp">
+
+                    <!-- Waqfa Direct Toggle Row -->
+                    <LinearLayout
+                        android:id="@+id/rowWaqfaToggle"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:minHeight="52dp"
+                        android:orientation="horizontal">
+
+                        <ImageView
+                            android:layout_width="36dp"
+                            android:layout_height="36dp"
+                            android:layout_marginEnd="12dp"
+                            android:background="@drawable/bg_hisn_icon_badge"
+                            android:contentDescription="@null"
+                            android:padding="8dp"
+                            android:src="@drawable/ic_shield_waqfa"
+                            app:tint="?attr/colorPrimary" />
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="@string/app_sheet_waqfa_toggle_title"
+                                android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
+                                android:textColor="?attr/colorOnSurface" />
+
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal">
+
+                                <TextView
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_weight="1"
+                                    android:text="@string/app_sheet_waqfa_toggle_subtitle"
+                                    android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                                    android:textColor="?attr/colorOnSurfaceVariant" />
+
+                                <com.google.android.material.button.MaterialButton
+                                    android:id="@+id/btnSheetOpenWaqfa"
+                                    style="@style/Widget.Material3.Button.TextButton"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:insetTop="0dp"
+                                    android:insetBottom="0dp"
+                                    android:minHeight="48dp"
+                                    android:minWidth="0dp"
+                                    android:paddingHorizontal="6dp"
+                                    android:text="@string/app_sheet_waqfa_customize"
+                                    android:textAppearance="@style/TextAppearance.Hisn.LabelSmall" />
+                            </LinearLayout>
+                        </LinearLayout>
+
+                        <com.google.android.material.materialswitch.MaterialSwitch
+                            android:id="@+id/switchSheetWaqfa"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="4dp"
+                            android:contentDescription="@string/app_sheet_waqfa_toggle_title" />
+                    </LinearLayout>
+
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:layout_marginVertical="6dp"
+                        android:alpha="0.35"
+                        android:background="?attr/colorOutlineVariant" />
+
+                    <!-- Protect / Anti-Uninstall Row -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:minHeight="48dp"
+                        android:orientation="horizontal">
+
+                        <ImageView
+                            android:layout_width="36dp"
+                            android:layout_height="36dp"
+                            android:layout_marginEnd="12dp"
+                            android:background="@drawable/bg_hisn_icon_badge"
+                            android:contentDescription="@null"
+                            android:padding="8dp"
+                            android:src="@drawable/ic_shield_device_owner"
+                            app:tint="?attr/colorPrimary" />
+
+                        <com.google.android.material.materialswitch.MaterialSwitch
+                            android:id="@+id/switchSheetProtect"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="@string/remote_app_manager_protect_switch"
+                            android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
+                            android:textColor="?attr/colorOnSurface" />
+
+                        <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
+                            android:id="@+id/pillLockAppProtect"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="4dp"
+                            android:visibility="gone" />
+                    </LinearLayout>
+
+                    <!-- Curfew Whitelist Group (hidden when 24/7 frozen) -->
+                    <LinearLayout
+                        android:id="@+id/layoutCurfewGroup"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical">
+
+                        <View
+                            android:layout_width="match_parent"
+                            android:layout_height="1dp"
+                            android:layout_marginVertical="6dp"
+                            android:alpha="0.35"
+                            android:background="?attr/colorOutlineVariant" />
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:minHeight="48dp"
+                            android:orientation="horizontal">
+
+                            <ImageView
+                                android:layout_width="36dp"
+                                android:layout_height="36dp"
+                                android:layout_marginEnd="12dp"
+                                android:background="@drawable/bg_hisn_icon_badge"
+                                android:contentDescription="@null"
+                                android:padding="8dp"
+                                android:src="@drawable/ic_shield_curfew"
+                                app:tint="?attr/colorPrimary" />
+
+                            <com.google.android.material.materialswitch.MaterialSwitch
+                                android:id="@+id/switchSheetAllowInCurfew"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:text="@string/remote_app_manager_curfew_switch"
+                                android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
+                                android:textColor="?attr/colorOnSurface" />
+
+                            <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
+                                android:id="@+id/pillLockAppCurfewAllow"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="4dp"
+                                android:visibility="gone" />
+                        </LinearLayout>
+
+                        <TextView
+                            android:id="@+id/tvSheetCurfewDisabledHint"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:paddingStart="48dp"
+                            android:text="@string/remote_app_manager_curfew_disabled_hint"
+                            android:textAppearance="@style/TextAppearance.Hisn.Micro"
+                            android:textColor="@color/status_orange"
+                            android:visibility="gone" />
+
+                        <!-- Indented Curfew Internet Sub-Row (shown only when whitelisted & not frozen) -->
+                        <LinearLayout
+                            android:id="@+id/layoutCurfewInternetRow"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical"
+                            android:paddingStart="48dp"
+                            android:visibility="gone">
+
+                            <com.google.android.material.materialswitch.MaterialSwitch
+                                android:id="@+id/switchSheetAllowCurfewInternet"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="@string/remote_app_manager_curfew_internet_switch"
+                                android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+                                android:textColor="?attr/colorOnSurface" />
+
+                            <TextView
+                                android:id="@+id/tvSheetCurfewInternetDisabledHint"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="@string/remote_app_manager_curfew_internet_disabled_hint"
+                                android:textAppearance="@style/TextAppearance.Hisn.Micro"
+                                android:textColor="@color/status_orange"
+                                android:visibility="gone" />
+                        </LinearLayout>
+                    </LinearLayout>
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <!-- Block 6: Collapsible Advanced Settings Card -->
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/cardSheetAdvanced"
+                style="@style/Widget.Hisn.Card.Surface"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="8dp"
+                app:cardCornerRadius="18dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:paddingHorizontal="14dp"
+                    android:paddingVertical="6dp">
+
+                    <LinearLayout
+                        android:id="@+id/rowExpandAdvanced"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:background="?attr/selectableItemBackground"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:minHeight="52dp"
+                        android:orientation="horizontal"
+                        android:paddingVertical="6dp">
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="@string/app_sheet_section_advanced"
+                            android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
+                            android:textColor="?attr/colorOnSurface" />
+
+                        <TextView
+                            android:id="@+id/tvAdvancedSummary"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="8dp"
+                            android:background="@drawable/bg_shield_status_badge"
+                            android:paddingHorizontal="8dp"
+                            android:paddingVertical="2dp"
+                            android:textAppearance="@style/TextAppearance.Hisn.Micro"
+                            android:textColor="?attr/colorPrimary"
+                            android:visibility="gone"
+                            tools:text="1 مفعّل"
+                            tools:visibility="visible" />
+
+                        <ImageView
+                            android:id="@+id/ivChevronAdvanced"
+                            android:layout_width="24dp"
+                            android:layout_height="24dp"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_expand_more"
+                            app:tint="?attr/colorOnSurfaceVariant" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/layoutAdvancedContent"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:paddingBottom="10dp"
+                        android:visibility="gone">
+
+                        <!-- Hidden Browser Shield Row -->
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:minHeight="52dp"
+                            android:orientation="horizontal">
+
+                            <ImageView
+                                android:layout_width="36dp"
+                                android:layout_height="36dp"
+                                android:layout_marginEnd="12dp"
+                                android:background="@drawable/bg_hisn_icon_badge"
+                                android:contentDescription="@null"
+                                android:padding="8dp"
+                                android:src="@drawable/ic_shield_incognito"
+                                app:tint="?attr/colorPrimary" />
+
+                            <LinearLayout
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:orientation="vertical">
+
+                                <TextView
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:text="@string/app_sheet_hidden_browser_title"
+                                    android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
+                                    android:textColor="?attr/colorOnSurface" />
+
+                                <TextView
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:text="@string/app_sheet_hidden_browser_subtitle"
+                                    android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                                    android:textColor="?attr/colorOnSurfaceVariant" />
+                            </LinearLayout>
+
+                            <com.google.android.material.materialswitch.MaterialSwitch
+                                android:id="@+id/switchSheetHiddenBrowser"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="4dp"
+                                android:contentDescription="@string/app_sheet_hidden_browser_title" />
+                        </LinearLayout>
+
+                        <View
+                            android:layout_width="match_parent"
+                            android:layout_height="1dp"
+                            android:layout_marginVertical="6dp"
+                            android:alpha="0.35"
+                            android:background="?attr/colorOutlineVariant" />
+
+                        <!-- AI Screen Scan Row -->
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:minHeight="48dp"
+                            android:orientation="horizontal">
+
+                            <ImageView
+                                android:layout_width="36dp"
+                                android:layout_height="36dp"
+                                android:layout_marginEnd="12dp"
+                                android:background="@drawable/bg_hisn_icon_badge"
+                                android:contentDescription="@null"
+                                android:padding="8dp"
+                                android:src="@drawable/ic_ai_shield"
+                                app:tint="?attr/colorPrimary" />
+
+                            <LinearLayout
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal">
+
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginEnd="6dp"
+                                    android:text="@string/remote_app_manager_ai_scan_switch"
+                                    android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
+                                    android:textColor="?attr/colorOnSurface" />
+
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:background="@drawable/bg_app_badge_neutral"
+                                    android:paddingHorizontal="6dp"
+                                    android:paddingVertical="2dp"
+                                    android:text="@string/app_sheet_badge_beta"
+                                    android:textAppearance="@style/TextAppearance.Hisn.Micro"
+                                    android:textColor="?attr/colorOnSurfaceVariant" />
+                            </LinearLayout>
+
+                            <com.google.android.material.materialswitch.MaterialSwitch
+                                android:id="@+id/switchSheetAiScanTarget"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="4dp" />
+                        </LinearLayout>
+
+                        <TextView
+                            android:id="@+id/tvSheetAiScanDisabledHint"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:paddingStart="48dp"
+                            android:text="@string/remote_app_manager_ai_scan_disabled_hint"
+                            android:textAppearance="@style/TextAppearance.Hisn.Micro"
+                            android:textColor="@color/status_orange"
+                            android:visibility="gone" />
+
+                        <View
+                            android:layout_width="match_parent"
+                            android:layout_height="1dp"
+                            android:layout_marginVertical="6dp"
+                            android:alpha="0.35"
+                            android:background="?attr/colorOutlineVariant" />
+
+                        <!-- Technical Package Name Row -->
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:minHeight="40dp"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:id="@+id/tvSheetPackageName"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:ellipsize="middle"
+                                android:singleLine="true"
+                                android:textAppearance="@style/TextAppearance.Hisn.Monospace"
+                                android:textColor="?attr/colorOutline"
+                                tools:text="com.google.android.youtube" />
+
+                            <ImageButton
+                                android:id="@+id/btnCopyPackageName"
+                                android:layout_width="48dp"
+                                android:layout_height="48dp"
+                                android:background="?attr/selectableItemBackgroundBorderless"
+                                android:contentDescription="@string/app_sheet_copy_package_desc"
+                                android:src="@drawable/ic_copy"
+                                app:tint="?attr/colorOnSurfaceVariant" />
+                        </LinearLayout>
+                    </LinearLayout>
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+        </LinearLayout>
+    </androidx.core.widget.NestedScrollView>
+
+    <!-- Sticky Footer Bar -->
+    <com.google.android.material.card.MaterialCardView
+        style="@style/Widget.Hisn.Card.StickyBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content">
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnSheetDone"
             style="@style/Widget.Hisn.Button.Primary"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginHorizontal="20dp"
+            android:layout_marginVertical="12dp"
             android:text="@string/app_sheet_btn_done"
             android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
             app:cornerRadius="12dp" />
-
-    </LinearLayout>
-</androidx.core.widget.NestedScrollView>
+    </com.google.android.material.card.MaterialCardView>
+</LinearLayout>

@@ -4,6 +4,7 @@ import com.drmohammed.antiporn.ai.core.policy.AiExemptionRegistry
 import com.drmohammed.antiporn.appmanager.domain.ManagedAppAggregationInput
 import com.drmohammed.antiporn.appmanager.domain.ManagedAppStateAggregator
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
+import com.drmohammed.antiporn.core.model.PolicyMergeUtils
 
 /**
  * Outcome of attempting to update a package's daily app timer quota.
@@ -166,6 +167,9 @@ internal object RemoteAppManagerStateReducer {
         val maxSessions = normalizedTimer.maxSessionMinutes
         val schedules = policy.appScheduleConfig.normalized().appSchedules
         val freezeConfig = policy.effectiveNewInstallFreezeConfig()
+        val waqfaTargets = if (policy.waqfaConfig.isEnabled) policy.waqfaConfig.targetPackages else emptySet()
+        val pageShieldMap = extractPageShieldMap(policy)
+        val hiddenBrowserPkgs = if (policy.hiddenBrowserShieldConfig.isEnabled) policy.hiddenBrowserShieldConfig.appRules.keys else emptySet()
         val updated = state.copy(
             currentPolicy = policy,
             customBlacklist = policy.customBlacklistPackages.toSet(),
@@ -179,6 +183,9 @@ internal object RemoteAppManagerStateReducer {
             appTimersMinutes = timers,
             maxSessionMinutes = maxSessions,
             appSchedules = schedules,
+            waqfaTargetPackages = waqfaTargets,
+            pageShieldEnabledPages = pageShieldMap,
+            hiddenBrowserPackages = hiddenBrowserPkgs,
             guardianLockedTargets = policy.guardianLockedTargets,
             isScreenAiEnabledGlobally = policy.isScreenAiEnabledGlobally,
             initialBlacklist = policy.customBlacklistPackages.toSet(),
@@ -192,6 +199,9 @@ internal object RemoteAppManagerStateReducer {
             initialAppTimersMinutes = timers,
             initialMaxSessionMinutes = maxSessions,
             initialAppSchedules = schedules,
+            initialWaqfaTargetPackages = waqfaTargets,
+            initialPageShieldEnabledPages = pageShieldMap,
+            initialHiddenBrowserPackages = hiddenBrowserPkgs,
             initialGuardianLockedTargets = policy.guardianLockedTargets
         )
         return recomputeDerived(updated, aggregator)
@@ -220,7 +230,10 @@ internal object RemoteAppManagerStateReducer {
                 localRejectedApprovalPkgs = state.localRejectedApprovalPkgs,
                 isCurfewActiveNow = state.isCurfewActiveNow,
                 curfewTargetPkgs = state.curfewTargetPkgs,
-                isLocalMode = state.isLocalMode
+                isLocalMode = state.isLocalMode,
+                draftWaqfaTargets = state.waqfaTargetPackages,
+                draftPageShieldPages = state.pageShieldEnabledPages,
+                draftHiddenBrowserTargets = state.hiddenBrowserPackages
             )
         )
         val q = state.searchQuery.trim().lowercase()
@@ -330,6 +343,33 @@ internal object RemoteAppManagerStateReducer {
         )
     }
 
+    fun toggleWaqfaTarget(state: RemoteAppManagerUiState, pkg: String, enabled: Boolean, aggregator: ManagedAppStateAggregator): RemoteAppManagerUiState {
+        val updated = if (enabled) state.waqfaTargetPackages + pkg else state.waqfaTargetPackages - pkg
+        return recomputeDerived(state.copy(waqfaTargetPackages = updated), aggregator)
+    }
+
+    fun togglePageShieldPage(state: RemoteAppManagerUiState, pkg: String, pageId: String, enabled: Boolean, aggregator: ManagedAppStateAggregator): RemoteAppManagerUiState {
+        val canonical = com.drmohammed.antiporn.pageshield.registry.PageShieldRegistry.canonicalPackageName(pkg)
+        val nextMap = state.pageShieldEnabledPages.toMutableMap()
+        val updatedPages = if (enabled) nextMap[canonical].orEmpty() + pageId else nextMap[canonical].orEmpty() - pageId
+        if (updatedPages.isEmpty()) nextMap.remove(canonical) else nextMap[canonical] = updatedPages
+        return recomputeDerived(state.copy(pageShieldEnabledPages = nextMap), aggregator)
+    }
+
+    fun toggleHiddenBrowserTarget(state: RemoteAppManagerUiState, pkg: String, enabled: Boolean, aggregator: ManagedAppStateAggregator): RemoteAppManagerUiState {
+        val updated = if (enabled) state.hiddenBrowserPackages + pkg else state.hiddenBrowserPackages - pkg
+        return recomputeDerived(state.copy(hiddenBrowserPackages = updated), aggregator)
+    }
+
+    private fun extractPageShieldMap(policy: DevicePolicyBundle): Map<String, Set<String>> {
+        if (!policy.pageShieldConfig.isEnabled) return emptyMap()
+        return policy.pageShieldConfig.appPolicies.mapNotNull { (pkg, appPolicy) ->
+            val canonical = com.drmohammed.antiporn.pageshield.registry.PageShieldRegistry.canonicalPackageName(pkg)
+            val pages = appPolicy.enabledPageIds.filter { it.isNotBlank() }.toSet()
+            if (pages.isEmpty()) null else canonical to pages
+        }.toMap()
+    }
+
     fun mergeSubScreenPolicyResult(
         state: RemoteAppManagerUiState,
         updatedPolicy: DevicePolicyBundle,
@@ -337,8 +377,53 @@ internal object RemoteAppManagerStateReducer {
     ): RemoteAppManagerUiState {
         val mergedCurrent = state.currentPolicy.copy(
             waqfaConfig = updatedPolicy.waqfaConfig,
-            pageShieldConfig = updatedPolicy.pageShieldConfig
+            pageShieldConfig = updatedPolicy.pageShieldConfig,
+            hiddenBrowserShieldConfig = updatedPolicy.hiddenBrowserShieldConfig
         )
-        return recomputeDerived(state.copy(currentPolicy = mergedCurrent), aggregator)
+        val waqfaBase = if (mergedCurrent.waqfaConfig.isEnabled) mergedCurrent.waqfaConfig.targetPackages else emptySet()
+        val pageShieldBase = extractPageShieldMap(mergedCurrent)
+        val hiddenBrowserBase = if (mergedCurrent.hiddenBrowserShieldConfig.isEnabled) {
+            mergedCurrent.hiddenBrowserShieldConfig.appRules.keys
+        } else {
+            emptySet()
+        }
+
+        // Preserve unsaved local draft deltas for packages untouched in the sub-screen.
+        val nextWaqfaDraft = if (state.isLocalMode && state.waqfaTargetPackages != state.initialWaqfaTargetPackages) {
+            PolicyMergeUtils.mergeSet(waqfaBase, state.initialWaqfaTargetPackages, state.waqfaTargetPackages)
+        } else {
+            waqfaBase
+        }
+        val nextPageShieldDraft = if (state.isLocalMode && state.pageShieldEnabledPages != state.initialPageShieldEnabledPages) {
+            val merged = pageShieldBase.toMutableMap()
+            for (pkg in state.initialPageShieldEnabledPages.keys + state.pageShieldEnabledPages.keys) {
+                val initSet = state.initialPageShieldEnabledPages[pkg].orEmpty()
+                val draftSet = state.pageShieldEnabledPages[pkg].orEmpty()
+                if (initSet == draftSet) continue
+                val mergedPages = PolicyMergeUtils.mergeSet(merged[pkg].orEmpty(), initSet, draftSet)
+                if (mergedPages.isEmpty()) merged.remove(pkg) else merged[pkg] = mergedPages
+            }
+            merged
+        } else {
+            pageShieldBase
+        }
+        val nextHiddenBrowserDraft = if (state.isLocalMode && state.hiddenBrowserPackages != state.initialHiddenBrowserPackages) {
+            PolicyMergeUtils.mergeSet(hiddenBrowserBase, state.initialHiddenBrowserPackages, state.hiddenBrowserPackages)
+        } else {
+            hiddenBrowserBase
+        }
+
+        return recomputeDerived(
+            state.copy(
+                currentPolicy = mergedCurrent,
+                waqfaTargetPackages = nextWaqfaDraft,
+                initialWaqfaTargetPackages = waqfaBase,
+                pageShieldEnabledPages = nextPageShieldDraft,
+                initialPageShieldEnabledPages = pageShieldBase,
+                hiddenBrowserPackages = nextHiddenBrowserDraft,
+                initialHiddenBrowserPackages = hiddenBrowserBase
+            ),
+            aggregator
+        )
     }
 }

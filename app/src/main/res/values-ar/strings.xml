@@ -3456,6 +3456,30 @@
     <string name="freeze_summary_all">جميع التطبيقات الجديدة</string>
     <string name="shield_active_freeze_custom_desc">تجميد وحظر فوري لتطبيقات فئات أو قواعد محددة فور تثبيتها حتى مراجعتها والموافقة عليها.</string>
     <string name="freeze_summary_custom">مخصص (%1$s، %2$s)</string>
+    <!-- Auto-Freeze New Installs v2 Redesign -->
+    <string name="freeze_share_receiver_label">تجميد التطبيق في حصن</string>
+    <string name="freeze_share_invalid_play_link">يرجى مشاركة رابط تطبيق من متجر Google Play</string>
+    <string name="freeze_mode_off_desc">السماح بتثبيت التطبيقات الجديدة بدون تجميد تلقائي</string>
+    <string name="freeze_mode_all_desc">تجميد أي تطبيق جديد فوراً حتى تعتمده</string>
+    <string name="freeze_mode_custom_desc">تجميد فئات أو تطبيقات محددة فقط تلقائياً</string>
+    <string name="freeze_live_summary_off">الحماية التلقائية للتطبيقات الجديدة متوقفة</string>
+    <string name="freeze_live_summary_all">سيتم تجميد جميع التطبيقات الجديدة تلقائياً</string>
+    <string name="freeze_live_summary_custom_empty">اختر فئة أو تطبيقاً واحداً على الأقل</string>
+    <string name="freeze_live_summary_custom_prefix">محظور تلقائياً: %1$s</string>
+    <string name="freeze_summary_part_categories">%1$d فئة (%2$d تطبيق)</string>
+    <string name="freeze_summary_part_smart_vpn">أي VPN</string>
+    <string name="freeze_summary_part_smart_browsers">أي متصفح غير مُدار</string>
+    <string name="freeze_summary_part_custom_apps">%1$d تطبيق مخصص</string>
+    <string name="freeze_smart_vpn_subtitle">يكتشف ويجمد أي تطبيق VPN جديد تلقائياً حتى لو غير مدرج بالاسم</string>
+    <string name="freeze_smart_browsers_subtitle">يكتشف ويجمد أي متصفح جديد لا يدعم قيود التصفح الآمن</string>
+    <string name="freeze_category_preview_btn">معاينة (%1$d)</string>
+    <string name="freeze_category_preview_title">التطبيقات المشمولة في %1$s</string>
+    <string name="freeze_category_covered_by_smart_vpn">مشمولة تلقائياً عبر كشف أي VPN</string>
+    <string name="freeze_btn_paste_play_link">لصق رابط Play</string>
+    <string name="freeze_btn_open_play_store">فتح متجر Play</string>
+    <string name="freeze_play_store_tip">ابحث عن التطبيق في Google Play ثم اضغط مشاركة ← تجميد التطبيق في حصن</string>
+    <string name="freeze_clipboard_no_play_link">لا يوجد رابط تطبيق Google Play في الحافظة</string>
+    <string name="freeze_added_app_toast">تمت إضافة %1$s لقائمة التجميد التلقائي</string>
     <plurals name="freeze_rules_count">
         <item quantity="zero">بدون قواعد</item>
         <item quantity="one">قاعدة واحدة</item>
@@ -3714,4 +3738,29 @@
     <string name="coach_pip_msg_capturing">جاري قراءة الشاشة...</string>
     <string name="coach_pip_msg_analyzing">جاري تحليل الخطوة التالية...</string>
     <string name="coach_pip_msg_capture_blank">الشاشة محمية أو سوداء. افتح إعدادات الهاتف ثم اضغط المساعد مجدداً.</string>
+
+    <!-- App Control Sheet v2 Redesign -->
+    <string name="app_sheet_mode_open">متاح</string>
+    <string name="app_sheet_mode_limited">مقيّد بوقت</string>
+    <string name="app_sheet_mode_frozen">مجمّد 24/7</string>
+    <string name="app_sheet_frozen_mode_banner">التطبيق مجمّد بالكامل على مدار الساعة. اختر «متاح» أو «مقيّد بوقت» لإعادة ضبط مؤقتات أو جداول.</string>
+    <string name="app_sheet_row_time_title">الحد اليومي والجلسة</string>
+    <string name="app_sheet_row_time_none">بدون حد</string>
+    <string name="app_sheet_row_schedule_title">أوقات الإغلاق</string>
+    <string name="app_sheet_row_schedule_none">طوال اليوم</string>
+    <string name="app_sheet_section_content_filters">تصفية محتوى التطبيق</string>
+    <string name="app_sheet_content_filters_more">خيارات متقدمة</string>
+    <string name="app_sheet_waqfa_toggle_title">تفعيل وَقْفَة قبل الفتح</string>
+    <string name="app_sheet_waqfa_toggle_subtitle">لحظة تهدئة قصيرة قبل استخدام التطبيق</string>
+    <string name="app_sheet_waqfa_customize">تخصيص</string>
+    <string name="app_sheet_section_advanced">إعدادات متقدمة</string>
+    <string name="app_sheet_hidden_browser_title">درع المتصفحات المخفية</string>
+    <string name="app_sheet_hidden_browser_subtitle">منع المتصفحات المدمجة (WebView) داخل هذا التطبيق</string>
+    <string name="app_sheet_badge_beta">تجريبي</string>
+    <string name="app_sheet_copy_package_desc">نسخ اسم الحزمة</string>
+    <string name="app_sheet_package_copied">تم نسخ اسم الحزمة</string>
+    <string name="app_sheet_time_summary_both">%1$d د · جلسة %2$d د</string>
+    <string name="app_sheet_time_summary_daily">%1$d د يومياً</string>
+    <string name="app_sheet_time_summary_session">جلسة %1$d د</string>
+    <string name="app_sheet_advanced_active_count">%1$d مفعّل</string>
 </resources>
