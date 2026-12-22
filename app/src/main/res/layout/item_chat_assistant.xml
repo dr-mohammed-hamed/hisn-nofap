@@ -26,7 +26,7 @@
                 android:layout_height="14dp"
                 android:layout_gravity="center"
                 android:importantForAccessibility="no"
-                android:src="@drawable/ic_nav_assistant"
+                android:src="@drawable/ic_nav_assistant_filled"
                 app:tint="?attr/colorPrimary" />
         </FrameLayout>
 

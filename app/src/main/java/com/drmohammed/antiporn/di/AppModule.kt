@@ -133,7 +133,7 @@ val appModule = module {
     single { com.drmohammed.antiporn.ui.accountability.RemoteAppManagerSaveUseCase(get(), get(), get()) }
     single { com.drmohammed.antiporn.assistant.data.local.AssistantPreferencesStore(androidContext()) }
     single { com.drmohammed.antiporn.assistant.data.remote.AssistantApiClient(androidContext()) }
-    single { com.drmohammed.antiporn.assistant.domain.AssistantRepository(androidContext(), get(), get()) }
+    single { com.drmohammed.antiporn.assistant.domain.AssistantRepository(androidContext(), get(), get(), get()) }
     single { com.drmohammed.antiporn.waqfa.data.WaqfaRetreatStatsStore(androidContext()) }
     single { com.drmohammed.antiporn.waqfa.data.WaqfaDailyOpenStatsStore(androidContext()) }
     single { com.drmohammed.antiporn.waqfa.data.WaqfaDhikrStatsStore(androidContext()) }

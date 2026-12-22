@@ -87,7 +87,7 @@
     <!-- Floating Glass Navigation Bar Palette -->
     <color name="hisn_palette_nav_glass_light">#F5FFFFFF</color>
     <color name="hisn_palette_nav_glass_stroke_light">#170F172A</color>
-    <color name="hisn_palette_nav_glass_highlight_light">#D9FFFFFF</color>
+    <color name="hisn_palette_nav_glass_highlight_light">#B3FFFFFF</color>
     <color name="hisn_palette_nav_pill_fill_light">#1A0F766E</color>
     <color name="hisn_palette_nav_pill_stroke_light">#1C0F766E</color>
     <color name="hisn_palette_nav_scrim_bottom_light">#EBF3F6FA</color>
@@ -96,7 +96,7 @@
 
     <color name="hisn_palette_nav_glass_dark">#E3121A27</color>
     <color name="hisn_palette_nav_glass_stroke_dark">#26E2E8F0</color>
-    <color name="hisn_palette_nav_glass_highlight_dark">#2EFFFFFF</color>
+    <color name="hisn_palette_nav_glass_highlight_dark">#24FFFFFF</color>
     <color name="hisn_palette_nav_pill_fill_dark">#292DD4BF</color>
     <color name="hisn_palette_nav_pill_stroke_dark">#332DD4BF</color>
     <color name="hisn_palette_nav_scrim_bottom_dark">#F0090D14</color>

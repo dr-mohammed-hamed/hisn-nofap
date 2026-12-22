@@ -133,22 +133,28 @@ export function sanitizePreferences(rawPrefs) {
   return Object.keys(safe).length > 0 ? safe : null;
 }
 
+export const ALLOWED_DEVICE_CONTEXT_KEYS = new Set([
+  "manufacturer", "model", "androidVersion", "sdkInt", "appVersionName",
+  "appVersionCode", "channel", "isDeviceOwner", "isAccessibilityEnabled",
+  "isAccessibilityRequired", "hasWriteSecureSettings", "isPrivateDnsActive",
+  "isVpnActive", "isIgnoringBatteryOptimizations", "isCurfewActive",
+  "isFortressActive", "language", "isCurfewEnabled", "isWaqfaEnabled",
+  "isWordShieldEnabled", "isPageShieldEnabled", "isHiddenBrowserShieldEnabled",
+  "isYouTubeRestrictedEnabled", "isNewInstallsLocked", "isDateTimeLocked",
+  "isClearAppDataBlocked", "isSupervised", "hasSelfControlLocks", "isAppLimitsEnabled",
+]);
+
 export function sanitizeDeviceContext(rawCtx) {
   if (!rawCtx || typeof rawCtx !== "object" || Array.isArray(rawCtx)) return null;
   const safe = Object.create(null);
-  const entries = Object.entries(rawCtx).slice(0, 30);
+  const entries = Object.entries(rawCtx).slice(0, 40);
   for (const [key, val] of entries) {
     const cleanKey = String(key).replace(/[^a-zA-Z0-9_.-]/g, "").slice(0, 48);
-    if (!cleanKey || cleanKey === "__proto__" || cleanKey === "constructor" || cleanKey === "prototype") continue;
-    if (typeof val === "boolean" || typeof val === "number") {
+    if (!ALLOWED_DEVICE_CONTEXT_KEYS.has(cleanKey)) continue;
+    if (typeof val === "boolean" || (typeof val === "number" && Number.isFinite(val))) {
       safe[cleanKey] = val;
     } else if (typeof val === "string") {
       safe[cleanKey] = neutralizePromptDelimiters(stripControlChars(val)).trim().slice(0, 200);
-    } else if (Array.isArray(val)) {
-      safe[cleanKey] = val
-        .slice(0, 10)
-        .map((v) => neutralizePromptDelimiters(stripControlChars(String(v))).trim().slice(0, 120))
-        .filter(Boolean);
     }
   }
   return Object.keys(safe).length > 0 ? safe : null;

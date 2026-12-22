@@ -83,6 +83,7 @@ class AssistantFragment : Fragment() {
             (value.allocationByteCount / 1024).coerceAtLeast(1)
     }
     private var activeDialog: AlertDialog? = null
+    private var activePopupMenu: PopupMenu? = null
 
     private val pickImagesLauncher = registerForActivityResult(
         ActivityResultContracts.PickMultipleVisualMedia(MAX_IMAGES_PER_MESSAGE)
@@ -163,12 +164,6 @@ class AssistantFragment : Fragment() {
         binding.btnHistory.setOnClickListener {
             showSheetIfNotOpen("assistant_sessions_sheet") { AssistantSessionsBottomSheet() }
         }
-        binding.layoutModePill.setOnClickListener {
-            showSheetIfNotOpen("assistant_tools_sheet") { AssistantToolsBottomSheet() }
-        }
-        binding.btnIncognitoToggle.setOnClickListener {
-            viewModel.toggleIncognito()
-        }
         binding.btnNewChat.setOnClickListener {
             viewModel.startNewSession()
         }
@@ -181,17 +176,30 @@ class AssistantFragment : Fragment() {
     }
 
     private fun showOverflowMenu(anchor: View) {
-        PopupMenu(requireContext(), anchor).apply {
-            menu.add(0, 1, 0, R.string.assistant_memory_and_style)
-            menu.add(0, 2, 1, R.string.assistant_clear_chat)
-            menu.add(0, 3, 2, R.string.assistant_delete_all_memory)
+        if (!isAdded || _binding == null) return
+        activePopupMenu?.dismiss()
+        val incognitoLabelRes = if (viewModel.uiState.value.isIncognito) {
+            R.string.assistant_incognito_disable
+        } else {
+            R.string.assistant_incognito_enable
+        }
+        activePopupMenu = PopupMenu(requireContext(), anchor).apply {
+            menu.add(0, 1, 0, incognitoLabelRes)
+            menu.add(0, 2, 1, R.string.assistant_memory_and_style)
+            menu.add(0, 3, 2, R.string.assistant_tool_report_title)
+            menu.add(0, 4, 3, R.string.assistant_clear_chat)
+            menu.add(0, 5, 4, R.string.assistant_delete_all_memory)
+            setOnDismissListener { activePopupMenu = null }
             setOnMenuItemClickListener { item ->
+                if (!isAdded || _binding == null) return@setOnMenuItemClickListener false
                 when (item.itemId) {
-                    1 -> showSheetIfNotOpen("assistant_memory_sheet") {
+                    1 -> viewModel.toggleIncognito()
+                    2 -> showSheetIfNotOpen("assistant_memory_sheet") {
                         AssistantMemoryBottomSheet.newInstance()
                     }
-                    2 -> showClearChatConfirmation()
-                    3 -> showDeleteAllConfirmation()
+                    3 -> viewModel.executeAction(SafeAiAction.REPORT_BUG)
+                    4 -> showClearChatConfirmation()
+                    5 -> showDeleteAllConfirmation()
                 }
                 true
             }
@@ -200,16 +208,7 @@ class AssistantFragment : Fragment() {
     }
 
     private fun setupQuickCards() {
-        binding.cardQuickDo.setOnClickListener {
-            viewModel.setMode(AssistantMode.DO_SETUP)
-            viewModel.sendMessage(
-                getString(R.string.assistant_chip_do_prompt),
-                AssistantMode.DO_SETUP.wireName,
-                includePendingImages = false
-            )
-        }
         binding.cardQuickLoophole.setOnClickListener {
-            viewModel.setMode(AssistantMode.LOOPHOLE_AUDIT)
             viewModel.sendMessage(
                 getString(R.string.assistant_chip_loophole_prompt),
                 AssistantMode.LOOPHOLE_AUDIT.wireName,
@@ -217,7 +216,6 @@ class AssistantFragment : Fragment() {
             )
         }
         binding.cardQuickUrge.setOnClickListener {
-            viewModel.setMode(AssistantMode.URGE)
             viewModel.sendMessage(
                 getString(R.string.assistant_chip_urge_prompt),
                 AssistantMode.URGE.wireName,
@@ -225,7 +223,6 @@ class AssistantFragment : Fragment() {
             )
         }
         binding.cardQuickFeature.setOnClickListener {
-            viewModel.setMode(AssistantMode.CHAT)
             viewModel.sendMessage(
                 getString(R.string.assistant_chip_feature_prompt),
                 AssistantMode.CHAT.wireName,
@@ -237,13 +234,47 @@ class AssistantFragment : Fragment() {
     private fun setupInputBar() {
         binding.btnSendOrStop.isEnabled = false
 
+        val density = resources.displayMetrics.density
+        val idleStrokeWidthPx = (1f * density).toInt().coerceAtLeast(1)
+        val focusedStrokeWidthPx = (1.5f * density).toInt().coerceAtLeast(1)
+        val idleStrokeColor = MaterialColors.getColor(
+            binding.cardInputComposer,
+            com.google.android.material.R.attr.colorOutlineVariant,
+            0
+        )
+        val focusedStrokeColor = MaterialColors.getColor(
+            binding.cardInputComposer,
+            androidx.appcompat.R.attr.colorPrimary,
+            idleStrokeColor
+        )
+        binding.etAssistantInput.setOnFocusChangeListener { _, hasFocus ->
+            _binding?.cardInputComposer?.apply {
+                strokeColor = if (hasFocus) focusedStrokeColor else idleStrokeColor
+                strokeWidth = if (hasFocus) focusedStrokeWidthPx else idleStrokeWidthPx
+            }
+        }
+
         binding.etAssistantInput.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
             override fun afterTextChanged(s: Editable?) {
+                val sendBtn = _binding?.btnSendOrStop ?: return
                 val state = viewModel.uiState.value
-                binding.btnSendOrStop.isEnabled =
-                    state.isLoading || !s.isNullOrBlank() || state.pendingImages.isNotEmpty()
+                val shouldEnable = state.isLoading || !s.isNullOrBlank() || state.pendingImages.isNotEmpty()
+                val wasEnabled = sendBtn.isEnabled
+                sendBtn.isEnabled = shouldEnable
+                val animsEnabled = android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.O ||
+                    android.animation.ValueAnimator.areAnimatorsEnabled()
+                if (shouldEnable && !wasEnabled && !state.isLoading && animsEnabled) {
+                    sendBtn.animate().cancel()
+                    sendBtn.scaleX = 0.88f
+                    sendBtn.scaleY = 0.88f
+                    sendBtn.animate().scaleX(1f).scaleY(1f).setDuration(140L).start()
+                } else if (!shouldEnable) {
+                    sendBtn.animate().cancel()
+                    sendBtn.scaleX = 1f
+                    sendBtn.scaleY = 1f
+                }
             }
         })
 
@@ -258,9 +289,6 @@ class AssistantFragment : Fragment() {
             }
         }
 
-        binding.btnAssistantTools.setOnClickListener {
-            showSheetIfNotOpen("assistant_tools_sheet") { AssistantToolsBottomSheet() }
-        }
         binding.btnAttachImage.setOnClickListener {
             val state = viewModel.uiState.value
             if (!state.isLoading &&
@@ -281,12 +309,6 @@ class AssistantFragment : Fragment() {
                     )
                 }
             }
-        }
-        binding.chipComposerMode.setOnClickListener {
-            showSheetIfNotOpen("assistant_tools_sheet") { AssistantToolsBottomSheet() }
-        }
-        binding.chipComposerContextMode.setOnCloseIconClickListener {
-            viewModel.setMode(AssistantMode.CHAT)
         }
 
         binding.btnSendOrStop.setOnClickListener {
@@ -362,31 +384,7 @@ class AssistantFragment : Fragment() {
         binding.tvAssistantHeaderTitle.text = state.sessionTitle.ifBlank {
             getString(R.string.assistant_title)
         }
-        val modeLabel = getString(labelResForMode(state.activeMode))
-        binding.tvActiveModeBadge.text = if (state.isIncognito) {
-            getString(R.string.assistant_incognito)
-        } else {
-            modeLabel
-        }
-        binding.chipComposerMode.text = modeLabel
-
-        if (state.activeMode != AssistantMode.CHAT) {
-            binding.layoutComposerContextRail.visibility = View.VISIBLE
-            binding.chipComposerContextMode.text = modeLabel
-        } else {
-            binding.layoutComposerContextRail.visibility = View.GONE
-        }
-
-        val incognitoTint = MaterialColors.getColor(
-            context,
-            if (state.isIncognito) {
-                androidx.appcompat.R.attr.colorPrimary
-            } else {
-                com.google.android.material.R.attr.colorOnSurfaceVariant
-            },
-            0
-        )
-        binding.btnIncognitoToggle.setColorFilter(incognitoTint)
+        binding.ivIncognitoBadge.visibility = if (state.isIncognito) View.VISIBLE else View.GONE
         binding.tvIncognitoBanner.visibility = if (state.isIncognito) View.VISIBLE else View.GONE
 
         val lowQuotaRes = lowQuotaMessageResId(state.remainingToday)
@@ -431,7 +429,7 @@ class AssistantFragment : Fragment() {
             binding.btnSendOrStop.contentDescription = getString(R.string.assistant_stop_generation)
             binding.btnSendOrStop.isEnabled = true
         } else {
-            binding.btnSendOrStop.icon = ContextCompat.getDrawable(context, R.drawable.ic_send)
+            binding.btnSendOrStop.icon = ContextCompat.getDrawable(context, R.drawable.ic_assistant_send_up)
             binding.btnSendOrStop.contentDescription = getString(R.string.assistant_send)
             binding.btnSendOrStop.isEnabled = hasInput
         }
@@ -626,14 +624,6 @@ class AssistantFragment : Fragment() {
         return bitmap
     }
 
-    private fun labelResForMode(mode: AssistantMode): Int = when (mode) {
-        AssistantMode.CHAT -> R.string.assistant_mode_chat
-        AssistantMode.URGE -> R.string.assistant_mode_urge
-        AssistantMode.LOOPHOLE_AUDIT -> R.string.assistant_mode_loophole
-        AssistantMode.DO_SETUP -> R.string.assistant_mode_do_setup
-        AssistantMode.RECOVERY_COACH -> R.string.assistant_mode_recovery
-    }
-
     private fun showSheetIfNotOpen(tag: String, factory: () -> DialogFragment) {
         if (childFragmentManager.isStateSaved || childFragmentManager.findFragmentByTag(tag) != null) {
             return
@@ -666,8 +656,11 @@ class AssistantFragment : Fragment() {
     }
 
     override fun onDestroyView() {
+        activePopupMenu?.dismiss()
+        activePopupMenu = null
         activeDialog?.dismiss()
         activeDialog = null
+        _binding?.btnSendOrStop?.animate()?.cancel()
         _binding?.rvAssistantMessages?.clearOnScrollListeners()
         _binding?.rvAssistantMessages?.adapter = null
         pendingPreviewCache.evictAll()
