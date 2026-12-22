@@ -243,6 +243,23 @@ class OtaRepositoryAndNotificationTest {
             override fun observeUnreadCount() =
                 kotlinx.coroutines.flow.flowOf(items.count { !it.isRead })
 
+            override suspend fun getImportantUnreadCount() =
+                items.count { !it.isRead && it.importance >= 2 }
+
+            override fun observeImportantUnreadCount() =
+                kotlinx.coroutines.flow.flowOf(items.count { !it.isRead && it.importance >= 2 })
+
+            override suspend fun deleteByDedupKeyPrefixPattern(prefixPattern: String): Int {
+                val rawPrefix = prefixPattern
+                    .removeSuffix("%")
+                    .replace("\\_", "_")
+                    .replace("\\%", "%")
+                    .replace("\\\\", "\\")
+                val before = items.size
+                items.removeAll { it.dedupKey?.startsWith(rawPrefix) == true }
+                return before - items.size
+            }
+
             override suspend fun getByDedupKey(dedupKey: String) =
                 items.firstOrNull { it.dedupKey == dedupKey }
 

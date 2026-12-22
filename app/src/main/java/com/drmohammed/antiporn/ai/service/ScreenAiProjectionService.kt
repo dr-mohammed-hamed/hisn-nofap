@@ -2,6 +2,7 @@ package com.drmohammed.antiporn.ai.service
 
 import android.app.Notification
 import android.app.NotificationChannel
+import com.drmohammed.antiporn.notification.manager.NotificationPrivacyHelper
 import com.drmohammed.antiporn.notification.registry.NotificationRegistry
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -355,14 +356,15 @@ class ScreenAiProjectionService : Service() {
             )
 
             val localized = withAppLocale()
-            val notification = NotificationCompat.Builder(this, CHANNEL_ID)
+            val builder = NotificationCompat.Builder(this, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_ai_shield)
                 .setContentTitle(localized.getString(R.string.ai_service_notification_title))
                 .setContentText(localized.getString(R.string.ai_service_resume_prompt))
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setAutoCancel(true)
                 .setContentIntent(pendingIntent)
-                .build()
+            NotificationPrivacyHelper.applyLockScreenPrivacy(this, builder, CHANNEL_ID, R.drawable.ic_ai_shield)
+            val notification = builder.build()
 
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
             nm?.notify(1002, notification)
@@ -391,7 +393,7 @@ class ScreenAiProjectionService : Service() {
         )
 
         val localized = withAppLocale()
-        return NotificationCompat.Builder(this, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle(localized.getString(R.string.ai_service_notification_title))
             .setContentText(localized.getString(R.string.ai_service_notification_desc))
             .setSmallIcon(R.drawable.ic_ai_shield)
@@ -401,17 +403,23 @@ class ScreenAiProjectionService : Service() {
             .setOngoing(true)
             .setSilent(true)
             .setOnlyAlertOnce(true)
-            .build()
+        runCatching {
+            NotificationPrivacyHelper.applyLockScreenPrivacy(this, builder, CHANNEL_ID, R.drawable.ic_ai_shield)
+        }.onFailure { e ->
+            Log.w(TAG, "Failed applying lock-screen privacy to AI service notification", e)
+        }
+        return builder.build()
     }
 
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val localized = withAppLocale()
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                getString(R.string.ai_service_channel_name),
+                localized.getString(R.string.ai_service_channel_name),
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = getString(R.string.ai_service_channel_desc)
+                description = localized.getString(R.string.ai_service_channel_desc)
             }
             val manager = getSystemService(NotificationManager::class.java)
             manager?.createNotificationChannel(channel)

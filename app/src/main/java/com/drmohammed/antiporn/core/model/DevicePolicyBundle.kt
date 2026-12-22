@@ -23,6 +23,7 @@ data class DevicePolicyBundle(
     val isVpnBlackholeEnabled: Boolean = com.drmohammed.antiporn.curfew.CurfewConfig.DEFAULT_VPN_BLACKHOLE_ENABLED,
     val isIncognitoBlocked: Boolean = true,
     val lockNewInstallsUntilApproved: Boolean = false,
+    val newInstallFreezeConfig: NewInstallFreezeConfig = NewInstallFreezeConfig(),
     val isScreenAiEnabledGlobally: Boolean = false,
     val screenAiSchemaVersion: Int = CURRENT_SCREEN_AI_SCHEMA_VERSION,
     val screenAiSensitivity: String = SCREEN_AI_SENSITIVITY_BALANCED,
@@ -159,7 +160,19 @@ data class DevicePolicyBundle(
         selfControlLockSettingsAllowed = true
     )
 
+    fun effectiveNewInstallFreezeConfig(): NewInstallFreezeConfig {
+        val norm = newInstallFreezeConfig.normalized()
+        return if (norm.mode == NewInstallFreezeMode.OFF && lockNewInstallsUntilApproved) {
+            NewInstallFreezeConfig(mode = NewInstallFreezeMode.ALL)
+        } else {
+            norm
+        }
+    }
+
+    fun isAnyNewInstallFreezeActive(): Boolean = effectiveNewInstallFreezeConfig().isActive()
+
     fun toMap(): Map<String, Any?> {
+        val effectiveNewInstallFreeze = effectiveNewInstallFreezeConfig()
         val map = mutableMapOf<String, Any?>(
             "curfewStartHour" to curfewStartHour,
             "curfewStartMinute" to curfewStartMinute,
@@ -175,7 +188,8 @@ data class DevicePolicyBundle(
             "weekendCurfewEndMinute" to weekendCurfewEndMinute,
             "isVpnBlackholeEnabled" to isVpnBlackholeEnabled,
             "isIncognitoBlocked" to isIncognitoBlocked,
-            "lockNewInstallsUntilApproved" to lockNewInstallsUntilApproved,
+            "lockNewInstallsUntilApproved" to (effectiveNewInstallFreeze.mode == NewInstallFreezeMode.ALL),
+            "newInstallFreezeConfig" to effectiveNewInstallFreeze.toMap(),
             "isScreenAiEnabledGlobally" to isScreenAiEnabledGlobally,
             "screenAiSchemaVersion" to screenAiSchemaVersion,
             "screenAiSensitivity" to normalizeScreenAiSensitivity(screenAiSensitivity),
@@ -262,7 +276,9 @@ data class DevicePolicyBundle(
         json.put("weekendCurfewEndHour", weekendCurfewEndHour); json.put("weekendCurfewEndMinute", weekendCurfewEndMinute)
         json.put("isVpnBlackholeEnabled", isVpnBlackholeEnabled)
         json.put("isIncognitoBlocked", isIncognitoBlocked)
-        json.put("lockNewInstallsUntilApproved", lockNewInstallsUntilApproved)
+        val effectiveNewInstallFreeze = effectiveNewInstallFreezeConfig()
+        json.put("lockNewInstallsUntilApproved", effectiveNewInstallFreeze.mode == NewInstallFreezeMode.ALL)
+        json.put("newInstallFreezeConfig", effectiveNewInstallFreeze.toJson())
 
         val blacklistArr = JSONArray().apply { customBlacklistPackages.forEach { put(it) } }
         json.put("customBlacklistPackages", blacklistArr)
@@ -479,6 +495,7 @@ data class DevicePolicyBundle(
             val vpn = (map["isVpnBlackholeEnabled"] as? Boolean) ?: com.drmohammed.antiporn.curfew.CurfewConfig.DEFAULT_VPN_BLACKHOLE_ENABLED
             val incognito = (map["isIncognitoBlocked"] as? Boolean) ?: true
             val lockNew = (map["lockNewInstallsUntilApproved"] as? Boolean) ?: false
+            val newInstallFreeze = NewInstallFreezeConfig.fromMap(map["newInstallFreezeConfig"], legacyLockNewInstalls = lockNew)
 
             val blacklist = (map["customBlacklistPackages"] as? List<*>)?.filterIsInstance<String>()?.toSet() ?: emptySet()
             val whitelist = if (!map.containsKey("customCurfewWhitelistPackages")) {
@@ -618,7 +635,8 @@ data class DevicePolicyBundle(
                 weekendCurfewStartHour = wkStartHour, weekendCurfewStartMinute = wkStartMin,
                 weekendCurfewEndHour = wkEndHour, weekendCurfewEndMinute = wkEndMin,
                 isVpnBlackholeEnabled = vpn, isIncognitoBlocked = incognito,
-                lockNewInstallsUntilApproved = lockNew,
+                lockNewInstallsUntilApproved = (newInstallFreeze.mode == NewInstallFreezeMode.ALL),
+                newInstallFreezeConfig = newInstallFreeze,
                 isScreenAiEnabledGlobally = isScreenAiEnabledGlobally,
                 screenAiSchemaVersion = screenAiSchemaVersion,
                 screenAiSensitivity = screenAiSensitivity,
@@ -866,6 +884,11 @@ data class DevicePolicyBundle(
                     .take(MAX_WARD_LOCKED_OPTION_IDS)
                 val curfewAppMode = FortressAppMode.fromWire(json.optNonBlankStringOrNull("curfewAppMode"))
                 val customCurfewBlacklistPackages = json.optJSONArray("customCurfewBlacklistPackages").toStringSet()
+                val lockNew = json.optBoolean("lockNewInstallsUntilApproved", false)
+                val newInstallFreeze = NewInstallFreezeConfig.fromJson(
+                    json.optJSONObject("newInstallFreezeConfig"),
+                    legacyLockNewInstalls = lockNew
+                )
                 val guardianLockedTargets = GuardianTargetLocksCodec.fromJson(json.optJSONObject("guardianLockedTargets"))
 
                 DevicePolicyBundle(
@@ -881,7 +904,8 @@ data class DevicePolicyBundle(
                     weekendCurfewEndMinute = json.optInt("weekendCurfewEndMinute", com.drmohammed.antiporn.curfew.CurfewConfig.END_MINUTE).coerceIn(0, 59),
                     isVpnBlackholeEnabled = json.optBoolean("isVpnBlackholeEnabled", com.drmohammed.antiporn.curfew.CurfewConfig.DEFAULT_VPN_BLACKHOLE_ENABLED),
                     isIncognitoBlocked = json.optBoolean("isIncognitoBlocked", true),
-                    lockNewInstallsUntilApproved = json.optBoolean("lockNewInstallsUntilApproved", false),
+                    lockNewInstallsUntilApproved = (newInstallFreeze.mode == NewInstallFreezeMode.ALL),
+                    newInstallFreezeConfig = newInstallFreeze,
                     isScreenAiEnabledGlobally = isScreenAiEnabledGlobally,
                     screenAiSchemaVersion = screenAiSchemaVersion,
                     screenAiSensitivity = screenAiSensitivity,

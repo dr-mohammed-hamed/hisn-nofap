@@ -56,6 +56,30 @@ class DeviceOwnerTeardownHardeningTest {
     }
 
     @Test
+    fun validateWardDeactivationWindow_rejectsExpiredWindowAfterSixHours() {
+        val unlockAt = 1_790_000_000_000L
+        val expiredNow = unlockAt + DeactivationSafetyPolicy.EXECUTION_WINDOW_MS + 1L
+        val phase = DeviceOwnerTeardownManager.validateWardDeactivationWindow(
+            status = DevicePolicyBundle.DEACTIVATION_STATUS_PENDING,
+            unlockAt = unlockAt,
+            nowMs = expiredNow
+        )
+        assertEquals(DeactivationWindowPhase.EXPIRED, phase)
+    }
+
+    @Test
+    fun validateWardDeactivationWindow_acceptsWithinSixHourWindow() {
+        val unlockAt = 1_790_000_000_000L
+        val midWindowNow = unlockAt + (DeactivationSafetyPolicy.EXECUTION_WINDOW_MS / 2L)
+        val phase = DeviceOwnerTeardownManager.validateWardDeactivationWindow(
+            status = DevicePolicyBundle.DEACTIVATION_STATUS_PENDING,
+            unlockAt = unlockAt,
+            nowMs = midWindowNow
+        )
+        assertEquals(DeactivationWindowPhase.READY_TO_EXECUTE, phase)
+    }
+
+    @Test
     fun validateGuardianTeardownServerState_rejectsNonPendingStatuses() {
         val ts = 1_790_000_100_000L
         val invalidStatuses = listOf(

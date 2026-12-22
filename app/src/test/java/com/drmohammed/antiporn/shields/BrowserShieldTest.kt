@@ -204,6 +204,129 @@ class BrowserShieldTest {
         assertTrue(blocklist.contains("*"))
     }
 
+    @Test
+    fun resolveUrlFilterLists_blocklist_capsAt1000AndPrioritizesCustomBlockedOverWordShield() {
+        val customBlocked = (1..900).map { "custom$it.example" }.toSet()
+        val wordShieldDomains = (1..200).map { "word$it.example" }
+        val policy = DevicePolicyBundle.defaultPolicy().copy(
+            browserFilterMode = DevicePolicyBundle.BROWSER_FILTER_BLOCKLIST,
+            isTelegramWebBlocked = true,
+            customBlockedUrls = customBlocked,
+            wordShieldConfig = WordShieldConfig(
+                isEnabled = true,
+                blockedWords = wordShieldDomains
+            )
+        )
+
+        val (blocklist, allowlist) = BrowserShield.resolveUrlFilterLists(policy)
+
+        assertEquals(BrowserUrlFilterBuilder.MAX_CHROMIUM_URL_ENTRIES, blocklist.size)
+        assertEquals(0, allowlist.size)
+        assertTrue(blocklist.containsAllSafe(customBlocked))
+        assertTrue(blocklist.contains("web.telegram.org"))
+        assertFalse(blocklist.contains("word150.example"))
+    }
+
+    @Test
+    fun resolveUrlFilterLists_whitelistOnly_capsAt1000AndPreservesHelpersAndCustomAllowed() {
+        val customAllowed = (1..980).map { "allowed$it.example" }.toSet()
+        val policy = DevicePolicyBundle.defaultPolicy().copy(
+            browserFilterMode = DevicePolicyBundle.BROWSER_FILTER_WHITELIST_ONLY,
+            customAllowedUrls = customAllowed
+        )
+
+        val (_, allowlist) = BrowserShield.resolveUrlFilterLists(policy)
+
+        assertEquals(BrowserUrlFilterBuilder.MAX_CHROMIUM_URL_ENTRIES, allowlist.size)
+        assertTrue(allowlist.contains("blob:*"))
+        assertTrue(allowlist.contains("connectivitycheck.gstatic.com"))
+        assertTrue(allowlist.contains("allowed1.example"))
+        assertTrue(allowlist.contains("allowed980.example"))
+    }
+
+    @Test
+    fun resolveUrlFilterLists_whitelistOnly_samsungInternetUsesInternetScheme() {
+        val policy = DevicePolicyBundle.defaultPolicy().copy(
+            browserFilterMode = DevicePolicyBundle.BROWSER_FILTER_WHITELIST_ONLY,
+            customAllowedUrls = setOf("wikipedia.org")
+        )
+
+        val (blocklist, allowlist) = BrowserShield.resolveUrlFilterLists(policy, isSamsungInternet = true)
+
+        assertArrayEquals(arrayOf("*", "internet://flags*"), blocklist)
+        assertTrue(allowlist.contains("internet://newtab*"))
+        assertTrue(allowlist.contains("internet://downloads*"))
+        assertFalse(allowlist.contains("chrome://newtab*"))
+    }
+
+    @Test
+    fun hasUrlFilterDrift_returnsFalseWhenListsMatchPolicy() {
+        val policy = DevicePolicyBundle.defaultPolicy().copy(
+            browserFilterMode = DevicePolicyBundle.BROWSER_FILTER_BLOCKLIST,
+            customBlockedUrls = setOf("example.com")
+        )
+        val (expectedBlocklist, expectedAllowlist) = BrowserShield.resolveUrlFilterLists(policy)
+        assertFalse(BrowserUrlFilterBuilder.hasUrlFilterDrift(policy, expectedBlocklist, expectedAllowlist))
+    }
+
+    @Test
+    fun hasUrlFilterDrift_returnsTrueWhenBlocklistClearedOrMissingEntry() {
+        val policy = DevicePolicyBundle.defaultPolicy().copy(
+            browserFilterMode = DevicePolicyBundle.BROWSER_FILTER_BLOCKLIST,
+            customBlockedUrls = setOf("example.com")
+        )
+        val (expectedBlocklist, expectedAllowlist) = BrowserShield.resolveUrlFilterLists(policy)
+        assertTrue(BrowserUrlFilterBuilder.hasUrlFilterDrift(policy, null, expectedAllowlist))
+        val missingExample = expectedBlocklist.filterNot { it == "example.com" }.toTypedArray()
+        assertTrue(BrowserUrlFilterBuilder.hasUrlFilterDrift(policy, missingExample, expectedAllowlist))
+    }
+
+    @Test
+    fun hasUrlFilterDrift_returnsTrueWhenWhitelistWildcardMissing() {
+        val policy = DevicePolicyBundle.defaultPolicy().copy(
+            browserFilterMode = DevicePolicyBundle.BROWSER_FILTER_WHITELIST_ONLY,
+            customAllowedUrls = setOf("wikipedia.org")
+        )
+        val (_, expectedAllowlist) = BrowserShield.resolveUrlFilterLists(policy)
+        assertTrue(BrowserUrlFilterBuilder.hasUrlFilterDrift(policy, emptyArray(), expectedAllowlist))
+    }
+
+    @Test
+    fun hasUrlFilterDrift_samsungInternetDetectsChromiumBundleAsDrift() {
+        val policy = DevicePolicyBundle.defaultPolicy().copy(
+            browserFilterMode = DevicePolicyBundle.BROWSER_FILTER_WHITELIST_ONLY,
+            customAllowedUrls = setOf("wikipedia.org")
+        )
+        val (chromeBlocklist, chromeAllowlist) = BrowserShield.resolveUrlFilterLists(policy, isSamsungInternet = false)
+        val (samsungBlocklist, samsungAllowlist) = BrowserShield.resolveUrlFilterLists(policy, isSamsungInternet = true)
+
+        assertTrue(BrowserUrlFilterBuilder.hasUrlFilterDrift(policy, chromeBlocklist, chromeAllowlist, isSamsungInternet = true))
+        assertFalse(BrowserUrlFilterBuilder.hasUrlFilterDrift(policy, samsungBlocklist, samsungAllowlist, isSamsungInternet = true))
+    }
+
+    @Test
+    fun isSamsungInternetPackage_matchesExactAndSubpackagesOnly() {
+        assertTrue(BrowserShield.isSamsungInternetPackage("com.sec.android.app.sbrowser"))
+        assertTrue(BrowserShield.isSamsungInternetPackage("com.sec.android.app.sbrowser.beta"))
+        assertFalse(BrowserShield.isSamsungInternetPackage("com.sec.android.app.sbrowserx"))
+    }
+
+    @Test
+    fun resolveUrlFilterLists_blocklist_preservesBuiltInsWhenCustomExceeds1000AndDedupesCaseInsensitively() {
+        val customBlocked = (1..1050).map { "custom$it.example" }.toSet() + setOf("CUSTOM1.EXAMPLE")
+        val policy = DevicePolicyBundle.defaultPolicy().copy(
+            browserFilterMode = DevicePolicyBundle.BROWSER_FILTER_BLOCKLIST,
+            isTelegramWebBlocked = true,
+            customBlockedUrls = customBlocked
+        )
+
+        val (blocklist, _) = BrowserShield.resolveUrlFilterLists(policy)
+
+        assertEquals(BrowserUrlFilterBuilder.MAX_CHROMIUM_URL_ENTRIES, blocklist.size)
+        assertTrue(blocklist.contains("web.telegram.org"))
+        assertFalse(blocklist.contains("CUSTOM1.EXAMPLE") && blocklist.contains("custom1.example"))
+    }
+
     private fun Array<String>.containsAllSafe(expected: Collection<String>): Boolean {
         val set = toHashSet()
         return expected.all { it in set }

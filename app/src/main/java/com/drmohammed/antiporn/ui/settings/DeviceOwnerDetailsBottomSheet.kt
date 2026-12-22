@@ -15,6 +15,8 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.accessibility.control.AccessibilitySelfActivator
 import com.drmohammed.antiporn.accessibility.control.SilentActivationEligibility
+import com.drmohammed.antiporn.core.engine.DeactivationWindowPhase
+import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.databinding.BottomSheetDeviceOwnerDetailsBinding
 import com.drmohammed.antiporn.provisioning.ui.SilentActivationUpgradeActivity
 import com.drmohammed.antiporn.telemetry.SafeDpmGateway
@@ -84,15 +86,24 @@ class DeviceOwnerDetailsBottomSheet : BottomSheetDialogFragment() {
         }
 
         binding.btnRequestDeactivation.setOnClickListener {
+            val state = viewModel.uiState.value
             childFragmentManager.showSafely(TAG_CONFIRM_REQUEST_DEACTIVATION) {
-                ConfirmActionDialogFragment.newInstance(
+                DeactivationChallengeDialogFragment.newInstance(
                     requestKey = REQ_CONFIRM_REQUEST_DEACTIVATION,
-                    titleRes = R.string.dialog_deactivation_title,
-                    messageRes = R.string.dialog_deactivation_message,
-                    positiveRes = R.string.btn_start_48h,
-                    negativeRes = android.R.string.cancel
+                    delayHours = state.deactivationDelayTier.hours,
+                    isSupervised = state.isSupervised
                 )
             }
+        }
+
+        binding.btnAdjustDeactivationDelay.setOnClickListener {
+            val ctx = context ?: return@setOnClickListener
+            DeactivationDelayPickerHelper.showTierPickerDialog(
+                ctx = ctx,
+                state = viewModel.uiState.value,
+                viewModel = viewModel,
+                isUiActive = { isAdded && _binding != null }
+            )
         }
 
         binding.btnCancelDeactivation.setOnClickListener {
@@ -147,7 +158,7 @@ class DeviceOwnerDetailsBottomSheet : BottomSheetDialogFragment() {
 
     private fun setupConfirmListeners() {
         childFragmentManager.setFragmentResultListener(REQ_CONFIRM_REQUEST_DEACTIVATION, viewLifecycleOwner) { _, bundle ->
-            if (bundle.getString(ConfirmActionDialogFragment.RESULT_BUTTON) == ConfirmActionDialogFragment.BUTTON_POSITIVE) {
+            if (bundle.getBoolean(DeactivationChallengeDialogFragment.RESULT_CONFIRMED, false)) {
                 viewModel.requestDeactivation(hasQr = false) { result ->
                     val c = context ?: return@requestDeactivation
                     if (!isAdded || _binding == null || viewLifecycleOwner.lifecycle.currentState < Lifecycle.State.STARTED) {
@@ -200,32 +211,56 @@ class DeviceOwnerDetailsBottomSheet : BottomSheetDialogFragment() {
         val ctx = context ?: return
         if (state.isDeactivationPending) {
             binding.btnRequestDeactivation.visibility = View.GONE
+            binding.layoutDeactivationDelayOption.visibility = View.GONE
             binding.layoutDeactivationPending.visibility = View.VISIBLE
 
             binding.pbDeactivationProgress.visibility = if (state.isDeactivating) View.VISIBLE else View.GONE
             binding.btnCancelDeactivation.isEnabled = !state.isDeactivating
 
-            val remaining = state.remainingDeactivationMs
-            if (remaining <= 0L) {
-                binding.tvDeactivationCountdown.text = getString(R.string.toast_deactivation_success)
-                binding.tvDeactivationCountdown.setTextColor(ContextCompat.getColor(ctx, R.color.status_green))
-                binding.btnExecuteDeactivation.isEnabled = !state.isDeactivating
-            } else {
-                val totalMinutes = remaining / (60 * 1000L)
-                val hours = totalMinutes / 60
-                val minutes = totalMinutes % 60
-                val timeStr = if (hours > 0) {
-                    getString(R.string.time_format_hours_minutes, hours, minutes)
-                } else {
-                    getString(R.string.time_format_minutes, minutes)
+            when (state.deactivationWindowPhase) {
+                DeactivationWindowPhase.READY_TO_EXECUTE -> {
+                    binding.tvDeactivationCountdown.text = getString(
+                        R.string.deactivation_execution_window_format,
+                        DeactivationDelayPickerHelper.formatDuration(ctx, state.remainingExecutionWindowMs)
+                    )
+                    binding.tvDeactivationCountdown.setTextColor(ContextCompat.getColor(ctx, R.color.status_green))
+                    binding.btnExecuteDeactivation.isEnabled = !state.isDeactivating
                 }
-                binding.tvDeactivationCountdown.text = getString(R.string.deactivation_countdown_format, timeStr)
-                binding.tvDeactivationCountdown.setTextColor(ContextCompat.getColor(ctx, R.color.shield_amber_calm))
-                binding.btnExecuteDeactivation.isEnabled = false
+                DeactivationWindowPhase.COOLING_DOWN -> {
+                    binding.tvDeactivationCountdown.text = getString(
+                        R.string.deactivation_countdown_format,
+                        DeactivationDelayPickerHelper.formatDuration(ctx, state.remainingDeactivationMs)
+                    )
+                    binding.tvDeactivationCountdown.setTextColor(ContextCompat.getColor(ctx, R.color.shield_amber_calm))
+                    binding.btnExecuteDeactivation.isEnabled = false
+                }
+                else -> {
+                    binding.layoutDeactivationPending.visibility = View.GONE
+                    binding.btnRequestDeactivation.visibility = View.VISIBLE
+                    binding.layoutDeactivationDelayOption.visibility = View.VISIBLE
+                }
             }
         } else {
             binding.btnRequestDeactivation.visibility = View.VISIBLE
+            binding.layoutDeactivationDelayOption.visibility = View.VISIBLE
             binding.layoutDeactivationPending.visibility = View.GONE
+            binding.tvDeactivationDelaySummary.text = getString(
+                R.string.deactivation_current_delay_format,
+                DeactivationDelayPickerHelper.tierLabel(ctx, state.deactivationDelayTier)
+            )
+            val pendingTier = state.pendingDelayReductionTier
+            val pendingAt = state.pendingDelayReductionAt
+            if (pendingTier != null && pendingAt != null && pendingAt > 0L) {
+                val remainingMs = (pendingAt - TrustedTimeProvider.currentTimeMillis(ctx)).coerceAtLeast(0L)
+                binding.tvDeactivationPendingReduction.visibility = View.VISIBLE
+                binding.tvDeactivationPendingReduction.text = getString(
+                    R.string.deactivation_pending_reduction_format,
+                    DeactivationDelayPickerHelper.tierLabel(ctx, pendingTier),
+                    DeactivationDelayPickerHelper.formatDuration(ctx, remainingMs)
+                )
+            } else {
+                binding.tvDeactivationPendingReduction.visibility = View.GONE
+            }
         }
     }
 

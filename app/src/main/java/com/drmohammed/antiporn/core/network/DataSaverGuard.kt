@@ -17,6 +17,7 @@ import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.fortress.engine.EffectiveRestrictionResolver
 import com.drmohammed.antiporn.fortress.model.EffectiveRestrictionProfile
+import com.drmohammed.antiporn.notification.manager.NotificationPrivacyHelper
 import com.drmohammed.antiporn.notification.registry.NotificationRegistry
 import timber.log.Timber
 import java.util.concurrent.atomic.AtomicLong
@@ -182,7 +183,7 @@ object DataSaverGuard {
                 if (fellBackToPrivateDns) R.string.notif_data_saver_fallback_msg
                 else R.string.notif_data_saver_strict_lock_msg
             )
-            val notification = NotificationCompat.Builder(appCtx, NotificationRegistry.CHANNEL_ID_PROTECTION_EVENTS)
+            val builder = NotificationCompat.Builder(appCtx, NotificationRegistry.CHANNEL_ID_PROTECTION_EVENTS)
                 .setSmallIcon(R.drawable.ic_shield_device_owner)
                 .setContentTitle(title)
                 .setContentText(body)
@@ -190,7 +191,13 @@ object DataSaverGuard {
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setAutoCancel(true)
                 .setContentIntent(pendingIntent)
-                .build()
+            NotificationPrivacyHelper.applyLockScreenPrivacy(
+                appCtx,
+                builder,
+                NotificationRegistry.CHANNEL_ID_PROTECTION_EVENTS,
+                R.drawable.ic_shield_device_owner
+            )
+            val notification = builder.build()
             nm.notify(NotificationRegistry.EVENT_DATA_SAVER_BLOCKED_ID, notification)
         } catch (e: Exception) {
             Timber.tag(TAG).w(e, "Failed posting Data Saver blocked notification")

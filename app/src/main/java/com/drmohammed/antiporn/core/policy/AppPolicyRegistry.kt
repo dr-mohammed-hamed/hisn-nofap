@@ -139,8 +139,11 @@ object AppPolicyRegistry {
         AppRule("com.brave.browser_beta", AppClassification.RESTRICTED_BROWSER, "Brave Beta"),
         AppRule("com.brave.browser_nightly", AppClassification.RESTRICTED_BROWSER, "Brave Nightly"),
         AppRule("com.microsoft.emmx", AppClassification.RESTRICTED_BROWSER, "Microsoft Edge"),
+        AppRule("com.microsoft.emmx.beta", AppClassification.RESTRICTED_BROWSER, "Microsoft Edge Beta"),
+        AppRule("com.microsoft.emmx.dev", AppClassification.RESTRICTED_BROWSER, "Microsoft Edge Dev"),
         AppRule("com.microsoft.emmx.canary", AppClassification.RESTRICTED_BROWSER, "Microsoft Edge Canary"),
         AppRule("com.sec.android.app.sbrowser", AppClassification.RESTRICTED_BROWSER, "Samsung Internet"),
+        AppRule("com.sec.android.app.sbrowser.beta", AppClassification.RESTRICTED_BROWSER, "Samsung Internet Beta"),
         AppRule("com.vivaldi.browser", AppClassification.RESTRICTED_BROWSER, "Vivaldi Browser"),
 
         // =========================================================================

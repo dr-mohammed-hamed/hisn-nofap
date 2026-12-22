@@ -80,14 +80,15 @@ object PackageChangeHandler {
         packageName: String,
         isReplacing: Boolean,
         policy: DevicePolicyBundle,
-        localApprovals: List<PendingApprovalEntity>
+        localApprovals: List<PendingApprovalEntity>,
+        isTargetedByNewInstallFreeze: Boolean
     ): PackageAddedDecision {
-        val isAlreadyApproved = localApprovals.any { it.packageName == packageName && it.isApproved }
-        val isAlreadyRejected = localApprovals.any { it.packageName == packageName && it.isRejected }
+        val isAlreadyApproved = localApprovals.any { it.packageName.equals(packageName, ignoreCase = true) && it.isApproved }
+        val isAlreadyRejected = localApprovals.any { it.packageName.equals(packageName, ignoreCase = true) && it.isRejected }
         val isAlreadyPendingOrRejected = localApprovals.any {
-            it.packageName == packageName && (it.isPending || it.isRejected)
+            it.packageName.equals(packageName, ignoreCase = true) && (it.isPending || it.isRejected)
         }
-        val isCustomBlacklisted = policy.customBlacklistPackages.contains(packageName)
+        val isCustomBlacklisted = policy.customBlacklistPackages.any { it.equals(packageName, ignoreCase = true) }
         val isReplacingUnseeded = isReplacing &&
             !isAlreadyApproved &&
             !isCustomBlacklisted &&
@@ -101,14 +102,14 @@ object PackageChangeHandler {
         } else {
             isAlreadyRejected ||
                 isCustomBlacklisted ||
-                (policy.lockNewInstallsUntilApproved && !isAlreadyApproved)
+                (isTargetedByNewInstallFreeze && !isAlreadyApproved)
         }
         val autoApproveDecidedBy = if (
             !shouldFreeze && !isAlreadyApproved && !isCustomBlacklisted && !isAlreadyPendingOrRejected
         ) {
             if (isKspAutoAllowed) {
                 "KSP_GALAXY_STORE_POLICY"
-            } else if (isReplacingUnseeded && policy.lockNewInstallsUntilApproved) {
+            } else if (isReplacingUnseeded && isTargetedByNewInstallFreeze) {
                 "INITIAL_DEVICE_BASELINE"
             } else {
                 "AUTO_APPROVED_UNLOCKED"
@@ -150,15 +151,21 @@ object PackageChangeHandler {
                         val isHighRisk = AppPolicyRegistry.isHighRisk(packageName)
                         val localApprovals = approvalRepo.getLocalPendingApprovals()
                         val policy = PolicyRepository.getInstance(appContext).getCurrentPolicy()
+                        val isTargetedByNewInstallFreeze = com.drmohammed.antiporn.core.policy.NewInstallFreezeEvaluator.isPackageTargeted(
+                            context = appContext,
+                            packageName = packageName,
+                            policy = policy
+                        )
                         val decision = evaluatePackageAddedDecision(
                             packageName = packageName,
                             isReplacing = isReplacing,
                             policy = policy,
-                            localApprovals = localApprovals
+                            localApprovals = localApprovals,
+                            isTargetedByNewInstallFreeze = isTargetedByNewInstallFreeze
                         )
 
                         Timber.tag(TAG).w(
-                            "[ZERO_TRUST_CHECK] Package: $packageName | lockNewInstalls=${policy.lockNewInstallsUntilApproved} | isHighRisk=$isHighRisk | isCustomBlacklisted=${decision.isCustomBlacklisted} | isReplacing=$isReplacing | isAlreadyApproved=${decision.isAlreadyApproved} | shouldFreeze=${decision.shouldFreeze}"
+                            "[ZERO_TRUST_CHECK] Package: $packageName | newInstallMode=${policy.effectiveNewInstallFreezeConfig().mode} | isTargeted=$isTargetedByNewInstallFreeze | lockNewInstalls=${policy.lockNewInstallsUntilApproved} | isHighRisk=$isHighRisk | isCustomBlacklisted=${decision.isCustomBlacklisted} | isReplacing=$isReplacing | isAlreadyApproved=${decision.isAlreadyApproved} | shouldFreeze=${decision.shouldFreeze}"
                         )
 
                         var zeroTrustActionSuccess = true
@@ -198,7 +205,11 @@ object PackageChangeHandler {
                         if (AppPolicyRegistry.isRestrictedBrowser(packageName)) {
                             try {
                                 val currentPolicy = PolicyRepository.getInstance(appContext).getCurrentPolicy()
-                                val restrictionsBundle = BrowserShield.buildBrowserRestrictionsBundle(currentPolicy)
+                                val isSamsung = BrowserShield.isSamsungInternetPackage(packageName)
+                                val restrictionsBundle = BrowserShield.buildBrowserRestrictionsBundle(
+                                    policy = currentPolicy,
+                                    isSamsungInternet = isSamsung
+                                )
                                 SafeDpmGateway.setApplicationRestrictionsBlocking(appContext, packageName, restrictionsBundle)
                             } catch (e: Exception) {
                                 Timber.tag(TAG).e(e, "Failed applying browser restrictions to $packageName")

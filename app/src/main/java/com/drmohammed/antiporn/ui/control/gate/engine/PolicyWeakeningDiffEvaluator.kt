@@ -233,7 +233,11 @@ object PolicyWeakeningDiffEvaluator {
 
     fun evaluateAppControls(initial: DevicePolicyBundle, draft: DevicePolicyBundle): Set<String> {
         val out = linkedSetOf<String>()
-        if (initial.lockNewInstallsUntilApproved && !draft.lockNewInstallsUntilApproved) {
+        if (com.drmohammed.antiporn.core.policy.NewInstallFreezeEvaluator.isWeakening(
+                initial.effectiveNewInstallFreezeConfig(),
+                draft.effectiveNewInstallFreezeConfig()
+            )
+        ) {
             out += LockTargetIds.APP_NEW_INSTALLS
         }
 

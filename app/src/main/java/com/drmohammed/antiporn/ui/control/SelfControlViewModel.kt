@@ -414,6 +414,12 @@ class SelfControlViewModel(
                 draftVal: Set<String>
             ): Set<String> = PolicyMergeUtils.mergeSet(latestVal, baseVal, draftVal)
 
+            val mergedFreezeConfig = pick(
+                latest.effectiveNewInstallFreezeConfig(),
+                baseline.effectiveNewInstallFreezeConfig(),
+                draft.effectiveNewInstallFreezeConfig()
+            ).normalized()
+
             return latest.copy(
                 curfewStartHour = pick(latest.curfewStartHour, baseline.curfewStartHour, draft.curfewStartHour),
                 curfewStartMinute = pick(latest.curfewStartMinute, baseline.curfewStartMinute, draft.curfewStartMinute),
@@ -455,11 +461,8 @@ class SelfControlViewModel(
                     baseline.isIncognitoBlocked,
                     draft.isIncognitoBlocked
                 ),
-                lockNewInstallsUntilApproved = pick(
-                    latest.lockNewInstallsUntilApproved,
-                    baseline.lockNewInstallsUntilApproved,
-                    draft.lockNewInstallsUntilApproved
-                ),
+                lockNewInstallsUntilApproved = (mergedFreezeConfig.mode == com.drmohammed.antiporn.core.model.NewInstallFreezeMode.ALL),
+                newInstallFreezeConfig = mergedFreezeConfig,
                 isScreenAiEnabledGlobally = pick(
                     latest.isScreenAiEnabledGlobally,
                     baseline.isScreenAiEnabledGlobally,

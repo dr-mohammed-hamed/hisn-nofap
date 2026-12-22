@@ -30,6 +30,8 @@ data class GuardianControlUiState(
     val isVpnBlackholeEnabled: Boolean = CurfewConfig.DEFAULT_VPN_BLACKHOLE_ENABLED,
     val isIncognitoBlocked: Boolean = true,
     val lockNewInstallsUntilApproved: Boolean = false,
+    val newInstallFreezeConfig: com.drmohammed.antiporn.core.model.NewInstallFreezeConfig =
+        com.drmohammed.antiporn.core.model.NewInstallFreezeConfig(),
     val isDateTimeLocked: Boolean = false,
     val isYouTubeRestrictedModeEnabled: Boolean = false,
     val isForceGoogleSearchEnabled: Boolean = true,
@@ -72,6 +74,7 @@ data class GuardianControlUiState(
                     isVpnBlackholeEnabled != initial.isVpnBlackholeEnabled ||
                     isIncognitoBlocked != initial.isIncognitoBlocked ||
                     lockNewInstallsUntilApproved != initial.lockNewInstallsUntilApproved ||
+                    newInstallFreezeConfig.normalized() != initial.effectiveNewInstallFreezeConfig() ||
                     isDateTimeLocked != initial.isDateTimeLocked ||
                     isYouTubeRestrictedModeEnabled != initial.isYouTubeRestrictedModeEnabled ||
                     isForceGoogleSearchEnabled != initial.isForceGoogleSearchEnabled ||

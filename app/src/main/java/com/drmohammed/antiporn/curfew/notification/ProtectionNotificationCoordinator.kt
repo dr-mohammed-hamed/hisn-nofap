@@ -22,6 +22,7 @@ import com.drmohammed.antiporn.fortress.engine.EffectiveRestrictionResolver
 import com.drmohammed.antiporn.fortress.engine.FortressSessionController
 import com.drmohammed.antiporn.fortress.notification.FortressNotificationReceiver
 import com.drmohammed.antiporn.notification.manager.AppNotificationManager
+import com.drmohammed.antiporn.notification.manager.NotificationPrivacyHelper
 import com.drmohammed.antiporn.notification.model.NotificationActionType
 import com.drmohammed.antiporn.notification.model.NotificationCategory
 import com.drmohammed.antiporn.notification.registry.NotificationRegistry
@@ -215,6 +216,18 @@ object ProtectionNotificationCoordinator {
                     .setSmallIcon(R.drawable.ic_shield_dns)
                     .setCategory(NotificationCompat.CATEGORY_SERVICE)
             }
+        }
+        // Intentionally use ic_shield_dns on the lock-screen public placeholder regardless of active mode.
+        runCatching {
+            NotificationPrivacyHelper.applyLockScreenPrivacy(
+                context = localizedCtx,
+                builder = builder,
+                channelId = CHANNEL_ID_PROTECTION,
+                smallIconRes = R.drawable.ic_shield_dns,
+                alreadyLocalized = true
+            )
+        }.onFailure { e ->
+            Timber.tag(TAG).w(e, "Failed applying lock-screen privacy to protection notification")
         }
         return builder.build()
     }

@@ -296,7 +296,13 @@ object AiTelemetryReporter {
             sb.appendLine("| **Supervised by Guardian** | `${if (currentPolicy.isSupervised) "[YES]" else "[NO] (Standalone)"}` |")
             sb.appendLine("| **Guardian Identity** | `${sanitizeMarkdownCell(maskIdentifier(currentPolicy.guardianName))} (${sanitizeMarkdownCell(maskIdentifier(currentPolicy.guardianUid))})` |")
             sb.appendLine("| **Self-Control Allowed** | `${if (currentPolicy.isSelfControlAllowed) "[YES]" else "[LOCKED] LOCKED BY GUARDIAN"}` |")
-            sb.appendLine("| **Auto-Freeze New Installs (Zero-Trust)** | `${currentPolicy.lockNewInstallsUntilApproved}` |")
+            val freezeCfg = currentPolicy.effectiveNewInstallFreezeConfig()
+            val freezeSummary = if (freezeCfg.mode == com.drmohammed.antiporn.core.model.NewInstallFreezeMode.CUSTOM) {
+                "CUSTOM (cats=${freezeCfg.frozenCategories.sorted()}, unmanagedBrowsers=${freezeCfg.freezeUnmanagedBrowsers}, vpnApps=${freezeCfg.freezeVpnApps}, customApps=${freezeCfg.customPackages.size})"
+            } else {
+                freezeCfg.mode.name
+            }
+            sb.appendLine("| **Auto-Freeze New Installs (Zero-Trust)** | `$freezeSummary` |")
             sb.appendLine("| **Self-Control: New Apps Allowed** | `${currentPolicy.selfControlNewAppsAllowed}` |")
             sb.appendLine("| **Self-Control: Apps Manager Allowed** | `${currentPolicy.selfControlAppsAllowed}` |")
             sb.appendLine("| **Self-Control: Curfew Allowed** | `${currentPolicy.selfControlCurfewAllowed}` |")

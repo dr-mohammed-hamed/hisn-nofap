@@ -142,4 +142,41 @@ class UnsuspendSafetyGuardTest {
         assertFalse(filtered.contains("com.pending.app"))
         assertTrue(filtered.contains("com.clean.app"))
     }
+
+    @Test
+    fun evaluateUnsuspend_blocksPendingOnlyForTargetedPackageInCustomMode() {
+        val context = FakeTestApplicationContext()
+        val customPolicy = DevicePolicyBundle.defaultPolicy().copy(
+            lockNewInstallsUntilApproved = false,
+            newInstallFreezeConfig = com.drmohammed.antiporn.core.model.NewInstallFreezeConfig(
+                mode = com.drmohammed.antiporn.core.model.NewInstallFreezeMode.CUSTOM,
+                frozenCategories = setOf(com.drmohammed.antiporn.core.policy.NewInstallFreezeCatalog.CAT_PROXY_BROWSERS)
+            )
+        )
+        UnsuspendSafetyGuard.approvalsProviderOverride = {
+            listOf(
+                PendingApprovalEntity(
+                    packageName = "org.mozilla.firefox",
+                    appName = "Firefox",
+                    requestedAt = 100L,
+                    status = PendingApprovalEntity.STATUS_PENDING
+                ),
+                PendingApprovalEntity(
+                    packageName = "com.unrelated.pending",
+                    appName = "Unrelated",
+                    requestedAt = 100L,
+                    status = PendingApprovalEntity.STATUS_PENDING
+                )
+            )
+        }
+
+        assertEquals(
+            UnsuspendDecision.Blocked(UnsuspendDecision.BlockReason.UNAPPROVED_OR_REJECTED_INSTALL),
+            UnsuspendSafetyGuard.evaluateUnsuspend(context, "org.mozilla.firefox", customPolicy)
+        )
+        assertEquals(
+            UnsuspendDecision.Allowed,
+            UnsuspendSafetyGuard.evaluateUnsuspend(context, "com.unrelated.pending", customPolicy)
+        )
+    }
 }

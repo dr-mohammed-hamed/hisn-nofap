@@ -367,7 +367,7 @@ class HomeFragment : Fragment() {
                     homeViewModel.homeScreenTimeState.collect { screenTimeViewBinder?.render(it) }
                 }
                 launch {
-                    notificationRepo.unreadCountFlow.collect { count ->
+                    notificationRepo.importantUnreadCountFlow.collect { count ->
                         if (count > 0) {
                             binding.tvNotificationBadge.visibility = View.VISIBLE
                             binding.tvNotificationBadge.text = if (count > 99) {

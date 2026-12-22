@@ -176,4 +176,68 @@ class UnmanagedBrowserUrlGuardModuleTest {
         )
         assertTrue(com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds.WEB_SITE_RULES in diff)
     }
+
+    @Test
+    fun unmanagedBrowser_navigatingToBlockedPathRule_triggersExitHome() {
+        var reactedHost: String? = null
+        val module = createModule(hostToReturn = "m.youtube.com/shorts/xyz") { _, host, _ ->
+            reactedHost = host
+        }
+        val policy = DevicePolicyBundle.defaultPolicy().copy(
+            isFullSystemFilteringEnabled = false,
+            customBlockedUrls = setOf("youtube.com/shorts")
+        )
+        module.onPolicyUpdated(policy)
+        module.setInstalledUnmanagedPackagesForTesting(setOf("mark.via.gp"))
+
+        val result = module.onForegroundChanged(dummyService, "mark.via.gp", null, null, false)
+        assertEquals(ModuleDispatchResult.ACTION_TAKEN, result)
+        assertEquals("youtube.com/shorts", reactedHost)
+    }
+
+    @Test
+    fun unmanagedBrowser_navigatingToDifferentPathOnSameHost_remainsAllowed() {
+        var acted = false
+        val module = createModule(hostToReturn = "youtube.com/watch") { _, _, _ -> acted = true }
+        val policy = DevicePolicyBundle.defaultPolicy().copy(
+            isFullSystemFilteringEnabled = false,
+            customBlockedUrls = setOf("youtube.com/shorts")
+        )
+        module.onPolicyUpdated(policy)
+        module.setInstalledUnmanagedPackagesForTesting(setOf("mark.via.gp"))
+
+        val result = module.onForegroundChanged(dummyService, "mark.via.gp", null, null, false)
+        assertEquals(ModuleDispatchResult.OBSERVED, result)
+        assertFalse(acted)
+    }
+
+    @Test
+    fun unmanagedBrowser_pathPrefixBoundary_doesNotFalseMatchPrefixSubstring() {
+        var acted = false
+        val module = createModule(hostToReturn = "example.com/admin") { _, _, _ -> acted = true }
+        val policy = DevicePolicyBundle.defaultPolicy().copy(
+            isFullSystemFilteringEnabled = false,
+            customBlockedUrls = setOf("example.com/ad")
+        )
+        module.onPolicyUpdated(policy)
+        module.setInstalledUnmanagedPackagesForTesting(setOf("mark.via.gp"))
+
+        val result = module.onForegroundChanged(dummyService, "mark.via.gp", null, null, false)
+        assertEquals(ModuleDispatchResult.OBSERVED, result)
+        assertFalse(acted)
+    }
+
+    @Test
+    fun evaluator_blocksPathBypassVariants() {
+        val policy = DevicePolicyBundle.defaultPolicy().copy(
+            isFullSystemFilteringEnabled = false,
+            customBlockedUrls = setOf("HTTPS://youtube.com/shorts", "proxyscrape.com/web-proxy*")
+        )
+        val evaluator = com.drmohammed.antiporn.browserguard.engine.UnmanagedBrowserUrlEvaluator(policy)
+
+        assertTrue(evaluator.evaluate("https://youtube.com:443//%73horts") is com.drmohammed.antiporn.browserguard.engine.UnmanagedBrowserUrlEvaluator.EvaluationResult.Blocked)
+        assertTrue(evaluator.evaluate("youtube.com\\shorts") is com.drmohammed.antiporn.browserguard.engine.UnmanagedBrowserUrlEvaluator.EvaluationResult.Blocked)
+        assertTrue(evaluator.evaluate("proxyscrape.com/web-proxy-v2") is com.drmohammed.antiporn.browserguard.engine.UnmanagedBrowserUrlEvaluator.EvaluationResult.Blocked)
+        assertTrue(evaluator.evaluate("https://youtube.com?next=/shorts") is com.drmohammed.antiporn.browserguard.engine.UnmanagedBrowserUrlEvaluator.EvaluationResult.Allowed)
+    }
 }

@@ -576,6 +576,7 @@ class GuardianSupervisionCoordinatorTest {
         private var nextId = 1L
         private val allFlow = MutableStateFlow<List<InAppNotificationEntity>>(emptyList())
         private val unreadFlow = MutableStateFlow(0)
+        private val importantUnreadFlow = MutableStateFlow(0)
         @Volatile
         private var insertLatch: CountDownLatch? = null
 
@@ -592,6 +593,7 @@ class GuardianSupervisionCoordinatorTest {
             val sorted = snapshotSorted()
             allFlow.value = sorted
             unreadFlow.value = sorted.count { !it.isRead }
+            importantUnreadFlow.value = sorted.count { !it.isRead && it.importance >= 2 }
         }
 
         override suspend fun insertOrReplace(notification: InAppNotificationEntity): Long {
@@ -624,6 +626,24 @@ class GuardianSupervisionCoordinatorTest {
         }
 
         override fun observeUnreadCount(): Flow<Int> = unreadFlow.asStateFlow()
+
+        override suspend fun getImportantUnreadCount(): Int = synchronized(lock) {
+            items.values.count { !it.isRead && it.importance >= 2 }
+        }
+
+        override fun observeImportantUnreadCount(): Flow<Int> = importantUnreadFlow.asStateFlow()
+
+        override suspend fun deleteByDedupKeyPrefixPattern(prefixPattern: String): Int = synchronized(lock) {
+            val rawPrefix = prefixPattern
+                .removeSuffix("%")
+                .replace("\\_", "_")
+                .replace("\\%", "%")
+                .replace("\\\\", "\\")
+            val toRemove = items.values.filter { it.dedupKey?.startsWith(rawPrefix) == true }.map { it.id }
+            toRemove.forEach { items.remove(it) }
+            if (toRemove.isNotEmpty()) emitLocked()
+            toRemove.size
+        }
 
         override suspend fun getByDedupKey(dedupKey: String): InAppNotificationEntity? = getByDedupKeyBlocking(dedupKey)
 
@@ -739,9 +759,9 @@ class GuardianSupervisionCoordinatorTest {
                 R.string.notif_ward_self_qr_rejected_title -> "Self-Rejected by Ward"
                 R.string.notif_ward_self_qr_rejected_desc -> "Ward self-rejected %1\$s"
                 R.string.notif_approval_granted_title -> "App Approved"
-                R.string.notif_approval_granted_desc -> "Guardian %1\$s approved %2\$s"
-                R.string.notif_approval_rejected_title -> "App Rejected"
-                R.string.notif_approval_rejected_desc -> "Guardian %1\$s rejected %2\$s"
+                R.string.notif_approval_granted_desc -> "%1\$s is now available."
+                R.string.notif_approval_rejected_title -> "App Update"
+                R.string.notif_approval_rejected_desc -> "%1\$s is currently unavailable."
                 R.string.tab_approvals_rejected -> "Rejected"
                 R.string.notif_ward_approval_req_title -> "Approval Request"
                 R.string.notif_ward_approval_req_desc -> "Ward requested approval for %1\$s"
@@ -769,6 +789,71 @@ class GuardianSupervisionCoordinatorTest {
         val latch2 = fakeDao.expectInsertLatch(1)
         coordinator.processWardLockEmergencyAlert("ward1", "Ali", listOf("qr_code"))
         assertTrue(latch2.await(2, TimeUnit.SECONDS))
+    }
+
+    @Test
+    fun testDeleteByDedupKeyPrefix_removesStaleBreakoutAndDeactivationAlerts() = runBlocking {
+        val now = 1_750_000_000_000L
+        notifRepo.saveNotification(
+            com.drmohammed.antiporn.notification.model.InAppNotification(
+                dedupKey = "alert_deactivation_ward1_1000",
+                category = NotificationCategory.GUARDIAN,
+                title = "Deactivation 1",
+                message = "Remaining 46:00",
+                timestamp = now,
+                isRead = false,
+                actionType = NotificationActionType.OPEN_GUARDIAN_PANEL,
+                actionPayload = "ward1",
+                importance = 3
+            )
+        )
+        notifRepo.saveNotification(
+            com.drmohammed.antiporn.notification.model.InAppNotification(
+                dedupKey = "alert_deactivation_ward1_2000",
+                category = NotificationCategory.GUARDIAN,
+                title = "Deactivation 2",
+                message = "Remaining 12:00",
+                timestamp = now + 1000L,
+                isRead = false,
+                actionType = NotificationActionType.OPEN_GUARDIAN_PANEL,
+                actionPayload = "ward1",
+                importance = 3
+            )
+        )
+        notifRepo.saveNotification(
+            com.drmohammed.antiporn.notification.model.InAppNotification(
+                dedupKey = "teardown_completed_ward1",
+                category = NotificationCategory.GUARDIAN,
+                title = "Teardown Completed",
+                message = "Protection ended",
+                timestamp = now + 2000L,
+                isRead = false,
+                actionType = NotificationActionType.NONE,
+                actionPayload = null,
+                importance = 2
+            )
+        )
+        notifRepo.saveNotification(
+            com.drmohammed.antiporn.notification.model.InAppNotification(
+                dedupKey = "alert_deactivation_ward2_3000",
+                category = NotificationCategory.GUARDIAN,
+                title = "Other Ward Deactivation",
+                message = "Remaining 47:00",
+                timestamp = now + 3000L,
+                isRead = false,
+                actionType = NotificationActionType.OPEN_GUARDIAN_PANEL,
+                actionPayload = "ward2",
+                importance = 3
+            )
+        )
+
+        val deleted = notifRepo.deleteByDedupKeyPrefix("alert_deactivation_ward1_")
+        assertEquals(2, deleted)
+        val remainingKeys = fakeDao.getAllNotifications(limit = 50).mapNotNull { it.dedupKey }.toSet()
+        assertFalse(remainingKeys.contains("alert_deactivation_ward1_1000"))
+        assertFalse(remainingKeys.contains("alert_deactivation_ward1_2000"))
+        assertTrue(remainingKeys.contains("teardown_completed_ward1"))
+        assertTrue(remainingKeys.contains("alert_deactivation_ward2_3000"))
     }
 
     private class InMemorySharedPreferences : SharedPreferences {

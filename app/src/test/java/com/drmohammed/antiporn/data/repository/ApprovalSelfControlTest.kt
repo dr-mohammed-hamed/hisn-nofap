@@ -724,6 +724,9 @@ class ApprovalSelfControlTest {
         override fun observeAllNotifications(limit: Int): Flow<List<InAppNotificationEntity>> = flow.asStateFlow()
         override suspend fun getUnreadCount(): Int = 0
         override fun observeUnreadCount(): Flow<Int> = countFlow.asStateFlow()
+        override suspend fun getImportantUnreadCount(): Int = 0
+        override fun observeImportantUnreadCount(): Flow<Int> = countFlow.asStateFlow()
+        override suspend fun deleteByDedupKeyPrefixPattern(prefixPattern: String): Int = 0
         override suspend fun getByDedupKey(dedupKey: String): InAppNotificationEntity? = null
         override fun getByDedupKeyBlocking(dedupKey: String): InAppNotificationEntity? = null
         override suspend fun markAsRead(id: Long): Int = 0
@@ -766,15 +769,17 @@ class ApprovalSelfControlTest {
                 R.string.toast_high_risk_app_suspended -> "High-risk app suspended pending guardian approval"
                 R.string.notification_high_risk_app_frozen_title -> "High-risk app suspended"
                 R.string.notification_high_risk_app_frozen_msg -> "High-risk app %1\$s suspended"
+                R.string.notif_app_pending_review_title -> "App Paused"
+                R.string.notif_app_pending_review_msg -> "%1\$s is awaiting activation."
                 R.string.guardian_default_name -> "Guardian"
                 R.string.notif_approval_granted_title -> "App Approved"
                 R.string.notif_approval_rejected_title -> "App Rejected"
                 R.string.notif_self_qr_approval_granted_desc -> "Self-approved %1\$s via QR"
                 R.string.notif_self_qr_approval_rejected_desc -> "Self-rejected %1\$s"
                 R.string.notif_self_qr_approval_deferred_curfew_desc -> "Self-approved %1\$s (deferred until curfew ends)"
-                R.string.notif_approval_granted_desc -> "Guardian %1\$s approved %2\$s"
-                R.string.notif_approval_rejected_desc -> "Guardian %1\$s rejected %2\$s"
-                R.string.notif_approval_deferred_curfew_desc -> "%1\$s approved by %2\$s (deferred until curfew ends)"
+                R.string.notif_approval_granted_desc -> "%1\$s is now available."
+                R.string.notif_approval_rejected_desc -> "%1\$s is currently unavailable."
+                R.string.notif_approval_deferred_curfew_desc -> "%1\$s will be available after focus mode ends."
                 else -> "res_$resId"
             }
             return if (formatArgs.isEmpty()) template else String.format(template, *formatArgs)

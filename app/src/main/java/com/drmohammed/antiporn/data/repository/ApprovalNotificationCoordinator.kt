@@ -2,6 +2,7 @@ package com.drmohammed.antiporn.data.repository
 
 import android.content.Context
 import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.core.locale.withAppLocale
 import com.drmohammed.antiporn.core.util.SafeAndroidLog as Log
 import com.drmohammed.antiporn.notification.manager.AppNotificationManager
 import com.drmohammed.antiporn.notification.model.NotificationActionType
@@ -23,15 +24,16 @@ internal class ApprovalNotificationCoordinator(
         isHighRisk: Boolean
     ) {
         try {
+            val localizedCtx = appContext.withAppLocale()
             val notifTitle = if (isHighRisk) {
-                appContext.getString(R.string.notification_high_risk_app_frozen_title)
+                localizedCtx.getString(R.string.notification_high_risk_app_frozen_title)
             } else {
-                appContext.getString(R.string.toast_app_suspended_by_guardian)
+                localizedCtx.getString(R.string.notif_app_pending_review_title)
             }
             val notifMessage = if (isHighRisk) {
-                appContext.getString(R.string.notification_high_risk_app_frozen_msg, appName)
+                localizedCtx.getString(R.string.notification_high_risk_app_frozen_msg, appName)
             } else {
-                appContext.getString(R.string.toast_app_suspended_by_guardian) + " ($appName)"
+                localizedCtx.getString(R.string.notif_app_pending_review_msg, appName)
             }
             AppNotificationManager.getInstance(appContext).postEventNotification(
                 category = NotificationCategory.APPROVALS,
@@ -65,38 +67,37 @@ internal class ApprovalNotificationCoordinator(
         decidedBy: String?
     ) {
         try {
+            val localizedCtx = appContext.withAppLocale()
             val appLabel = appLabelResolver(packageName)
             val isSelf = decidedBy?.equals("SELF", ignoreCase = true) == true
-            val guardianName = decidedBy?.takeUnless { it.isBlank() || it.equals("null", ignoreCase = true) }
-                ?: appContext.getString(R.string.guardian_default_name)
 
             val title: String
             val desc: String
             val actionType: NotificationActionType
 
             if (approved) {
-                title = appContext.getString(R.string.notif_approval_granted_title)
+                title = localizedCtx.getString(R.string.notif_approval_granted_title)
                 if (isCurfewDeferred) {
                     desc = if (isSelf) {
-                        appContext.getString(R.string.notif_self_qr_approval_deferred_curfew_desc, appLabel)
+                        localizedCtx.getString(R.string.notif_self_qr_approval_deferred_curfew_desc, appLabel)
                     } else {
-                        appContext.getString(R.string.notif_approval_deferred_curfew_desc, appLabel, guardianName)
+                        localizedCtx.getString(R.string.notif_approval_deferred_curfew_desc, appLabel)
                     }
                     actionType = NotificationActionType.OPEN_CURFEW
                 } else {
                     desc = if (isSelf) {
-                        appContext.getString(R.string.notif_self_qr_approval_granted_desc, appLabel)
+                        localizedCtx.getString(R.string.notif_self_qr_approval_granted_desc, appLabel)
                     } else {
-                        appContext.getString(R.string.notif_approval_granted_desc, guardianName, appLabel)
+                        localizedCtx.getString(R.string.notif_approval_granted_desc, appLabel)
                     }
                     actionType = NotificationActionType.LAUNCH_APP
                 }
             } else {
-                title = appContext.getString(R.string.notif_approval_rejected_title)
+                title = localizedCtx.getString(R.string.notif_approval_rejected_title)
                 desc = if (isSelf) {
-                    appContext.getString(R.string.notif_self_qr_approval_rejected_desc, appLabel)
+                    localizedCtx.getString(R.string.notif_self_qr_approval_rejected_desc, appLabel)
                 } else {
-                    appContext.getString(R.string.notif_approval_rejected_desc, guardianName, appLabel)
+                    localizedCtx.getString(R.string.notif_approval_rejected_desc, appLabel)
                 }
                 actionType = NotificationActionType.NONE
             }

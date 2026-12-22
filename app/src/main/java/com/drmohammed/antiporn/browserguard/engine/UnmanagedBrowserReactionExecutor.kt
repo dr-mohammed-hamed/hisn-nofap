@@ -43,7 +43,7 @@ object UnmanagedBrowserReactionExecutor {
         nowMs: Long,
         delayedScheduler: ((Long, Runnable) -> Boolean)? = null,
         urlHostExtractor: (AccessibilityService, String) -> String? = { svc, pkg ->
-            BrowserUrlBarExtractor.extractUrlHost(svc, pkg, allowHeuristicFallback = true)
+            BrowserUrlBarExtractor.extractUrlTarget(svc, pkg, allowHeuristicFallback = true)
         },
         evaluatorProvider: () -> UnmanagedBrowserUrlEvaluator? = { null }
     ): Boolean {

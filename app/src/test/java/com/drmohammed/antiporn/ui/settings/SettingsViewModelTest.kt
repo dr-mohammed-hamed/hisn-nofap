@@ -8,6 +8,11 @@ import com.drmohammed.antiporn.ai.core.inference.AiProbeReason
 import com.drmohammed.antiporn.ai.core.inference.AiProbeStatus
 import com.drmohammed.antiporn.ai.core.telemetry.VisionAiMetricsSnapshot
 import com.drmohammed.antiporn.ai.service.ScreenAiProjectionService
+import com.drmohammed.antiporn.core.engine.DeactivationDelayTier
+import com.drmohammed.antiporn.core.engine.DeactivationSafetyConfigSnapshot
+import com.drmohammed.antiporn.core.engine.DeactivationSafetyPolicy
+import com.drmohammed.antiporn.core.engine.DeactivationWindowPhase
+import com.drmohammed.antiporn.core.engine.TierChangeDecision
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.data.local.db.dao.DevicePolicyDao
 import com.drmohammed.antiporn.data.local.db.dao.PartnerDao
@@ -52,6 +57,9 @@ class SettingsViewModelTest {
             coroutineScopeOverride = scope
         ).apply {
             ioDispatcher = Dispatchers.Unconfined
+            mainDispatcher = Dispatchers.Unconfined
+            trustedTimeReadyProvider = { true }
+            deactivationSafetySnapshotProvider = { DeactivationSafetyConfigSnapshot() }
             isDeviceOwnerProvider = { false }
             trustedTimeProvider = { 1_000_000L }
             projectionRunningProvider = { false }
@@ -334,6 +342,147 @@ class SettingsViewModelTest {
             assertFalse(vm.uiState.value.isAiEnabledInPolicy)
             assertEquals(DevicePolicyBundle.SCREEN_AI_SENSITIVITY_QUIET, vm.uiState.value.aiSensitivity)
             assertFalse(vm.uiState.value.isAiControlLocked)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `observePolicy_setsReadyToExecuteWithinSixHourWindow`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val unlockAt = 1_000_000L
+            val now = unlockAt + 3_600_000L
+            val policyFlow = MutableStateFlow(
+                DevicePolicyBundle.defaultPolicy().copy(
+                    deactivationStatus = DevicePolicyBundle.DEACTIVATION_STATUS_PENDING,
+                    deactivationUnlockAt = unlockAt
+                )
+            )
+            val vm = createViewModel(scope).apply {
+                trustedTimeProvider = { now }
+                policyFlowProvider = { policyFlow }
+                currentPolicyProvider = { policyFlow.value }
+            }
+
+            vm.observePolicy()
+
+            assertTrue(vm.uiState.value.isDeactivationPending)
+            assertEquals(DeactivationWindowPhase.READY_TO_EXECUTE, vm.uiState.value.deactivationWindowPhase)
+            assertEquals(0L, vm.uiState.value.remainingDeactivationMs)
+            assertEquals(
+                DeactivationSafetyPolicy.EXECUTION_WINDOW_MS - 3_600_000L,
+                vm.uiState.value.remainingExecutionWindowMs
+            )
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `observePolicy_autoCancelsWhenExecutionWindowExpired`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val unlockAt = 1_000_000L
+            val expiredNow = unlockAt + DeactivationSafetyPolicy.EXECUTION_WINDOW_MS + 1L
+            var autoCancelCalls = 0
+            val policyFlow = MutableStateFlow(
+                DevicePolicyBundle.defaultPolicy().copy(
+                    deactivationStatus = DevicePolicyBundle.DEACTIVATION_STATUS_PENDING,
+                    deactivationUnlockAt = unlockAt
+                )
+            )
+            val vm = createViewModel(scope).apply {
+                trustedTimeProvider = { expiredNow }
+                policyFlowProvider = { policyFlow }
+                currentPolicyProvider = { policyFlow.value }
+                deactivationAutoCanceller = {
+                    autoCancelCalls++
+                    Result.success(Unit)
+                }
+            }
+
+            vm.observePolicy()
+
+            assertEquals(1, autoCancelCalls)
+            assertFalse(vm.uiState.value.isDeactivationPending)
+            assertEquals(DeactivationWindowPhase.IDLE, vm.uiState.value.deactivationWindowPhase)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `changeDeactivationDelayTier_updatesUiStateWithNewTierAndPendingReduction`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val now = 2_000_000L
+            var currentConfig = DeactivationSafetyConfigSnapshot(
+                effectiveTier = DeactivationDelayTier.STANDARD_48H
+            )
+            val vm = createViewModel(scope).apply {
+                trustedTimeProvider = { now }
+                deactivationSafetySnapshotProvider = { currentConfig }
+                deactivationTierChangeHandler = { target, ts ->
+                    if (target.delayMs > currentConfig.effectiveTier.delayMs) {
+                        currentConfig = DeactivationSafetyConfigSnapshot(effectiveTier = target)
+                        TierChangeDecision.AppliedImmediately(target)
+                    } else {
+                        val effectiveAt = ts + currentConfig.effectiveTier.delayMs
+                        currentConfig = currentConfig.copy(
+                            pendingReductionTier = target,
+                            pendingReductionAt = effectiveAt
+                        )
+                        TierChangeDecision.ScheduledReduction(
+                            currentTier = currentConfig.effectiveTier,
+                            targetTier = target,
+                            effectiveAt = effectiveAt
+                        )
+                    }
+                }
+            }
+
+            var extendResult: Result<TierChangeDecision>? = null
+            vm.changeDeactivationDelayTier(DeactivationDelayTier.EXTENDED_7D) { extendResult = it }
+            assertEquals(
+                TierChangeDecision.AppliedImmediately(DeactivationDelayTier.EXTENDED_7D),
+                extendResult?.getOrNull()
+            )
+            assertEquals(DeactivationDelayTier.EXTENDED_7D, vm.uiState.value.deactivationDelayTier)
+
+            var reduceResult: Result<TierChangeDecision>? = null
+            vm.changeDeactivationDelayTier(DeactivationDelayTier.STANDARD_48H) { reduceResult = it }
+            assertTrue(reduceResult?.getOrNull() is TierChangeDecision.ScheduledReduction)
+            assertEquals(DeactivationDelayTier.EXTENDED_7D, vm.uiState.value.deactivationDelayTier)
+            assertEquals(DeactivationDelayTier.STANDARD_48H, vm.uiState.value.pendingDelayReductionTier)
+            assertEquals(
+                now + DeactivationDelayTier.EXTENDED_7D.delayMs,
+                vm.uiState.value.pendingDelayReductionAt
+            )
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `changeDeactivationDelayTier_failsWhenTrustedTimeUnavailable`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            var handlerInvoked = false
+            val vm = createViewModel(scope).apply {
+                trustedTimeReadyProvider = { false }
+                trustedTimeSyncer = { }
+                deactivationTierChangeHandler = { _, _ ->
+                    handlerInvoked = true
+                    TierChangeDecision.AppliedImmediately(DeactivationDelayTier.EXTENDED_7D)
+                }
+            }
+
+            var result: Result<TierChangeDecision>? = null
+            vm.changeDeactivationDelayTier(DeactivationDelayTier.EXTENDED_7D) { result = it }
+
+            assertFalse(handlerInvoked)
+            assertTrue(result?.isFailure == true)
         } finally {
             scope.cancel()
         }

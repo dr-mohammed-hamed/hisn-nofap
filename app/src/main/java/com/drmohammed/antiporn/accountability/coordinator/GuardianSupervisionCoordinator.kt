@@ -564,8 +564,8 @@ class GuardianSupervisionCoordinator(
             val updatedMessage = when {
                 isSelfApproved -> getStr(R.string.notif_ward_self_qr_approved_desc, "$appName ($wardName)")
                 isSelfRejected -> getStr(R.string.notif_ward_self_qr_rejected_desc, "$appName ($wardName)")
-                status.equals("APPROVED", ignoreCase = true) -> getStr(R.string.notif_approval_granted_desc, actorName, "$appName ($wardName)")
-                status.equals("REJECTED", ignoreCase = true) -> getStr(R.string.notif_approval_rejected_desc, actorName, "$appName ($wardName)")
+                status.equals("APPROVED", ignoreCase = true) -> getStr(R.string.notif_approval_granted_desc, "$appName ($wardName)")
+                status.equals("REJECTED", ignoreCase = true) -> getStr(R.string.notif_approval_rejected_desc, "$appName ($wardName)")
                 else -> existing.message
             }
 
@@ -618,7 +618,7 @@ class GuardianSupervisionCoordinator(
             val mins = (remainingMs % 3600000L) / 60000L
             val timeStr = String.format(Locale.US, "%02d:%02d", hours, mins)
 
-            notificationManager.postEventNotification(
+            notificationManager.postEventNotificationAndAwait(
                 category = NotificationCategory.GUARDIAN,
                 title = appContext.getString(R.string.notif_breakout_alert_title),
                 message = appContext.getString(R.string.notif_breakout_alert_desc, wardName, timeStr),
@@ -633,6 +633,7 @@ class GuardianSupervisionCoordinator(
             )
         } else {
             notificationManager.cancelSystemNotification(breakoutNotifId)
+            notificationManager.dismissNotificationsByDedupPrefixAndAwait("alert_breakout_${wardUid}_")
         }
 
         // 2. Device Owner Deactivation Request (48h) vs Guardian Remote Teardown
@@ -646,11 +647,13 @@ class GuardianSupervisionCoordinator(
                 try {
                     executeTeardownCleanupForWard(wardUid, wardName)
                     notificationManager.cancelSystemNotification(deactivationNotifId)
+                    notificationManager.dismissNotificationsByDedupPrefixAndAwait("alert_deactivation_${wardUid}_")
                 } finally {
                     cleaningUpWards.remove(wardUid)
                 }
             } else {
                 notificationManager.cancelSystemNotification(deactivationNotifId)
+                notificationManager.dismissNotificationsByDedupPrefixAndAwait("alert_deactivation_${wardUid}_")
             }
         } else if (isPendingGuardianDeactivationAlert(deactivationStatus, remoteTeardownAt, deactivationUnlockAt, now)) {
             val remainingMs = (deactivationUnlockAt - now).coerceAtLeast(0L)
@@ -658,10 +661,10 @@ class GuardianSupervisionCoordinator(
             val mins = (remainingMs % 3600000L) / 60000L
             val timeStr = String.format(Locale.US, "%02d:%02d", hours, mins)
 
-            notificationManager.postEventNotification(
+            notificationManager.postEventNotificationAndAwait(
                 category = NotificationCategory.GUARDIAN,
-                title = appContext.getString(R.string.toast_guardian_deactivation_alert),
-                message = appContext.getString(R.string.guardian_deactivation_alert_msg, wardName, timeStr),
+                title = appContext.getString(R.string.notif_guardian_deactivation_alert_title),
+                message = appContext.getString(R.string.notif_guardian_deactivation_alert_msg, wardName, timeStr),
                 dedupKey = "alert_deactivation_${wardUid}_$deactivationUnlockAt",
                 cooldownMs = 60 * 60 * 1000L,
                 actionType = NotificationActionType.OPEN_GUARDIAN_PANEL,
@@ -673,6 +676,7 @@ class GuardianSupervisionCoordinator(
             )
         } else {
             notificationManager.cancelSystemNotification(deactivationNotifId)
+            notificationManager.dismissNotificationsByDedupPrefixAndAwait("alert_deactivation_${wardUid}_")
         }
 
         // 3. Accessibility Tamper Alert
@@ -682,8 +686,8 @@ class GuardianSupervisionCoordinator(
         if (wardA11yTamperAt > 0L) {
             notificationManager.postEventNotification(
                 category = NotificationCategory.GUARDIAN,
-                title = appContext.getString(R.string.guardian_alert_a11y_tamper_title),
-                message = "$wardName: ${appContext.getString(R.string.guardian_alert_a11y_tamper_msg)}",
+                title = appContext.getString(R.string.notif_guardian_a11y_tamper_title),
+                message = "$wardName: ${appContext.getString(R.string.notif_guardian_a11y_tamper_msg)}",
                 dedupKey = "alert_a11y_${wardUid}_$wardA11yTamperAt",
                 cooldownMs = 60 * 60 * 1000L,
                 actionType = NotificationActionType.OPEN_GUARDIAN_PANEL,
@@ -713,7 +717,7 @@ class GuardianSupervisionCoordinator(
                 val posted = notificationManager.postEventNotificationAndAwait(
                     category = NotificationCategory.GUARDIAN,
                     title = appContext.getString(R.string.guardian_self_control_alert_title),
-                    message = appContext.getString(R.string.guardian_self_control_alert_msg, wardName, formattedTime),
+                    message = appContext.getString(R.string.notif_guardian_self_control_alert_msg, wardName, formattedTime),
                     dedupKey = "alert_self_mod_${wardUid}_$lastSelfModifiedAt",
                     cooldownMs = 0L,
                     actionType = NotificationActionType.OPEN_GUARDIAN_PANEL,

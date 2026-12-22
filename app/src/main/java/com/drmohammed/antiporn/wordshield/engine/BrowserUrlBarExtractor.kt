@@ -50,35 +50,24 @@ object BrowserUrlBarExtractor {
         packageName: String,
         shouldAbort: () -> Boolean = { false },
         allowHeuristicFallback: Boolean = false
-    ): String? {
-        return extractUrlBarTextInternal(
-            service = service,
-            packageName = packageName,
-            shouldAbort = shouldAbort,
-            allowHeuristicFallback = allowHeuristicFallback,
-            normalizeOutput = true
-        )
-    }
+    ): String? = extractUrlBarTextInternal(service, packageName, shouldAbort, allowHeuristicFallback, normalizeOutput = true)
 
-    /**
-     * Extracts the normalized host directly from the raw address-bar text BEFORE URL-decoding
-     * `%20`/`+` into spaces so query parameters never break host parsing.
-     */
+    /** Extracts the normalized host from raw address-bar text before URL-decoding query params. */
     fun extractUrlHost(
         service: AccessibilityService,
         packageName: String,
         shouldAbort: () -> Boolean = { false },
         allowHeuristicFallback: Boolean = true
-    ): String? {
-        val raw = extractUrlBarTextInternal(
-            service = service,
-            packageName = packageName,
-            shouldAbort = shouldAbort,
-            allowHeuristicFallback = allowHeuristicFallback,
-            normalizeOutput = false
-        ) ?: return null
-        return extractHostCandidate(raw)
-    }
+    ): String? = extractUrlBarTextInternal(service, packageName, shouldAbort, allowHeuristicFallback, normalizeOutput = false)
+        ?.let(::extractHostCandidate)
+
+    fun extractUrlTarget(
+        service: AccessibilityService,
+        packageName: String,
+        shouldAbort: () -> Boolean = { false },
+        allowHeuristicFallback: Boolean = true
+    ): String? = extractUrlBarTextInternal(service, packageName, shouldAbort, allowHeuristicFallback, normalizeOutput = false)
+        ?.let(::extractUrlTargetCandidate)
 
     private fun extractUrlBarTextInternal(
         service: AccessibilityService,
@@ -330,32 +319,32 @@ object BrowserUrlBarExtractor {
         }
     }
 
+    internal fun extractUrlTargetCandidate(rawText: String?): String? {
+        val host = extractHostCandidate(rawText) ?: return null
+        var body = rawText?.trim()?.lowercase(Locale.ROOT) ?: return host
+        body = body.removePrefix("view-source:").removePrefix("https://").removePrefix("http://")
+        val delimIdx = body.indexOfAny(charArrayOf('/', '\\', '?', '#'))
+        if (delimIdx < 0 || (body[delimIdx] != '/' && body[delimIdx] != '\\')) return host
+        val path = body.substring(delimIdx)
+            .replace('\\', '/')
+            .substringBefore('?')
+            .substringBefore('#')
+            .replace(Regex("/+"), "/")
+            .trimEnd('/')
+        return if (path.isEmpty()) host else "$host$path"
+    }
+
     internal fun extractHostCandidate(rawText: String?): String? {
         var candidate = rawText?.trim()?.lowercase(Locale.ROOT) ?: return null
         if (candidate.isEmpty()) return null
-        if (candidate.startsWith("view-source:")) {
-            candidate = candidate.removePrefix("view-source:")
-        }
-        if (candidate.startsWith("https://")) {
-            candidate = candidate.removePrefix("https://")
-        } else if (candidate.startsWith("http://")) {
-            candidate = candidate.removePrefix("http://")
-        }
-        val delimiterIdx = candidate.indexOfAny(charArrayOf('/', '?', '#'))
-        if (delimiterIdx >= 0) {
-            candidate = candidate.substring(0, delimiterIdx)
-        }
-        if (candidate.contains('@')) {
-            candidate = candidate.substringAfterLast('@')
-        }
+        candidate = candidate.removePrefix("view-source:").removePrefix("https://").removePrefix("http://")
+        val delimiterIdx = candidate.indexOfAny(charArrayOf('/', '\\', '?', '#'))
+        if (delimiterIdx >= 0) candidate = candidate.substring(0, delimiterIdx)
+        if (candidate.contains('@')) candidate = candidate.substringAfterLast('@')
         if (candidate.isEmpty() || candidate.any { it.isWhitespace() }) return null
-        if (candidate.startsWith("www.")) {
-            candidate = candidate.removePrefix("www.")
-        }
+        candidate = candidate.removePrefix("www.")
         val portIdx = candidate.indexOf(':')
-        if (portIdx >= 0) {
-            candidate = candidate.substring(0, portIdx)
-        }
+        if (portIdx >= 0) candidate = candidate.substring(0, portIdx)
         candidate = candidate.trimEnd('.')
         if (candidate.isEmpty() || !candidate.contains('.')) return null
         if (candidate.any { it.code > 127 }) {

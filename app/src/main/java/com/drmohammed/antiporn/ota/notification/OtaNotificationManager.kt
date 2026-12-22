@@ -15,6 +15,7 @@ import com.drmohammed.antiporn.core.locale.withAppLocale
 import com.drmohammed.antiporn.ota.installer.OtaInstallCompletionTracker.formatVersionLtr
 import com.drmohammed.antiporn.ota.model.OtaVersionInfo
 import com.drmohammed.antiporn.notification.manager.AppNotificationManager
+import com.drmohammed.antiporn.notification.manager.NotificationPrivacyHelper
 import com.drmohammed.antiporn.notification.preferences.NotificationPreferenceGroup
 import com.drmohammed.antiporn.notification.preferences.NotificationPreferencesStore
 import com.drmohammed.antiporn.notification.registry.NotificationRegistry
@@ -91,6 +92,13 @@ object OtaNotificationManager {
                 .setOnlyAlertOnce(true)
                 .setPriority(NotificationCompat.PRIORITY_LOW)
 
+            NotificationPrivacyHelper.applyLockScreenPrivacy(
+                localizedCtx,
+                builder,
+                CHANNEL_ID,
+                R.drawable.ic_system_update,
+                alreadyLocalized = true
+            )
             notificationManager.notify(NOTIFICATION_ID, builder.build())
         } catch (e: SecurityException) {
             Log.w(TAG, "SecurityException while posting progress notification: ${e.message}")
@@ -124,6 +132,13 @@ object OtaNotificationManager {
                 .setOnlyAlertOnce(true)
                 .setPriority(NotificationCompat.PRIORITY_LOW)
 
+            NotificationPrivacyHelper.applyLockScreenPrivacy(
+                localizedCtx,
+                builder,
+                CHANNEL_ID,
+                R.drawable.ic_system_update,
+                alreadyLocalized = true
+            )
             notificationManager.notify(NOTIFICATION_ID, builder.build())
         } catch (e: SecurityException) {
             Log.w(TAG, "SecurityException while posting installing notification: ${e.message}")
@@ -160,6 +175,13 @@ object OtaNotificationManager {
                 .setAutoCancel(true)
                 .setPriority(NotificationCompat.PRIORITY_LOW)
 
+            NotificationPrivacyHelper.applyLockScreenPrivacy(
+                localizedCtx,
+                builder,
+                CHANNEL_ID,
+                R.drawable.ic_system_update,
+                alreadyLocalized = true
+            )
             notificationManager.notify(NOTIFICATION_ID, builder.build())
         } catch (e: SecurityException) {
             Log.w(TAG, "SecurityException while posting success notification: ${e.message}")
@@ -206,6 +228,13 @@ object OtaNotificationManager {
                 .setContentIntent(pendingIntent)
                 .setAutoCancel(true)
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
+            NotificationPrivacyHelper.applyLockScreenPrivacy(
+                localizedCtx,
+                builder,
+                NotificationRegistry.CHANNEL_ID_PROTECTION_EVENTS,
+                R.drawable.ic_system_update,
+                alreadyLocalized = true
+            )
             notificationManager.notify(NotificationRegistry.EVENT_OTA_ACTION_REQUIRED_ID, builder.build())
         } catch (e: Exception) {
             Log.e(TAG, "Error posting OTA action-required notification", e)

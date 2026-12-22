@@ -33,7 +33,7 @@ class UnmanagedBrowserUrlGuardModule internal constructor(
     private val clockMs: () -> Long = { defaultElapsedRealtime() },
     private val eventPackageNameProvider: (AccessibilityEvent) -> String? = { it.packageName?.toString() },
     private val urlHostExtractor: (AccessibilityService, String) -> String? = { service, pkg ->
-        BrowserUrlBarExtractor.extractUrlHost(service, pkg, allowHeuristicFallback = true)
+        BrowserUrlBarExtractor.extractUrlTarget(service, pkg, allowHeuristicFallback = true)
     },
     private val focusedInputChecker: (AccessibilityService, String) -> Boolean = { service, pkg ->
         AccessibilityInputHelper.hasEditableFocusedInput(service, pkg)
@@ -85,7 +85,7 @@ class UnmanagedBrowserUrlGuardModule internal constructor(
 
     fun refreshInstalledBrowsers(context: Context) {
         val discoveryResult = runCatching {
-            BrowserComplianceClassifier.discoverAll(context, includeManifestCheck = false)
+            BrowserComplianceClassifier.discoverAll(context, includeManifestCheck = true)
                 .filter { it.tier == BrowserComplianceTier.UNMANAGED }
                 .map { it.packageName }
                 .toSet()

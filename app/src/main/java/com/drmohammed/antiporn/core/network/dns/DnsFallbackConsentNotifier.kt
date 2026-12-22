@@ -8,6 +8,7 @@ import androidx.core.app.NotificationCompat
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.core.locale.withAppLocale
 import com.drmohammed.antiporn.notification.manager.AppNotificationManager
+import com.drmohammed.antiporn.notification.manager.NotificationPrivacyHelper
 import com.drmohammed.antiporn.notification.model.NotificationActionType
 import com.drmohammed.antiporn.notification.model.NotificationCategory
 import com.drmohammed.antiporn.notification.registry.NotificationRegistry
@@ -62,7 +63,7 @@ internal object DnsFallbackConsentNotifier {
             )
 
             val systemNm = appCtx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-            val notification = NotificationCompat.Builder(appCtx, NotificationRegistry.CHANNEL_ID_PROTECTION_EVENTS)
+            val builder = NotificationCompat.Builder(appCtx, NotificationRegistry.CHANNEL_ID_PROTECTION_EVENTS)
                 .setSmallIcon(R.drawable.ic_shield_dns)
                 .setContentTitle(title)
                 .setContentText(message)
@@ -70,7 +71,13 @@ internal object DnsFallbackConsentNotifier {
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setAutoCancel(true)
                 .setContentIntent(contentPendingIntent)
-                .build()
+            NotificationPrivacyHelper.applyLockScreenPrivacy(
+                appCtx,
+                builder,
+                NotificationRegistry.CHANNEL_ID_PROTECTION_EVENTS,
+                R.drawable.ic_shield_dns
+            )
+            val notification = builder.build()
 
             systemNm.notify(NotificationRegistry.EVENT_DNS_FALLBACK_CONSENT_ID, notification)
         } catch (t: Throwable) {

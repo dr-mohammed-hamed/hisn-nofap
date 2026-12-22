@@ -434,7 +434,7 @@ internal class PolicyCloudSyncBridge(
             cloudPolicy.weekendCurfewEndMinute != current.weekendCurfewEndMinute ||
             cloudPolicy.isVpnBlackholeEnabled != current.isVpnBlackholeEnabled ||
             cloudPolicy.isIncognitoBlocked != current.isIncognitoBlocked ||
-            cloudPolicy.lockNewInstallsUntilApproved != current.lockNewInstallsUntilApproved ||
+            cloudPolicy.effectiveNewInstallFreezeConfig() != current.effectiveNewInstallFreezeConfig() ||
             cloudPolicy.isScreenAiEnabledGlobally != current.isScreenAiEnabledGlobally ||
             cloudPolicy.customBlacklistPackages != current.customBlacklistPackages ||
             isCurfewListSupervisoryDiff(cloudPolicy, current, migratedExemptPackages) ||

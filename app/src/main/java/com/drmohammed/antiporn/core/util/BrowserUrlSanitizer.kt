@@ -64,7 +64,18 @@ object BrowserUrlSanitizer {
         "about:srcdoc",
         "data:*",
         "blob:*",
-        "chrome://*"
+        "chrome://newtab*",
+        "chrome://downloads*",
+        "chrome://policy*"
+    )
+
+    val SAMSUNG_INTERNET_HELPER_EXEMPTIONS: List<String> = listOf(
+        "about:blank",
+        "about:srcdoc",
+        "data:*",
+        "blob:*",
+        "internet://newtab*",
+        "internet://downloads*"
     )
 
     /**

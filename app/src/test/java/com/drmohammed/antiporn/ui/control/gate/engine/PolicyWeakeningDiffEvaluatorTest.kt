@@ -404,4 +404,67 @@ class PolicyWeakeningDiffEvaluatorTest {
             PolicyWeakeningDiffEvaluator.evaluateFortresses(base, leakedBlockedApp)
         )
     }
+
+    @Test
+    fun evaluateAppControls_flagsAppNewInstallsWhenChangingAllToCustom() {
+        val initial = DevicePolicyBundle.defaultPolicy().copy(
+            lockNewInstallsUntilApproved = true,
+            newInstallFreezeConfig = com.drmohammed.antiporn.core.model.NewInstallFreezeConfig(
+                mode = com.drmohammed.antiporn.core.model.NewInstallFreezeMode.ALL
+            )
+        )
+        val draft = initial.copy(
+            lockNewInstallsUntilApproved = false,
+            newInstallFreezeConfig = com.drmohammed.antiporn.core.model.NewInstallFreezeConfig(
+                mode = com.drmohammed.antiporn.core.model.NewInstallFreezeMode.CUSTOM,
+                frozenCategories = setOf(com.drmohammed.antiporn.core.policy.NewInstallFreezeCatalog.CAT_VPN)
+            )
+        )
+        assertTrue(PolicyWeakeningDiffEvaluator.evaluateAppControls(initial, draft).contains(LockTargetIds.APP_NEW_INSTALLS))
+    }
+
+    @Test
+    fun evaluateAppControls_flagsAppNewInstallsWhenRemovingCategoryOrPackageInCustomMode() {
+        val initial = DevicePolicyBundle.defaultPolicy().copy(
+            newInstallFreezeConfig = com.drmohammed.antiporn.core.model.NewInstallFreezeConfig(
+                mode = com.drmohammed.antiporn.core.model.NewInstallFreezeMode.CUSTOM,
+                frozenCategories = setOf(com.drmohammed.antiporn.core.policy.NewInstallFreezeCatalog.CAT_VPN),
+                customPackages = setOf("com.discord")
+            )
+        )
+        val removedCat = initial.copy(
+            newInstallFreezeConfig = initial.newInstallFreezeConfig.copy(frozenCategories = emptySet())
+        )
+        val removedPkg = initial.copy(
+            newInstallFreezeConfig = initial.newInstallFreezeConfig.copy(customPackages = emptySet())
+        )
+        assertTrue(PolicyWeakeningDiffEvaluator.evaluateAppControls(initial, removedCat).contains(LockTargetIds.APP_NEW_INSTALLS))
+        assertTrue(PolicyWeakeningDiffEvaluator.evaluateAppControls(initial, removedPkg).contains(LockTargetIds.APP_NEW_INSTALLS))
+    }
+
+    @Test
+    fun evaluateAppControls_doesNotFlagAppNewInstallsWhenAddingCategoryOrSwitchingCustomToAll() {
+        val initial = DevicePolicyBundle.defaultPolicy().copy(
+            newInstallFreezeConfig = com.drmohammed.antiporn.core.model.NewInstallFreezeConfig(
+                mode = com.drmohammed.antiporn.core.model.NewInstallFreezeMode.CUSTOM,
+                frozenCategories = setOf(com.drmohammed.antiporn.core.policy.NewInstallFreezeCatalog.CAT_VPN)
+            )
+        )
+        val addedCat = initial.copy(
+            newInstallFreezeConfig = initial.newInstallFreezeConfig.copy(
+                frozenCategories = setOf(
+                    com.drmohammed.antiporn.core.policy.NewInstallFreezeCatalog.CAT_VPN,
+                    com.drmohammed.antiporn.core.policy.NewInstallFreezeCatalog.CAT_PROXY_BROWSERS
+                )
+            )
+        )
+        val switchedToAll = initial.copy(
+            lockNewInstallsUntilApproved = true,
+            newInstallFreezeConfig = com.drmohammed.antiporn.core.model.NewInstallFreezeConfig(
+                mode = com.drmohammed.antiporn.core.model.NewInstallFreezeMode.ALL
+            )
+        )
+        org.junit.Assert.assertFalse(PolicyWeakeningDiffEvaluator.evaluateAppControls(initial, addedCat).contains(LockTargetIds.APP_NEW_INSTALLS))
+        org.junit.Assert.assertFalse(PolicyWeakeningDiffEvaluator.evaluateAppControls(initial, switchedToAll).contains(LockTargetIds.APP_NEW_INSTALLS))
+    }
 }

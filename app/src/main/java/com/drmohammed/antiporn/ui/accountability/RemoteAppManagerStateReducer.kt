@@ -165,6 +165,7 @@ internal object RemoteAppManagerStateReducer {
         val timers = normalizedTimer.dailyLimitsMinutes
         val maxSessions = normalizedTimer.maxSessionMinutes
         val schedules = policy.appScheduleConfig.normalized().appSchedules
+        val freezeConfig = policy.effectiveNewInstallFreezeConfig()
         val updated = state.copy(
             currentPolicy = policy,
             customBlacklist = policy.customBlacklistPackages.toSet(),
@@ -173,7 +174,8 @@ internal object RemoteAppManagerStateReducer {
             excludedAiScanPackages = policy.excludedAiScanPackages.toSet(),
             curfewVpnBypass = policy.curfewVpnBypassPackages.toSet(),
             protectedApps = policy.protectedAppPackages.toSet(),
-            lockNewInstallsUntilApproved = policy.lockNewInstallsUntilApproved,
+            lockNewInstallsUntilApproved = (freezeConfig.mode == com.drmohammed.antiporn.core.model.NewInstallFreezeMode.ALL),
+            newInstallFreezeConfig = freezeConfig,
             appTimersMinutes = timers,
             maxSessionMinutes = maxSessions,
             appSchedules = schedules,
@@ -185,7 +187,8 @@ internal object RemoteAppManagerStateReducer {
             initialExcludedAiScanPackages = policy.excludedAiScanPackages.toSet(),
             initialCurfewVpnBypass = policy.curfewVpnBypassPackages.toSet(),
             initialProtectedApps = policy.protectedAppPackages.toSet(),
-            initialLockNewInstalls = policy.lockNewInstallsUntilApproved,
+            initialLockNewInstalls = (freezeConfig.mode == com.drmohammed.antiporn.core.model.NewInstallFreezeMode.ALL),
+            initialNewInstallFreezeConfig = freezeConfig,
             initialAppTimersMinutes = timers,
             initialMaxSessionMinutes = maxSessions,
             initialAppSchedules = schedules,

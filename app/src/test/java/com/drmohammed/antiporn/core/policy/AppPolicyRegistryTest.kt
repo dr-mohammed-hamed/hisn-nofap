@@ -115,6 +115,9 @@ class AppPolicyRegistryTest {
         assertTrue(AppPolicyRegistry.isRestrictedBrowser("com.android.chrome"))
         assertTrue(AppPolicyRegistry.isRestrictedBrowser("com.brave.browser"))
         assertTrue(AppPolicyRegistry.isRestrictedBrowser("com.microsoft.emmx"))
+        assertEquals(AppClassification.RESTRICTED_BROWSER, AppPolicyRegistry.classify("com.microsoft.emmx.beta"))
+        assertEquals(AppClassification.RESTRICTED_BROWSER, AppPolicyRegistry.classify("com.microsoft.emmx.dev"))
+        assertEquals(AppClassification.RESTRICTED_BROWSER, AppPolicyRegistry.classify("com.sec.android.app.sbrowser.beta"))
         assertFalse(AppPolicyRegistry.isRestrictedBrowser("org.mozilla.firefox")) // Firefox is blacklisted, not restricted
         assertFalse(AppPolicyRegistry.isRestrictedBrowser("com.opera.mini.native")) // Opera Mini moved to proxy browser blacklist
     }

@@ -1,5 +1,7 @@
 package com.drmohammed.antiporn.ui.settings
 
+import com.drmohammed.antiporn.core.engine.DeactivationDelayTier
+import com.drmohammed.antiporn.core.engine.DeactivationWindowPhase
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.ota.model.OtaUpdateState
 
@@ -44,5 +46,10 @@ data class SettingsUiState(
     val deactivationUnlockAt: Long? = null,
     val isSupervised: Boolean = false,
     val isSelfControlAllowed: Boolean = true,
-    val remainingDeactivationMs: Long = 0L
+    val remainingDeactivationMs: Long = 0L,
+    val deactivationWindowPhase: DeactivationWindowPhase = DeactivationWindowPhase.IDLE,
+    val remainingExecutionWindowMs: Long = 0L,
+    val deactivationDelayTier: DeactivationDelayTier = DeactivationDelayTier.STANDARD_48H,
+    val pendingDelayReductionTier: DeactivationDelayTier? = null,
+    val pendingDelayReductionAt: Long? = null
 )

@@ -153,7 +153,7 @@ internal class ZeroTrustBaselineHandler(
     fun reconcileUnapprovedInstalledApps() {
         if (!ProtectionEngine.isDeviceOwner(appContext)) return
         val policy = policyProvider()
-        if (!policy.lockNewInstallsUntilApproved) return
+        if (!policy.isAnyNewInstallFreezeActive()) return
 
         ensureInitialBaselineSeeded()
 
@@ -164,17 +164,23 @@ internal class ZeroTrustBaselineHandler(
         val installedPackages = queryResult.packages
 
         val localApprovals = approvalDao.getPendingApprovalsBlocking()
-        val approvedSet = localApprovals.filter { it.isApproved }.map { it.packageName }.toSet()
-        val pendingSet = localApprovals.filter { it.isPending }.map { it.packageName }.toSet()
-        val rejectedSet = localApprovals.filter { it.isRejected }.map { it.packageName }.toSet()
+        val approvedSet = localApprovals.filter { it.isApproved }.map { it.packageName.lowercase() }.toSet()
+        val pendingSet = localApprovals.filter { it.isPending }.map { it.packageName.lowercase() }.toSet()
+        val rejectedSet = localApprovals.filter { it.isRejected }.map { it.packageName.lowercase() }.toSet()
+        val knownStoresLower = CurfewConfig.KNOWN_APP_STORES.mapTo(HashSet()) { it.lowercase() }
+        val playStoreLower = CurfewConfig.GOOGLE_PLAY_STORE_PACKAGE.lowercase()
+        val whitelistLower = policy.customCurfewWhitelistPackages.mapTo(HashSet()) { it.lowercase() }
+        val isTargetedByNewInstall = com.drmohammed.antiporn.core.policy.NewInstallFreezeEvaluator
+            .createBatchTargetMatcher(appContext, policy)
 
         var strayAppFrozen = false
         val doEnabledAt = getDeviceOwnerEnabledTimestamp()
 
         for (pkgInfo in installedPackages) {
             val pkg = pkgInfo.packageName ?: continue
-            if (pkg == appContext.packageName) continue
-            if (pkg == CurfewConfig.GOOGLE_PLAY_STORE_PACKAGE || CurfewConfig.KNOWN_APP_STORES.contains(pkg)) continue
+            val pkgLower = pkg.lowercase()
+            if (pkgLower == appContext.packageName.lowercase()) continue
+            if (pkgLower == playStoreLower || pkgLower in knownStoresLower) continue
 
             val appInfo = pkgInfo.applicationInfo
             val isSystemApp = appInfo != null && (
@@ -183,7 +189,7 @@ internal class ZeroTrustBaselineHandler(
                 )
             if (isSystemApp) continue
 
-            if (approvedSet.contains(pkg)) {
+            if (pkgLower in approvedSet) {
                 try {
                     if (isAppHiddenProvider()(pkg)) {
                         setAppHiddenProvider()(pkg, false)
@@ -196,7 +202,7 @@ internal class ZeroTrustBaselineHandler(
             }
             if (CurfewAppResolver.isSystemCriticalOrImmune(appContext, pkg)) continue
 
-            if (!rejectedSet.contains(pkg)) {
+            if (pkgLower !in rejectedSet) {
                 try {
                     if (isAppHiddenProvider()(pkg)) {
                         setAppHiddenProvider()(pkg, false)
@@ -210,7 +216,7 @@ internal class ZeroTrustBaselineHandler(
             val isWardEditableCurfewWhitelist = policy.isSupervised &&
                 policy.selfControlCurfewAllowed &&
                 policy.lastSelfModifiedAt != null
-            if (policy.customCurfewWhitelistPackages.contains(pkg) && !isWardEditableCurfewWhitelist) {
+            if (pkgLower in whitelistLower && !isWardEditableCurfewWhitelist) {
                 Timber.tag(TAG).i("🌱 [AUTO_ADOPT_WHITELISTED] Package '$pkg' is in customCurfewWhitelistPackages. Auto-adopting into approved baseline.")
                 val appName = resolveAppName(pm, pkgInfo)
                 val nowMs = TrustedTimeProvider.currentTimeMillis(appContext)
@@ -258,7 +264,7 @@ internal class ZeroTrustBaselineHandler(
                 continue
             }
 
-            if (rejectedSet.contains(pkg)) {
+            if (pkgLower in rejectedSet) {
                 val isSuspended = isPackageSuspendedProvider()(pkg)
                 val isHidden = isAppHiddenProvider()(pkg)
                 if (!isSuspended && !isHidden) {
@@ -279,7 +285,11 @@ internal class ZeroTrustBaselineHandler(
                 continue
             }
 
-            if (pendingSet.contains(pkg)) {
+            if (!isTargetedByNewInstall(pkg)) {
+                continue
+            }
+
+            if (pkgLower in pendingSet) {
                 if (!isPackageSuspendedProvider()(pkg)) {
                     val isHighRisk = AppPolicyRegistry.isHighRisk(pkg)
                     val msg = if (isHighRisk) {
@@ -383,7 +393,9 @@ internal class ZeroTrustBaselineHandler(
             if (com.drmohammed.antiporn.core.freeze.AppFreezeLeaseManager.isTemporarilyFrozen(appContext, pkg)) continue
 
             val isNullOrPending = existingApproval == null || existingApproval.isPending
-            val decidedBy: String? = if (!policy.lockNewInstallsUntilApproved) {
+            val isTargeted = com.drmohammed.antiporn.core.policy.NewInstallFreezeEvaluator
+                .isPackageTargeted(appContext, pkg, policy)
+            val decidedBy: String? = if (!isTargeted) {
                 "AUTO_APPROVED_UNLOCKED"
             } else if (
                 isNullOrPending &&

@@ -518,6 +518,40 @@ class PolicySanitizationTest {
         assertEquals(supervisedLocked, supervisedDao.getDevicePolicyBlocking()?.toBundle())
     }
 
+    @Test
+    fun sanitizeSupervisedSelfPolicy_allowsTighteningCustomRulesAndBlocksLooseningWhenNewAppsDisallowed() {
+        val current = DevicePolicyBundle.defaultPolicy().copy(
+            isSupervised = true,
+            isSelfControlAllowed = true,
+            selfControlNewAppsAllowed = false,
+            newInstallFreezeConfig = com.drmohammed.antiporn.core.model.NewInstallFreezeConfig(
+                mode = com.drmohammed.antiporn.core.model.NewInstallFreezeMode.CUSTOM,
+                frozenCategories = setOf(com.drmohammed.antiporn.core.policy.NewInstallFreezeCatalog.CAT_VPN),
+                customPackages = setOf("com.discord")
+            )
+        )
+        val proposed = current.copy(
+            newInstallFreezeConfig = com.drmohammed.antiporn.core.model.NewInstallFreezeConfig(
+                mode = com.drmohammed.antiporn.core.model.NewInstallFreezeMode.CUSTOM,
+                frozenCategories = setOf(com.drmohammed.antiporn.core.policy.NewInstallFreezeCatalog.CAT_PROXY_BROWSERS),
+                freezeVpnApps = true,
+                customPackages = setOf("com.instagram.android")
+            )
+        )
+        val sanitized = repository.sanitizeSupervisedSelfPolicy(proposed, current)
+        val cfg = sanitized.effectiveNewInstallFreezeConfig()
+        assertEquals(com.drmohammed.antiporn.core.model.NewInstallFreezeMode.CUSTOM, cfg.mode)
+        assertEquals(
+            setOf(
+                com.drmohammed.antiporn.core.policy.NewInstallFreezeCatalog.CAT_VPN,
+                com.drmohammed.antiporn.core.policy.NewInstallFreezeCatalog.CAT_PROXY_BROWSERS
+            ),
+            cfg.frozenCategories
+        )
+        assertTrue(cfg.freezeVpnApps)
+        assertEquals(setOf("com.discord", "com.instagram.android"), cfg.customPackages)
+    }
+
     private class FakeAppContext : ContextWrapper(null) {
         private val prefsMap = java.util.concurrent.ConcurrentHashMap<String, InMemorySharedPreferences>()
 

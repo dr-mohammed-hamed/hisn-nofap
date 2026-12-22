@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.os.SystemClock
 import androidx.annotation.VisibleForTesting
 import androidx.core.net.toUri
+import com.drmohammed.antiporn.core.policy.BrowserComplianceClassifier
 import timber.log.Timber
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -98,6 +99,7 @@ object InstalledBrowsersCache {
     fun invalidate() {
         cachedBrowsers = null
         cachedAtMs = 0L
+        BrowserComplianceClassifier.invalidateManifestCache()
     }
 
     @VisibleForTesting
