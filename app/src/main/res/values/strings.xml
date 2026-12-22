@@ -1519,6 +1519,7 @@
     <string name="waqfa_target_apps_empty_title">لم يتم اختيار تطبيقات بعد</string>
     <string name="waqfa_target_apps_empty_desc">اختر التطبيقات المشتتة التي تريد التمهّل قبلها</string>
     <plurals name="waqfa_target_apps_count">
+        <item quantity="zero">لا توجد تطبيقات مشمولة</item>
         <item quantity="one">تطبيق واحد مشمول</item>
         <item quantity="two">تطبيقان مشمولان</item>
         <item quantity="few">%1$d تطبيقات مشمولة</item>
@@ -1526,6 +1527,7 @@
         <item quantity="other">%1$d تطبيق مشمول</item>
     </plurals>
     <plurals name="waqfa_target_apps_summary_more">
+        <item quantity="zero">%1$s</item>
         <item quantity="one">%1$s وتطبيق آخر</item>
         <item quantity="two">%1$s وتطبيقان آخران</item>
         <item quantity="few">%1$s و%2$d أخرى</item>
@@ -1536,6 +1538,7 @@
     <string name="waqfa_local_warning_usage_access">يلزم منح إذن «الوصول لبيانات الاستخدام» ليعمل نظام «وَقْفَة» عند فتح التطبيقات المختارة.</string>
     <string name="waqfa_btn_grant_usage_access">منح الإذن</string>
     <plurals name="waqfa_minutes_plural">
+        <item quantity="zero">أقل من دقيقة</item>
         <item quantity="one">دقيقة واحدة</item>
         <item quantity="two">دقيقتان</item>
         <item quantity="few">%1$d دقائق</item>
