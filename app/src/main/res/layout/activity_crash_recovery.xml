@@ -81,34 +81,15 @@
             app:icon="@drawable/ic_share"
             app:iconGravity="textStart" />
 
-        <LinearLayout
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnPreviewLogs"
+            style="?attr/materialButtonOutlinedStyle"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
-            android:orientation="horizontal">
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnCopyLogs"
-                style="?attr/materialButtonOutlinedStyle"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginEnd="6dp"
-                android:layout_weight="1"
-                android:text="@string/crash_recovery_btn_copy"
-                app:icon="@drawable/ic_copy"
-                app:iconGravity="textStart" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnPreviewLogs"
-                style="?attr/materialButtonOutlinedStyle"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="6dp"
-                android:layout_weight="1"
-                android:text="@string/crash_recovery_btn_preview"
-                app:icon="@drawable/ic_diagnostics"
-                app:iconGravity="textStart" />
-        </LinearLayout>
+            android:text="@string/crash_recovery_btn_preview"
+            app:icon="@drawable/ic_diagnostics"
+            app:iconGravity="textStart" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnOpenTelegramChannel"

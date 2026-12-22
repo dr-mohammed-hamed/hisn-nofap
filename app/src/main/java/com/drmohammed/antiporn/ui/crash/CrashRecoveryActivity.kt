@@ -55,7 +55,6 @@ class CrashRecoveryActivity : AppCompatActivity() {
 
         binding.btnUploadDeveloper.setOnClickListener { handleManualUpload() }
         binding.btnShareLogs.setOnClickListener { handleShareReport() }
-        binding.btnCopyLogs.setOnClickListener { handleCopyReport() }
         binding.btnPreviewLogs.setOnClickListener { handlePreviewReport() }
         binding.btnOpenTelegramChannel.setOnClickListener { handleOpenTelegramChannel() }
         binding.btnClearCacheRetry.setOnClickListener { handleClearCacheAndRetry() }
@@ -169,20 +168,6 @@ class CrashRecoveryActivity : AppCompatActivity() {
                     this@CrashRecoveryActivity,
                     R.string.crash_recovery_share_failed_toast,
                     Toast.LENGTH_LONG
-                ).show()
-            }
-        }
-    }
-
-    private fun handleCopyReport() {
-        lifecycleScope.launch {
-            val report = loadOrBuildReport()
-            val copied = TelemetryExportHandler.copyReportToClipboard(applicationContext, report)
-            if (copied && !isFinishing && !isDestroyed) {
-                Toast.makeText(
-                    this@CrashRecoveryActivity,
-                    R.string.crash_recovery_copied_toast,
-                    Toast.LENGTH_SHORT
                 ).show()
             }
         }
