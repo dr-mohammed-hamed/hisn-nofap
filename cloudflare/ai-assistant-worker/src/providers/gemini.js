@@ -49,6 +49,7 @@ export async function callGemini({
   images = [],
   maxOutputTokens = 950,
   temperature = 0.35,
+  enableGoogleSearch = false,
   fetchImpl = globalThis.fetch,
   timeoutMs = 10_000,
 }) {
@@ -109,6 +110,9 @@ export async function callGemini({
     contents,
     generationConfig,
   };
+  if (enableGoogleSearch === true) {
+    payload.tools = [{ google_search: {} }];
+  }
 
   let response;
   try {
@@ -166,11 +170,15 @@ export async function callGemini({
     });
   }
 
+  const webSearchQueries = data?.candidates?.[0]?.groundingMetadata?.webSearchQueries;
+  const usedWebSearch = Boolean(Array.isArray(webSearchQueries) && webSearchQueries.length > 0);
+
   return {
     text,
     provider: providerId,
     model: resolvedModel,
     tier: "free",
+    usedWebSearch,
     usage,
   };
 }

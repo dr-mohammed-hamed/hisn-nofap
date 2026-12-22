@@ -3,6 +3,7 @@ package com.drmohammed.antiporn.provisioning.ui
 import android.content.Intent
 import android.os.Bundle
 import androidx.appcompat.app.AppCompatActivity
+import com.drmohammed.antiporn.provisioning.coach.model.CoachErrorCode
 import com.drmohammed.antiporn.provisioning.engine.BlockingSecondaryUser
 import com.drmohammed.antiporn.provisioning.engine.DeviceOwnerPromoter
 import com.drmohammed.antiporn.provisioning.engine.OemPermissionType
@@ -52,15 +53,16 @@ internal class ProvisioningOutcomeDialogCoordinator {
     fun restoreState(
         savedInstanceState: Bundle,
         activity: AppCompatActivity,
-        onRetryAlreadyPaired: () -> Unit
+        onRetryAlreadyPaired: () -> Unit,
+        onAskAiForError: ((CoachErrorCode) -> Unit)? = null
     ) {
         savedInstanceState.getString(KEY_PENDING_OEM_TYPE)?.let { raw ->
             runCatching { OemPermissionType.valueOf(raw) }.getOrNull()?.let {
-                showOemPermission(activity, it, onRetryAlreadyPaired)
+                showOemPermission(activity, it, onRetryAlreadyPaired, onAskAiForError)
             }
         }
         BlockingAccountsPayload.fromJson(savedInstanceState.getString(KEY_PENDING_BLOCKING_ACCOUNTS_JSON))?.let {
-            showAccountsBlocking(activity, it, onRetryAlreadyPaired)
+            showAccountsBlocking(activity, it, onRetryAlreadyPaired, onAskAiForError)
         }
     }
 
@@ -69,7 +71,8 @@ internal class ProvisioningOutcomeDialogCoordinator {
         activity: AppCompatActivity,
         onRequireDangerAck: () -> Unit,
         onRetryAlreadyPaired: () -> Unit,
-        onRecoveryRequested: () -> Unit
+        onRecoveryRequested: () -> Unit,
+        onAskAiForError: ((CoachErrorCode) -> Unit)? = null
     ) {
         if (targetIntent == null) return
         if (targetIntent.getBooleanExtra(ProvisioningWizardActivity.EXTRA_REQUIRE_DANGER_ACK, false)) {
@@ -79,13 +82,13 @@ internal class ProvisioningOutcomeDialogCoordinator {
         targetIntent.getStringExtra(ProvisioningWizardActivity.EXTRA_OEM_PERMISSION_TYPE)?.let { rawType ->
             targetIntent.removeExtra(ProvisioningWizardActivity.EXTRA_OEM_PERMISSION_TYPE)
             runCatching { OemPermissionType.valueOf(rawType) }.getOrNull()?.let {
-                showOemPermission(activity, it, onRetryAlreadyPaired)
+                showOemPermission(activity, it, onRetryAlreadyPaired, onAskAiForError)
             }
         }
         targetIntent.getStringExtra(ProvisioningWizardActivity.EXTRA_BLOCKING_ACCOUNTS_JSON)?.let { rawJson ->
             targetIntent.removeExtra(ProvisioningWizardActivity.EXTRA_BLOCKING_ACCOUNTS_JSON)
             BlockingAccountsPayload.fromJson(rawJson)?.let {
-                showAccountsBlocking(activity, it, onRetryAlreadyPaired)
+                showAccountsBlocking(activity, it, onRetryAlreadyPaired, onAskAiForError)
             }
         }
         if (targetIntent.getBooleanExtra(ProvisioningWizardActivity.EXTRA_SHOW_RECOVERY_DIALOG, false)) {
@@ -99,7 +102,8 @@ internal class ProvisioningOutcomeDialogCoordinator {
         isLocalPromoting: Boolean,
         onConnectPortDiscovered: (Int) -> Unit,
         onRetryAlreadyPaired: () -> Unit,
-        onBlockingUsers: (List<BlockingSecondaryUser>) -> Unit = {}
+        onBlockingUsers: (List<BlockingSecondaryUser>) -> Unit = {},
+        onAskAiForError: ((CoachErrorCode) -> Unit)? = null
     ) {
         if (DeviceOwnerPromoter.isPromotionActive || isLocalPromoting || hasAnyPendingOutcome()) return
         when (val pending = AdbPairingNotificationService.pendingStickyOutcome ?: return) {
@@ -107,13 +111,13 @@ internal class ProvisioningOutcomeDialogCoordinator {
                 if (pending.flowMode != WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING) return
                 if (pending.connectPort > 0) onConnectPortDiscovered(pending.connectPort)
                 runCatching { OemPermissionType.valueOf(pending.oemTypeName) }.getOrNull()?.let {
-                    showOemPermission(activity, it, onRetryAlreadyPaired)
+                    showOemPermission(activity, it, onRetryAlreadyPaired, onAskAiForError)
                 }
             }
             is AdbPairingNotificationService.StickyOutcomePayload.AccountsBlocking -> {
                 if (pending.connectPort > 0) onConnectPortDiscovered(pending.connectPort)
                 BlockingAccountsPayload.fromJson(pending.accountsJson)?.let {
-                    showAccountsBlocking(activity, it, onRetryAlreadyPaired)
+                    showAccountsBlocking(activity, it, onRetryAlreadyPaired, onAskAiForError)
                 }
             }
             // N11: Re-deliver blocking secondary users after BAL blocked a background startActivity,
@@ -136,7 +140,8 @@ internal class ProvisioningOutcomeDialogCoordinator {
     fun showOemPermission(
         activity: AppCompatActivity,
         oemType: OemPermissionType,
-        onRetryAlreadyPaired: () -> Unit
+        onRetryAlreadyPaired: () -> Unit,
+        onAskAiForError: ((CoachErrorCode) -> Unit)? = null
     ) {
         if (activity.isFinishing || activity.isDestroyed) return
         clearAllExcept(keep = ActiveOutcome.OEM)
@@ -148,14 +153,16 @@ internal class ProvisioningOutcomeDialogCoordinator {
             onDismissed = {
                 pendingOemPermissionType = null
                 AdbPairingNotificationService.clearStickyOutcome(activity)
-            }
+            },
+            onAskAiForError = onAskAiForError
         )
     }
 
     fun showAccountsBlocking(
         activity: AppCompatActivity,
         payload: BlockingAccountsPayload,
-        onRetryAlreadyPaired: () -> Unit
+        onRetryAlreadyPaired: () -> Unit,
+        onAskAiForError: ((CoachErrorCode) -> Unit)? = null
     ) {
         if (activity.isFinishing || activity.isDestroyed) return
         clearAllExcept(keep = ActiveOutcome.ACCOUNTS)
@@ -167,7 +174,8 @@ internal class ProvisioningOutcomeDialogCoordinator {
             onDismissed = {
                 pendingBlockingAccountsJson = null
                 AdbPairingNotificationService.clearStickyOutcome(activity)
-            }
+            },
+            onAskAiForError = onAskAiForError
         )
     }
 

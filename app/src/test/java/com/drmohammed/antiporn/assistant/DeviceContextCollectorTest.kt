@@ -49,8 +49,10 @@ class DeviceContextCollectorTest {
             actualKeys.add(iter.next())
         }
 
-        assertEquals(DeviceContextSnapshot.ALLOWED_KEYS, actualKeys)
+        val coreKeys = DeviceContextSnapshot.ALLOWED_KEYS - DeviceContextSnapshot.ACTIVATION_COACH_ALLOWED_KEYS
+        assertEquals(coreKeys, actualKeys)
         assertEquals(29, actualKeys.size)
+        assertEquals(41, DeviceContextSnapshot.ALLOWED_KEYS.size)
 
         val forbiddenPiiKeys = listOf(
             "email",
@@ -84,5 +86,54 @@ class DeviceContextCollectorTest {
         assertFalse(json.getBoolean("isSupervised"))
         assertFalse(json.getBoolean("isAppLimitsEnabled"))
         assertEquals(67L, json.getLong("appVersionCode"))
+    }
+
+    @Test
+    fun `activationCoachExtras only emits allowlisted keys and cannot shadow core flags`() {
+        val snapshot = DeviceContextSnapshot(
+            manufacturer = "Xiaomi",
+            model = "Redmi Note 13",
+            androidVersion = "14",
+            sdkInt = 34,
+            appVersionName = "1.99.7",
+            appVersionCode = 67L,
+            channel = "stable",
+            isDeviceOwner = false,
+            isAccessibilityEnabled = false,
+            isVpnActive = false,
+            isIgnoringBatteryOptimizations = true,
+            isCurfewActive = false,
+            isFortressActive = false,
+            language = "ar",
+            activationCoachExtras = mapOf(
+                "oemBrand" to "xiaomi",
+                "romSkin" to "HyperOS 1",
+                "systemLocale" to "ar-EG",
+                "wizardStep" to "ERROR_OEM_PERMISSION",
+                "isWifiConnected" to true,
+                "isDevOptionsEnabled" to true,
+                "isWirelessAdbEnabled" to true,
+                "hasPairingPort" to false,
+                "notifReadiness" to "READY",
+                "hasConflictingProfile" to false,
+                "lastProvisioningErrorCode" to "XIAOMI_SECURITY_SETTINGS",
+                "coachRetryCount" to 2,
+                "email" to "secret@example.com",
+                "isDeviceOwner" to true
+            )
+        )
+
+        val json = snapshot.toJsonObject()
+        val actualKeys = mutableSetOf<String>()
+        val iter = json.keys()
+        while (iter.hasNext()) {
+            actualKeys.add(iter.next())
+        }
+
+        assertEquals(DeviceContextSnapshot.ALLOWED_KEYS, actualKeys)
+        assertFalse(json.has("email"))
+        assertFalse(json.getBoolean("isDeviceOwner"))
+        assertEquals("xiaomi", json.getString("oemBrand"))
+        assertEquals(2, json.getInt("coachRetryCount"))
     }
 }

@@ -29,23 +29,13 @@ import java.util.Locale
 import java.util.UUID
 import kotlin.math.roundToInt
 
-/**
- * Computes aspect-preserving target dimensions bounded by [maxDim].
- * Returns `0 to 0` for non-positive inputs.
- */
 internal fun computeScaledDimensions(srcW: Int, srcH: Int, maxDim: Int): Pair<Int, Int> {
     if (srcW <= 0 || srcH <= 0 || maxDim <= 0) return 0 to 0
     if (srcW <= maxDim && srcH <= maxDim) return srcW to srcH
     val scale = maxDim.toDouble() / maxOf(srcW, srcH).toDouble()
-    val targetW = (srcW * scale).roundToInt().coerceIn(1, maxDim)
-    val targetH = (srcH * scale).roundToInt().coerceIn(1, maxDim)
-    return targetW to targetH
+    return (srcW * scale).roundToInt().coerceIn(1, maxDim) to (srcH * scale).roundToInt().coerceIn(1, maxDim)
 }
 
-/**
- * Computes the largest power-of-two `BitmapFactory.Options.inSampleSize` such that the
- * sampled longest edge remains at or above [maxDim] when possible, avoiding OOM on large images.
- */
 internal fun computeInSampleSize(srcW: Int, srcH: Int, maxDim: Int): Int {
     if (srcW <= 0 || srcH <= 0 || maxDim <= 0) return 1
     var sampleSize = 1
@@ -141,26 +131,7 @@ class AssistantImageProcessor(context: Context) {
                 return@withContext unsupportedResult()
             }
 
-            // Re-encoding to JPEG strips all EXIF/GPS/camera metadata for privacy.
-            val jpegBytes = compressWithinLimit(bitmap)
-                ?: return@withContext tooLargeResult()
-
-            if (jpegBytes.isEmpty()) {
-                return@withContext unsupportedResult()
-            }
-
-            val previewBytes = createThumbnailBytes(bitmap, jpegBytes)
-            val dataBase64 = Base64.encodeToString(jpegBytes, Base64.NO_WRAP)
-
-            ImageProcessingResult.Success(
-                AssistantImageAttachment(
-                    id = UUID.randomUUID().toString(),
-                    mimeType = JPEG_MIME_TYPE,
-                    dataBase64 = dataBase64,
-                    sizeBytes = jpegBytes.size,
-                    previewBytes = previewBytes
-                )
-            )
+            return@withContext encodeProcessedBitmap(bitmap)
         } catch (ce: CancellationException) {
             throw ce
         } catch (_: RawImageTooLargeException) {
@@ -182,6 +153,65 @@ class AssistantImageProcessor(context: Context) {
                 bitmap.recycle()
             }
         }
+    }
+
+    /**
+     * Scales down (if needed), re-encodes strictly in RAM as JPEG (stripping metadata),
+     * generates preview bytes and Base64 payload, and safely recycles temporary bitmaps.
+     */
+    suspend fun processBitmap(
+        source: Bitmap,
+        recycleSource: Boolean = true
+    ): ImageProcessingResult = withContext(Dispatchers.IO) {
+        var scaled: Bitmap? = null
+        try {
+            if (source.isRecycled || source.width <= 0 || source.height <= 0) {
+                return@withContext unsupportedResult()
+            }
+            val (targetW, targetH) = computeScaledDimensions(
+                source.width,
+                source.height,
+                MAX_IMAGE_DIMENSION_PX
+            )
+            val working = if (targetW > 0 && targetH > 0 && (targetW != source.width || targetH != source.height)) {
+                Bitmap.createScaledBitmap(source, targetW, targetH, true).also {
+                    if (it !== source) scaled = it
+                }
+            } else {
+                source
+            }
+            encodeProcessedBitmap(working)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (oom: OutOfMemoryError) {
+            Timber.tag(TAG).w(oom, "Out of memory while processing bitmap")
+            tooLargeResult()
+        } catch (e: RuntimeException) {
+            Timber.tag(TAG).w(e, "Failed to process bitmap")
+            unsupportedResult()
+        } finally {
+            scaled?.takeIf { !it.isRecycled }?.recycle()
+            if (recycleSource && !source.isRecycled) {
+                source.recycle()
+            }
+        }
+    }
+
+    private fun encodeProcessedBitmap(bitmap: Bitmap): ImageProcessingResult {
+        // Re-encoding to JPEG strips all EXIF/GPS/camera metadata for privacy.
+        val jpegBytes = compressWithinLimit(bitmap) ?: return tooLargeResult()
+        if (jpegBytes.isEmpty()) return unsupportedResult()
+        val previewBytes = createThumbnailBytes(bitmap, jpegBytes)
+        val dataBase64 = Base64.encodeToString(jpegBytes, Base64.NO_WRAP)
+        return ImageProcessingResult.Success(
+            AssistantImageAttachment(
+                id = UUID.randomUUID().toString(),
+                mimeType = JPEG_MIME_TYPE,
+                dataBase64 = dataBase64,
+                sizeBytes = jpegBytes.size,
+                previewBytes = previewBytes
+            )
+        )
     }
 
     @RequiresApi(Build.VERSION_CODES.P)
@@ -286,15 +316,9 @@ class AssistantImageProcessor(context: Context) {
             ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
             ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
             ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
-            ExifInterface.ORIENTATION_TRANSPOSE -> {
-                matrix.postRotate(90f)
-                matrix.postScale(-1f, 1f)
-            }
+            ExifInterface.ORIENTATION_TRANSPOSE -> { matrix.postRotate(90f); matrix.postScale(-1f, 1f) }
             ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
-            ExifInterface.ORIENTATION_TRANSVERSE -> {
-                matrix.postRotate(-90f)
-                matrix.postScale(-1f, 1f)
-            }
+            ExifInterface.ORIENTATION_TRANSVERSE -> { matrix.postRotate(-90f); matrix.postScale(-1f, 1f) }
             ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(-90f)
             else -> return bitmap
         }

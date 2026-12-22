@@ -40,7 +40,10 @@ sealed class AssistantApiResult {
         val remainingToday: Int? = null,
         val imageRemainingToday: Int? = null,
         val dailyLimit: Int? = null,
-        val imageDailyLimit: Int? = null
+        val imageDailyLimit: Int? = null,
+        val coachRemainingToday: Int? = null,
+        val coachDailyLimit: Int? = null,
+        val usedWebSearch: Boolean = false
     ) : AssistantApiResult()
 
     data class Unauthorized(val message: String) : AssistantApiResult()
@@ -49,7 +52,9 @@ sealed class AssistantApiResult {
         val message: String,
         val errorCode: String = "",
         val remainingToday: Int? = null,
-        val imageRemainingToday: Int? = null
+        val imageRemainingToday: Int? = null,
+        val coachRemainingToday: Int? = null,
+        val coachDailyLimit: Int? = null
     ) : AssistantApiResult()
 
     data class ServicePaused(
@@ -220,7 +225,10 @@ class AssistantApiClient(context: Context) {
                             remainingToday = optNonNegativeInt(json, "remainingToday"),
                             imageRemainingToday = optNonNegativeInt(json, "imageRemainingToday"),
                             dailyLimit = optNonNegativeInt(json, "dailyLimit"),
-                            imageDailyLimit = optNonNegativeInt(json, "imageDailyLimit")
+                            imageDailyLimit = optNonNegativeInt(json, "imageDailyLimit"),
+                            coachRemainingToday = optNonNegativeInt(json, "coachRemainingToday"),
+                            coachDailyLimit = optNonNegativeInt(json, "coachDailyLimit"),
+                            usedWebSearch = json?.optBoolean("usedWebSearch", false) == true
                         )
                     }
                 }
@@ -238,7 +246,9 @@ class AssistantApiClient(context: Context) {
                         message = serverMsg,
                         errorCode = errorCode,
                         remainingToday = optNonNegativeInt(json, "remainingToday"),
-                        imageRemainingToday = optNonNegativeInt(json, "imageRemainingToday")
+                        imageRemainingToday = optNonNegativeInt(json, "imageRemainingToday"),
+                        coachRemainingToday = optNonNegativeInt(json, "coachRemainingToday"),
+                        coachDailyLimit = optNonNegativeInt(json, "coachDailyLimit")
                     )
                 }
 

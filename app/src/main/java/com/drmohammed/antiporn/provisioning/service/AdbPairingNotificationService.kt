@@ -15,9 +15,13 @@ import android.provider.Settings
 import androidx.core.app.RemoteInput
 import androidx.core.content.ContextCompat
 import com.drmohammed.antiporn.notification.registry.NotificationRegistry
+import com.drmohammed.antiporn.provisioning.coach.capture.CoachScreenCaptureService
+import com.drmohammed.antiporn.provisioning.coach.data.ActivationCoachStateStore
+import com.drmohammed.antiporn.provisioning.coach.overlay.ActivationCoachOverlayService
 import com.drmohammed.antiporn.provisioning.engine.AdbMdnsDiscovery
 import com.drmohammed.antiporn.provisioning.engine.DeviceOwnerPromoter
 import com.drmohammed.antiporn.provisioning.engine.OemProvisioningHelper
+import com.drmohammed.antiporn.provisioning.engine.PromotionResult
 import com.drmohammed.antiporn.provisioning.engine.ProvisioningAckStore
 import com.drmohammed.antiporn.provisioning.engine.ProvisioningFreezeRecoveryStore
 import com.drmohammed.antiporn.provisioning.engine.WirelessAdbFlowMode
@@ -33,6 +37,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
+import org.koin.core.context.GlobalContext
 import androidx.annotation.VisibleForTesting
 import com.drmohammed.antiporn.R
 import java.lang.ref.WeakReference
@@ -122,6 +127,7 @@ class AdbPairingNotificationService : Service() {
         restorePersistedFlowState()
         registerAdbWifiObserver()
         val wirelessAdb = isWirelessAdbEnabled()
+        coachStateStore()?.updateWirelessAdbEnabled(wirelessAdb)
         if (wirelessAdb || currentFlowMode != WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING) {
             try {
                 promoteToForeground(wirelessAdb)
@@ -317,11 +323,16 @@ class AdbPairingNotificationService : Service() {
         }
 
         val acceptedMode = (routingDecision as WirelessAdbRequestRouter.ReplyDecision.Accept).flowMode
-        val rawCode = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(PairingCodeReceiver.EXTRA_PAIRING_CODE)?.toString()
+        val rawCode = RemoteInput.getResultsFromIntent(intent)
+            ?.getCharSequence(PairingCodeReceiver.EXTRA_PAIRING_CODE)
+            ?.toString()
+            ?: intent.getStringExtra(PairingCodeReceiver.EXTRA_PAIRING_CODE)
         val code = PairingCodeReceiver.sanitizePairingCode(rawCode)
         val ports = promptState.currentPorts()
-        val port = intent.getIntExtra(EXTRA_PAIRING_PORT, 0).takeIf { it > 0 } ?: ports.first
-        val connectPort = ports.second.takeIf { it > 0 } ?: intent.getIntExtra(EXTRA_CONNECT_PORT, 0)
+        val port = intent.getIntExtra(EXTRA_PAIRING_PORT, 0).takeIf { it in 1..65535 } ?: ports.first
+        val connectPort = ports.second.takeIf { it in 1..65535 }
+            ?: intent.getIntExtra(EXTRA_CONNECT_PORT, 0).takeIf { it in 1..65535 }
+            ?: 0
 
         if (code.length == 6 && port > 0) {
             handlePairingCodeSubmission(code, port, connectPort, acceptedMode)
@@ -403,6 +414,7 @@ class AdbPairingNotificationService : Service() {
             }
             return
         }
+        coachStateStore()?.updatePromotionState(true)
         (getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager)?.notify(
             PAIRING_PROMPT_NOTIFICATION_ID,
             AdbPairingNotificationFactory.buildInProgressNotification(this, flowMode = flowMode)
@@ -426,6 +438,11 @@ class AdbPairingNotificationService : Service() {
                     DeviceOwnerPromoter.pairAndPromote(this@AdbPairingNotificationService, port, 0, code)
                 }
                 AdbPairingOutcomeDispatcher.dispatchResult(dispatchCtx, result)
+                if (result is PromotionResult.Success || result is PromotionResult.PartialSuccess) {
+                    coachStateStore()?.resetOnActivationSuccess()
+                    ActivationCoachOverlayService.stop(this@AdbPairingNotificationService)
+                    CoachScreenCaptureService.stop(this@AdbPairingNotificationService)
+                }
             } catch (t: Throwable) {
                 if (t is CancellationException) {
                     val lastKnownConnectPort = connectPort.takeIf { it > 0 }
@@ -438,6 +455,8 @@ class AdbPairingNotificationService : Service() {
                     throw t
                 }
                 AdbPairingOutcomeDispatcher.dispatchUnexpectedError(dispatchCtx, t)
+            } finally {
+                coachStateStore()?.updatePromotionState(false)
             }
         }
     }
@@ -492,6 +511,7 @@ class AdbPairingNotificationService : Service() {
                     val prev = lastObservedAdbWifiEnabled
                     lastObservedAdbWifiEnabled = isEnabled
                     Timber.tag(TAG).i("Observed adb_wifi_enabled change: $isEnabled (prev=$prev)")
+                    coachStateStore()?.updateWirelessAdbEnabled(isEnabled)
                     AdbPairingOutcomeDispatcher.notifyGuideStatus(this@AdbPairingNotificationService, isEnabled, currentFlowMode)
                     // N06: When adb_wifi_enabled transitions to 1 and no pairing port is active, nudge stalled discovery.
                     if (isEnabled && prev != true && !promptState.isPromoting && promptState.capturedPairingPort <= 0) {
@@ -506,6 +526,9 @@ class AdbPairingNotificationService : Service() {
             Timber.tag(TAG).w(e, "Failed registering ContentObserver for adb_wifi_enabled: ${e.message}")
         }
     }
+
+    private fun coachStateStore(): ActivationCoachStateStore? =
+        GlobalContext.getOrNull()?.getOrNull()
 
     private fun isWirelessAdbEnabled(): Boolean = try {
         Settings.Global.getInt(contentResolver, "adb_wifi_enabled", 0) == 1
@@ -525,13 +548,14 @@ class AdbPairingNotificationService : Service() {
 
         val initialSnapshot = promptState.currentPortSnapshot(DeviceOwnerPromoter.isPromotionActive)
         if (initialSnapshot.pairingPort > 0 || initialSnapshot.connectPort > 0) {
+            val token = ensureAttemptToken()
             AdbPairingOutcomeDispatcher.dispatchPortSnapshot(
                 this,
                 initialSnapshot,
                 syncCompanionPortsFromState(),
                 currentFlowMode,
                 currentAllowDirectEnable,
-                attemptToken = ensureAttemptToken(),
+                attemptToken = token,
                 discoveryGeneration = generation
             )
         }
@@ -561,13 +585,14 @@ class AdbPairingNotificationService : Service() {
             onConnectPortDiscovered = { port ->
                 postMdnsEventOnMain(generation) {
                     val snapshot = promptState.onConnectPortDiscovered(port, DeviceOwnerPromoter.isPromotionActive)
+                    val token = ensureAttemptToken()
                     AdbPairingOutcomeDispatcher.dispatchPortSnapshot(
                         this,
                         snapshot,
                         syncCompanionPortsFromState(),
                         currentFlowMode,
                         currentAllowDirectEnable,
-                        attemptToken = ensureAttemptToken(),
+                        attemptToken = token,
                         discoveryGeneration = generation
                     )
                 }
@@ -644,6 +669,9 @@ class AdbPairingNotificationService : Service() {
                 isSuccess = true,
                 details = "pairAvailable=${discovered.first > 0}, connectAvailable=${discovered.second > 0}"
             )
+        }
+        if (!isServiceDestroyed && !isStopping) {
+            coachStateStore()?.updateAdbPorts(ports.first, ports.second, currentAttemptToken, currentFlowMode)
         }
         return ports
     }

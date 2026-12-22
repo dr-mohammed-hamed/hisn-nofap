@@ -1,11 +1,16 @@
 package com.drmohammed.antiporn.provisioning.ui
 
+import android.view.Gravity
+import android.widget.LinearLayout
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.core.text.BidiFormatter
 import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.provisioning.coach.model.CoachErrorCode
 import com.drmohammed.antiporn.provisioning.engine.AccountAuditor
+import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import org.json.JSONArray
 import org.json.JSONObject
@@ -77,7 +82,8 @@ internal class ProvisioningAccountsBlockingDialogHelper {
         activity: AppCompatActivity,
         payload: BlockingAccountsPayload,
         onRetryNow: () -> Unit,
-        onDismissed: () -> Unit = {}
+        onDismissed: () -> Unit = {},
+        onAskAiForError: ((CoachErrorCode) -> Unit)? = null
     ) {
         if (activity.isFinishing || activity.isDestroyed) return
         if (activeDialog?.isShowing == true && activePayload == payload) {
@@ -122,6 +128,13 @@ internal class ProvisioningAccountsBlockingDialogHelper {
             .setNegativeButton(R.string.btn_back, null)
             .setCancelable(true)
             .create()
+        if (onAskAiForError != null) {
+            dialog.setView(
+                buildCoachAskAiFooter(activity) {
+                    onAskAiForError(CoachErrorCode.ACCOUNTS_BLOCKING)
+                }
+            )
+        }
 
         dialog.setOnDismissListener {
             if (activeDialog === dialog) {

@@ -16,8 +16,13 @@ import {
   extractAndStripMemoryUpdate,
   ALLOWED_ACTION_TAGS,
 } from "../src/guardrails.js";
-import { KB_DOCUMENTS, KB_SYSTEM_PREFIX } from "../src/kb_bundle.js";
-import { DEFAULT_IMAGE_PROMPT_AR, DEFAULT_IMAGE_PROMPT_EN } from "../src/assistant_core.js";
+import { KB_VERSION, KB_DOCUMENTS, KB_SYSTEM_PREFIX } from "../src/kb_bundle.js";
+import {
+  DEFAULT_IMAGE_PROMPT_AR,
+  DEFAULT_IMAGE_PROMPT_EN,
+  shouldUseCoachWebSearch,
+  buildCoachHotspotKey,
+} from "../src/assistant_core.js";
 
 const BASE_ENV = {
   AI_ENABLED: "true",
@@ -294,8 +299,8 @@ describe("Hisn AI Assistant Worker (Multimodal + Free-Plan KV Optimization)", ()
     });
   });
 
-  it("scrubs disallowed URLs, ADB bypass commands, and enforces 14-tag action allowlist", () => {
-    assert.equal(ALLOWED_ACTION_TAGS.size, 14);
+  it("scrubs disallowed URLs, ADB bypass commands, and enforces 22-tag action allowlist (14 core + 8 coach)", () => {
+    assert.equal(ALLOWED_ACTION_TAGS.size, 22);
 
     const rawUrl = "Visit http://bad.example/x or https://findahelpline.com/ for help.";
     const scrubbedUrl = scrubModelOutput(rawUrl).text;
@@ -1541,5 +1546,390 @@ describe("Hisn AI Assistant Worker (Multimodal + Free-Plan KV Optimization)", ()
       assert.equal(paidDo.table.get(isoDate), 1);
       assert.deepEqual(calledModels, ["meta/muse-ember-1.1", "gemini-2.5-flash"]);
     }
+  });
+
+  // --- Phase 1: Floating Activation Coach tests ---
+
+  it("supports activation_coach mode, KB v3, 12 new deviceContext keys, 8 COACH_OPEN_* tags, and maxTokens=420 without memory updates", async () => {
+    assert.equal(KB_VERSION, "v3");
+    assert.ok(KB_DOCUMENTS["kb_activation_coach.md"]);
+    assert.ok(KB_SYSTEM_PREFIX.includes("[KB: kb_activation_coach.md]"));
+    assert.ok(KB_SYSTEM_PREFIX.includes("Disable permission monitoring"));
+    assert.ok(sanitizeMode("activation_coach") === "activation_coach");
+    assert.ok(
+      !sanitizeUserMessage("[ACTIVATION_COACH_INSTRUCTIONS]").cleanText.includes(
+        "[ACTIVATION_COACH_INSTRUCTIONS]"
+      )
+    );
+
+    const coachTags = [
+      "COACH_OPEN_DEV_OPTIONS",
+      "COACH_OPEN_WIRELESS_DEBUGGING",
+      "COACH_OPEN_PERMISSION_MONITOR",
+      "COACH_OPEN_ACCOUNTS",
+      "COACH_OPEN_APP_INFO",
+      "COACH_OPEN_LANGUAGE_SETTINGS",
+      "COACH_OPEN_SPLIT_SCREEN_GUIDE",
+      "COACH_OPEN_PAIRING_KEYPAD",
+    ];
+    for (const tag of coachTags) {
+      assert.equal(ALLOWED_ACTION_TAGS.has(tag), true, `Missing tag ${tag}`);
+      const scrubbed = scrubModelOutput(`افعل هذه الخطوة [[ACTION:${tag}]]`);
+      assert.deepEqual(scrubbed.actions, [`[[ACTION:${tag}]]`]);
+    }
+
+    const coachContext = {
+      oemBrand: "xiaomi",
+      romSkin: "HyperOS 2",
+      systemLocale: "ar-EG",
+      wizardStep: "ERROR_OEM_PERMISSION",
+      isWifiConnected: true,
+      isDevOptionsEnabled: true,
+      isWirelessAdbEnabled: true,
+      hasPairingPort: false,
+      notifReadiness: "READY",
+      hasConflictingProfile: false,
+      lastProvisioningErrorCode: "XIAOMI_SECURITY_SETTINGS",
+      coachRetryCount: 1,
+      isDeviceOwner: false,
+    };
+    const sanitized = sanitizeDeviceContext(coachContext);
+    assert.equal(Object.keys(sanitized).length, 13);
+    assert.equal(sanitized.oemBrand, "xiaomi");
+    assert.equal(sanitized.romSkin, "HyperOS 2");
+    assert.equal(sanitized.coachRetryCount, 1);
+
+    let capturedBody = null;
+    const worker = createWorkerHandler({
+      fetchImpl: async (_url, opts) => {
+        capturedBody = JSON.parse(opts.body);
+        return new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content:
+                    "تفعيل إعدادات الأمان\n1. فعّل تصحيح أخطاء USB (إعدادات الأمان)\n[[ACTION:COACH_OPEN_PERMISSION_MONITOR]]",
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      },
+    });
+
+    const res = await worker.fetch(
+      makeChatRequest({
+        mode: "activation_coach",
+        language: "ar",
+        message: "ما المشكلة في هذه الشاشة؟",
+        history: makeHistory(8), // >= 6, but activation_coach MUST disable MEMORY_UPDATE
+        deviceContext: coachContext,
+        images: [{ mimeType: "image/jpeg", dataBase64: SAMPLE_JPEG_B64 }],
+      }),
+      BASE_ENV
+    );
+    assert.equal(res.status, 200);
+    const json = await res.json();
+    assert.equal(json.ok, true);
+    assert.equal(json.usedWebSearch, false);
+    assert.deepEqual(json.actions, ["[[ACTION:COACH_OPEN_PERMISSION_MONITOR]]"]);
+    assert.equal(json.coachDailyLimit, 15);
+    assert.equal(json.coachRemainingToday, 14);
+    assert.equal(capturedBody.max_tokens, 420);
+    const userText = capturedBody.messages[capturedBody.messages.length - 1].content[0].text;
+    assert.ok(userText.includes("[ACTIVATION_COACH_INSTRUCTIONS]"));
+    assert.ok(!userText.includes("[MEMORY_UPDATE_INSTRUCTION]"));
+    // Static KB_SYSTEM_PREFIX remains intact for Prompt Caching
+    assert.equal(capturedBody.messages[0].content[0].text, KB_SYSTEM_PREFIX);
+  });
+
+  it("enforces independent 15/day coach quota before Device Owner and regular quota when isDeviceOwner=true", async () => {
+    const kv = makeKvMock();
+    const envWithKv = { ...BASE_ENV, MINUTE_LIMIT_PER_DEVICE: "50", RATE_LIMIT_KV: kv };
+    const worker = createWorkerHandler({
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({ choices: [{ message: { content: "خطوة قصيرة" } }] }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        ),
+    });
+
+    // Exhaust all 15 independent coach turns (with images!) without touching regular chat or image quota
+    for (let i = 0; i < 15; i++) {
+      kv.resetCounts();
+      const res = await worker.fetch(
+        makeChatRequest(
+          {
+            mode: "activation_coach",
+            message: `coach ${i}`,
+            deviceContext: { isDeviceOwner: false, oemBrand: "samsung", wizardStep: "OEM_PREFLIGHT" },
+            images: [{ mimeType: "image/jpeg", dataBase64: SAMPLE_JPEG_B64 }],
+          },
+          { "X-Hisn-Install-Id": "coach-dev" }
+        ),
+        envWithKv
+      );
+      assert.equal(res.status, 200);
+      const j = await res.json();
+      assert.equal(j.coachDailyLimit, 15);
+      assert.equal(j.coachRemainingToday, 14 - i);
+      assert.equal(j.remainingToday, 20);
+      assert.equal(j.imageRemainingToday, 5);
+      assert.ok(kv.putCalls.length <= 2, `Expected <= 2 KV writes, got ${kv.putCalls.length}`);
+    }
+
+    // 16th coach turn returns 429 coach_daily_limit_exceeded while regular chat/image still have full quota
+    const blocked = await worker.fetch(
+      makeChatRequest(
+        {
+          mode: "activation_coach",
+          message: "coach 16",
+          deviceContext: { isDeviceOwner: false, oemBrand: "samsung", wizardStep: "OEM_PREFLIGHT" },
+        },
+        { "X-Hisn-Install-Id": "coach-dev" }
+      ),
+      envWithKv
+    );
+    assert.equal(blocked.status, 429);
+    const blockedJson = await blocked.json();
+    assert.equal(blockedJson.error, "coach_daily_limit_exceeded");
+    assert.equal(blockedJson.coachRemainingToday, 0);
+    assert.equal(blockedJson.remainingToday, 20);
+    assert.equal(blockedJson.imageRemainingToday, 5);
+
+    // Refund coach quota on 502 upstream failure (using fresh device)
+    const failingWorker = createWorkerHandler({
+      fetchImpl: async () => new Response("down", { status: 503 }),
+    });
+    const failRes = await failingWorker.fetch(
+      makeChatRequest(
+        {
+          mode: "activation_coach",
+          message: "will fail",
+          deviceContext: { isDeviceOwner: false, oemBrand: "oppo", wizardStep: "ERROR_OEM_PERMISSION" },
+        },
+        { "X-Hisn-Install-Id": "coach-refund" }
+      ),
+      envWithKv
+    );
+    assert.equal(failRes.status, 502);
+    const isoDate = new Date().toISOString().slice(0, 10);
+    assert.deepEqual(JSON.parse(kv.store.get(`rl:day:coach-refund:${isoDate}`)), {
+      count: 0,
+      imgCount: 0,
+    });
+
+    // When isDeviceOwner=true, activation_coach MUST consume regular quota (NOT independent coach quota)
+    const doRes = await worker.fetch(
+      makeChatRequest(
+        {
+          mode: "activation_coach",
+          message: "already activated",
+          deviceContext: { isDeviceOwner: true, oemBrand: "nothing", coachRetryCount: 5 },
+          images: [{ mimeType: "image/jpeg", dataBase64: SAMPLE_JPEG_B64 }],
+        },
+        { "X-Hisn-Install-Id": "coach-dev" }
+      ),
+      envWithKv
+    );
+    assert.equal(doRes.status, 200);
+    const doJson = await doRes.json();
+    assert.equal(doJson.remainingToday, 19);
+    assert.equal(doJson.imageRemainingToday, 4);
+    assert.equal(doJson.usedWebSearch, false);
+  });
+
+  it("enables Gemini google_search for rare OEM or coachRetryCount>=2, falls back cleanly, and enforces 2/day cap", async () => {
+    assert.equal(shouldUseCoachWebSearch("activation_coach", { oemBrand: "samsung", coachRetryCount: 0 }), false);
+    assert.equal(shouldUseCoachWebSearch("activation_coach", { oemBrand: "xiaomi", coachRetryCount: 1 }), false);
+    assert.equal(shouldUseCoachWebSearch("activation_coach", { oemBrand: "nothing", coachRetryCount: 0 }), true);
+    assert.equal(shouldUseCoachWebSearch("activation_coach", { oemBrand: "samsung", coachRetryCount: 2 }), true);
+    assert.equal(shouldUseCoachWebSearch("activation_coach", { oemBrand: "nothing", isDeviceOwner: true }), false);
+    assert.equal(shouldUseCoachWebSearch("chat", { oemBrand: "nothing", coachRetryCount: 3 }), false);
+
+    const kv = makeKvMock();
+    const envWithKv = { ...BASE_ENV, MINUTE_LIMIT_PER_DEVICE: "50", RATE_LIMIT_KV: kv };
+    const calls = [];
+    const mockFetch = async (url, opts) => {
+      const urlStr = String(url);
+      const body = JSON.parse(opts.body);
+      calls.push({ url: urlStr, body });
+      if (urlStr.includes("gemini-2.5-flash") && Array.isArray(body.tools)) {
+        return new Response(
+          JSON.stringify({
+            candidates: [
+              {
+                content: { parts: [{ text: "نتيجة مع بحث جوجل [[ACTION:COACH_OPEN_DEV_OPTIONS]]" }] },
+                groundingMetadata: { webSearchQueries: ["Nothing OS wireless debugging"] },
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return new Response(
+        JSON.stringify({ choices: [{ message: { content: "رد بدون بحث ويب" } }] }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    };
+
+    const worker = createWorkerHandler({ fetchImpl: mockFetch });
+
+    // Turn 1: rare OEM -> uses Gemini google_search (1/2)
+    const r1 = await worker.fetch(
+      makeChatRequest(
+        {
+          mode: "activation_coach",
+          message: "where is wireless debugging?",
+          deviceContext: { isDeviceOwner: false, oemBrand: "nothing", wizardStep: "DEV_OPTIONS_OFF" },
+        },
+        { "X-Hisn-Install-Id": "ws-dev" }
+      ),
+      envWithKv
+    );
+    assert.equal(r1.status, 200);
+    const j1 = await r1.json();
+    assert.equal(j1.provider, "gemini_emergency");
+    assert.equal(j1.usedWebSearch, true);
+    assert.deepEqual(calls[0].body.tools, [{ google_search: {} }]);
+    assert.equal(calls[0].body.generationConfig.maxOutputTokens, 420);
+    assert.equal(calls[0].body.generationConfig.responseMimeType, undefined);
+
+    // Turn 2: covered OEM with coachRetryCount=2 -> uses Gemini google_search (2/2)
+    calls.length = 0;
+    const r2 = await worker.fetch(
+      makeChatRequest(
+        {
+          mode: "activation_coach",
+          message: "still stuck",
+          deviceContext: { isDeviceOwner: false, oemBrand: "realme", coachRetryCount: 2, wizardStep: "ERROR_OEM_PERMISSION" },
+        },
+        { "X-Hisn-Install-Id": "ws-dev" }
+      ),
+      envWithKv
+    );
+    assert.equal(r2.status, 200);
+    const j2 = await r2.json();
+    assert.equal(j2.usedWebSearch, true);
+    assert.deepEqual(calls[0].body.tools, [{ google_search: {} }]);
+
+    // Turn 3: web search cap (2/2) reached -> MUST still return 200 OK WITHOUT google_search!
+    calls.length = 0;
+    const r3 = await worker.fetch(
+      makeChatRequest(
+        {
+          mode: "activation_coach",
+          message: "third try",
+          deviceContext: { isDeviceOwner: false, oemBrand: "nothing", coachRetryCount: 3, wizardStep: "DEV_OPTIONS_OFF" },
+        },
+        { "X-Hisn-Install-Id": "ws-dev" }
+      ),
+      envWithKv
+    );
+    assert.equal(r3.status, 200);
+    const j3 = await r3.json();
+    assert.equal(j3.usedWebSearch, false);
+    assert.equal(j3.provider, "openrouter_paid_primary");
+    assert.ok(calls[0].url.includes("openrouter.ai"));
+
+    // Clean fallback to standard chain when Gemini web-search attempt fails
+    calls.length = 0;
+    const fallbackWorker = createWorkerHandler({
+      fetchImpl: async (url, opts) => {
+        const urlStr = String(url);
+        const body = JSON.parse(opts.body);
+        calls.push({ url: urlStr, body });
+        if (urlStr.includes("gemini-2.5-flash") && Array.isArray(body.tools)) {
+          return new Response("tool error", { status: 400 });
+        }
+        return new Response(
+          JSON.stringify({ choices: [{ message: { content: "رد احتياطي" } }] }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      },
+    });
+    const rf = await fallbackWorker.fetch(
+      makeChatRequest(
+        {
+          mode: "activation_coach",
+          message: "rare phone",
+          deviceContext: { isDeviceOwner: false, oemBrand: "fairphone", wizardStep: "DEV_OPTIONS_OFF" },
+        },
+        { "X-Hisn-Install-Id": "ws-fallback" }
+      ),
+      envWithKv
+    );
+    assert.equal(rf.status, 200);
+    const jf = await rf.json();
+    assert.equal(jf.provider, "openrouter_paid_primary");
+    assert.equal(jf.usedWebSearch, false);
+    assert.equal(calls.length, 2);
+    assert.ok(calls[0].url.includes("gemini-2.5-flash"));
+    assert.ok(calls[1].url.includes("openrouter.ai"));
+  });
+
+  it("aggregates anonymous coachHotspots capped at 40 keys/day with zero PII and exposes them in /v1/admin/metrics", async () => {
+    const kv = makeKvMock();
+    const envWithKv = { ...BASE_ENV, MINUTE_LIMIT_PER_DEVICE: "100", RATE_LIMIT_KV: kv };
+    const worker = createWorkerHandler({
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({ choices: [{ message: { content: "ok" } }] }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        ),
+    });
+
+    assert.equal(
+      buildCoachHotspotKey("activation_coach", { oemBrand: "Xiaomi", wizardStep: "ERROR_OEM_PERMISSION" }),
+      "xiaomi:error_oem_permission"
+    );
+    assert.equal(buildCoachHotspotKey("chat", { oemBrand: "Xiaomi" }), null);
+
+    const secretText = "DO_NOT_LOG_MY_COACH_MESSAGE";
+    const secretInstallId = "secret-coach-install-999";
+    for (let i = 0; i < 45; i++) {
+      const res = await worker.fetch(
+        makeChatRequest(
+          {
+            mode: "activation_coach",
+            message: secretText,
+            deviceContext: {
+              isDeviceOwner: false,
+              oemBrand: `oem${i}`,
+              wizardStep: `STEP_${i}`,
+            },
+          },
+          { "X-Hisn-Install-Id": `${secretInstallId}-${i}` }
+        ),
+        envWithKv
+      );
+      assert.equal(res.status, 200);
+    }
+
+    // Increment an existing key again to ensure existing keys still update even when cap=40 is reached
+    const repeatRes = await worker.fetch(
+      makeChatRequest(
+        {
+          mode: "activation_coach",
+          message: secretText,
+          deviceContext: { isDeviceOwner: false, oemBrand: "oem0", wizardStep: "STEP_0" },
+        },
+        { "X-Hisn-Install-Id": secretInstallId }
+      ),
+      envWithKv
+    );
+    assert.equal(repeatRes.status, 200);
+
+    const adminRes = await worker.fetch(makeAdminMetricsRequest("?days=1"), envWithKv);
+    assert.equal(adminRes.status, 200);
+    const adminJson = await adminRes.json();
+    const rawAdmin = JSON.stringify(adminJson);
+    assert.ok(!rawAdmin.includes(secretText));
+    assert.ok(!rawAdmin.includes(secretInstallId));
+    const hotspots = adminJson.daily[0].coachHotspots;
+    assert.equal(Object.keys(hotspots).length, 40);
+    assert.equal(hotspots["oem0:step_0"], 2);
   });
 });

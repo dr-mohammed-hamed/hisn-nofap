@@ -13,7 +13,8 @@ import {
 } from "./security.js";
 import { getImageConfig, validateAndNormalizeImages } from "./images.js";
 import { getConfiguredProvidersSummary } from "./providers/router.js";
-import { runAssistantTurn } from "./assistant_core.js";
+import { sanitizeMode, sanitizeDeviceContext } from "./guardrails.js";
+import { runAssistantTurn, shouldUseCoachWebSearch } from "./assistant_core.js";
 import { PaidQuotaCoordinator } from "./paid_quota_do.js";
 
 export { runAssistantTurn, PaidQuotaCoordinator };
@@ -379,11 +380,19 @@ export function createWorkerHandler({ fetchImpl = globalThis.fetch } = {}) {
           // 5. Rate limits (1 KV write for device daily JSON + 0 KV writes for minute/IP buckets)
           const installId = request.headers.get("X-Hisn-Install-Id") || "anon";
           const clientIp = request.headers.get("CF-Connecting-IP") || null;
+          const sanitizedMode = sanitizeMode(parsed.mode);
+          const sanitizedDeviceContext = sanitizeDeviceContext(parsed.deviceContext);
+          const isActivationCoach = sanitizedMode === "activation_coach";
+          const isDeviceOwner = sanitizedDeviceContext?.isDeviceOwner === true;
+          const wantWebSearch = shouldUseCoachWebSearch(sanitizedMode, sanitizedDeviceContext);
           const rateLimitNowMs = Date.now();
           let rateResult;
           try {
             rateResult = await checkAndIncrementRateLimits(env, installId, rateLimitNowMs, clientIp, {
               hasImages,
+              isActivationCoach,
+              isDeviceOwner,
+              requestWebSearch: wantWebSearch,
             });
           } catch (err) {
             logAnonymousMetric({
@@ -407,6 +416,7 @@ export function createWorkerHandler({ fetchImpl = globalThis.fetch } = {}) {
           }
           if (!rateResult.allowed) {
             const isImageCap = rateResult.reason === "image_daily_limit_exceeded";
+            const isCoachCap = rateResult.reason === "coach_daily_limit_exceeded";
             logAnonymousMetric({
               route: "/v1/chat",
               status: 429,
@@ -415,22 +425,27 @@ export function createWorkerHandler({ fetchImpl = globalThis.fetch } = {}) {
               imageCount: normalizedImages.length,
               errorCode: rateResult.reason,
             });
-            return jsonResponse(
-              {
-                ok: false,
-                error: rateResult.reason,
-                remainingToday: rateResult.remainingToday,
-                imageRemainingToday: isImageCap ? 0 : rateResult.imageRemainingToday,
-                messageAr: isImageCap
+            const limitBody = {
+              ok: false,
+              error: rateResult.reason,
+              remainingToday: rateResult.remainingToday,
+              imageRemainingToday: isImageCap ? 0 : rateResult.imageRemainingToday,
+              messageAr: isCoachCap
+                ? "وصلت إلى الحد اليومي لإرشادات التفعيل. يمكنك استخدام الدليل المصوّر أو المحاولة غداً."
+                : isImageCap
                   ? "لقد وصلت إلى الحد اليومي لإرفاق الصور. يمكنك الاستمرار في إرسال الرسائل النصية كالمعتاد."
                   : "تم تجاوز الحد المسموح من الرسائل مؤقتاً. يرجى المحاولة بعد قليل.",
-                messageEn: isImageCap
+              messageEn: isCoachCap
+                ? "You have reached your daily activation coach limit. Use the built-in visual guide or try again tomorrow."
+                : isImageCap
                   ? "You have reached your daily image limit. You can continue sending text messages as usual."
                   : "Rate limit exceeded. Please wait a moment before sending another message.",
-              },
-              429,
-              { "Retry-After": String(rateResult.retryAfterSeconds) }
-            );
+            };
+            if (isCoachCap) {
+              limitBody.coachRemainingToday = 0;
+              limitBody.coachDailyLimit = rateResult.coachDailyLimit;
+            }
+            return jsonResponse(limitBody, 429, { "Retry-After": String(rateResult.retryAfterSeconds) });
           }
 
           // 6. Execute decoupled assistant turn pipeline (1 KV write for daily metrics/globalUsed/paidUsed)
@@ -450,6 +465,7 @@ export function createWorkerHandler({ fetchImpl = globalThis.fetch } = {}) {
               mode: parsed.mode,
               preferences: parsed.preferences,
               sessionId: parsed.sessionId,
+              allowWebSearch: Boolean(rateResult.coachWebSearchAllowed),
               preloadedMetrics: rateResult.metrics,
               metricsLoaded: Boolean(rateResult.metricsLoaded),
               metricsCorrupt: Boolean(rateResult.metricsCorrupt),
@@ -458,7 +474,12 @@ export function createWorkerHandler({ fetchImpl = globalThis.fetch } = {}) {
               fetchImpl,
             });
           } catch (err) {
-            await refundDeviceDailyQuota(env, installId, rateLimitNowMs, { hasImages });
+            await refundDeviceDailyQuota(env, installId, rateLimitNowMs, {
+              hasImages,
+              isActivationCoach,
+              isDeviceOwner,
+              requestWebSearch: Boolean(rateResult.coachWebSearchAllowed),
+            });
             console.warn(
               JSON.stringify({
                 event: "upstream_turn_failed",
@@ -478,16 +499,32 @@ export function createWorkerHandler({ fetchImpl = globalThis.fetch } = {}) {
             );
           }
 
+          // Refund web-search slot if Gemini search was skipped, failed, or returned ungrounded output.
+          if (rateResult.coachWebSearchAllowed && !turn.usedWebSearch) {
+            await refundDeviceDailyQuota(env, installId, rateLimitNowMs, {
+              hasImages,
+              isActivationCoach,
+              isDeviceOwner,
+              requestWebSearch: true,
+              webSearchOnly: true,
+            });
+          }
+
           const responsePayload = {
             ok: true,
             reply: turn.reply,
             actions: turn.actions,
             provider: turn.provider,
+            usedWebSearch: Boolean(turn.usedWebSearch),
             remainingToday: rateResult.remainingToday,
             imageRemainingToday: rateResult.imageRemainingToday,
             dailyLimit: rateResult.dailyLimit,
             imageDailyLimit: rateResult.imageDailyLimit,
           };
+          if (isActivationCoach) {
+            responsePayload.coachRemainingToday = rateResult.coachRemainingToday;
+            responsePayload.coachDailyLimit = rateResult.coachDailyLimit;
+          }
           if (turn.updatedSummary) {
             responsePayload.updatedSummary = turn.updatedSummary;
           }

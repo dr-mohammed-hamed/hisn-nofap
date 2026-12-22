@@ -55,7 +55,8 @@ data class DeviceContextSnapshot(
     val isClearAppDataBlocked: Boolean = false,
     val isSupervised: Boolean = false,
     val hasSelfControlLocks: Boolean = false,
-    val isAppLimitsEnabled: Boolean = false
+    val isAppLimitsEnabled: Boolean = false,
+    val activationCoachExtras: Map<String, Any> = emptyMap()
 ) {
     fun toJsonObject(): JSONObject = JSONObject().apply {
         put("manufacturer", manufacturer)
@@ -87,11 +88,39 @@ data class DeviceContextSnapshot(
         put("isSupervised", isSupervised)
         put("hasSelfControlLocks", hasSelfControlLocks)
         put("isAppLimitsEnabled", isAppLimitsEnabled)
+        activationCoachExtras.forEach { (key, value) ->
+            if (key in ACTIVATION_COACH_ALLOWED_KEYS) {
+                when (value) {
+                    is Boolean -> put(key, value)
+                    is Double -> if (value.isFinite()) put(key, value)
+                    is Float -> if (value.isFinite()) put(key, value.toDouble())
+                    is Number -> put(key, value)
+                    is String -> put(key, value.take(MAX_EXTRA_STRING_LEN))
+                }
+            }
+        }
     }
 
     fun toJsonString(): String = toJsonObject().toString()
 
     companion object {
+        private const val MAX_EXTRA_STRING_LEN = 200
+
+        val ACTIVATION_COACH_ALLOWED_KEYS: Set<String> = setOf(
+            "oemBrand",
+            "romSkin",
+            "systemLocale",
+            "wizardStep",
+            "isWifiConnected",
+            "isDevOptionsEnabled",
+            "isWirelessAdbEnabled",
+            "hasPairingPort",
+            "notifReadiness",
+            "hasConflictingProfile",
+            "lastProvisioningErrorCode",
+            "coachRetryCount"
+        )
+
         val ALLOWED_KEYS: Set<String> = setOf(
             "manufacturer",
             "model",
@@ -122,7 +151,7 @@ data class DeviceContextSnapshot(
             "isSupervised",
             "hasSelfControlLocks",
             "isAppLimitsEnabled"
-        )
+        ) + ACTIVATION_COACH_ALLOWED_KEYS
     }
 }
 

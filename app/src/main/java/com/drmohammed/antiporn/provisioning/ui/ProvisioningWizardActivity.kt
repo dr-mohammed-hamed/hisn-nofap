@@ -19,6 +19,11 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.core.engine.ProtectionEngine
+import com.drmohammed.antiporn.provisioning.coach.data.ActivationCoachRepository
+import com.drmohammed.antiporn.provisioning.coach.data.ActivationCoachStateStore
+import com.drmohammed.antiporn.provisioning.coach.model.CoachErrorCode
+import com.drmohammed.antiporn.provisioning.coach.overlay.CoachActionExecutor
+import com.drmohammed.antiporn.provisioning.coach.ui.ActivationCoachWizardBridge
 import com.drmohammed.antiporn.provisioning.engine.AdbSecondaryUserInspector
 import com.drmohammed.antiporn.provisioning.engine.BlockingSecondaryUser
 import com.drmohammed.antiporn.provisioning.engine.DeviceOwnerPromoter
@@ -49,6 +54,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.viewModel
 import timber.log.Timber
 
@@ -60,6 +66,9 @@ import timber.log.Timber
 class ProvisioningWizardActivity : AppCompatActivity() {
 
     private val viewModel: ProvisioningWizardViewModel by viewModel()
+    private val coachStateStore: ActivationCoachStateStore by inject()
+    private val coachRepository: ActivationCoachRepository by inject()
+    private val coachBridge by lazy { ActivationCoachWizardBridge(this, coachStateStore, coachRepository) }
     private val viewBinder = ProvisioningWizardViewBinder()
     private val outcomeDialogs = ProvisioningOutcomeDialogCoordinator()
     private val recoveryCoordinator = ProvisioningRecoveryCoordinator()
@@ -173,6 +182,7 @@ class ProvisioningWizardActivity : AppCompatActivity() {
         viewBinder.setupOemGuidance(this)
         viewBinder.refreshOemPreFlightStatus(this)
         viewBinder.setupLegacyPureSite()
+        coachBridge.bindHeaderChip(findViewById(R.id.chipCoachBubble))
 
         if (isInMultiWindowMode) {
             handleMultiWindowChange(true)
@@ -187,7 +197,8 @@ class ProvisioningWizardActivity : AppCompatActivity() {
                 viewModel.setManualPortExpanded(true)
             }
             recoveryCoordinator.restoreState(savedInstanceState)
-            outcomeDialogs.restoreState(savedInstanceState, this, ::executeRetryAlreadyPaired)
+            coachBridge.restoreState(savedInstanceState)
+            outcomeDialogs.restoreState(savedInstanceState, this, ::executeRetryAlreadyPaired, coachBridge::askAiForError)
         }
 
         val restoredJson = savedInstanceState?.getString(KEY_PENDING_BLOCKING_USERS_JSON)
@@ -204,6 +215,7 @@ class ProvisioningWizardActivity : AppCompatActivity() {
             val notifTag = ProvisioningNotificationHealthChecker.inspect(this).readinessTag()
             lifecycleScope.launch(Dispatchers.IO) {
                 val hasConflict = OemProvisioningHelper.hasConflictingProfile(appCtx)
+                coachBridge.updateConflictProfile(hasConflict)
                 BlackBoxRecorder.recordPairing(
                     context = appCtx,
                     action = "WIZARD_OPENED",
@@ -217,6 +229,13 @@ class ProvisioningWizardActivity : AppCompatActivity() {
             }
             handleBlockingUsersIntentExtra(intent)
             consumeOutcomeIntentExtras(intent)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                coachBridge.onWizardEntered()
+            }
+            if (intent?.getBooleanExtra(CoachActionExecutor.EXTRA_OPEN_SPLIT_GUIDE, false) == true) {
+                intent?.removeExtra(CoachActionExecutor.EXTRA_OPEN_SPLIT_GUIDE)
+                onSplitScreenRequested()
+            }
         }
     }
 
@@ -237,7 +256,8 @@ class ProvisioningWizardActivity : AppCompatActivity() {
             onRecoveryRequested = {
                 recoveryCoordinator.markRequestedFromIntent()
                 checkAndShowRecoveryDialogIfNeeded()
-            }
+            },
+            onAskAiForError = coachBridge::askAiForError
         )
     }
 
@@ -253,6 +273,7 @@ class ProvisioningWizardActivity : AppCompatActivity() {
         postSuccessHandler.saveState(outState)
         outcomeDialogs.saveState(outState)
         recoveryCoordinator.saveState(outState)
+        coachBridge.saveState(outState)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -264,6 +285,10 @@ class ProvisioningWizardActivity : AppCompatActivity() {
         }
         handleBlockingUsersIntentExtra(intent)
         consumeOutcomeIntentExtras(intent)
+        if (intent.getBooleanExtra(CoachActionExecutor.EXTRA_OPEN_SPLIT_GUIDE, false)) {
+            intent.removeExtra(CoachActionExecutor.EXTRA_OPEN_SPLIT_GUIDE)
+            onSplitScreenRequested()
+        }
     }
 
     private fun handleBlockingUsersIntentExtra(targetIntent: Intent?) {
@@ -324,6 +349,7 @@ class ProvisioningWizardActivity : AppCompatActivity() {
             return
         }
         ensureDangerAcknowledgedBeforeAction(DANGER_ACTION_DEV_OPTIONS) {
+            coachBridge.onLeavingToSettings()
             if (!isDevOptionsEnabled()) showEnableDevOptionsDialog() else launchWirelessDebuggingScreen()
         }
     }
@@ -372,27 +398,29 @@ class ProvisioningWizardActivity : AppCompatActivity() {
                             )
                             is ProvisioningWizardEvent.SecondaryUsersBlocking -> showBlockingSecondaryUsersDialog(event.users)
                             is ProvisioningWizardEvent.OemPermissionRequired -> {
-                                outcomeDialogs.showOemPermission(this@ProvisioningWizardActivity, event.oemType, ::executeRetryAlreadyPaired)
+                                outcomeDialogs.showOemPermission(this@ProvisioningWizardActivity, event.oemType, ::executeRetryAlreadyPaired, coachBridge::askAiForError)
                             }
                             is ProvisioningWizardEvent.AccountsBlocking -> {
-                                outcomeDialogs.showAccountsBlocking(this@ProvisioningWizardActivity, event.payload, ::executeRetryAlreadyPaired)
+                                outcomeDialogs.showAccountsBlocking(this@ProvisioningWizardActivity, event.payload, ::executeRetryAlreadyPaired, coachBridge::askAiForError)
                             }
                             is ProvisioningWizardEvent.PromotionFailed -> {
-                                Toast.makeText(
-                                    this@ProvisioningWizardActivity,
-                                    getString(R.string.toast_provisioning_failed, event.message),
-                                    Toast.LENGTH_LONG
-                                ).show()
+                                val msg = getString(R.string.toast_provisioning_failed, event.message)
                                 checkAndShowRecoveryDialogIfNeeded()
+                                coachBridge.notifyErrorWithAiOption(
+                                    CoachErrorCode.PAIRING_FAILED,
+                                    msg,
+                                    showToastFallback = recoveryCoordinator.hasPendingFreezeRecovery
+                                )
                             }
                             is ProvisioningWizardEvent.UnexpectedError -> {
                                 val errMsg = "${event.className}: ${event.message ?: getString(R.string.provisioning_error_unknown)}"
-                                Toast.makeText(
-                                    this@ProvisioningWizardActivity,
-                                    getString(R.string.toast_provisioning_failed, errMsg),
-                                    Toast.LENGTH_LONG
-                                ).show()
+                                val msg = getString(R.string.toast_provisioning_failed, errMsg)
                                 checkAndShowRecoveryDialogIfNeeded()
+                                coachBridge.notifyErrorWithAiOption(
+                                    CoachErrorCode.CONNECT_TIMEOUT,
+                                    msg,
+                                    showToastFallback = recoveryCoordinator.hasPendingFreezeRecovery
+                                )
                             }
                         }
                     }
@@ -637,6 +665,7 @@ class ProvisioningWizardActivity : AppCompatActivity() {
     }
 
     private fun launchWirelessDebuggingScreen() {
+        coachBridge.onLeavingToSettings()
         OemDeveloperSettingNavigator.openWirelessDebuggingHighlighted(this)
     }
 
@@ -754,7 +783,22 @@ class ProvisioningWizardActivity : AppCompatActivity() {
             isLocalPromoting = viewModel.uiState.value.isPromoting,
             onConnectPortDiscovered = { viewModel.updateConnectPort(it) },
             onRetryAlreadyPaired = ::executeRetryAlreadyPaired,
-            onBlockingUsers = ::showBlockingSecondaryUsersDialog
+            onBlockingUsers = ::showBlockingSecondaryUsersDialog,
+            onAskAiForError = coachBridge::askAiForError
+        )
+        coachBridge.onResume()
+        val wizState = viewModel.uiState.value
+        val activePairingPort = wizState.effectivePairingPort()
+        coachBridge.syncWizardState(
+            isWifiConnected = isWifiValid,
+            isDevOptionsEnabled = isDevOptionsEnabled(),
+            notifReadinessTag = lastNotifDiagnostic?.readinessTag() ?: "READY",
+            hasConflictingProfile = coachStateStore.state.value.hasConflictingProfile,
+            isPromoting = wizState.isPromoting,
+            isConnectRecovery = wizState.isConnectRecovery,
+            hasPairingPort = activePairingPort > 0,
+            pairingPort = activePairingPort,
+            connectPort = wizState.effectiveConnectPort()
         )
         checkAndShowRecoveryDialogIfNeeded()
         if (isInMultiWindowMode) handleMultiWindowChange(true)
@@ -850,6 +894,7 @@ class ProvisioningWizardActivity : AppCompatActivity() {
         dangerAckCheckJob = null
         outcomeDialogs.dismissAll()
         recoveryCoordinator.dismiss()
+        coachBridge.dismissAll()
         val promoting = viewModel.uiState.value.isPromoting || DeviceOwnerPromoter.isPromotionActive ||
             recoveryCoordinator.isHealing
         if (!isChangingConfigurations && !ProtectionEngine.isDeviceOwner(this) && !promoting) {
@@ -900,11 +945,15 @@ class ProvisioningWizardActivity : AppCompatActivity() {
     private fun onPartialSuccessMissingWss() =
         postSuccessHandler.onPartialSuccessMissingWss(this)
 
-    private fun onProvisioningPartialSuccess(message: String, missingWriteSecureSettings: Boolean) =
+    private fun onProvisioningPartialSuccess(message: String, missingWriteSecureSettings: Boolean) {
+        coachBridge.onActivationFinished()
         postSuccessHandler.onProvisioningPartialSuccess(this, message, missingWriteSecureSettings)
+    }
 
-    private fun onProvisioningSuccessful() =
+    private fun onProvisioningSuccessful() {
+        coachBridge.onActivationFinished()
         postSuccessHandler.onProvisioningSuccessful(this)
+    }
 
     companion object {
         internal fun shouldLaunchSilentUpgradeAfterPartialSuccess(

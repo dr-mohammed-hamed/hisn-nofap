@@ -1,10 +1,15 @@
 package com.drmohammed.antiporn.provisioning.ui
 
+import android.view.Gravity
+import android.widget.LinearLayout
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.provisioning.coach.model.CoachErrorCode
 import com.drmohammed.antiporn.provisioning.engine.OemPermissionMonitorHelper
 import com.drmohammed.antiporn.provisioning.engine.OemPermissionType
+import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 
 /**
@@ -24,7 +29,8 @@ internal class ProvisioningOemPermissionDialogHelper {
         activity: AppCompatActivity,
         oemType: OemPermissionType,
         onRetryNow: () -> Unit,
-        onDismissed: () -> Unit = {}
+        onDismissed: () -> Unit = {},
+        onAskAiForError: ((CoachErrorCode) -> Unit)? = null
     ) {
         if (activity.isFinishing || activity.isDestroyed) return
         if (activeDialog?.isShowing == true && activeOemType == oemType) {
@@ -43,8 +49,12 @@ internal class ProvisioningOemPermissionDialogHelper {
                     R.string.provisioning_oem_dialog_realme_desc
                 }
         }
+        val errorCode = when (oemType) {
+            OemPermissionType.XIAOMI_SECURITY_SETTINGS -> CoachErrorCode.XIAOMI_SECURITY_SETTINGS
+            OemPermissionType.REALME_OPPO_PERMISSION_MONITORING -> CoachErrorCode.OPPO_PERMISSION_MONITOR
+        }
 
-        val dialog = MaterialAlertDialogBuilder(activity)
+        val builder = MaterialAlertDialogBuilder(activity)
             .setTitle(R.string.provisioning_oem_dialog_title)
             .setMessage(messageRes)
             .setPositiveButton(R.string.provisioning_oem_btn_retry_now) { _, _ ->
@@ -55,7 +65,15 @@ internal class ProvisioningOemPermissionDialogHelper {
             .setNeutralButton(R.string.provisioning_oem_btn_open_dev_options, null)
             .setNegativeButton(R.string.btn_back, null)
             .setCancelable(true)
-            .create()
+
+        val dialog = builder.create()
+        if (onAskAiForError != null) {
+            dialog.setView(
+                buildCoachAskAiFooter(activity) {
+                    onAskAiForError(errorCode)
+                }
+            )
+        }
 
         dialog.setOnDismissListener {
             if (activeDialog === dialog) {
@@ -85,5 +103,37 @@ internal class ProvisioningOemPermissionDialogHelper {
                 runCatching { dialog.dismiss() }
             }
         }
+    }
+}
+
+internal fun buildCoachAskAiFooter(
+    activity: AppCompatActivity,
+    onClick: () -> Unit
+): LinearLayout {
+    val density = activity.resources.displayMetrics.density
+    val padH = (20 * density).toInt()
+    val padTop = (4 * density).toInt()
+    return LinearLayout(activity).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.START or Gravity.CENTER_VERTICAL
+        setPadding(padH, padTop, padH, 0)
+        val button = MaterialButton(
+            activity,
+            null,
+            androidx.appcompat.R.attr.borderlessButtonStyle
+        ).apply {
+            setText(R.string.coach_btn_ask_ai_error)
+            icon = ContextCompat.getDrawable(activity, R.drawable.ic_ai_shield)
+            iconSize = (16 * density).toInt()
+            iconPadding = (6 * density).toInt()
+            textSize = 13f
+            minHeight = (48 * density).toInt()
+            setOnClickListener {
+                if (!activity.isFinishing && !activity.isDestroyed) {
+                    onClick()
+                }
+            }
+        }
+        addView(button)
     }
 }

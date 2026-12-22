@@ -449,6 +449,35 @@
                 android:value="Device Owner local pairing and setup" />
         </service>
 
+        <!-- Floating Activation Coach (Overlay + On-Demand Single-Shot Capture) -->
+        <service
+            android:name=".provisioning.coach.overlay.ActivationCoachOverlayService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Floating setup assistant and wireless pairing keypad during Device Owner provisioning" />
+        </service>
+
+        <service
+            android:name=".provisioning.coach.capture.CoachScreenCaptureService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
+
+        <activity
+            android:name=".provisioning.coach.capture.CoachCaptureConsentActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Antiporn.TranslucentDialog" />
+
+        <activity
+            android:name=".provisioning.coach.capture.CoachPhotoPickerActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Antiporn.TranslucentDialog" />
+
         <receiver
             android:name=".provisioning.receiver.PairingCodeReceiver"
             android:exported="false" />

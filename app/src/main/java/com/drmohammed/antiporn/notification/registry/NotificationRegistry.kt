@@ -43,6 +43,9 @@ object NotificationRegistry {
     /** High-priority interactive channel for wireless ADB pairing and DO provisioning. */
     const val CHANNEL_ID_PAIRING = "anti_porn_pairing_channel"
 
+    /** Low-priority silent channel for the optional floating Activation Coach bubble. */
+    const val CHANNEL_ID_ACTIVATION_COACH = "antiporn_activation_coach"
+
     /** Low-priority persistent live countdown channel for active Waqfa sessions. */
     const val CHANNEL_ID_WAQFA_ONGOING = "antiporn_waqfa_ongoing"
 
@@ -73,6 +76,12 @@ object NotificationRegistry {
 
     /** AdbPairingNotificationService ongoing pairing radar notification ID. */
     const val ADB_PAIRING_ID = 5001
+
+    /** ActivationCoachOverlayService ongoing floating bubble notification ID. */
+    const val FGS_ACTIVATION_COACH_OVERLAY_ID = 5101
+
+    /** CoachScreenCaptureService ongoing one-shot screen capture session notification ID. */
+    const val FGS_ACTIVATION_COACH_CAPTURE_ID = 5102
 
     // ==========================================
     // Dynamic Event Notification Identifiers

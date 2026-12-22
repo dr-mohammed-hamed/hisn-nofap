@@ -185,7 +185,11 @@ export function getConfiguredProvidersSummary(env) {
   }));
 }
 
-async function invokeSlot(slot, args, timeoutMs) {
+async function invokeSlot(slot, args, timeoutMs, { enableGoogleSearch = false } = {}) {
+  const effectiveMaxTokens =
+    Number.isInteger(args.maxTokensOverride) && args.maxTokensOverride > 0
+      ? args.maxTokensOverride
+      : slot.maxTokens;
   if (slot.driver === "gemini") {
     return callGemini({
       env: args.env,
@@ -195,8 +199,9 @@ async function invokeSlot(slot, args, timeoutMs) {
       history: args.history,
       userPrompt: args.userPrompt,
       images: args.images || [],
-      maxOutputTokens: slot.maxTokens,
+      maxOutputTokens: effectiveMaxTokens,
       temperature: 0.35,
+      enableGoogleSearch,
       fetchImpl: args.fetchImpl,
       timeoutMs,
     });
@@ -214,7 +219,7 @@ async function invokeSlot(slot, args, timeoutMs) {
       reasoning: slot.reasoning,
       omitTemperature: slot.omitTemperature,
       temperature: 0.35,
-      maxTokens: slot.maxTokens,
+      maxTokens: effectiveMaxTokens,
       hashedSessionId: args.hashedSessionId,
       systemPrefix: args.systemPrefix,
       history: args.history,
@@ -247,7 +252,13 @@ export async function routeChatCompletion(args) {
     images = [],
     preloadedMetrics = undefined,
     metricsLoaded = false,
+    maxTokensOverride = null,
+    preferGeminiWebSearch = false,
   } = args;
+  const normalizedArgs =
+    Number.isInteger(maxTokensOverride) && maxTokensOverride > 0
+      ? args
+      : { ...args, maxTokensOverride: null };
   const hasImages = Array.isArray(images) && images.length > 0;
   const chain = resolveProviderChain(env, { includeMemoryUpdate });
   if (chain.length === 0) {
@@ -322,7 +333,7 @@ export async function routeChatCompletion(args) {
 
     const attemptTimeoutMs = Math.min(slot.timeoutMs, remainingBudgetMs);
     try {
-      const result = await invokeSlot(slot, args, attemptTimeoutMs);
+      const result = await invokeSlot(slot, normalizedArgs, attemptTimeoutMs);
       inMemoryCooldowns.delete(slot.id);
       if (slot.accountGroup) {
         inMemoryCooldowns.delete(slot.accountGroup);
@@ -340,6 +351,7 @@ export async function routeChatCompletion(args) {
       return {
         response: {
           ...result,
+          usedWebSearch: Boolean(result.usedWebSearch),
           usedPaid: isPaidSlot,
           failoverFrom: firstTriedId && firstTriedId !== slot.id ? firstTriedId : null,
           attempts,
@@ -383,7 +395,58 @@ export async function routeChatCompletion(args) {
     }
   };
 
+  // Rare OEM / repeated retry in activation_coach: attempt Gemini with Google Search grounding first,
+  // then fall back cleanly to the standard chain if it fails.
+  let skippedGeminiSlotId = null;
+  if (preferGeminiWebSearch) {
+    const geminiSlot = chain.find((s) => s.driver === "gemini" && (!hasImages || s.supportsVision));
+    const remainingBudgetMs = deadlineAt - Date.now();
+    if (geminiSlot && remainingBudgetMs >= MIN_ATTEMPT_BUDGET_MS && !isInCooldown(geminiSlot, Date.now())) {
+      firstTriedId = geminiSlot.id;
+      const attemptTimeoutMs = Math.min(geminiSlot.timeoutMs, remainingBudgetMs);
+      try {
+        const result = await invokeSlot(geminiSlot, normalizedArgs, attemptTimeoutMs, {
+          enableGoogleSearch: true,
+        });
+        inMemoryCooldowns.delete(geminiSlot.id);
+        attempts.push({
+          id: geminiSlot.id,
+          model: result.model || geminiSlot.model,
+          tier: geminiSlot.tier,
+          ok: true,
+          usage: result.usage || null,
+          errorCode: null,
+        });
+        return {
+          ...result,
+          usedWebSearch: Boolean(result.usedWebSearch),
+          usedPaid: false,
+          failoverFrom: null,
+          attempts,
+        };
+      } catch (err) {
+        lastError = err;
+        attempts.push({
+          id: geminiSlot.id,
+          model: err?.model || geminiSlot.model,
+          tier: geminiSlot.tier,
+          ok: false,
+          usage: err?.usage || null,
+          errorCode: err?.code || "web_search_error",
+        });
+        const isToolOrImage400 = err?.status === 400 || err?.status === 422;
+        if (!isToolOrImage400) {
+          inMemoryCooldowns.set(geminiSlot.id, Date.now() + getSlotCooldownMs(err));
+          skippedGeminiSlotId = geminiSlot.id;
+        }
+      }
+    }
+  }
+
   for (const slot of chain) {
+    if (slot.id === skippedGeminiSlotId) {
+      continue;
+    }
     const now = Date.now();
     const remainingBudgetMs = deadlineAt - now;
     if (remainingBudgetMs < MIN_ATTEMPT_BUDGET_MS) {

@@ -33,7 +33,6 @@ object OemDeveloperSettingNavigator {
     private const val WIRELESS_DEBUGGING_TILE_CLS =
         "com.android.settings.development.qstile.DevelopmentTiles\$WirelessDebugging"
 
-    @VisibleForTesting
     internal fun resolvePermissionMonitorKey(
         oemType: OemPermissionType? = null,
         isXiaomiDevice: Boolean = OemProvisioningHelper.isXiaomi()

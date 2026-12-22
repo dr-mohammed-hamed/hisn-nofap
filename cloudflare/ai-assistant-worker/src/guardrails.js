@@ -29,6 +29,14 @@ export const ALLOWED_ACTION_TAGS = new Set([
   "OPEN_BANKING_APPS",
   "OPEN_VISION_AI",
   "REPORT_BUG",
+  "COACH_OPEN_DEV_OPTIONS",
+  "COACH_OPEN_WIRELESS_DEBUGGING",
+  "COACH_OPEN_PERMISSION_MONITOR",
+  "COACH_OPEN_ACCOUNTS",
+  "COACH_OPEN_APP_INFO",
+  "COACH_OPEN_LANGUAGE_SETTINGS",
+  "COACH_OPEN_SPLIT_SCREEN_GUIDE",
+  "COACH_OPEN_PAIRING_KEYPAD",
 ]);
 
 const ALLOWED_URLS = new Set([
@@ -46,7 +54,7 @@ function neutralizePromptDelimiters(text) {
     .replace(/<\s*\/\s*user_message\s*>/gi, "[/user_message]")
     .replace(/<\s*user_message\s*>/gi, "[user_message]")
     .replace(
-      /\[(ROLLING_SUMMARY|MEMORY_NOTES|DEVICE_CONTEXT_JSON|PREFERRED_LANGUAGE|ASSISTANT_MODE|RESPONSE_PREFERENCES|MEMORY_UPDATE_INSTRUCTION|UNTRUSTED_IMAGE_CONTENT_BOUNDARY)\]/gi,
+      /\[(ROLLING_SUMMARY|MEMORY_NOTES|DEVICE_CONTEXT_JSON|PREFERRED_LANGUAGE|ASSISTANT_MODE|RESPONSE_PREFERENCES|MEMORY_UPDATE_INSTRUCTION|UNTRUSTED_IMAGE_CONTENT_BOUNDARY|ACTIVATION_COACH_INSTRUCTIONS)\]/gi,
       "($1)"
     );
 }
@@ -111,6 +119,7 @@ export const ALLOWED_MODES = new Set([
   "loophole_audit",
   "do_setup",
   "recovery_coach",
+  "activation_coach",
 ]);
 
 const ALLOWED_VERBOSITY = new Set(["concise", "balanced", "detailed"]);
@@ -142,17 +151,24 @@ export const ALLOWED_DEVICE_CONTEXT_KEYS = new Set([
   "isWordShieldEnabled", "isPageShieldEnabled", "isHiddenBrowserShieldEnabled",
   "isYouTubeRestrictedEnabled", "isNewInstallsLocked", "isDateTimeLocked",
   "isClearAppDataBlocked", "isSupervised", "hasSelfControlLocks", "isAppLimitsEnabled",
+  "oemBrand", "romSkin", "systemLocale", "wizardStep", "isWifiConnected",
+  "isDevOptionsEnabled", "isWirelessAdbEnabled", "hasPairingPort", "notifReadiness",
+  "hasConflictingProfile", "lastProvisioningErrorCode", "coachRetryCount",
 ]);
 
 export function sanitizeDeviceContext(rawCtx) {
   if (!rawCtx || typeof rawCtx !== "object" || Array.isArray(rawCtx)) return null;
   const safe = Object.create(null);
-  const entries = Object.entries(rawCtx).slice(0, 40);
+  const entries = Object.entries(rawCtx).slice(0, 55);
   for (const [key, val] of entries) {
     const cleanKey = String(key).replace(/[^a-zA-Z0-9_.-]/g, "").slice(0, 48);
     if (!ALLOWED_DEVICE_CONTEXT_KEYS.has(cleanKey)) continue;
-    if (typeof val === "boolean" || (typeof val === "number" && Number.isFinite(val))) {
+    if (typeof val === "boolean") {
       safe[cleanKey] = val;
+    } else if (typeof val === "number" && Number.isFinite(val)) {
+      safe[cleanKey] = cleanKey === "coachRetryCount"
+        ? Math.min(10, Math.max(0, Math.trunc(val)))
+        : val;
     } else if (typeof val === "string") {
       safe[cleanKey] = neutralizePromptDelimiters(stripControlChars(val)).trim().slice(0, 200);
     }

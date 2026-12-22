@@ -11,6 +11,7 @@ const KB_FILES = [
   "SYSTEM_PROMPT.md",
   "kb_features_map.md",
   "kb_do_oem_guide.md",
+  "kb_activation_coach.md",
   "kb_loopholes_catalog.md",
   "kb_recovery_and_guardrails.md",
 ];
@@ -23,9 +24,10 @@ for (const filename of KB_FILES) {
 
 const prefixSections = [
   docs["SYSTEM_PROMPT.md"],
-  "\n\n---\n\n# KNOWLEDGE BASE REFERENCE (v2)\n",
+  "\n\n---\n\n# KNOWLEDGE BASE REFERENCE (v3)\n",
   `## [KB: kb_features_map.md]\n\n${docs["kb_features_map.md"]}`,
   `## [KB: kb_do_oem_guide.md]\n\n${docs["kb_do_oem_guide.md"]}`,
+  `## [KB: kb_activation_coach.md]\n\n${docs["kb_activation_coach.md"]}`,
   `## [KB: kb_loopholes_catalog.md]\n\n${docs["kb_loopholes_catalog.md"]}`,
   `## [KB: kb_recovery_and_guardrails.md]\n\n${docs["kb_recovery_and_guardrails.md"]}`,
 ];
@@ -35,7 +37,7 @@ const kbSystemPrefix = prefixSections.join("\n\n---\n\n");
 const output = `// AUTO-GENERATED from kb/*.md by scripts/sync-kb.mjs — DO NOT EDIT MANUALLY.
 // Static deterministic prefix for Gemini Implicit Context Caching.
 
-export const KB_VERSION = "v2";
+export const KB_VERSION = "v3";
 
 export const KB_DOCUMENTS = ${JSON.stringify(docs, null, 2)};
 
