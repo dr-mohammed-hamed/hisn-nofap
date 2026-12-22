@@ -88,7 +88,6 @@ internal class HomeProtectionRenderer(
 
         when (state) {
             is ProtectionUiState.Loading -> {
-                binding.homeCards.cardAdbHelp.visibility = View.GONE
                 binding.homeCards.cardHomeNotice.visibility = View.GONE
                 binding.homeCards.btnHomeNoticeAction.visibility = View.GONE
                 binding.homeCards.btnHomeNoticeAction.setOnClickListener(null)
@@ -100,7 +99,6 @@ internal class HomeProtectionRenderer(
                 applyHeroShieldLoading(ctx, binding)
             }
             is ProtectionUiState.Error -> {
-                binding.homeCards.cardAdbHelp.visibility = View.GONE
                 binding.homeCards.btnEnforceNow.visibility = View.VISIBLE
                 binding.homeCards.btnEnforceNow.isEnabled = !isApplying
                 binding.homeCards.btnEnforceNow.setText(if (isApplying) R.string.btn_enforcing else R.string.btn_enforce_now)
@@ -129,7 +127,6 @@ internal class HomeProtectionRenderer(
         binding.homeCards.btnEnforceNow.setText(if (canEnforce) R.string.btn_enforce_now else R.string.btn_enforcing)
 
         if (!state.isDeviceOwner) {
-            binding.homeCards.cardAdbHelp.visibility = View.VISIBLE
             binding.homeCards.cardHomeNotice.visibility = View.VISIBLE
             binding.homeCards.btnEnforceNow.visibility = View.VISIBLE
             binding.homeCards.btnHomeNoticeAction.visibility = View.GONE
@@ -142,8 +139,6 @@ internal class HomeProtectionRenderer(
             applyHeroShieldInactive(ctx, binding, isPartial = false)
             return
         }
-
-        binding.homeCards.cardAdbHelp.visibility = View.GONE
         val isHealthy: (ShieldStatus?) -> Boolean = { status ->
             status is ShieldStatus.Active || status is ShieldStatus.Unsupported
         }

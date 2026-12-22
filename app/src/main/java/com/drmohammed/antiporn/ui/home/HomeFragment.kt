@@ -479,9 +479,6 @@ class HomeFragment : Fragment() {
             }
         }
 
-        binding.homeCards.btnOpenProvisioningWizard.setOnClickListener { launchProvisioningWizard() }
-        binding.homeCards.cardAdbHelp.setOnClickListener { launchProvisioningWizard() }
-
         binding.homeCards.btnEnforceNow.setOnClickListener { handleEnforceClick() }
 
         binding.homeCards.btnGrantUsageAccess.setOnClickListener {

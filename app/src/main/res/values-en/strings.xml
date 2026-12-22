@@ -681,7 +681,7 @@
     <string name="status_shield_need_enforce_format">%s Needs Enforcement</string>
     <string name="status_need_enforce_desc">One or more protection shields require enforcement.</string>
     <string name="status_no_device_owner_title">Device Owner Authority Required</string>
-    <string name="status_no_device_owner_desc">Hisn requires Device Owner permission via computer to lock down the system.</string>
+    <string name="status_no_device_owner_desc">Required for full device protection. Activates directly from your phone in a few simple steps without deleting your accounts.</string>
     <string name="section_details_title">Active Shields Status</string>
     <string name="card_device_owner_title">Full Device Protection</string>
     <string name="card_device_owner_active">Active and protecting your device</string>
@@ -704,13 +704,8 @@
     <string name="card_browser_unblocked">Incognito mode is not restricted.</string>
     <string name="card_developer_title">Developer Options Shield</string>
     <string name="card_developer_desc">Developer options and USB debugging are preserved.</string>
-    <string name="card_adb_help_title">High Permission Setup (No PC Required):</string>
-    <string name="card_adb_help_desc">Hisn supports wireless on-device activation without a PC or deleting your accounts.</string>
-    <string name="btn_open_provisioning_wizard">Open Activation Wizard</string>
-    <string name="card_adb_pc_toggle_hint">Or via legacy USB cable ADB command on PC:</string>
-    <string name="card_adb_help_cmd">adb shell dpm set-device-owner com.drmohammed.antiporn/.AdminReceiver</string>
     <string name="btn_enforce_now">Enforce Protection Now</string>
-    <string name="btn_activate_device_owner_now">Start Self-Activation Now</string>
+    <string name="btn_activate_device_owner_now">Start Activation</string>
     <string name="btn_enforcing">Enforcing Shields...</string>
     <string name="toast_enforce_success">Safe web filter (%1$s), VPN block, and incognito block are now active.</string>
     <string name="toast_enforce_status_code">DNS shield applied successfully</string>

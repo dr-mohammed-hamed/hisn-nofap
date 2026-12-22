@@ -22,7 +22,7 @@
 
     <string name="status_no_device_owner_title">صلاحية Device Owner غير مفعلة</string>
 
-    <string name="status_no_device_owner_desc">يحتاج التطبيق لصلاحية مسؤول الجهاز المالك لتثبيت الـ DNS وحظر الـ VPN وقفل المتصفحات على مستوى النظام.</string>
+    <string name="status_no_device_owner_desc">مطلوبة لتفعيل الحماية الكاملة للجهاز. يتم تفعيلها من الهاتف مباشرة في خطوات بسيطة ودون حذف حساباتك.</string>
 
     <string name="section_details_title">تفاصيل دروع الحماية</string>
 
@@ -100,14 +100,8 @@
 
     <string name="card_developer_desc">مفتوح ومتاح دائماً لأعمال تطوير وبرمجة التطبيقات</string>
 
-    <string name="card_adb_help_title">تفعيل الصلاحية العالية بدون كمبيوتر:</string>
-    <string name="card_adb_help_desc">يدعم حِصْن التفعيل الذاتي لاسلكياً من الهاتف دون كمبيوتر ودون حذف حساباتك.</string>
-    <string name="btn_open_provisioning_wizard">فتح معالج التفعيل الذاتي</string>
-    <string name="card_adb_pc_toggle_hint">أو للتفعيل عبر كابل USB وأمر الكمبيوتر:</string>
-    <string name="card_adb_help_cmd">adb shell dpm set-device-owner com.drmohammed.antiporn/.AdminReceiver</string>
-
     <string name="btn_enforce_now">تطبيق وتأكيد القفل الآن</string>
-    <string name="btn_activate_device_owner_now">بدء التفعيل الذاتي الفوري</string>
+    <string name="btn_activate_device_owner_now">بدء التفعيل الآن</string>
 
     <string name="btn_enforcing">جاري تطبيق الإعدادات&#8230;</string>
 
