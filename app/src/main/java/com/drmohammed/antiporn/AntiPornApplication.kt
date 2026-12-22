@@ -3,6 +3,7 @@ package com.drmohammed.antiporn
 import android.app.ActivityManager
 import android.app.Application
 import android.content.Context
+import android.content.Intent
 import android.os.Build
 import android.os.Process
 import android.os.StrictMode
@@ -19,6 +20,7 @@ import com.drmohammed.antiporn.core.util.MainStartupTasks
 import com.drmohammed.antiporn.data.repository.AccountabilityRepository
 import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.di.appModule
+import com.drmohammed.antiporn.telemetry.CrashLoopGuard
 import com.drmohammed.antiporn.telemetry.GlobalCrashHandler
 import com.drmohammed.antiporn.telemetry.PerformanceBlackBoxMonitor
 import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
@@ -69,8 +71,17 @@ class AntiPornApplication : Application(), Configuration.Provider {
             installDebugStrictMode()
         }
 
-        val oldThreadPolicy = if (BuildConfig.DEBUG) StrictMode.allowThreadDiskReads() else null
+        val oldThreadPolicy = if (BuildConfig.DEBUG) StrictMode.allowThreadDiskWrites() else null
         try {
+            GlobalCrashHandler.install(this)
+
+            val loopCheck = CrashLoopGuard.recordStartupAttempt(filesDir)
+            if (loopCheck.isCrashLoopDetected) {
+                launchCrashRecoveryScreen(reason = "startup_crash_loop", attemptCount = loopCheck.consecutiveFailedStarts)
+                Process.killProcess(Process.myPid())
+                return
+            }
+
             com.drmohammed.antiporn.core.theme.AppThemeManager.applySavedTheme(this)
             if (GlobalContext.getOrNull() == null) {
                 startKoin {
@@ -80,8 +91,6 @@ class AntiPornApplication : Application(), Configuration.Provider {
                     modules(appModule)
                 }
             }
-
-            GlobalCrashHandler.install(this)
 
             GlobalContext.getOrNull()
                 ?.getOrNull<PerformanceBlackBoxMonitor>()
@@ -149,10 +158,24 @@ class AntiPornApplication : Application(), Configuration.Provider {
         com.drmohammed.antiporn.curfew.CurfewVpnStateCoordinator.onTrimMemory(level)
     }
 
+    private fun launchCrashRecoveryScreen(reason: String, attemptCount: Int) {
+        runCatching {
+            val intent = Intent().apply {
+                setClassName(packageName, "com.drmohammed.antiporn.ui.crash.CrashRecoveryActivity")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                putExtra("extra_crash_reason", reason)
+                putExtra("extra_crash_attempts", attemptCount)
+            }
+            startActivity(intent)
+        }.onFailure { t ->
+            safeLogProcessWarn("Failed launching CrashRecoveryActivity from Safe Mode", t)
+        }
+    }
+
     /**
-     * Returns true when running inside an isolated lightweight process (`:ai_probe` or
-     * `:boot_recovery`) so heavy app-wide singletons (Koin, Room, WorkManager, CrashHandler,
-     * StrictMode) and credential-encrypted storage reads are skipped cleanly.
+     * Returns true when running inside an isolated lightweight process (`:ai_probe`,
+     * `:boot_recovery`, or `:crash_reporter`) so heavy app-wide singletons (Koin, Room,
+     * WorkManager, CrashHandler, StrictMode) and credential-encrypted storage reads are skipped cleanly.
      */
     internal fun isIsolatedStartupProcess(): Boolean =
         isIsolatedStartupProcessName(resolveCurrentProcessName())
@@ -254,6 +277,7 @@ class AntiPornApplication : Application(), Configuration.Provider {
         private const val TAG = "AntiPornApplication"
         private const val AI_PROBE_PROCESS_SUFFIX = ":ai_probe"
         private const val BOOT_RECOVERY_PROCESS_SUFFIX = ":boot_recovery"
+        private const val CRASH_REPORTER_PROCESS_SUFFIX = ":crash_reporter"
         private const val QR_EXPORTS_DIR_NAME = "qr_exports"
         private const val QR_EXPORT_MAX_AGE_MS = 10L * 60_000L
 
@@ -267,7 +291,14 @@ class AntiPornApplication : Application(), Configuration.Provider {
             return processName.endsWith(BOOT_RECOVERY_PROCESS_SUFFIX)
         }
 
+        internal fun isIsolatedCrashReporterProcessName(processName: String?): Boolean {
+            if (processName.isNullOrBlank()) return false
+            return processName.endsWith(CRASH_REPORTER_PROCESS_SUFFIX)
+        }
+
         internal fun isIsolatedStartupProcessName(processName: String?): Boolean =
-            isIsolatedAiProbeProcessName(processName) || isIsolatedBootRecoveryProcessName(processName)
+            isIsolatedAiProbeProcessName(processName) ||
+                isIsolatedBootRecoveryProcessName(processName) ||
+                isIsolatedCrashReporterProcessName(processName)
     }
 }

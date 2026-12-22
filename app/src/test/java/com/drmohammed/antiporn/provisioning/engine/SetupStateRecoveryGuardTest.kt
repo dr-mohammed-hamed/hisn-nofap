@@ -235,9 +235,13 @@ class SetupStateRecoveryGuardTest {
         assertTrue(com.drmohammed.antiporn.AntiPornApplication.isIsolatedBootRecoveryProcessName("com.drmohammed.antiporn:boot_recovery"))
         assertTrue(com.drmohammed.antiporn.AntiPornApplication.isIsolatedStartupProcessName("com.drmohammed.antiporn:boot_recovery"))
         assertTrue(com.drmohammed.antiporn.AntiPornApplication.isIsolatedStartupProcessName("com.drmohammed.antiporn:ai_probe"))
+        assertTrue(com.drmohammed.antiporn.AntiPornApplication.isIsolatedCrashReporterProcessName("com.drmohammed.antiporn:crash_reporter"))
+        assertTrue(com.drmohammed.antiporn.AntiPornApplication.isIsolatedStartupProcessName("com.drmohammed.antiporn:crash_reporter"))
         assertFalse(com.drmohammed.antiporn.AntiPornApplication.isIsolatedBootRecoveryProcessName("com.drmohammed.antiporn"))
+        assertFalse(com.drmohammed.antiporn.AntiPornApplication.isIsolatedCrashReporterProcessName("com.drmohammed.antiporn"))
         assertFalse(com.drmohammed.antiporn.AntiPornApplication.isIsolatedStartupProcessName("com.drmohammed.antiporn"))
         assertFalse(com.drmohammed.antiporn.AntiPornApplication.isIsolatedBootRecoveryProcessName("com.drmohammed.antiporn:boot_recovery_other"))
+        assertFalse(com.drmohammed.antiporn.AntiPornApplication.isIsolatedCrashReporterProcessName("com.drmohammed.antiporn:crash_reporter_other"))
         assertFalse(com.drmohammed.antiporn.AntiPornApplication.isIsolatedBootRecoveryProcessName(null))
         assertFalse(com.drmohammed.antiporn.AntiPornApplication.isIsolatedBootRecoveryProcessName("   "))
     }

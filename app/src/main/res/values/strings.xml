@@ -3425,4 +3425,19 @@
     <string name="do_save_gate_dialog_title">يتطلب التفعيل الذاتي أولاً</string>
     <string name="do_save_gate_dialog_msg">لحفظ الإعدادات وتطبيق الحماية أو الأقفال بشكل آمن دون أخطاء غير مقصودة، يجب تفعيل صلاحية Device Owner عبر التفعيل الذاتي أولاً.</string>
     <string name="do_save_gate_fortress_msg">حصن الطوارئ والحصون المخصصة تتطلب تفعيل صلاحية Device Owner أولاً لعزل الإنترنت وتجميد التطبيقات.</string>
+    <!-- Isolated Crash Recovery Screen -->
+    <string name="crash_recovery_title">تعذّر فتح حِصْن</string>
+    <string name="crash_recovery_subtitle">حدث خطأ غير متوقع أوقف التطبيق. بياناتك وإعداداتك آمنة تماماً، ولم يتم إرسال أي تقرير تلقائياً.</string>
+    <string name="crash_recovery_privacy_note">الخصوصية أولاً: يمكنك معاينة التقرير الكامل قبل اختيار مشاركته أو رفعه للمطور.</string>
+    <string name="crash_recovery_btn_upload">رفع السجلات مباشرة للمطور</string>
+    <string name="crash_recovery_btn_share">مشاركة ملف السجلات</string>
+    <string name="crash_recovery_btn_copy">نسخ السجلات</string>
+    <string name="crash_recovery_btn_preview">معاينة التقرير قبل الإرسال</string>
+    <string name="crash_recovery_btn_telegram">قناة حِصْن للتواصل مع المطورين</string>
+    <string name="crash_recovery_btn_clear_cache_retry">مسح الكاش وإعادة المحاولة</string>
+    <string name="crash_recovery_preview_title">معاينة تقرير العطل</string>
+    <string name="crash_recovery_copied_toast">تم نسخ تقرير العطل إلى الحافظة</string>
+    <string name="crash_recovery_telegram_fallback_toast">تم نسخ رابط قناة حِصْن (https://t.me/hisn_org) — افتحه في متصفحك أو تيليجرام</string>
+    <string name="crash_recovery_cache_cleared_toast">تم مسح الكاش المؤقت، جارٍ إعادة تشغيل حِصْن...</string>
+    <string name="crash_recovery_share_failed_toast">تعذّر فتح نافذة المشاركة، تم نسخ التقرير للحافظة بدلاً من ذلك</string>
 </resources>

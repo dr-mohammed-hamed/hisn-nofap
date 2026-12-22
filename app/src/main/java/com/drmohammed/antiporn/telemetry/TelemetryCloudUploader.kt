@@ -33,7 +33,8 @@ object TelemetryCloudUploader {
 
     enum class UploadTrigger(val wireName: String) {
         MANUAL("manual"),
-        AUTO_BETA("auto_beta")
+        AUTO_BETA("auto_beta"),
+        CRASH_RECOVERY("crash_recovery")
     }
 
     data class UploadSuccess(val referenceCode: String)
@@ -169,6 +170,95 @@ object TelemetryCloudUploader {
                 details = "trigger=${trigger.wireName}, elapsedMs=$elapsedMs",
                 error = "$reason (errno=${errno ?: "NONE"}): ${t.message ?: "unknown"}"
             )
+            Result.failure(
+                if (t is TelemetryUploadException) t else TelemetryUploadException(reason, t.message ?: reason, t)
+            )
+        } finally {
+            runCatching { connection?.disconnect() }
+        }
+    }
+
+    /**
+     * Uploads a pre-built, already-redacted crash report directly to the telemetry endpoint
+     * without touching Room, Koin, BlackBoxRecorder, or AppNetworkHealthMonitor.
+     * Safe to invoke from the isolated `:crash_reporter` process on explicit user action only.
+     */
+    suspend fun uploadRawReport(
+        context: Context,
+        rawReport: String,
+        trigger: UploadTrigger = UploadTrigger.CRASH_RECOVERY
+    ): Result<UploadSuccess> = withContext(Dispatchers.IO) {
+        val endpoint = normalizeUploadEndpoint(BuildConfig.TELEMETRY_UPLOAD_URL)
+        val clientKey = BuildConfig.TELEMETRY_CLIENT_KEY.trim()
+        if (endpoint.isEmpty() || clientKey.isEmpty()) {
+            return@withContext Result.failure(
+                TelemetryUploadException("Not configured", "Telemetry upload endpoint not configured")
+            )
+        }
+
+        var connection: HttpURLConnection? = null
+        try {
+            val sanitized = TelemetryRedactor.sanitizeForCloudUpload(rawReport)
+            val payloadBytes = truncateUtf8Safely(sanitized)
+
+            val versionCode = resolveVersionCode(context)
+            val channel = runCatching { OtaChannelManager.getChannel(context).wireName }.getOrDefault("stable")
+            val deviceModel = "${Build.MANUFACTURER}_${Build.MODEL}"
+            val installId = runCatching {
+                OtaChannelManager.getOrCreateAnonymousInstallId(context)
+            }.getOrDefault("recovery_unknown")
+
+            val url = URI.create(endpoint).toURL()
+            connection = (url.openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = TIMEOUT_MS
+                readTimeout = TIMEOUT_MS
+                doOutput = true
+                setRequestProperty("Content-Type", "text/markdown; charset=utf-8")
+                setRequestProperty("X-Hisn-Client-Key", clientKey)
+                setRequestProperty("X-Hisn-Channel", channel)
+                setRequestProperty("X-Hisn-Trigger", trigger.wireName)
+                setRequestProperty("X-Hisn-Version-Code", versionCode.toString())
+                setRequestProperty("X-Hisn-Device-Model", deviceModel)
+                setRequestProperty("X-Hisn-Install-Id", installId)
+                setFixedLengthStreamingMode(payloadBytes.size)
+            }
+
+            connection.outputStream.use { out ->
+                out.write(payloadBytes)
+                out.flush()
+            }
+
+            val statusCode = connection.responseCode
+            if (statusCode != HttpURLConnection.HTTP_OK) {
+                val errBody = runCatching {
+                    connection.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                }.getOrNull().orEmpty()
+                android.util.Log.w("TelemetryCloudUploader", "Recovery upload failed with HTTP $statusCode: $errBody")
+                return@withContext Result.failure(
+                    TelemetryUploadException("HTTP $statusCode", "Upload failed with HTTP $statusCode")
+                )
+            }
+
+            val responseBody = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val json = JSONObject(responseBody)
+            val referenceCode = json.optString("referenceCode", "")
+            if (referenceCode.isBlank()) {
+                return@withContext Result.failure(
+                    TelemetryUploadException("Invalid response", "Missing referenceCode in server response")
+                )
+            }
+
+            Result.success(UploadSuccess(referenceCode))
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            android.util.Log.w("TelemetryCloudUploader", "Recovery telemetry upload failed", t)
+            val reason = when (t) {
+                is java.net.SocketTimeoutException -> "Timeout"
+                is java.net.UnknownHostException -> "Offline/DNS"
+                else -> t.javaClass.simpleName.ifBlank { "Network error" }
+            }
             Result.failure(
                 if (t is TelemetryUploadException) t else TelemetryUploadException(reason, t.message ?: reason, t)
             )
