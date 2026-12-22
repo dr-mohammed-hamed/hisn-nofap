@@ -79,7 +79,7 @@
                 android:paddingVertical="4dp"
                 android:text="@string/fortress_badge_emergency"
                 android:textAppearance="@style/TextAppearance.Hisn.Overline"
-                android:textColor="@color/shield_emerald_radiant"
+                android:textColor="?attr/colorSuccess"
                 android:visibility="gone"
                 tools:visibility="visible" />
 

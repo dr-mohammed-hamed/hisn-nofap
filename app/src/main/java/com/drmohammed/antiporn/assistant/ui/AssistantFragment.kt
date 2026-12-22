@@ -307,7 +307,8 @@ class AssistantFragment : Fragment() {
     private fun setupKeyboardInsets() {
         ViewCompat.setOnApplyWindowInsetsListener(binding.root) { root, windowInsets ->
             val imeInsets = windowInsets.getInsets(WindowInsetsCompat.Type.ime())
-            val navBarHeight = activity?.findViewById<View>(R.id.bottomNavigationView)?.height ?: 0
+            val navBarHeight = (activity?.findViewById<View>(R.id.bottomNavDock)
+                ?: activity?.findViewById<View>(R.id.bottomNavigationView))?.height ?: 0
             val bottomOffset = (imeInsets.bottom - navBarHeight).coerceAtLeast(0)
             root.setPadding(root.paddingLeft, root.paddingTop, root.paddingRight, bottomOffset)
             windowInsets

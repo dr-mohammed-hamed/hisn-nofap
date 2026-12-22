@@ -5,7 +5,7 @@
     style="@style/Widget.Hisn.Card.Surface"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginTop="16dp"
+    android:layout_marginTop="@dimen/hisn_space_sm"
     android:visibility="gone"
     app:strokeColor="?attr/colorCaution"
     app:strokeWidth="@dimen/hisn_stroke_emphasis">

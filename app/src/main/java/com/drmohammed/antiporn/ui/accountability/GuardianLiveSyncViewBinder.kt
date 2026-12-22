@@ -25,23 +25,33 @@ class GuardianLiveSyncViewBinder(
     fun updateLiveSyncBadge(version: Long, acknowledgedVersion: Long, lastAcknowledgedAt: Long, lastHeartbeat: Long) {
         if (activity.isFinishing || activity.isDestroyed) return
         layoutLiveSyncBadge.visibility = View.VISIBLE
+        val pStart = layoutLiveSyncBadge.paddingStart
+        val pTop = layoutLiveSyncBadge.paddingTop
+        val pEnd = layoutLiveSyncBadge.paddingEnd
+        val pBottom = layoutLiveSyncBadge.paddingBottom
         if (acknowledgedVersion >= version && version > 0) {
+            layoutLiveSyncBadge.setBackgroundResource(R.drawable.bg_shield_status_badge)
+            layoutLiveSyncBadge.setPaddingRelative(pStart, pTop, pEnd, pBottom)
             ivLiveSyncIcon.setImageResource(R.drawable.ic_verified)
-            val primaryColor = MaterialColors.getColor(
+            val successColor = MaterialColors.getColor(
                 activity,
-                androidx.appcompat.R.attr.colorPrimary,
-                ContextCompat.getColor(activity, R.color.md_theme_light_primary)
+                R.attr.colorSuccess,
+                ContextCompat.getColor(activity, R.color.status_green)
             )
-            ivLiveSyncIcon.imageTintList = ColorStateList.valueOf(primaryColor)
+            ivLiveSyncIcon.imageTintList = ColorStateList.valueOf(successColor)
+            tvLiveSyncText.setTextColor(successColor)
             tvLiveSyncText.text = activity.getString(R.string.guardian_sync_applied)
         } else {
+            layoutLiveSyncBadge.setBackgroundResource(R.drawable.bg_shield_status_badge_amber)
+            layoutLiveSyncBadge.setPaddingRelative(pStart, pTop, pEnd, pBottom)
             ivLiveSyncIcon.setImageResource(R.drawable.ic_warning_amber)
-            val tertiaryColor = MaterialColors.getColor(
+            val cautionColor = MaterialColors.getColor(
                 activity,
-                com.google.android.material.R.attr.colorTertiary,
-                ContextCompat.getColor(activity, R.color.md_theme_light_tertiary)
+                R.attr.colorCaution,
+                ContextCompat.getColor(activity, R.color.status_orange)
             )
-            ivLiveSyncIcon.imageTintList = ColorStateList.valueOf(tertiaryColor)
+            ivLiveSyncIcon.imageTintList = ColorStateList.valueOf(cautionColor)
+            tvLiveSyncText.setTextColor(cautionColor)
             val now = TrustedTimeProvider.currentTimeMillis(activity)
             val offlineMinutes = if (lastHeartbeat > 0L && now > lastHeartbeat) (now - lastHeartbeat) / 60000L else 0L
             if (offlineMinutes >= 15L) {

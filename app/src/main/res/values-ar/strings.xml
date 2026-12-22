@@ -542,7 +542,7 @@
     <string name="guardian_offline_banner_desc">تعذر الاتصال بالخادم. يتم عرض السياسة المحلية/المؤقتة.</string>
     <string name="guardian_access_denied_banner_desc">لم تعد لديك صلاحية الوصول لهذا الجهاز؛ يبدو أن الإشراف قد أُنهي من هاتف المكفول. يمكنك حذفه من القائمة.</string>
 
-    <string name="guardian_sync_applied">مطبق ومحدث على هاتف المكفول الآن</string>
+    <string name="guardian_sync_applied">أقرّ الجهاز باستلام أحدث نسخة</string>
     <string name="guardian_sync_pending">بانتظار مزامنة هاتف المكفول...</string>
     <string name="guardian_sync_offline_minutes">غير متصل منذ %1$d دقيقة</string>
 
@@ -1001,10 +1001,10 @@
     <string name="bottom_sheet_empty_desc">فعّل الحماية الكاملة لتشغيل الدروع على جهازك.</string>
     <string name="btn_close">إغلاق</string>
 
-    <string name="shield_active_badge">نشط ومفعل</string>
-    <string name="shield_active_do_title">درع الصلاحية الكاملة (Device Owner)</string>
+    <string name="shield_active_badge">نشط</string>
+    <string name="shield_active_do_title">درع الحماية الشاملة</string>
     <string name="shield_active_do_desc">صلاحية إدارة الجهاز نشطة وتتحكم بالنظام بالكامل لمنع الإلغاء أو التجاوز.</string>
-    <string name="shield_active_dns_title">درع تصفية الإنترنت نشط</string>
+    <string name="shield_active_dns_title">درع تصفية الإنترنت</string>
     <string name="shield_active_dns_desc">خادم DNS مشفر (%1$s) مفروض ومقفل لمنع المواقع الإباحية.</string>
     <string name="shield_active_curfew_title">درع الحصن الليلي</string>
     <string name="shield_active_curfew_desc">مفعل لحظر تطبيقات الترفيه وعزل الإنترنت في ساعات الحظر الليلي المجدولة.</string>
@@ -1084,7 +1084,7 @@
     <string name="assistant_subtitle_normal">مرشدك الذكي للحماية والتعافي</string>
     <string name="assistant_subtitle_incognito">الوضع الخفي — لا يتم حفظ المحادثة</string>
     <string name="assistant_incognito">خفي</string>
-    <string name="assistant_incognito_banner">الوضع الخفي مفعّل: لن يتم حفظ هذه المحادثة أو إضافتها للذاكرة.</string>
+    <string name="assistant_incognito_banner">الوضع الخفي مفعّل: لن تُحفظ المحادثة في سجلّك أو ذاكرتك. يُرسل نص الرسالة لخدمة الرد.</string>
     <string name="assistant_new_session">محادثة جديدة</string>
     <string name="assistant_clear_chat">مسح المحادثة</string>
     <string name="assistant_clear_chat_title">مسح المحادثة</string>
@@ -1199,8 +1199,12 @@
     <string name="assistant_action_report_bug">إرسال تقرير تشخيصي</string>
 
     <!-- Home Tab Hero & Status -->
-    <string name="home_shield_active">الدرع نشط</string>
-    <string name="home_shield_inactive">الحماية متوقفة</string>
+    <string name="home_shield_active">حماية حِصن نشطة</string>
+    <string name="home_shield_inactive">تحتاج الحماية إلى إجراء</string>
+    <string name="home_shield_checking">جارٍ فحص الحماية…</string>
+    <string name="home_shield_partial">الحماية جزئية</string>
+    <string name="home_shield_active_summary">جميع الدروع الأساسية تعمل • اضغط للتفاصيل</string>
+    <string name="home_shield_checking_hint">لحظة للتحقق من حالة الدروع…</string>
     <string name="home_shield_tap_hint">اضغط لعرض كافة الدروع الفعالة</string>
     <string name="btn_hero_nap_start">أخذ قيلولة (ساعة)</string>
     <string name="btn_hero_nap_active">قيلولة نشطة (%s)</string>

@@ -169,10 +169,13 @@ object HisnFeedback {
         var current: Context? = context
         while (current is ContextWrapper) {
             if (current is Activity) {
-                return current.findViewById(R.id.bottomNavigationView)
+                return current.findViewById<View>(R.id.cardBottomNavFloating)
+                    ?: current.findViewById(R.id.bottomNavigationView)
             }
             current = current.baseContext
         }
-        return (current as? Activity)?.findViewById(R.id.bottomNavigationView)
+        val activity = current as? Activity ?: return null
+        return activity.findViewById<View>(R.id.cardBottomNavFloating)
+            ?: activity.findViewById(R.id.bottomNavigationView)
     }
 }

@@ -256,7 +256,7 @@
                         android:paddingVertical="8dp"
                         android:text="@string/fortress_editor_emergency_internet_note"
                         android:textAppearance="@style/TextAppearance.Hisn.Caption"
-                        android:textColor="@color/shield_emerald_radiant"
+                        android:textColor="?attr/colorSuccess"
                         android:visibility="gone"
                         tools:visibility="visible" />
 

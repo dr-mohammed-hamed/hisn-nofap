@@ -74,7 +74,7 @@
                     android:paddingVertical="3dp"
                     android:text="@string/a11y_onboarding_step1_badge"
                     android:textAppearance="@style/TextAppearance.Hisn.Overline"
-                    android:textColor="@color/shield_emerald_radiant" />
+                    android:textColor="?attr/colorSuccess" />
 
                 <TextView
                     android:id="@+id/tvOnboardingReason"
@@ -115,7 +115,7 @@
                     android:paddingVertical="3dp"
                     android:text="@string/a11y_onboarding_silent_upgrade_badge"
                     android:textAppearance="@style/TextAppearance.Hisn.Overline"
-                    android:textColor="@color/shield_emerald_radiant" />
+                    android:textColor="?attr/colorSuccess" />
 
                 <TextView
                     android:layout_width="match_parent"
@@ -138,7 +138,7 @@
                         android:layout_marginEnd="8dp"
                         android:contentDescription="@null"
                         android:src="@drawable/ic_check_small"
-                        app:tint="@color/shield_emerald_radiant" />
+                        app:tint="?attr/colorSuccess" />
 
                     <TextView
                         android:layout_width="0dp"
@@ -162,7 +162,7 @@
                         android:layout_marginEnd="8dp"
                         android:contentDescription="@null"
                         android:src="@drawable/ic_check_small"
-                        app:tint="@color/shield_emerald_radiant" />
+                        app:tint="?attr/colorSuccess" />
 
                     <TextView
                         android:layout_width="0dp"
@@ -186,7 +186,7 @@
                         android:layout_marginEnd="8dp"
                         android:contentDescription="@null"
                         android:src="@drawable/ic_check_small"
-                        app:tint="@color/shield_emerald_radiant" />
+                        app:tint="?attr/colorSuccess" />
 
                     <TextView
                         android:layout_width="0dp"
@@ -210,7 +210,7 @@
                         android:layout_marginEnd="8dp"
                         android:contentDescription="@null"
                         android:src="@drawable/ic_check_small"
-                        app:tint="@color/shield_emerald_radiant" />
+                        app:tint="?attr/colorSuccess" />
 
                     <TextView
                         android:layout_width="0dp"
@@ -315,7 +315,7 @@
                             android:paddingVertical="3dp"
                             android:text="@string/a11y_onboarding_step2_badge"
                             android:textAppearance="@style/TextAppearance.Hisn.Overline"
-                            android:textColor="@color/shield_emerald_radiant" />
+                            android:textColor="?attr/colorSuccess" />
 
                         <TextView
                             android:layout_width="match_parent"

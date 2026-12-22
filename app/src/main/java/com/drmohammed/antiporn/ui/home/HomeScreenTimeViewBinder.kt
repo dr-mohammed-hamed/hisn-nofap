@@ -23,7 +23,7 @@ internal class HomeScreenTimeViewBinder(
 
     fun setupClickListener() {
         val b = bindingProvider() ?: return
-        b.cardHomeScreenTime?.setOnClickListener {
+        b.homeCards.cardHomeScreenTime.setOnClickListener {
             val now = SystemClock.elapsedRealtime()
             if (now - lastCardClickMs < 500L) return@setOnClickListener
             lastCardClickMs = now
@@ -35,26 +35,26 @@ internal class HomeScreenTimeViewBinder(
     fun render(state: HomeScreenTimeUiState) {
         val b = bindingProvider() ?: return
         val ctx = b.root.context
-        b.tvHomeScreenTimeValue?.text = ScreenTimeAnalyticsAdapter.formatDuration(ctx, state.todayTotalMillis)
-        b.tvHomeUnlockCount?.text = ctx.getString(R.string.analytics_unlocks_chip, state.todayUnlockCount)
+        b.homeCards.tvHomeScreenTimeValue.text = ScreenTimeAnalyticsAdapter.formatDuration(ctx, state.todayTotalMillis)
+        b.homeCards.tvHomeUnlockCount.text = ctx.getString(R.string.analytics_unlocks_chip, state.todayUnlockCount)
 
         val delta = state.deltaPercentVsYesterday
         if (delta == null) {
-            b.tvHomeScreenTimeDelta?.visibility = View.GONE
+            b.homeCards.tvHomeScreenTimeDelta.visibility = View.GONE
         } else {
-            b.tvHomeScreenTimeDelta?.visibility = View.VISIBLE
+            b.homeCards.tvHomeScreenTimeDelta.visibility = View.VISIBLE
             val isLower = delta <= 0
-            b.tvHomeScreenTimeDelta?.text = if (isLower) {
+            b.homeCards.tvHomeScreenTimeDelta.text = if (isLower) {
                 ctx.getString(R.string.analytics_delta_down, kotlin.math.abs(delta))
             } else {
                 ctx.getString(R.string.analytics_delta_up, delta)
             }
-            b.tvHomeScreenTimeDelta?.setTextColor(
+            b.homeCards.tvHomeScreenTimeDelta.setTextColor(
                 ContextCompat.getColor(ctx, if (isLower) R.color.status_green else R.color.status_orange)
             )
         }
 
         val pct = ((state.todayTotalMillis.toFloat() / (8f * 60f * 60_000f)) * 100f).toInt().coerceIn(0, 100)
-        b.progressHomeScreenTime?.setProgressCompat(pct, true)
+        b.homeCards.progressHomeScreenTime.setProgressCompat(pct, true)
     }
 }

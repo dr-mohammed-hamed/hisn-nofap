@@ -578,7 +578,13 @@ class AccountabilityFragment : Fragment() {
                 text = getString(R.string.breakout_pending_title)
                 textSize = 13f
                 typeface = Typeface.DEFAULT_BOLD
-                setTextColor(ContextCompat.getColor(ctx, R.color.status_red))
+                setTextColor(
+                    MaterialColors.getColor(
+                        this,
+                        R.attr.colorDanger,
+                        ContextCompat.getColor(ctx, R.color.status_red)
+                    )
+                )
             }
             breakoutBox.addView(breakoutTitle)
 
@@ -851,7 +857,13 @@ class AccountabilityFragment : Fragment() {
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 )
             }
-            setTextColor(ContextCompat.getColor(ctx, R.color.status_orange))
+            setTextColor(
+                MaterialColors.getColor(
+                    this,
+                    R.attr.colorDanger,
+                    ContextCompat.getColor(ctx, R.color.status_red)
+                )
+            )
         }
         deleteBtn.setOnClickListener {
             childFragmentManager.showSafely(TAG_REVOKE_WARD) {

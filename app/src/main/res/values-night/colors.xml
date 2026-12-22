@@ -5,9 +5,11 @@
     <color name="shield_amber_soft_bg">@color/hisn_palette_amber_soft_dark</color>
 
     <color name="status_green">@color/hisn_palette_emerald_400</color>
-    <color name="status_green_bg">@color/hisn_palette_green_bg_dark</color>
+    <color name="status_green_bg">@color/hisn_palette_emerald_bg_dark</color>
     <color name="status_orange">@color/hisn_palette_amber_400</color>
     <color name="status_orange_bg">@color/hisn_palette_amber_bg_dark</color>
     <color name="status_red">@color/hisn_palette_red_400</color>
     <color name="status_red_bg">@color/hisn_palette_red_bg_dark</color>
+    <color name="badge_neutral_bg">@color/md_theme_dark_surfaceContainerHigh</color>
+    <color name="badge_neutral_stroke">@color/md_theme_dark_outline</color>
 </resources>

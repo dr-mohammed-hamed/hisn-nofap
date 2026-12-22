@@ -207,7 +207,7 @@ class HomeFragment : Fragment() {
         )
         networkHealthRenderer = HomeNetworkHealthRenderer(
             fragment = this,
-            card = binding.wifiNotice,
+            card = binding.homeCards.wifiNotice,
             isBindingAlive = { _binding != null },
             onAfterRender = {
                 val current = homeViewModel.uiState.value
@@ -387,11 +387,11 @@ class HomeFragment : Fragment() {
         protectionRenderer?.render(state.protectionState, state.isApplying)
         fortressesViewBinder?.render(state)
         val dhikr = state.dhikrSummary
-        binding.cardHomeWaqfaDhikr.isVisible = dhikr.isVisible
+        binding.homeCards.cardHomeWaqfaDhikr.isVisible = dhikr.isVisible
         if (dhikr.isVisible) {
-            binding.tvHomeDhikrTodayValue.text = dhikr.todayCount.toString()
-            binding.tvHomeDhikrTotalValue.text = dhikr.totalCount.toString()
-            binding.cardHomeWaqfaDhikr.contentDescription = getString(
+            binding.homeCards.tvHomeDhikrTodayValue.text = dhikr.todayCount.toString()
+            binding.homeCards.tvHomeDhikrTotalValue.text = dhikr.totalCount.toString()
+            binding.homeCards.cardHomeWaqfaDhikr.contentDescription = getString(
                 R.string.home_dhikr_card_cd,
                 dhikr.todayCount,
                 dhikr.totalCount
@@ -404,7 +404,7 @@ class HomeFragment : Fragment() {
     }
 
     private fun setupListeners() {
-        binding.wifiNotice.reportButton.setOnClickListener { button ->
+        binding.homeCards.wifiNotice.reportButton.setOnClickListener { button ->
             val appContext = button.context.applicationContext
             button.isEnabled = false
             viewLifecycleOwner.lifecycleScope.launch {
@@ -455,7 +455,7 @@ class HomeFragment : Fragment() {
             }
         }
 
-        binding.cardHomeWaqfaDhikr.setOnClickListener {
+        binding.homeCards.cardHomeWaqfaDhikr.setOnClickListener {
             val now = SystemClock.elapsedRealtime()
             if (now - lastDhikrCardClickTime < 500L) return@setOnClickListener
             lastDhikrCardClickTime = now
@@ -477,12 +477,12 @@ class HomeFragment : Fragment() {
             }
         }
 
-        binding.btnOpenProvisioningWizard.setOnClickListener { launchProvisioningWizard() }
-        binding.cardAdbHelp.setOnClickListener { launchProvisioningWizard() }
+        binding.homeCards.btnOpenProvisioningWizard.setOnClickListener { launchProvisioningWizard() }
+        binding.homeCards.cardAdbHelp.setOnClickListener { launchProvisioningWizard() }
 
-        binding.btnEnforceNow.setOnClickListener { handleEnforceClick() }
+        binding.homeCards.btnEnforceNow.setOnClickListener { handleEnforceClick() }
 
-        binding.btnGrantUsageAccess.setOnClickListener {
+        binding.homeCards.btnGrantUsageAccess.setOnClickListener {
             val ctx = context ?: return@setOnClickListener
             try {
                 startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
@@ -492,13 +492,13 @@ class HomeFragment : Fragment() {
             }
         }
 
-        binding.btnCompleteA11ySetup.setOnClickListener {
+        binding.homeCards.btnCompleteA11ySetup.setOnClickListener {
             if (a11yClickJob?.isActive == true) return@setOnClickListener
             val ctx = context ?: return@setOnClickListener
             if (!isAdded) return@setOnClickListener
             val appCtx = ctx.applicationContext ?: ctx
             a11yBannerJob?.cancel()
-            binding.btnCompleteA11ySetup.isEnabled = false
+            binding.homeCards.btnCompleteA11ySetup.isEnabled = false
             a11yClickJob = viewLifecycleOwner.lifecycleScope.launch {
                 try {
                     val (outcome, policy) = withContext(Dispatchers.IO) {
@@ -519,7 +519,7 @@ class HomeFragment : Fragment() {
                     if (!isAdded || _binding == null) return@launch
                     when (outcome) {
                         AccessibilityActivationOutcome.ENABLED_SILENTLY -> {
-                            binding.cardA11yRequired.visibility = View.GONE
+                            binding.homeCards.cardA11yRequired.visibility = View.GONE
                             Toast.makeText(
                                 appCtx,
                                 R.string.a11y_onboarding_enabled_success_toast,
@@ -529,7 +529,7 @@ class HomeFragment : Fragment() {
                         AccessibilityActivationOutcome.ALREADY_PROTECTED,
                         AccessibilityActivationOutcome.NOT_REQUIRED,
                         AccessibilityActivationOutcome.CLOAKED -> {
-                            binding.cardA11yRequired.visibility = View.GONE
+                            binding.homeCards.cardA11yRequired.visibility = View.GONE
                         }
                         AccessibilityActivationOutcome.REQUIRES_MANUAL_ACTIVATION -> {
                             if (parentFragmentManager.isStateSaved) return@launch
@@ -549,7 +549,7 @@ class HomeFragment : Fragment() {
                 } finally {
                     a11yClickJob = null
                     if (isAdded && _binding != null) {
-                        binding.btnCompleteA11ySetup.isEnabled = true
+                        binding.homeCards.btnCompleteA11ySetup.isEnabled = true
                     }
                 }
             }
@@ -648,24 +648,24 @@ class HomeFragment : Fragment() {
             if (outcome == AccessibilityActivationOutcome.REQUIRES_MANUAL_ACTIVATION) {
                 when {
                     isSupervised -> {
-                        b.tvA11yRequiredTitle.setText(R.string.home_a11y_required_title_guardian)
-                        b.tvA11yRequiredDesc.setText(R.string.home_a11y_required_desc_guardian)
-                        b.btnCompleteA11ySetup.setText(R.string.home_a11y_required_btn)
+                        b.homeCards.tvA11yRequiredTitle.setText(R.string.home_a11y_required_title_guardian)
+                        b.homeCards.tvA11yRequiredDesc.setText(R.string.home_a11y_required_desc_guardian)
+                        b.homeCards.btnCompleteA11ySetup.setText(R.string.home_a11y_required_btn)
                     }
                     isSilentEligible -> {
-                        b.tvA11yRequiredTitle.setText(R.string.home_a11y_silent_upgrade_title)
-                        b.tvA11yRequiredDesc.setText(R.string.home_a11y_silent_upgrade_desc)
-                        b.btnCompleteA11ySetup.setText(R.string.home_a11y_silent_upgrade_btn)
+                        b.homeCards.tvA11yRequiredTitle.setText(R.string.home_a11y_silent_upgrade_title)
+                        b.homeCards.tvA11yRequiredDesc.setText(R.string.home_a11y_silent_upgrade_desc)
+                        b.homeCards.btnCompleteA11ySetup.setText(R.string.home_a11y_silent_upgrade_btn)
                     }
                     else -> {
-                        b.tvA11yRequiredTitle.setText(R.string.home_a11y_required_title)
-                        b.tvA11yRequiredDesc.setText(R.string.home_a11y_required_desc)
-                        b.btnCompleteA11ySetup.setText(R.string.home_a11y_required_btn)
+                        b.homeCards.tvA11yRequiredTitle.setText(R.string.home_a11y_required_title)
+                        b.homeCards.tvA11yRequiredDesc.setText(R.string.home_a11y_required_desc)
+                        b.homeCards.btnCompleteA11ySetup.setText(R.string.home_a11y_required_btn)
                     }
                 }
-                b.cardA11yRequired.visibility = View.VISIBLE
+                b.homeCards.cardA11yRequired.visibility = View.VISIBLE
             } else {
-                b.cardA11yRequired.visibility = View.GONE
+                b.homeCards.cardA11yRequired.visibility = View.GONE
             }
         }
     }
@@ -687,7 +687,7 @@ class HomeFragment : Fragment() {
             }
             val b = _binding ?: return@launch
             if (!isAdded) return@launch
-            b.btnGrantUsageAccess.visibility = if (shouldShow) View.VISIBLE else View.GONE
+            b.homeCards.btnGrantUsageAccess.visibility = if (shouldShow) View.VISIBLE else View.GONE
         }
     }
 

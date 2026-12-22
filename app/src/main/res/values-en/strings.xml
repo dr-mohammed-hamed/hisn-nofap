@@ -458,10 +458,10 @@
     <string name="bottom_sheet_empty_desc">Activate Full Protection to turn on security shields.</string>
     <string name="btn_close">Close</string>
 
-    <string name="shield_active_badge">Active &amp; Enforced</string>
-    <string name="shield_active_do_title">Full Privilege Shield (Device Owner)</string>
+    <string name="shield_active_badge">Active</string>
+    <string name="shield_active_do_title">Full Protection Shield</string>
     <string name="shield_active_do_desc">Device administration privilege active, preventing bypassing or uninstallation.</string>
-    <string name="shield_active_dns_title">Safe Web Filter Active</string>
+    <string name="shield_active_dns_title">Internet Filtering Shield</string>
     <string name="shield_active_dns_desc">Encrypted DNS (%1$s) enforced, blocking adult websites.</string>
     <string name="shield_active_curfew_title">Night Curfew Shield</string>
     <string name="shield_active_curfew_desc">Active to suspend entertainment apps and isolate network during scheduled night hours.</string>
@@ -492,7 +492,7 @@
     <string name="assistant_subtitle_normal">Your smart protection &amp; recovery guide</string>
     <string name="assistant_subtitle_incognito">Incognito — Chat is not saved</string>
     <string name="assistant_incognito">Incognito</string>
-    <string name="assistant_incognito_banner">Incognito mode is on: this chat will not be saved or added to memory.</string>
+    <string name="assistant_incognito_banner">Incognito is on: this chat won\'t be saved to your history or memory. Your message is sent to the reply service.</string>
     <string name="assistant_new_session">New Chat</string>
     <string name="assistant_clear_chat">Clear Chat</string>
     <string name="assistant_clear_chat_title">Clear Chat</string>
@@ -607,8 +607,12 @@
     <string name="assistant_action_report_bug">Send Diagnostic Report</string>
 
     <!-- Home Tab Hero & Status -->
-    <string name="home_shield_active">Shield Active</string>
-    <string name="home_shield_inactive">Shield Inactive</string>
+    <string name="home_shield_active">Hisn Protection Active</string>
+    <string name="home_shield_inactive">Action Needed</string>
+    <string name="home_shield_checking">Checking protection…</string>
+    <string name="home_shield_partial">Protection Partial</string>
+    <string name="home_shield_active_summary">All core shields active • Tap for details</string>
+    <string name="home_shield_checking_hint">Verifying shield status…</string>
     <string name="home_shield_tap_hint">Tap to view active shields</string>
     <string name="btn_hero_nap_start">Take 1-Hour Nap</string>
     <string name="btn_hero_nap_active">Nap Active (%s)</string>
@@ -898,7 +902,7 @@
     <string name="guardian_offline_banner_desc">Unable to connect to the server. Showing local/cached policy.</string>
     <string name="guardian_access_denied_banner_desc">You no longer have access to this device; supervision appears to have ended on the ward\'s phone. You can remove it from the list.</string>
 
-    <string name="guardian_sync_applied">Applied &amp; synced on ward device</string>
+    <string name="guardian_sync_applied">Device acknowledged latest version</string>
     <string name="guardian_sync_pending">Waiting for ward sync...</string>
     <string name="guardian_sync_offline_minutes">Offline for %1$d min</string>
     <string name="toast_offline_policy_edit_note">Unable to reach the server; please check your internet connection and try again.</string>

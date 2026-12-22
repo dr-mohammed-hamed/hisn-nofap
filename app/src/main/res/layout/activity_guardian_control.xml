@@ -153,7 +153,7 @@
                             android:layout_height="12dp"
                             android:contentDescription="@null"
                             android:src="@drawable/ic_check_small"
-                            app:tint="@color/status_green" />
+                            app:tint="?attr/colorSuccess" />
 
                         <TextView
                             android:id="@+id/tvLiveSyncText"
@@ -162,7 +162,7 @@
                             android:layout_marginStart="4dp"
                             android:text="@string/guardian_sync_applied"
                             android:textAppearance="@style/TextAppearance.Hisn.Overline"
-                            android:textColor="@color/status_green" />
+                            android:textColor="?attr/colorSuccess" />
                     </LinearLayout>
 
                     <!-- Alert Banner: Self Control Modified by Ward -->

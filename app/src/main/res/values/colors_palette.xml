@@ -10,10 +10,10 @@
     <color name="hisn_palette_white">#FFFFFFFF</color>
     <color name="hisn_palette_black">#FF000000</color>
     <color name="hisn_palette_slate_50">#FFF8FAFC</color>
-    <color name="hisn_palette_slate_75">#FFF4F7FB</color>
+    <color name="hisn_palette_slate_60">#FFF3F6FA</color>
     <color name="hisn_palette_slate_100">#FFF1F5F9</color>
+    <color name="hisn_palette_slate_150">#FFEBF0F6</color>
     <color name="hisn_palette_slate_200">#FFE2E8F0</color>
-    <color name="hisn_palette_slate_250">#FFD8E1EC</color>
     <color name="hisn_palette_slate_400">#FF94A3B8</color>
     <color name="hisn_palette_slate_500">#FF64748B</color>
     <color name="hisn_palette_slate_600">#FF475569</color>
@@ -26,31 +26,36 @@
     <color name="hisn_palette_slate_950">#FF0F172A</color>
     <color name="hisn_palette_slate_975">#FF0B0F15</color>
     <color name="hisn_palette_slate_990">#FF070A0F</color>
+    <color name="hisn_palette_dark_canvas">#FF090D14</color>
+    <color name="hisn_palette_dark_card">#FF121824</color>
+    <color name="hisn_palette_dark_elevated">#FF192231</color>
+    <color name="hisn_palette_dark_highest">#FF222D40</color>
     <color name="hisn_palette_navy_950">#FF0A1A33</color>
 
     <!-- Primary Teal / Emerald Scale -->
-    <color name="hisn_palette_teal_100">#FFCCFBF1</color>
+    <color name="hisn_palette_teal_tint_light">#FFDFF6F0</color>
     <color name="hisn_palette_teal_200">#FF99F6E4</color>
     <color name="hisn_palette_teal_400">#FF2DD4BF</color>
-    <color name="hisn_palette_teal_600">#FF0D9488</color>
     <color name="hisn_palette_teal_700">#FF0F766E</color>
-    <color name="hisn_palette_teal_800">#FF115E59</color>
+    <color name="hisn_palette_teal_850">#FF0D5651</color>
     <color name="hisn_palette_teal_900">#FF134E4A</color>
     <color name="hisn_palette_teal_950">#FF042F2E</color>
 
     <!-- Brand Radiant Emerald (Hero & Splash) -->
+    <color name="hisn_palette_emerald_tint_light">#FFE6F9F1</color>
     <color name="hisn_palette_emerald_400">#FF34D399</color>
     <color name="hisn_palette_emerald_500">#FF26E07F</color>
     <color name="hisn_palette_emerald_splash">#FF1CD076</color>
-    <color name="hisn_palette_emerald_700">#FF047857</color>
+    <color name="hisn_palette_emerald_800">#FF065F46</color>
+    <color name="hisn_palette_emerald_bg_dark">#FF18352E</color>
 
     <!-- Secondary Sky / Slate Blue Scale -->
-    <color name="hisn_palette_sky_100">#FFE0F2FE</color>
+    <color name="hisn_palette_teal_sec_tint_light">#FFE6F4F6</color>
+    <color name="hisn_palette_teal_sec_ink_light">#FF0B4F62</color>
+    <color name="hisn_palette_sec_bg_dark">#FF0F3B4A</color>
     <color name="hisn_palette_sky_200">#FFBAE6FD</color>
     <color name="hisn_palette_sky_400">#FF38BDF8</color>
     <color name="hisn_palette_sky_600">#FF0284C7</color>
-    <color name="hisn_palette_sky_700">#FF0369A1</color>
-    <color name="hisn_palette_sky_800">#FF075985</color>
     <color name="hisn_palette_sky_950">#FF082F49</color>
 
     <!-- Tertiary / Caution Amber Scale -->
@@ -58,7 +63,7 @@
     <color name="hisn_palette_amber_200">#FFFDE68A</color>
     <color name="hisn_palette_amber_400">#FFFBBF24</color>
     <color name="hisn_palette_amber_500">#FFF59E0B</color>
-    <color name="hisn_palette_amber_700">#FFB45309</color>
+    <color name="hisn_palette_amber_800">#FF92400E</color>
     <color name="hisn_palette_amber_900">#FF78350F</color>
 
     <!-- Danger / Error Red Scale -->
@@ -70,8 +75,6 @@
     <color name="hisn_palette_emerald_stroke_20">#3326E07F</color>
     <color name="hisn_palette_emerald_soft_12">#1F26E07F</color>
     <color name="hisn_palette_splash_subtitle_70">#B3E2E8F0</color>
-    <color name="hisn_palette_green_bg_light">#1A047857</color>
-    <color name="hisn_palette_green_bg_dark">#2634D399</color>
     <color name="hisn_palette_amber_bg_light">#1AB45309</color>
     <color name="hisn_palette_amber_soft_light">#1FF59E0B</color>
     <color name="hisn_palette_amber_bg_dark">#26FBBF24</color>

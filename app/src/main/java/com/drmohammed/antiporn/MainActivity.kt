@@ -164,7 +164,8 @@ class MainActivity : AppCompatActivity(),
             ?: throw IllegalStateException("NavigationBarView missing from activity_main layout")
 
         val isRailMode = binding.navigationRailView != null
-        ViewCompat.setOnApplyWindowInsetsListener(navBar) { view, windowInsets ->
+        val navInsetTarget: View = if (isRailMode) navBar else (binding.bottomNavDock ?: navBar)
+        ViewCompat.setOnApplyWindowInsetsListener(navInsetTarget) { view, windowInsets ->
             val insets = windowInsets.getInsets(
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
             )
