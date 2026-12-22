@@ -21,7 +21,11 @@ data class WaqfaConfig(
     val pauseMode: WaqfaPauseMode = WaqfaPauseMode.TIMED_BREATHING,
     val dhikrTargetCount: Int = DEFAULT_DHIKR_TARGET_COUNT,
     val dhikrOptionId: String = WaqfaDhikrOption.SUBHANALLAH.id,
-    val dhikrCustomPhrase: String = ""
+    val dhikrCustomPhrase: String = "",
+    val dhikrHapticEnabled: Boolean = true,
+    val dhikrRapidTapAction: WaqfaRapidTapAction = WaqfaRapidTapAction.WARN_ONLY,
+    val dhikrRapidTapMessage: String = "",
+    val showGateStatsDuringPause: Boolean = false
 ) {
     fun toMap(): Map<String, Any?> = mapOf(
         "isEnabled" to isEnabled,
@@ -37,7 +41,11 @@ data class WaqfaConfig(
         "pauseMode" to pauseMode.name,
         "dhikrTargetCount" to dhikrTargetCount,
         "dhikrOptionId" to dhikrOptionId,
-        "dhikrCustomPhrase" to dhikrCustomPhrase
+        "dhikrCustomPhrase" to dhikrCustomPhrase,
+        "dhikrHapticEnabled" to dhikrHapticEnabled,
+        "dhikrRapidTapAction" to dhikrRapidTapAction.name,
+        "dhikrRapidTapMessage" to dhikrRapidTapMessage,
+        "showGateStatsDuringPause" to showGateStatsDuringPause
     )
 
     fun toJson(): JSONObject = JSONObject().apply {
@@ -55,6 +63,10 @@ data class WaqfaConfig(
         put("dhikrTargetCount", dhikrTargetCount)
         put("dhikrOptionId", dhikrOptionId)
         put("dhikrCustomPhrase", dhikrCustomPhrase)
+        put("dhikrHapticEnabled", dhikrHapticEnabled)
+        put("dhikrRapidTapAction", dhikrRapidTapAction.name)
+        put("dhikrRapidTapMessage", dhikrRapidTapMessage)
+        put("showGateStatsDuringPause", showGateStatsDuringPause)
     }
 
     companion object {
@@ -65,6 +77,7 @@ data class WaqfaConfig(
         const val MAX_DHIKR_TARGET_COUNT: Int = 100
         const val DEFAULT_DHIKR_TARGET_COUNT: Int = 33
         const val MAX_DHIKR_CUSTOM_LENGTH: Int = 60
+        const val MAX_DHIKR_WARNING_LENGTH: Int = 80
         val DHIKR_PRESET_COUNTS: List<Int> = listOf(10, 20, 33, 50, 100)
         private val UNSAFE_PHRASE_CHARS_REGEX = Regex("[\\p{Cntrl}\\u202A-\\u202E\\u2066-\\u2069]")
         private val MULTI_WHITESPACE_REGEX = Regex("\\s+")
@@ -73,19 +86,35 @@ data class WaqfaConfig(
          * Strips control/newline/bidi-override characters, collapses whitespace, and trims
          * to [MAX_DHIKR_CUSTOM_LENGTH] without bisecting a UTF-16 surrogate pair.
          */
-        fun sanitizeCustomPhrase(raw: String?): String {
+        fun sanitizeCustomPhrase(raw: String?): String = sanitizeText(raw, MAX_DHIKR_CUSTOM_LENGTH)
+
+        /**
+         * Strips control/newline/bidi-override characters, collapses whitespace, and trims
+         * to [MAX_DHIKR_WARNING_LENGTH] without bisecting a UTF-16 surrogate pair.
+         */
+        fun sanitizeWarningMessage(raw: String?): String = sanitizeText(raw, MAX_DHIKR_WARNING_LENGTH)
+
+        /**
+         * Truncates [raw] to [maxLength] UTF-16 code units without bisecting a surrogate pair.
+         */
+        fun truncatePreservingSurrogatePairs(raw: String, maxLength: Int): String {
+            if (raw.length <= maxLength) return raw
+            if (maxLength <= 0) return ""
+            val end = if (Character.isHighSurrogate(raw[maxLength - 1])) {
+                maxLength - 1
+            } else {
+                maxLength
+            }
+            return raw.substring(0, end)
+        }
+
+        private fun sanitizeText(raw: String?, maxLength: Int): String {
             if (raw.isNullOrEmpty()) return ""
             val cleaned = raw
                 .replace(UNSAFE_PHRASE_CHARS_REGEX, " ")
                 .replace(MULTI_WHITESPACE_REGEX, " ")
                 .trim()
-            if (cleaned.length <= MAX_DHIKR_CUSTOM_LENGTH) return cleaned
-            val end = if (Character.isHighSurrogate(cleaned[MAX_DHIKR_CUSTOM_LENGTH - 1])) {
-                MAX_DHIKR_CUSTOM_LENGTH - 1
-            } else {
-                MAX_DHIKR_CUSTOM_LENGTH
-            }
-            return cleaned.substring(0, end).trimEnd()
+            return truncatePreservingSurrogatePairs(cleaned, maxLength).trimEnd()
         }
 
         fun fromMap(map: Any?): WaqfaConfig {
@@ -118,6 +147,10 @@ data class WaqfaConfig(
 
             val dhikrOptionId = WaqfaDhikrOption.fromId(typedMap["dhikrOptionId"] as? String).id
             val dhikrCustomPhrase = sanitizeCustomPhrase(typedMap["dhikrCustomPhrase"] as? String)
+            val dhikrHapticEnabled = typedMap["dhikrHapticEnabled"] as? Boolean ?: true
+            val dhikrRapidTapAction = WaqfaRapidTapAction.fromNameOrDefault(typedMap["dhikrRapidTapAction"] as? String)
+            val dhikrRapidTapMessage = sanitizeWarningMessage(typedMap["dhikrRapidTapMessage"] as? String)
+            val showGateStatsDuringPause = typedMap["showGateStatsDuringPause"] as? Boolean ?: false
 
             return WaqfaConfig(
                 isEnabled = typedMap["isEnabled"] as? Boolean ?: false,
@@ -133,7 +166,11 @@ data class WaqfaConfig(
                 pauseMode = pauseMode,
                 dhikrTargetCount = dhikrTargetCount,
                 dhikrOptionId = dhikrOptionId,
-                dhikrCustomPhrase = dhikrCustomPhrase
+                dhikrCustomPhrase = dhikrCustomPhrase,
+                dhikrHapticEnabled = dhikrHapticEnabled,
+                dhikrRapidTapAction = dhikrRapidTapAction,
+                dhikrRapidTapMessage = dhikrRapidTapMessage,
+                showGateStatsDuringPause = showGateStatsDuringPause
             )
         }
 
@@ -179,6 +216,13 @@ data class WaqfaConfig(
             val rawCustom = if (json.isNull("dhikrCustomPhrase")) "" else json.optString("dhikrCustomPhrase", "")
             val dhikrCustomPhrase = sanitizeCustomPhrase(rawCustom)
 
+            val dhikrHapticEnabled = if (json.isNull("dhikrHapticEnabled")) true else json.optBoolean("dhikrHapticEnabled", true)
+            val rawRapidAction = if (json.isNull("dhikrRapidTapAction")) null else json.optString("dhikrRapidTapAction", "")
+            val dhikrRapidTapAction = WaqfaRapidTapAction.fromNameOrDefault(rawRapidAction)
+            val rawWarningMsg = if (json.isNull("dhikrRapidTapMessage")) "" else json.optString("dhikrRapidTapMessage", "")
+            val dhikrRapidTapMessage = sanitizeWarningMessage(rawWarningMsg)
+            val showGateStatsDuringPause = if (json.isNull("showGateStatsDuringPause")) false else json.optBoolean("showGateStatsDuringPause", false)
+
             return WaqfaConfig(
                 isEnabled = json.optBoolean("isEnabled", false),
                 targetPackages = pkgs,
@@ -193,7 +237,11 @@ data class WaqfaConfig(
                 pauseMode = pauseMode,
                 dhikrTargetCount = dhikrTargetCount,
                 dhikrOptionId = dhikrOptionId,
-                dhikrCustomPhrase = dhikrCustomPhrase
+                dhikrCustomPhrase = dhikrCustomPhrase,
+                dhikrHapticEnabled = dhikrHapticEnabled,
+                dhikrRapidTapAction = dhikrRapidTapAction,
+                dhikrRapidTapMessage = dhikrRapidTapMessage,
+                showGateStatsDuringPause = showGateStatsDuringPause
             )
         }
     }

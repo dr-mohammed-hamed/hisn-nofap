@@ -17,6 +17,7 @@ import com.drmohammed.antiporn.waqfa.model.WaqfaConfig
 import com.drmohammed.antiporn.waqfa.model.WaqfaDhikrOption
 import com.drmohammed.antiporn.waqfa.model.WaqfaIntentType
 import com.drmohammed.antiporn.waqfa.model.WaqfaPauseMode
+import com.drmohammed.antiporn.waqfa.model.WaqfaRapidTapAction
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -64,7 +65,14 @@ data class WaqfaGateUiState(
     val dhikrCurrentCount: Int = 0,
     val dhikrTargetCount: Int = WaqfaConfig.DEFAULT_DHIKR_TARGET_COUNT,
     val showDhikrSlowDownHint: Boolean = false,
-    val dhikrWarningToken: Int = 0
+    val dhikrWarningToken: Int = 0,
+    val dhikrHapticEnabled: Boolean = true,
+    val dhikrRapidTapAction: WaqfaRapidTapAction = WaqfaRapidTapAction.WARN_ONLY,
+    val dhikrRapidTapMessage: String = "",
+    val showGateStatsDuringPause: Boolean = false,
+    val dhikrLastTapIgnored: Boolean = false,
+    val dhikrResetToken: Int = 0,
+    val pendingRapidTapRetreat: Boolean = false
 )
 
 class WaqfaGateViewModel(
@@ -90,6 +98,7 @@ class WaqfaGateViewModel(
     private var isRetreating: Boolean = false
     private var inFlightOpenPackage: String? = null
     private var inFlightOpenGeneration: Long = -1L
+    private val dhikrPaceLock = Any()
     private val dhikrPaceGuard = WaqfaDhikrPaceGuard()
     private val dhikrStatsLock = Any()
     private var recordedDhikrCount: Int = 0
@@ -155,7 +164,9 @@ class WaqfaGateViewModel(
         submitJob?.cancel()
         dhikrSlowDownHideJob?.cancel()
         dhikrSlowDownHideJob = null
-        dhikrPaceGuard.reset()
+        synchronized(dhikrPaceLock) {
+            dhikrPaceGuard.reset()
+        }
         synchronized(dhikrStatsLock) {
             recordedDhikrCount = 0
         }
@@ -191,6 +202,11 @@ class WaqfaGateViewModel(
         } else {
             ""
         }
+        if (pauseMode == WaqfaPauseMode.DHIKR_COUNTER) {
+            synchronized(dhikrPaceLock) {
+                dhikrPaceGuard.updateForPhrase(resolvedDhikrPhrase)
+            }
+        }
 
         _uiState.update {
             it.copy(
@@ -224,7 +240,14 @@ class WaqfaGateViewModel(
                 dhikrCurrentCount = 0,
                 dhikrTargetCount = dhikrTarget,
                 showDhikrSlowDownHint = false,
-                dhikrWarningToken = 0
+                dhikrWarningToken = 0,
+                dhikrHapticEnabled = config.dhikrHapticEnabled,
+                dhikrRapidTapAction = config.dhikrRapidTapAction,
+                dhikrRapidTapMessage = config.dhikrRapidTapMessage,
+                showGateStatsDuringPause = config.showGateStatsDuringPause,
+                dhikrLastTapIgnored = false,
+                dhikrResetToken = 0,
+                pendingRapidTapRetreat = false
             )
         }
 
@@ -372,6 +395,7 @@ class WaqfaGateViewModel(
     fun onDhikrTap() {
         val snapshot = _uiState.value
         if (isRetreating ||
+            snapshot.pendingRapidTapRetreat ||
             snapshot.isRetreated ||
             snapshot.isSessionStarted ||
             snapshot.isBreathingComplete ||
@@ -386,45 +410,136 @@ class WaqfaGateViewModel(
         var appliedCount = -1
         var didComplete = false
         var didWarn = false
+        var didTriggerRetreat = false
         var isPreview = snapshot.isPreviewMode
 
-        _uiState.update { current ->
+        synchronized(dhikrPaceLock) {
+            val current = _uiState.value
             if (initGeneration != generation ||
                 isRetreating ||
+                current.pendingRapidTapRetreat ||
                 current.isRetreated ||
                 current.isSessionStarted ||
                 current.isBreathingComplete ||
                 current.pauseMode != WaqfaPauseMode.DHIKR_COUNTER ||
                 current.dhikrCurrentCount >= current.dhikrTargetCount
             ) {
-                appliedCount = -1
-                didComplete = false
-                didWarn = false
-                current
-            } else {
-                val shouldWarn = dhikrPaceGuard.onTap(tapElapsedMs)
-                val nextCount = current.dhikrCurrentCount + 1
-                val completed = nextCount >= current.dhikrTargetCount
-                appliedCount = nextCount
-                didComplete = completed
-                didWarn = shouldWarn
-                isPreview = current.isPreviewMode
-                current.copy(
-                    dhikrCurrentCount = nextCount,
-                    isBreathingComplete = completed,
-                    showDhikrSlowDownHint = if (completed) {
-                        false
-                    } else if (shouldWarn) {
-                        true
-                    } else {
-                        current.showDhikrSlowDownHint
-                    },
-                    dhikrWarningToken = if (shouldWarn && !completed) {
-                        current.dhikrWarningToken + 1
-                    } else {
-                        current.dhikrWarningToken
+                return
+            }
+
+            val pace = dhikrPaceGuard.evaluateTap(tapElapsedMs)
+            isPreview = current.isPreviewMode
+
+            var nextCount = current.dhikrCurrentCount
+            var nextCompleted = current.isBreathingComplete
+            var nextLastIgnored = current.dhikrLastTapIgnored
+            var nextResetToken = current.dhikrResetToken
+            var nextPendingRetreat = current.pendingRapidTapRetreat
+            var nextShowHint = current.showDhikrSlowDownHint
+            var nextWarningToken = current.dhikrWarningToken
+
+            when (current.dhikrRapidTapAction) {
+                WaqfaRapidTapAction.WARN_ONLY -> {
+                    nextCount = current.dhikrCurrentCount + 1
+                    nextCompleted = nextCount >= current.dhikrTargetCount
+                    nextLastIgnored = false
+                    nextShowHint = when {
+                        nextCompleted -> false
+                        pace.shouldWarn -> true
+                        else -> current.showDhikrSlowDownHint
                     }
-                )
+                    if (pace.shouldWarn && !nextCompleted) {
+                        nextWarningToken = current.dhikrWarningToken + 1
+                    }
+                    appliedCount = nextCount
+                    didComplete = nextCompleted
+                    didWarn = pace.shouldWarn && !nextCompleted
+                }
+
+                WaqfaRapidTapAction.IGNORE_RAPID_TAP -> {
+                    if (pace.isRapid) {
+                        val shouldBumpToken = pace.shouldWarn || !current.dhikrLastTapIgnored
+                        nextLastIgnored = true
+                        nextShowHint = true
+                        if (shouldBumpToken) {
+                            nextWarningToken = current.dhikrWarningToken + 1
+                        }
+                        appliedCount = current.dhikrCurrentCount
+                        didComplete = false
+                        didWarn = true
+                    } else {
+                        nextCount = current.dhikrCurrentCount + 1
+                        nextCompleted = nextCount >= current.dhikrTargetCount
+                        nextLastIgnored = false
+                        if (nextCompleted) nextShowHint = false
+                        appliedCount = nextCount
+                        didComplete = nextCompleted
+                        didWarn = false
+                    }
+                }
+
+                WaqfaRapidTapAction.RESET_COUNT -> {
+                    if (pace.shouldWarn) {
+                        dhikrPaceGuard.reset()
+                        nextCount = 0
+                        nextLastIgnored = false
+                        nextResetToken = current.dhikrResetToken + 1
+                        nextShowHint = true
+                        nextWarningToken = current.dhikrWarningToken + 1
+                        appliedCount = 0
+                        didComplete = false
+                        didWarn = true
+                    } else {
+                        nextCount = current.dhikrCurrentCount + 1
+                        nextCompleted = nextCount >= current.dhikrTargetCount
+                        nextLastIgnored = false
+                        if (nextCompleted) nextShowHint = false
+                        appliedCount = nextCount
+                        didComplete = nextCompleted
+                        didWarn = false
+                    }
+                }
+
+                WaqfaRapidTapAction.RETREAT_HOME -> {
+                    if (pace.shouldWarn) {
+                        nextLastIgnored = false
+                        nextPendingRetreat = true
+                        nextShowHint = true
+                        nextWarningToken = current.dhikrWarningToken + 1
+                        appliedCount = current.dhikrCurrentCount
+                        didComplete = false
+                        didWarn = true
+                        didTriggerRetreat = true
+                    } else {
+                        nextCount = current.dhikrCurrentCount + 1
+                        nextCompleted = nextCount >= current.dhikrTargetCount
+                        nextLastIgnored = false
+                        if (nextCompleted) nextShowHint = false
+                        appliedCount = nextCount
+                        didComplete = nextCompleted
+                        didWarn = false
+                    }
+                }
+            }
+
+            _uiState.update { latest ->
+                if (initGeneration != generation ||
+                    isRetreating ||
+                    latest.isSessionStarted ||
+                    latest.isRetreated
+                ) {
+                    latest
+                } else {
+                    latest.copy(
+                        dhikrCurrentCount = nextCount,
+                        isBreathingComplete = nextCompleted,
+                        dhikrLastTapIgnored = nextLastIgnored,
+                        dhikrResetToken = nextResetToken,
+                        pendingRapidTapRetreat = nextPendingRetreat,
+                        showDhikrSlowDownHint = nextShowHint,
+                        dhikrWarningToken = nextWarningToken
+                    )
+                }
             }
         }
 
@@ -436,7 +551,7 @@ class WaqfaGateViewModel(
             if (!isPreview) {
                 flushPendingDhikrStats(appliedCount)
             }
-        } else if (didWarn) {
+        } else if (didWarn && !didTriggerRetreat) {
             dhikrSlowDownHideJob?.cancel()
             dhikrSlowDownHideJob = activeScope.launch {
                 delay(dhikrSlowDownHideDelayMs)

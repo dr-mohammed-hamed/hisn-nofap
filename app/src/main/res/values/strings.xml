@@ -1460,21 +1460,14 @@
     <string name="guide_waqfa_how_it_works_title">كيف يعمل نظام «وَقْفَة»؟</string>
     <string name="guide_waqfa_how_it_works_msg">عند محاولة فتح أحد التطبيقات المختارة بدافع الاندفاع، يعترضك نظام «وَقْفَة» لثوانٍ معدودة من التنفس الهادئ ليكسر الطيّار الآلي، فتقرر بوعي كامل: هل تتراجع وتستعيد وقتك، أم تدخل بنية واضحة ومدة محددة.</string>
     <string name="waqfa_reason_required_title">إلزامية كتابة السبب / الشعور</string>
-    <string name="waqfa_reason_required_desc">منع الدخول للتطبيق إلا بعد كتابة وظيفة الدخول أو الشعور النفسي</string>
     <string name="waqfa_progressive_delay_title">التصعيد التدريجي للتنفس</string>
-    <string name="waqfa_progressive_delay_desc">زيادة مدة التنفس تدريجياً مع تكرار محاولات فتح نفس التطبيق في اليوم (4 ← 7 ← 10 ← 12 ← 15 ث)</string>
-    <string name="waqfa_timeout_reaction_desc">الإجراء المتخذ فور انتهاء الدقائق المحددة للجلسة</string>
     <string name="waqfa_reaction_exit_only">إخراج للشاشة الرئيسية فقط</string>
     <string name="waqfa_reaction_exit_and_freeze">إخراج وتجميد مؤقت للتهدئة</string>
     <string name="waqfa_reaction_notify_only">تنبيه فقط دون إخراج</string>
     <string name="waqfa_cooldown_duration_title">مدة التجميد المؤقت (التهدئة)</string>
-    <string name="waqfa_cooldown_duration_desc">فترة تجميد التطبيق عند اختيار الطرد والتجميد (بالدقائق)</string>
     <string name="waqfa_quick_durations_title">خيارات المدد السريعة (بالدقائق)</string>
-    <string name="waqfa_quick_durations_desc">أزرار المدد الافتراضية المعروضة للمستخدم أثناء الاعتراض</string>
     <string name="waqfa_switch_allow_open_session">السماح بالوقت المفتوح</string>
-    <string name="waqfa_switch_allow_open_session_desc">إتاحة خيار الدخول للجلسة دون تحديد مؤقت زمني أو طرد قسري</string>
     <string name="waqfa_switch_allow_custom_duration">السماح بالوقت اليدوي في وقفة</string>
-    <string name="waqfa_switch_allow_custom_duration_desc">إتاحة كتابة عدد دقائق مخصص في شاشة اعتراض وقفة</string>
     <string name="waqfa_btn_add_duration">إضافة مدة</string>
     <string name="waqfa_dialog_add_duration_title">إضافة مدة سريعة جديدة</string>
     <string name="waqfa_dialog_add_duration_hint">المدة بالدقائق (1 - 180)</string>
@@ -1490,7 +1483,6 @@
     <string name="waqfa_btn_cancel">إلغاء</string>
     <string name="waqfa_btn_add">إضافة</string>
     <string name="waqfa_btn_set">تأكيد</string>
-    <string name="waqfa_btn_save_settings">حفظ وتطبيق إعدادات وَقْفَة</string>
     <string name="waqfa_settings_saved_toast">تم حفظ وتطبيق إعدادات وَقْفَة بنجاح</string>
     <string name="waqfa_settings_save_failed_toast">تعذر حفظ الإعدادات، يرجى إعادة المحاولة</string>
     <string name="waqfa_card_status_active">مفعّل (%1$d تطبيق)</string>
@@ -1500,7 +1492,6 @@
     <string name="waqfa_guardian_card_desc">ضبط اعتراض التطبيقات وتحديد شروط الوعي للمكفول</string>
 
     <!-- Waqfa Settings Redesign & Preview -->
-    <string name="waqfa_switch_master_desc_short">تمهّل لثوانٍ قبل فتح التطبيقات المشتتة</string>
     <string name="waqfa_btn_preview_gate">جرّب الوقفة</string>
     <string name="waqfa_section_apps">التطبيقات المشمولة</string>
     <string name="waqfa_section_behavior">سلوك الوقفة</string>
@@ -1535,8 +1526,6 @@
         <item quantity="many">%1$d دقيقة</item>
         <item quantity="other">%1$d دقيقة</item>
     </plurals>
-    <string name="waqfa_cooldown_decrement_cd">تقليل مدة التهدئة</string>
-    <string name="waqfa_cooldown_increment_cd">زيادة مدة التهدئة</string>
     <string name="waqfa_dialog_edit_cooldown_title">تحديد مدة التهدئة</string>
     <string name="waqfa_dialog_edit_cooldown_hint">المدة بالدقائق (1 - 180)</string>
     <string name="waqfa_btn_save_changes">حفظ التعديلات</string>
@@ -2637,7 +2626,6 @@
     <!-- Waqfa Mindful Gate Redesign -->
     <string name="waqfa_breathing_title">خذ نفساً عميقاً...</string>
     <string name="waqfa_weekly_retreat_badge">تراجعتَ %1$d مرة هذا الأسبوع — أحسنت</string>
-    <string name="waqfa_daily_open_count_badge">محاولة الفتح رقم %1$d لهذا التطبيق اليوم</string>
     <string name="waqfa_retreat_primary_button">تراجع وحافظ على تركيزك</string>
     <string name="waqfa_continue_to_options_button">أحتاج فتح التطبيق لسبب محدد</string>
     <string name="waqfa_start_session_minutes_button">فتح التطبيق لمدة %1$d دقيقة</string>
@@ -2646,6 +2634,32 @@
     <!-- Waqfa Dhikr Counter Gate -->
     <string name="waqfa_dhikr_tap_hint">انقر في أي مكان للذكر</string>
     <string name="waqfa_dhikr_slow_down_warning">تمهل، ألا تريد حسنات؟</string>
+    <string name="waqfa_master_short_title">تفعيل وَقْفَة</string>
+    <string name="waqfa_pause_mode_timed_short">تنفس زمني</string>
+    <string name="waqfa_progressive_short_title">تصعيد المدة تلقائياً</string>
+    <string name="waqfa_progressive_short_hint">٤ ← ١٥ ثانية تدريجياً</string>
+    <string name="waqfa_reason_short_title">طلب سبب الفتح</string>
+    <string name="waqfa_custom_duration_short_title">وقت يدوي</string>
+    <string name="waqfa_open_session_short_title">وقت مفتوح</string>
+    <string name="waqfa_dhikr_haptic_title">اهتزاز خفيف عند النقر</string>
+    <string name="waqfa_dhikr_rapid_tap_title">عند النقر السريع للتهرب</string>
+    <string name="waqfa_rapid_tap_warn_only">تنبيه فقط</string>
+    <string name="waqfa_rapid_tap_ignore">تجاهل النقرة</string>
+    <string name="waqfa_rapid_tap_reset">إعادة من البداية</string>
+    <string name="waqfa_rapid_tap_retreat">خروج تلقائي</string>
+    <string name="waqfa_rapid_tap_message_hint">رسالة التنبيه (اتركها فارغة للافتراضية)</string>
+    <string name="waqfa_show_gate_stats_title">إظهار الإحصائيات أثناء الوقفة</string>
+    <string name="waqfa_min_short">د</string>
+    <string name="waqfa_minutes_short_format">%1$d %2$s</string>
+    <string name="waqfa_chip_custom_count_format">%1$s (%2$d)</string>
+    <string name="waqfa_section_expanded_state">مفتوح</string>
+    <string name="waqfa_section_collapsed_state">مطوي</string>
+    <string name="waqfa_gate_header_with_count">%1$s · المحاولة %2$d اليوم</string>
+    <string name="waqfa_stats_summary_retreats">تراجعتَ %d مرة هذا الأسبوع</string>
+    <string name="waqfa_stats_summary_dhikr">%d ذِكر</string>
+    <string name="waqfa_reaction_exit_only_short">إغلاق فقط</string>
+    <string name="waqfa_reaction_exit_and_freeze_short">تجميد %d د</string>
+    <string name="waqfa_reaction_notify_only_short">إشعار فقط</string>
     <string name="waqfa_dhikr_target_label_format">/ %1$d</string>
     <string name="waqfa_dhikr_circle_cd">عداد الذكر: %1$d من %2$d. انقر للتسبيح</string>
     <string name="waqfa_dhikr_preset_subhanallah">سبحان الله</string>
@@ -2657,11 +2671,6 @@
     <string name="waqfa_pause_mode_timed">العداد الزمني</string>
     <string name="waqfa_pause_mode_dhikr">وقفة ذِكر</string>
     <string name="waqfa_dhikr_target_title">عدد التسبيحات</string>
-    <string name="waqfa_dhikr_target_desc">اختر عدد الذكر قبل الدخول (10 – 100)</string>
-    <string name="waqfa_dhikr_decrement_cd">تقليل عدد التسبيحات</string>
-    <string name="waqfa_dhikr_increment_cd">زيادة عدد التسبيحات</string>
-    <string name="waqfa_stepper_minus">−</string>
-    <string name="waqfa_stepper_plus">+</string>
     <string name="waqfa_value_cd_format">%1$s، %2$s</string>
     <string name="waqfa_dialog_edit_dhikr_count_title">تحديد عدد التسبيحات</string>
     <string name="waqfa_dialog_edit_dhikr_count_hint">العدد (10 - 100)</string>

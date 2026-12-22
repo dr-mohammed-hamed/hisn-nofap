@@ -9,7 +9,7 @@
     android:background="?attr/colorSurface"
     android:orientation="vertical">
 
-    <!-- Top App Bar -->
+    <!-- Compact Top App Bar -->
     <com.google.android.material.appbar.MaterialToolbar
         android:id="@+id/toolbar"
         android:layout_width="match_parent"
@@ -17,8 +17,22 @@
         android:background="?attr/colorSurfaceContainer"
         app:navigationIcon="?attr/homeAsUpIndicator"
         app:navigationIconTint="?attr/colorOnSurface"
-        app:title="@string/waqfa_settings_title"
-        app:titleTextColor="?attr/colorOnSurface" />
+        app:title="@string/waqfa_title"
+        app:titleTextColor="?attr/colorOnSurface">
+
+        <ImageButton
+            android:id="@+id/btnWaqfaHowItWorks"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_gravity="end|center_vertical"
+            android:layout_marginEnd="4dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/btn_how_it_works"
+            android:padding="12dp"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_pip_ai_help"
+            app:tint="?attr/colorOnSurfaceVariant" />
+    </com.google.android.material.appbar.MaterialToolbar>
 
     <ScrollView
         android:layout_width="match_parent"
@@ -36,7 +50,7 @@
             android:paddingTop="12dp"
             android:paddingBottom="24dp">
 
-            <!-- Card 1: Compact Light Hero Header -->
+            <!-- Card 1: Slim Hero Header -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/cardWaqfaHero"
                 style="@style/Widget.Hisn.Card.Surface"
@@ -61,44 +75,30 @@
                         android:orientation="horizontal">
 
                         <FrameLayout
-                            android:layout_width="44dp"
-                            android:layout_height="44dp"
+                            android:layout_width="40dp"
+                            android:layout_height="40dp"
                             android:layout_marginEnd="12dp"
                             android:background="@drawable/bg_shield_icon_circle">
 
                             <ImageView
-                                android:layout_width="24dp"
-                                android:layout_height="24dp"
+                                android:layout_width="22dp"
+                                android:layout_height="22dp"
                                 android:layout_gravity="center"
                                 android:contentDescription="@null"
                                 android:src="@drawable/ic_shield_waqfa"
                                 app:tint="?attr/colorPrimary" />
                         </FrameLayout>
 
-                        <LinearLayout
+                        <TextView
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_marginEnd="12dp"
                             android:layout_weight="1"
-                            android:orientation="vertical">
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="@string/waqfa_switch_master"
-                                android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
-                                android:textColor="?attr/colorOnSurface" />
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="2dp"
-                                android:ellipsize="end"
-                                android:maxLines="2"
-                                android:text="@string/waqfa_switch_master_desc_short"
-                                android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
-                                android:textColor="?attr/colorOnSurfaceVariant" />
-                        </LinearLayout>
+                            android:ellipsize="end"
+                            android:maxLines="1"
+                            android:text="@string/waqfa_master_short_title"
+                            android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
+                            android:textColor="?attr/colorOnSurface" />
 
                         <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
                             android:id="@+id/pillLockWaqfaMaster"
@@ -117,76 +117,39 @@
                             android:saveEnabled="false" />
                     </LinearLayout>
 
-                    <!-- Optional Weekly Retreat Badge (local only, shown when count > 0) -->
-                    <TextView
-                        android:id="@+id/tvWaqfaWeeklyRetreat"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="12dp"
-                        android:background="@drawable/bg_app_badge_green"
-                        android:paddingHorizontal="10dp"
-                        android:paddingVertical="4dp"
-                        android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
-                        android:textColor="@color/status_green"
-                        android:visibility="gone"
-                        tools:text="تراجعتَ 7 مرة هذا الأسبوع — أحسنت"
-                        tools:visibility="visible" />
-
-                    <!-- Optional Dhikr Stats Badge (local only, shown in Dhikr mode or when total > 0) -->
-                    <TextView
-                        android:id="@+id/tvWaqfaDhikrStats"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
-                        android:background="@drawable/bg_app_badge_primary"
-                        android:paddingHorizontal="10dp"
-                        android:paddingVertical="4dp"
-                        android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
-                        android:textColor="?attr/colorOnPrimaryContainer"
-                        android:visibility="gone"
-                        tools:text="أذكار اليوم: 33 • الإجمالي: 165"
-                        tools:visibility="visible" />
-
-                    <!-- Compact Action Row -->
+                    <!-- Calm Stats Summary + Single Tonal Preview Button -->
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="12dp"
+                        android:gravity="center_vertical"
                         android:orientation="horizontal">
 
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btnWaqfaHowItWorks"
-                            style="@style/Widget.Material3.Button.TonalButton"
+                        <TextView
+                            android:id="@+id/tvWaqfaStatsSummary"
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
+                            android:layout_marginEnd="12dp"
                             android:layout_weight="1"
                             android:ellipsize="end"
-                            android:insetTop="0dp"
-                            android:insetBottom="0dp"
-                            android:maxLines="1"
-                            android:minHeight="48dp"
-                            android:paddingHorizontal="8dp"
-                            android:text="@string/btn_how_it_works"
-                            android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
-                            app:cornerRadius="12dp"
-                            app:icon="@drawable/ic_guide_book"
-                            app:iconGravity="textStart"
-                            app:iconPadding="6dp"
-                            app:iconSize="16dp" />
+                            android:maxLines="2"
+                            android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+                            android:textColor="?attr/colorOnSurfaceVariant"
+                            android:visibility="gone"
+                            tools:text="١٣ تراجع هذا الأسبوع · ٤٩ ذِكر"
+                            tools:visibility="visible" />
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnWaqfaPreviewGate"
-                            style="@style/Widget.Material3.Button.OutlinedButton"
-                            android:layout_width="0dp"
+                            style="@style/Widget.Hisn.Button.Tonal"
+                            android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:layout_marginStart="8dp"
-                            android:layout_weight="1"
                             android:ellipsize="end"
                             android:insetTop="0dp"
                             android:insetBottom="0dp"
                             android:maxLines="1"
                             android:minHeight="48dp"
-                            android:paddingHorizontal="8dp"
+                            android:paddingHorizontal="16dp"
                             android:text="@string/waqfa_btn_preview_gate"
                             android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
                             app:cornerRadius="12dp"
@@ -266,42 +229,19 @@
                 android:layout_height="wrap_content"
                 android:orientation="vertical">
 
-                <!-- Section 1: Protected Apps -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="4dp"
-                    android:layout_marginTop="20dp"
-                    android:layout_marginBottom="8dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <TextView
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="@string/waqfa_section_apps"
-                        android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
-                        android:textColor="?attr/colorPrimary" />
-
-                    <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
-                        android:id="@+id/pillLockWaqfaApps"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:visibility="gone" />
-                </LinearLayout>
-
+                <!-- Section 1: Protected Apps (with inline lock pill inside card) -->
                 <com.google.android.material.card.MaterialCardView
                     android:id="@+id/cardWaqfaTargetApps"
                     style="@style/Widget.Hisn.Card.InteractiveTile"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content">
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp">
 
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:gravity="center_vertical"
-                        android:minHeight="68dp"
+                        android:minHeight="64dp"
                         android:orientation="horizontal"
                         android:padding="16dp">
 
@@ -318,7 +258,7 @@
                         <LinearLayout
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
-                            android:layout_marginEnd="12dp"
+                            android:layout_marginEnd="10dp"
                             android:layout_weight="1"
                             android:orientation="vertical">
 
@@ -342,6 +282,13 @@
                                 tools:text="إنستغرام، تيك توك و2 غيرها" />
                         </LinearLayout>
 
+                        <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
+                            android:id="@+id/pillLockWaqfaApps"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="6dp"
+                            android:visibility="gone" />
+
                         <ImageView
                             android:layout_width="20dp"
                             android:layout_height="20dp"
@@ -352,20 +299,11 @@
                 </com.google.android.material.card.MaterialCardView>
 
                 <!-- Section 2: Pause Behavior -->
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="4dp"
-                    android:layout_marginTop="20dp"
-                    android:layout_marginBottom="8dp"
-                    android:text="@string/waqfa_section_behavior"
-                    android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
-                    android:textColor="?attr/colorPrimary" />
-
                 <com.google.android.material.card.MaterialCardView
                     style="@style/Widget.Hisn.Card.Surface"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content">
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp">
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -378,7 +316,7 @@
                             android:layout_height="wrap_content"
                             android:orientation="vertical"
                             android:paddingHorizontal="16dp"
-                            android:paddingTop="16dp"
+                            android:paddingTop="14dp"
                             android:paddingBottom="12dp">
 
                             <LinearLayout
@@ -419,7 +357,7 @@
                                     android:ellipsize="end"
                                     android:maxLines="1"
                                     android:minHeight="48dp"
-                                    android:text="@string/waqfa_pause_mode_timed"
+                                    android:text="@string/waqfa_pause_mode_timed_short"
                                     android:textAppearance="@style/TextAppearance.Hisn.LabelLarge" />
 
                                 <com.google.android.material.button.MaterialButton
@@ -442,6 +380,7 @@
                             android:layout_marginHorizontal="16dp"
                             android:background="?attr/colorOutlineVariant" />
 
+                        <!-- Timed Mode Row -->
                         <LinearLayout
                             android:id="@+id/rowProgressiveDelay"
                             android:layout_width="match_parent"
@@ -450,21 +389,22 @@
                             android:clickable="true"
                             android:focusable="true"
                             android:gravity="center_vertical"
-                            android:minHeight="56dp"
+                            android:minHeight="52dp"
                             android:orientation="horizontal"
-                            android:padding="16dp">
+                            android:paddingHorizontal="16dp"
+                            android:paddingVertical="12dp">
 
                             <LinearLayout
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
-                                android:layout_marginEnd="16dp"
+                                android:layout_marginEnd="12dp"
                                 android:layout_weight="1"
                                 android:orientation="vertical">
 
                                 <TextView
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="@string/waqfa_progressive_delay_title"
+                                    android:text="@string/waqfa_progressive_short_title"
                                     android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
                                     android:textColor="?attr/colorOnSurface" />
 
@@ -472,8 +412,7 @@
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
                                     android:layout_marginTop="2dp"
-                                    android:lineSpacingExtra="2dp"
-                                    android:text="@string/waqfa_progressive_delay_desc"
+                                    android:text="@string/waqfa_progressive_short_hint"
                                     android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
                                     android:textColor="?attr/colorOnSurfaceVariant" />
                             </LinearLayout>
@@ -495,13 +434,15 @@
                                 android:saveEnabled="false" />
                         </LinearLayout>
 
-                        <!-- Dhikr Mode Settings (Conditional) -->
+                        <!-- Dhikr Mode Settings (Conditional, Chip-Only + New Customization Controls) -->
                         <LinearLayout
                             android:id="@+id/layoutDhikrSettings"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:orientation="vertical"
-                            android:padding="16dp"
+                            android:paddingHorizontal="16dp"
+                            android:paddingTop="12dp"
+                            android:paddingBottom="8dp"
                             android:visibility="gone"
                             tools:visibility="visible">
 
@@ -512,94 +453,21 @@
                                 android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
                                 android:textColor="?attr/colorOnSurface" />
 
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="2dp"
-                                android:text="@string/waqfa_dhikr_target_desc"
-                                android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
-                                android:textColor="?attr/colorOnSurfaceVariant" />
-
-                            <!-- Tasbih Count Stepper Row -->
-                            <LinearLayout
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="12dp"
-                                android:gravity="center_vertical"
-                                android:orientation="horizontal">
-
-                                <com.google.android.material.button.MaterialButton
-                                    android:id="@+id/btnDhikrCountMinus"
-                                    style="@style/Widget.Material3.Button.TonalButton"
-                                    android:layout_width="48dp"
-                                    android:layout_height="wrap_content"
-                                    android:contentDescription="@string/waqfa_dhikr_decrement_cd"
-                                    android:insetTop="0dp"
-                                    android:insetBottom="0dp"
-                                    android:minHeight="48dp"
-                                    android:padding="0dp"
-                                    android:text="@string/waqfa_stepper_minus"
-                                    android:textAppearance="@style/TextAppearance.Hisn.TitleLarge"
-                                    app:cornerRadius="12dp" />
-
-                                <com.google.android.material.card.MaterialCardView
-                                    android:id="@+id/cardDhikrCountValue"
-                                    style="@style/Widget.Hisn.Card.Surface"
-                                    android:layout_width="0dp"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginHorizontal="10dp"
-                                    android:layout_weight="1"
-                                    android:clickable="true"
-                                    android:focusable="true"
-                                    android:minHeight="48dp"
-                                    app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
-                                    app:cardCornerRadius="12dp">
-
-                                    <TextView
-                                        android:id="@+id/tvDhikrCountValue"
-                                        android:layout_width="match_parent"
-                                        android:layout_height="wrap_content"
-                                        android:layout_gravity="center"
-                                        android:gravity="center"
-                                        android:importantForAccessibility="no"
-                                        android:minHeight="48dp"
-                                        android:minWidth="88dp"
-                                        android:paddingHorizontal="12dp"
-                                        android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
-                                        android:textColor="?attr/colorOnSurface"
-                                        tools:text="33" />
-                                </com.google.android.material.card.MaterialCardView>
-
-                                <com.google.android.material.button.MaterialButton
-                                    android:id="@+id/btnDhikrCountPlus"
-                                    style="@style/Widget.Material3.Button.TonalButton"
-                                    android:layout_width="48dp"
-                                    android:layout_height="wrap_content"
-                                    android:contentDescription="@string/waqfa_dhikr_increment_cd"
-                                    android:insetTop="0dp"
-                                    android:insetBottom="0dp"
-                                    android:minHeight="48dp"
-                                    android:padding="0dp"
-                                    android:text="@string/waqfa_stepper_plus"
-                                    android:textAppearance="@style/TextAppearance.Hisn.TitleLarge"
-                                    app:cornerRadius="12dp" />
-                            </LinearLayout>
-
-                            <!-- Tasbih Preset Chips -->
+                            <!-- Tasbih Preset Chips + Trailing Custom Chip -->
                             <com.google.android.material.chip.ChipGroup
                                 android:id="@+id/cgDhikrCountPresets"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:layout_marginTop="10dp"
+                                android:layout_marginTop="8dp"
                                 app:chipSpacingHorizontal="6dp"
                                 app:chipSpacingVertical="4dp"
-                                app:selectionRequired="false"
+                                app:selectionRequired="true"
                                 app:singleSelection="true" />
 
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:layout_marginTop="16dp"
+                                android:layout_marginTop="14dp"
                                 android:text="@string/waqfa_dhikr_phrase_title"
                                 android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
                                 android:textColor="?attr/colorOnSurface" />
@@ -621,7 +489,7 @@
                                 style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:layout_marginTop="12dp"
+                                android:layout_marginTop="10dp"
                                 android:hint="@string/waqfa_dhikr_custom_hint"
                                 android:visibility="gone"
                                 app:counterEnabled="true"
@@ -639,6 +507,88 @@
                                     android:singleLine="true"
                                     android:textAppearance="@style/TextAppearance.Hisn.BodyMedium" />
                             </com.google.android.material.textfield.TextInputLayout>
+
+                            <View
+                                android:layout_width="match_parent"
+                                android:layout_height="1dp"
+                                android:layout_marginVertical="12dp"
+                                android:background="?attr/colorOutlineVariant" />
+
+                            <!-- Haptic Toggle -->
+                            <LinearLayout
+                                android:id="@+id/rowDhikrHaptic"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:background="?attr/selectableItemBackground"
+                                android:clickable="true"
+                                android:focusable="true"
+                                android:gravity="center_vertical"
+                                android:minHeight="48dp"
+                                android:orientation="horizontal"
+                                android:paddingVertical="4dp">
+
+                                <TextView
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginEnd="12dp"
+                                    android:layout_weight="1"
+                                    android:text="@string/waqfa_dhikr_haptic_title"
+                                    android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                                    android:textColor="?attr/colorOnSurface" />
+
+                                <com.google.android.material.materialswitch.MaterialSwitch
+                                    android:id="@+id/swDhikrHaptic"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:clickable="false"
+                                    android:focusable="false"
+                                    android:importantForAccessibility="no"
+                                    android:saveEnabled="false" />
+                            </LinearLayout>
+
+                            <!-- Rapid-Tap Evasion Reaction -->
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="10dp"
+                                android:text="@string/waqfa_dhikr_rapid_tap_title"
+                                android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                                android:textColor="?attr/colorOnSurface" />
+
+                            <com.google.android.material.chip.ChipGroup
+                                android:id="@+id/cgRapidTapAction"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="8dp"
+                                app:chipSpacingHorizontal="6dp"
+                                app:chipSpacingVertical="4dp"
+                                app:selectionRequired="true"
+                                app:singleSelection="true" />
+
+                            <!-- Optional Custom Warning Message -->
+                            <com.google.android.material.textfield.TextInputLayout
+                                android:id="@+id/tilRapidTapMessage"
+                                style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="10dp"
+                                android:layout_marginBottom="6dp"
+                                android:hint="@string/waqfa_rapid_tap_message_hint"
+                                app:counterEnabled="true"
+                                app:counterMaxLength="80"
+                                app:endIconMode="clear_text">
+
+                                <com.google.android.material.textfield.TextInputEditText
+                                    android:id="@+id/etRapidTapMessage"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:inputType="textCapSentences"
+                                    android:maxLength="80"
+                                    android:maxLines="1"
+                                    android:saveEnabled="false"
+                                    android:singleLine="true"
+                                    android:textAppearance="@style/TextAppearance.Hisn.BodyMedium" />
+                            </com.google.android.material.textfield.TextInputLayout>
                         </LinearLayout>
 
                         <View
@@ -647,6 +597,7 @@
                             android:layout_marginHorizontal="16dp"
                             android:background="?attr/colorOutlineVariant" />
 
+                        <!-- Shared Concise Switch: Require Reason -->
                         <LinearLayout
                             android:id="@+id/rowReasonRequired"
                             android:layout_width="match_parent"
@@ -655,33 +606,19 @@
                             android:clickable="true"
                             android:focusable="true"
                             android:gravity="center_vertical"
-                            android:minHeight="56dp"
+                            android:minHeight="52dp"
                             android:orientation="horizontal"
-                            android:padding="16dp">
+                            android:paddingHorizontal="16dp"
+                            android:paddingVertical="10dp">
 
-                            <LinearLayout
+                            <TextView
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
-                                android:layout_marginEnd="16dp"
+                                android:layout_marginEnd="12dp"
                                 android:layout_weight="1"
-                                android:orientation="vertical">
-
-                                <TextView
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:text="@string/waqfa_reason_required_title"
-                                    android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
-                                    android:textColor="?attr/colorOnSurface" />
-
-                                <TextView
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginTop="2dp"
-                                    android:lineSpacingExtra="2dp"
-                                    android:text="@string/waqfa_reason_required_desc"
-                                    android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
-                                    android:textColor="?attr/colorOnSurfaceVariant" />
-                            </LinearLayout>
+                                android:text="@string/waqfa_reason_short_title"
+                                android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                                android:textColor="?attr/colorOnSurface" />
 
                             <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
                                 android:id="@+id/pillLockWaqfaReasonRequired"
@@ -692,6 +629,45 @@
 
                             <com.google.android.material.materialswitch.MaterialSwitch
                                 android:id="@+id/swReasonRequired"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:clickable="false"
+                                android:focusable="false"
+                                android:importantForAccessibility="no"
+                                android:saveEnabled="false" />
+                        </LinearLayout>
+
+                        <View
+                            android:layout_width="match_parent"
+                            android:layout_height="1dp"
+                            android:layout_marginHorizontal="16dp"
+                            android:background="?attr/colorOutlineVariant" />
+
+                        <!-- Shared Concise Switch: Show Stats During Pause (default OFF) -->
+                        <LinearLayout
+                            android:id="@+id/rowShowGateStats"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:background="?attr/selectableItemBackground"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center_vertical"
+                            android:minHeight="52dp"
+                            android:orientation="horizontal"
+                            android:paddingHorizontal="16dp"
+                            android:paddingVertical="10dp">
+
+                            <TextView
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginEnd="12dp"
+                                android:layout_weight="1"
+                                android:text="@string/waqfa_show_gate_stats_title"
+                                android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                                android:textColor="?attr/colorOnSurface" />
+
+                            <com.google.android.material.materialswitch.MaterialSwitch
+                                android:id="@+id/swShowGateStats"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:clickable="false"
@@ -727,7 +703,7 @@
             android:layout_height="wrap_content"
             android:orientation="vertical"
             android:paddingHorizontal="16dp"
-            android:paddingVertical="12dp">
+            android:paddingVertical="10dp">
 
             <TextView
                 android:id="@+id/tvWaqfaSaveHint"
@@ -746,8 +722,8 @@
                 style="@style/Widget.Hisn.Button.Primary"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:minHeight="52dp"
-                android:text="@string/waqfa_btn_save_settings"
+                android:minHeight="48dp"
+                android:text="@string/waqfa_btn_save_changes"
                 android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
                 android:textColor="?attr/colorOnPrimary"
                 app:backgroundTint="?attr/colorPrimary"

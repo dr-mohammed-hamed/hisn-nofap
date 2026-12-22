@@ -17,6 +17,7 @@ import com.drmohammed.antiporn.waqfa.engine.WaqfaSessionManager
 import com.drmohammed.antiporn.waqfa.model.WaqfaConfig
 import com.drmohammed.antiporn.waqfa.model.WaqfaDhikrOption
 import com.drmohammed.antiporn.waqfa.model.WaqfaPauseMode
+import com.drmohammed.antiporn.waqfa.model.WaqfaRapidTapAction
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -259,8 +260,29 @@ class WaqfaSettingsViewModelTest {
         }
 
         assertEquals(true, success)
-        assertFalse(saved!!.waqfaConfig.useInstantAccessibilityMode)
+        assertEquals(false, saved!!.waqfaConfig.useInstantAccessibilityMode)
         assertFalse(viewModel.uiState.value.needsLegacyInstantModeMigration)
+        assertFalse(viewModel.uiState.value.hasUnsavedChanges)
+    }
+
+    @Test
+    fun `saveSettings sanitizes rapid tap message and clears hasUnsavedChanges`() = runBlocking {
+        viewModel.initialize(isRemote = false, wardId = null, policyJson = policyJson(WaqfaConfig(targetPackages = emptySet())))
+        viewModel.setDhikrRapidTapMessage("  تمهل   واذكر الله  ")
+
+        var success: Boolean? = null
+        var saved: DevicePolicyBundle? = null
+        viewModel.saveSettings { ok, policy, _ ->
+            success = ok
+            saved = policy
+        }
+        withTimeout(5_000L) {
+            while (success == null) delay(5L)
+        }
+
+        assertEquals(true, success)
+        assertEquals("تمهل واذكر الله", saved!!.waqfaConfig.dhikrRapidTapMessage)
+        assertEquals("تمهل واذكر الله", viewModel.uiState.value.config.dhikrRapidTapMessage)
         assertFalse(viewModel.uiState.value.hasUnsavedChanges)
     }
 
@@ -443,6 +465,36 @@ class WaqfaSettingsViewModelTest {
             while (viewModel.uiState.value.dhikrStats.totalCount != 12) delay(5L)
         }
         assertEquals(WaqfaDhikrStats(todayCount = 12, totalCount = 12), viewModel.uiState.value.dhikrStats)
+    }
+
+    @Test
+    fun `updating dhikr haptic, rapid tap action, custom warning, and gate stats marks unsaved changes`() {
+        viewModel.initialize(
+            isRemote = false,
+            wardId = null,
+            policyJson = policyJson(WaqfaConfig(targetPackages = emptySet()))
+        )
+        assertFalse(viewModel.uiState.value.hasUnsavedChanges)
+
+        viewModel.setDhikrHapticEnabled(false)
+        assertFalse(viewModel.uiState.value.config.dhikrHapticEnabled)
+        assertTrue(viewModel.uiState.value.hasUnsavedChanges)
+
+        viewModel.setDhikrRapidTapAction(WaqfaRapidTapAction.RESET_COUNT)
+        assertEquals(WaqfaRapidTapAction.RESET_COUNT, viewModel.uiState.value.config.dhikrRapidTapAction)
+
+        viewModel.setDhikrRapidTapMessage("ا".repeat(120))
+        assertEquals(WaqfaConfig.MAX_DHIKR_WARNING_LENGTH, viewModel.uiState.value.config.dhikrRapidTapMessage.length)
+
+        viewModel.setShowGateStatsDuringPause(true)
+        assertTrue(viewModel.uiState.value.config.showGateStatsDuringPause)
+
+        // Revert all back to defaults -> clean
+        viewModel.setDhikrHapticEnabled(true)
+        viewModel.setDhikrRapidTapAction(WaqfaRapidTapAction.WARN_ONLY)
+        viewModel.setDhikrRapidTapMessage("")
+        viewModel.setShowGateStatsDuringPause(false)
+        assertFalse(viewModel.uiState.value.hasUnsavedChanges)
     }
 
     private class EmptyWaqfaDao : WaqfaDao {

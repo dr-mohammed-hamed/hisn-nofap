@@ -3,6 +3,7 @@ package com.drmohammed.antiporn.waqfa.ui.settings
 import android.content.res.ColorStateList
 import android.view.View
 import android.widget.Toast
+import androidx.core.view.ViewCompat
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.databinding.ViewWaqfaDurationsSectionBinding
 import com.drmohammed.antiporn.databinding.ViewWaqfaTimeoutReactionSectionBinding
@@ -13,7 +14,7 @@ import com.google.android.material.chip.Chip
 import com.google.android.material.color.MaterialColors
 
 /**
- * Binds Waqfa Settings Section 3 (Quick Durations) and Section 4 (Timeout Reaction & Cooldown),
+ * Binds Waqfa Settings collapsible Section 3 (Quick Durations) and Section 4 (Timeout Reaction & Cooldown),
  * keeping [WaqfaSettingsActivity] concise and focused on lifecycle and navigation.
  */
 internal class WaqfaDurationsAndReactionViewBinder(
@@ -27,11 +28,65 @@ internal class WaqfaDurationsAndReactionViewBinder(
     private val onRequestEditCooldown: () -> Unit
 ) {
     private val cooldownPresetChips = linkedMapOf<Int, Chip>()
+    private var chipCooldownCustom: Chip? = null
     private var lastRenderedDurationsSignature: String = ""
+    private var isDurationsExpanded = false
+    private var isTimeoutExpanded = false
 
-    fun setup() {
+    fun setup(durationsExpanded: Boolean = false, timeoutExpanded: Boolean = false) {
         setupCooldownPresets()
         setupListeners()
+        setExpandedStates(durationsExpanded, timeoutExpanded, animate = false)
+    }
+
+    fun isDurationsExpanded(): Boolean = isDurationsExpanded
+    fun isTimeoutExpanded(): Boolean = isTimeoutExpanded
+
+    fun cancelAnimations() {
+        durationsBinding.ivDurationsChevron.animate().cancel()
+        timeoutBinding.ivTimeoutReactionChevron.animate().cancel()
+    }
+
+    fun setExpandedStates(durationsExpanded: Boolean, timeoutExpanded: Boolean, animate: Boolean = false) {
+        isDurationsExpanded = durationsExpanded
+        isTimeoutExpanded = timeoutExpanded
+        applySectionExpanded(
+            header = durationsBinding.rowDurationsHeader,
+            body = durationsBinding.layoutDurationsBody,
+            chevron = durationsBinding.ivDurationsChevron,
+            expanded = durationsExpanded,
+            animate = animate
+        )
+        applySectionExpanded(
+            header = timeoutBinding.rowTimeoutReactionHeader,
+            body = timeoutBinding.layoutTimeoutReactionBody,
+            chevron = timeoutBinding.ivTimeoutReactionChevron,
+            expanded = timeoutExpanded,
+            animate = animate
+        )
+    }
+
+    private fun applySectionExpanded(
+        header: View,
+        body: View,
+        chevron: View,
+        expanded: Boolean,
+        animate: Boolean
+    ) {
+        body.visibility = if (expanded) View.VISIBLE else View.GONE
+        val targetRotation = if (expanded) 180f else 0f
+        chevron.animate().cancel()
+        if (animate) {
+            chevron.animate().rotation(targetRotation).setDuration(180L).start()
+        } else {
+            chevron.rotation = targetRotation
+        }
+        val stateRes = if (expanded) {
+            R.string.waqfa_section_expanded_state
+        } else {
+            R.string.waqfa_section_collapsed_state
+        }
+        ViewCompat.setStateDescription(header, header.context.getString(stateRes))
     }
 
     private fun setupCooldownPresets() {
@@ -41,12 +96,13 @@ internal class WaqfaDurationsAndReactionViewBinder(
 
         val chipColors = chipColorsProvider()
         val strokeWidthPx = ctx.resources.displayMetrics.density
+        val minShort = ctx.getString(R.string.waqfa_min_short)
 
         for (preset in COOLDOWN_PRESETS) {
             val chip = Chip(ctx).apply {
                 id = View.generateViewId()
                 tag = preset
-                text = ctx.resources.getQuantityString(R.plurals.waqfa_minutes_plural, preset, preset)
+                text = ctx.getString(R.string.waqfa_minutes_short_format, preset, minShort)
                 isCheckable = true
                 isCheckedIconVisible = false
                 setEnsureMinTouchTargetSize(true)
@@ -58,20 +114,62 @@ internal class WaqfaDurationsAndReactionViewBinder(
                     if (isBindingUi()) return@setOnClickListener
                     HisnHaptics.toggle(this)
                     viewModel.setCooldownMinutes(preset)
+                    val previous = isBindingUi()
                     setBindingUi(true)
                     try {
                         renderCooldownPresetSelection(viewModel.uiState.value.config.cooldownMinutes)
                     } finally {
-                        setBindingUi(false)
+                        setBindingUi(previous)
                     }
                 }
             }
             cooldownPresetChips[preset] = chip
             timeoutBinding.cgCooldownPresets.addView(chip)
         }
+
+        chipCooldownCustom = Chip(ctx).apply {
+            id = View.generateViewId()
+            text = ctx.getString(R.string.waqfa_chip_custom)
+            isCheckable = true
+            isCheckedIconVisible = false
+            setEnsureMinTouchTargetSize(true)
+            chipBackgroundColor = chipColors.background
+            setTextColor(chipColors.text)
+            chipStrokeColor = chipColors.stroke
+            chipStrokeWidth = strokeWidthPx
+            setOnClickListener {
+                if (isBindingUi()) return@setOnClickListener
+                HisnHaptics.toggle(this)
+                onRequestEditCooldown()
+            }
+        }.also { timeoutBinding.cgCooldownPresets.addView(it) }
     }
 
     private fun setupListeners() {
+        durationsBinding.rowDurationsHeader.setOnClickListener {
+            HisnHaptics.toggle(it)
+            isDurationsExpanded = !isDurationsExpanded
+            applySectionExpanded(
+                header = durationsBinding.rowDurationsHeader,
+                body = durationsBinding.layoutDurationsBody,
+                chevron = durationsBinding.ivDurationsChevron,
+                expanded = isDurationsExpanded,
+                animate = true
+            )
+        }
+
+        timeoutBinding.rowTimeoutReactionHeader.setOnClickListener {
+            HisnHaptics.toggle(it)
+            isTimeoutExpanded = !isTimeoutExpanded
+            applySectionExpanded(
+                header = timeoutBinding.rowTimeoutReactionHeader,
+                body = timeoutBinding.layoutTimeoutReactionBody,
+                chevron = timeoutBinding.ivTimeoutReactionChevron,
+                expanded = isTimeoutExpanded,
+                animate = true
+            )
+        }
+
         timeoutBinding.rgTimeoutReaction.setOnCheckedChangeListener { _, checkedId ->
             if (isBindingUi()) return@setOnCheckedChangeListener
             when (checkedId) {
@@ -90,18 +188,6 @@ internal class WaqfaDurationsAndReactionViewBinder(
             }
         }
 
-        timeoutBinding.btnCooldownMinus.setOnClickListener {
-            HisnHaptics.toggle(it)
-            viewModel.decrementCooldownMinutes()
-        }
-        timeoutBinding.btnCooldownPlus.setOnClickListener {
-            HisnHaptics.toggle(it)
-            viewModel.incrementCooldownMinutes()
-        }
-        timeoutBinding.cardCooldownValue.setOnClickListener {
-            HisnHaptics.toggle(it)
-            onRequestEditCooldown()
-        }
         durationsBinding.btnAddDuration.setOnClickListener {
             HisnHaptics.toggle(it)
             onRequestAddDuration()
@@ -117,31 +203,33 @@ internal class WaqfaDurationsAndReactionViewBinder(
             durationsBinding.swAllowOpenSession.isChecked = config.allowOpenSession
         }
 
+        val minShort = ctx.getString(R.string.waqfa_min_short)
+        durationsBinding.tvDurationsSummary.text = config.quickDurationsMinutes.joinToString(" · ") {
+            ctx.getString(R.string.waqfa_minutes_short_format, it, minShort)
+        }
+
         when (config.timeoutReactionType) {
             WaqfaTimeoutReactionType.EXIT_ONLY -> {
                 timeoutBinding.rbExitOnly.isChecked = true
                 timeoutBinding.cardCooldownDuration.visibility = View.GONE
+                timeoutBinding.tvTimeoutReactionSummary.text = ctx.getString(R.string.waqfa_reaction_exit_only_short)
             }
             WaqfaTimeoutReactionType.EXIT_AND_FREEZE -> {
                 timeoutBinding.rbExitAndFreeze.isChecked = true
                 timeoutBinding.cardCooldownDuration.visibility = View.VISIBLE
+                timeoutBinding.tvTimeoutReactionSummary.text = ctx.getString(
+                    R.string.waqfa_reaction_exit_and_freeze_short,
+                    config.cooldownMinutes.coerceIn(MIN_MINUTES, MAX_MINUTES)
+                )
             }
             WaqfaTimeoutReactionType.NOTIFY_ONLY -> {
                 timeoutBinding.rbNotifyOnly.isChecked = true
                 timeoutBinding.cardCooldownDuration.visibility = View.GONE
+                timeoutBinding.tvTimeoutReactionSummary.text = ctx.getString(R.string.waqfa_reaction_notify_only_short)
             }
         }
 
         val cooldown = config.cooldownMinutes.coerceIn(MIN_MINUTES, MAX_MINUTES)
-        val cooldownText = ctx.resources.getQuantityString(R.plurals.waqfa_minutes_plural, cooldown, cooldown)
-        timeoutBinding.tvCooldownValue.text = cooldownText
-        timeoutBinding.cardCooldownValue.contentDescription = ctx.getString(
-            R.string.waqfa_value_cd_format,
-            ctx.getString(R.string.waqfa_dialog_edit_cooldown_title),
-            cooldownText
-        )
-        timeoutBinding.btnCooldownMinus.isEnabled = cooldown > MIN_MINUTES
-        timeoutBinding.btnCooldownPlus.isEnabled = cooldown < MAX_MINUTES
         renderCooldownPresetSelection(cooldown)
 
         val durationsSig = config.quickDurationsMinutes.joinToString(",")
@@ -151,11 +239,30 @@ internal class WaqfaDurationsAndReactionViewBinder(
         }
     }
 
+    fun syncCooldownSelection(cooldownMinutes: Int) {
+        val clamped = cooldownMinutes.coerceIn(MIN_MINUTES, MAX_MINUTES)
+        val previous = isBindingUi()
+        setBindingUi(true)
+        try {
+            renderCooldownPresetSelection(clamped)
+        } finally {
+            setBindingUi(previous)
+        }
+    }
+
     private fun renderCooldownPresetSelection(cooldownMinutes: Int) {
+        val ctx = timeoutBinding.root.context
         val matchingChip = cooldownPresetChips[cooldownMinutes]
+        val customChip = chipCooldownCustom
         if (matchingChip != null) {
+            customChip?.text = ctx.getString(R.string.waqfa_chip_custom)
             if (!matchingChip.isChecked) {
                 timeoutBinding.cgCooldownPresets.check(matchingChip.id)
+            }
+        } else if (customChip != null) {
+            customChip.text = ctx.getString(R.string.waqfa_chip_custom_format, cooldownMinutes)
+            if (!customChip.isChecked) {
+                timeoutBinding.cgCooldownPresets.check(customChip.id)
             }
         } else {
             timeoutBinding.cgCooldownPresets.clearCheck()

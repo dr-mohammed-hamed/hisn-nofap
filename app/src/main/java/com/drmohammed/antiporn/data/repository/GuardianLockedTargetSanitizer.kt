@@ -254,7 +254,8 @@ object GuardianLockedTargetSanitizer {
         LockTargetIds.WAQFA_PAUSE_MODE -> target.copy(
             waqfaConfig = target.waqfaConfig.copy(
                 pauseMode = current.waqfaConfig.pauseMode,
-                dhikrTargetCount = current.waqfaConfig.dhikrTargetCount
+                dhikrTargetCount = current.waqfaConfig.dhikrTargetCount,
+                dhikrRapidTapAction = current.waqfaConfig.dhikrRapidTapAction
             )
         )
         LockTargetIds.WAQFA_PROGRESSIVE_DELAY -> target.copy(

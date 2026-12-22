@@ -13,6 +13,9 @@ import com.drmohammed.antiporn.hiddenbrowser.model.HiddenBrowserReaction
 import com.drmohammed.antiporn.hiddenbrowser.model.HiddenBrowserShieldConfig
 import com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds
 import com.drmohammed.antiporn.waqfa.model.WaqfaConfig
+import com.drmohammed.antiporn.waqfa.model.WaqfaDhikrOption
+import com.drmohammed.antiporn.waqfa.model.WaqfaPauseMode
+import com.drmohammed.antiporn.waqfa.model.WaqfaRapidTapAction
 import com.drmohammed.antiporn.waqfa.model.WaqfaTimeoutReactionType
 import com.drmohammed.antiporn.wordshield.model.WordShieldConfig
 import com.drmohammed.antiporn.wordshield.model.WordShieldReaction
@@ -349,6 +352,35 @@ class PolicyWeakeningDiffEvaluatorTest {
             setOf(LockTargetIds.WAQFA_REACTION_COOLDOWN),
             PolicyWeakeningDiffEvaluator.evaluateWaqfa(freezeBase, freezeLowerCooldown)
         )
+    }
+
+    @Test
+    fun waqfaDetectsRapidTapActionAndShorterDhikrPhrasePaceWeakening() {
+        val base = WaqfaConfig(
+            isEnabled = true,
+            pauseMode = WaqfaPauseMode.DHIKR_COUNTER,
+            dhikrOptionId = WaqfaDhikrOption.CUSTOM.id,
+            dhikrCustomPhrase = "سبحان الله وبحمده سبحان الله العظيم",
+            dhikrRapidTapAction = WaqfaRapidTapAction.RESET_COUNT
+        )
+
+        val weakerAction = base.copy(dhikrRapidTapAction = WaqfaRapidTapAction.WARN_ONLY)
+        assertEquals(
+            setOf(LockTargetIds.WAQFA_PAUSE_MODE),
+            PolicyWeakeningDiffEvaluator.evaluateWaqfa(base, weakerAction)
+        )
+
+        val shorterPhrase = base.copy(
+            dhikrOptionId = WaqfaDhikrOption.SUBHANALLAH.id,
+            dhikrCustomPhrase = ""
+        )
+        assertEquals(
+            setOf(LockTargetIds.WAQFA_PAUSE_MODE),
+            PolicyWeakeningDiffEvaluator.evaluateWaqfa(base, shorterPhrase)
+        )
+
+        val equivalentLongerPhrase = base.copy(dhikrCustomPhrase = "سبحان الله العظيم وبحمده عدد خلقه")
+        assertTrue(PolicyWeakeningDiffEvaluator.evaluateWaqfa(base, equivalentLongerPhrase).isEmpty())
     }
 
     @Test

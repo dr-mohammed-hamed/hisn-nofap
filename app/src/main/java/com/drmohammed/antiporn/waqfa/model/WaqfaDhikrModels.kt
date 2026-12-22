@@ -1,5 +1,7 @@
 package com.drmohammed.antiporn.waqfa.model
 
+import java.util.Locale
+import timber.log.Timber
 import kotlin.random.Random
 
 /**
@@ -8,6 +10,28 @@ import kotlin.random.Random
 enum class WaqfaPauseMode {
     TIMED_BREATHING,
     DHIKR_COUNTER
+}
+
+/**
+ * Reaction executed when the user taps unrealistically fast during [WaqfaPauseMode.DHIKR_COUNTER].
+ * [strictnessRank] orders actions from least strict (0) to strictest (3) for Self-Control weakening checks.
+ */
+enum class WaqfaRapidTapAction(val strictnessRank: Int) {
+    WARN_ONLY(0),
+    IGNORE_RAPID_TAP(1),
+    RESET_COUNT(2),
+    RETREAT_HOME(3);
+
+    companion object {
+        fun fromNameOrDefault(raw: String?): WaqfaRapidTapAction {
+            if (raw.isNullOrBlank()) return WARN_ONLY
+            val normalized = raw.trim().uppercase(Locale.ROOT)
+            return entries.firstOrNull { it.name == normalized } ?: WARN_ONLY.also {
+                Timber.tag("WaqfaRapidTapAction")
+                    .w("Unknown rapid tap action '%s', defaulting to WARN_ONLY", raw)
+            }
+        }
+    }
 }
 
 /**

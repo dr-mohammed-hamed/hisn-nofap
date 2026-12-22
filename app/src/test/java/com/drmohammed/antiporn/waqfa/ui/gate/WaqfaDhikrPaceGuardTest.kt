@@ -1,5 +1,6 @@
 package com.drmohammed.antiporn.waqfa.ui.gate
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -75,5 +76,34 @@ class WaqfaDhikrPaceGuardTest {
         assertFalse(guard.onTap(1_000L))
         assertFalse(guard.onTap(1_150L))
         assertTrue(guard.onTap(1_300L))
+    }
+
+    @Test
+    fun `evaluateTap keeps isRapid true during warning cooldown so ignored taps stay blocked`() {
+        val guard = WaqfaDhikrPaceGuard()
+        assertFalse(guard.evaluateTap(0L).isRapid)
+        assertFalse(guard.evaluateTap(200L).isRapid)
+
+        val firstRapid = guard.evaluateTap(400L)
+        assertTrue(firstRapid.isRapid)
+        assertTrue(firstRapid.shouldWarn)
+
+        val duringCooldown = guard.evaluateTap(600L)
+        assertTrue(duringCooldown.isRapid)
+        assertFalse(duringCooldown.shouldWarn)
+
+        val afterCooldown = guard.evaluateTap(1_900L)
+        // delta from 600 to 1900 is 1300ms >= 380ms, so slowing down clears streak
+        assertFalse(afterCooldown.isRapid)
+        assertFalse(afterCooldown.shouldWarn)
+    }
+
+    @Test
+    fun `recommendedMinIntervalMs scales with phrase word count`() {
+        assertEquals(380L, WaqfaDhikrPaceGuard.recommendedMinIntervalMs("سبحان الله"))
+        assertEquals(380L, WaqfaDhikrPaceGuard.recommendedMinIntervalMs("الحمد لله"))
+        assertEquals(520L, WaqfaDhikrPaceGuard.recommendedMinIntervalMs("لا إله إلا الله"))
+        assertEquals(520L, WaqfaDhikrPaceGuard.recommendedMinIntervalMs("اللهم صل على النبي"))
+        assertEquals(680L, WaqfaDhikrPaceGuard.recommendedMinIntervalMs("لا حول ولا قوة إلا بالله العلي العظيم"))
     }
 }

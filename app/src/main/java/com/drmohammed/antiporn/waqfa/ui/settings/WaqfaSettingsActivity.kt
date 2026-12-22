@@ -119,6 +119,7 @@ class WaqfaSettingsActivity : AppCompatActivity() {
             isBindingUi = { isBindingUi },
             setBindingUi = { isBindingUi = it },
             viewModel = viewModel,
+            applySwitchRowAccessibility = ::applySwitchRowAccessibility,
             onRequestEditCount = ::showEditDhikrCountDialog
         )
         dhikrSettingsBinder.setup()
@@ -132,7 +133,10 @@ class WaqfaSettingsActivity : AppCompatActivity() {
             onRequestAddDuration = ::showAddDurationDialog,
             onRequestEditCooldown = ::showEditCooldownDialog
         )
-        durationsReactionBinder.setup()
+        durationsReactionBinder.setup(
+            durationsExpanded = savedInstanceState?.getBoolean(KEY_DURATIONS_EXPANDED, false) ?: false,
+            timeoutExpanded = savedInstanceState?.getBoolean(KEY_TIMEOUT_EXPANDED, false) ?: false
+        )
         setupListeners()
         observeUiState()
         lockDelegate.startObservingAndReattach(savedInstanceState) {
@@ -152,7 +156,7 @@ class WaqfaSettingsActivity : AppCompatActivity() {
                 saveSettingsWithLockCheck()
             },
             onCancelled = {
-                binding.btnSaveWaqfaSettings.isEnabled = !viewModel.uiState.value.isLoading
+                renderSaveBar(viewModel.uiState.value)
             }
         )
 
@@ -205,6 +209,8 @@ class WaqfaSettingsActivity : AppCompatActivity() {
                 if (mins != null && mins in MIN_MINUTES..MAX_MINUTES) {
                     viewModel.setCooldownMinutes(mins)
                 }
+            } else if (bundle.getBoolean(TextInputDialogFragment.RESULT_CANCELLED, false)) {
+                durationsReactionBinder.syncCooldownSelection(viewModel.uiState.value.config.cooldownMinutes)
             }
         }
 
@@ -214,6 +220,8 @@ class WaqfaSettingsActivity : AppCompatActivity() {
                 if (count != null && count in WaqfaConfig.MIN_DHIKR_TARGET_COUNT..WaqfaConfig.MAX_DHIKR_TARGET_COUNT) {
                     viewModel.setDhikrTargetCount(count)
                 }
+            } else if (bundle.getBoolean(TextInputDialogFragment.RESULT_CANCELLED, false)) {
+                dhikrSettingsBinder.syncCountSelection(viewModel.uiState.value.config.dhikrTargetCount)
             }
         }
 
@@ -259,6 +267,9 @@ class WaqfaSettingsActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         targetAppsBinder.cancelIconLoads()
+        if (::durationsReactionBinder.isInitialized) {
+            durationsReactionBinder.cancelAnimations()
+        }
         binding.layoutWaqfaConfigSections.animate().cancel()
         super.onDestroy()
     }
@@ -401,6 +412,15 @@ class WaqfaSettingsActivity : AppCompatActivity() {
             reqKey = WaqfaOptionLockDelegate.REQ_UNLOCK_WAQFA_REASON,
             onApply = viewModel::setReasonRequired
         )
+        binding.rowShowGateStats.setOnClickListener {
+            HisnHaptics.toggle(it)
+            binding.swShowGateStats.toggle()
+        }
+        applySwitchRowAccessibility(binding.rowShowGateStats, binding.swShowGateStats)
+        binding.swShowGateStats.setOnCheckedChangeListener { _, isChecked ->
+            if (isBindingUi) return@setOnCheckedChangeListener
+            viewModel.setShowGateStatsDuringPause(isChecked)
+        }
         bindGuardedToggleRow(
             row = durationsBinding.rowAllowCustomDuration,
             toggle = durationsBinding.swAllowCustomDuration,
@@ -510,7 +530,7 @@ class WaqfaSettingsActivity : AppCompatActivity() {
             if (!viewModel.uiState.value.hasUnsavedChanges) {
                 finish()
             } else {
-                binding.btnSaveWaqfaSettings.isEnabled = !viewModel.uiState.value.isLoading
+                renderSaveBar(viewModel.uiState.value)
             }
             return
         }
@@ -519,7 +539,7 @@ class WaqfaSettingsActivity : AppCompatActivity() {
         val reconcileResult = event.reconcileResult
         when {
             reconcileResult is AccessibilityReconcileResult.NeedsManualActivation -> {
-                binding.btnSaveWaqfaSettings.isEnabled = true
+                renderSaveBar(viewModel.uiState.value)
                 awaitingA11yReturn = true
                 val reason = AccessibilityOnboardingBottomSheet.reasonFromSet(reconcileResult.reasons)
                 AccessibilityOnboardingBottomSheet.showIfNotShowing(
@@ -529,13 +549,13 @@ class WaqfaSettingsActivity : AppCompatActivity() {
                 viewModel.clearPendingPrompts()
             }
             event.pendingUsageAccessPrompt && !viewModel.uiState.value.hasUsageStatsPermission -> {
-                binding.btnSaveWaqfaSettings.isEnabled = true
+                renderSaveBar(viewModel.uiState.value)
                 awaitingUsageReturn = true
                 showUsageAccessPromptDialog()
                 viewModel.clearPendingPrompts()
             }
             hasPendingEdits -> {
-                binding.btnSaveWaqfaSettings.isEnabled = !viewModel.uiState.value.isLoading
+                renderSaveBar(viewModel.uiState.value)
             }
             reconcileResult is AccessibilityReconcileResult.EnabledSilently -> {
                 val shown = BankingShortcutPromptHelper.maybePrompt(this, finishHostOnDismiss = true) {
@@ -565,7 +585,7 @@ class WaqfaSettingsActivity : AppCompatActivity() {
                             is WaqfaSettingsEvent.SaveSucceeded -> handleSaveSucceeded(event)
                             is WaqfaSettingsEvent.SaveFailed -> {
                                 if (!isFinishing && !isDestroyed) {
-                                    binding.btnSaveWaqfaSettings.isEnabled = true
+                                    renderSaveBar(viewModel.uiState.value)
                                     Toast.makeText(
                                         this@WaqfaSettingsActivity,
                                         getString(R.string.waqfa_settings_save_failed_toast),
@@ -599,14 +619,29 @@ class WaqfaSettingsActivity : AppCompatActivity() {
                 binding.swWaqfaMaster.isChecked = config.isEnabled
             }
 
-            if (!state.isRemote && state.weeklyRetreatCount > 0) {
-                binding.tvWaqfaWeeklyRetreat.text = getString(
-                    R.string.waqfa_weekly_retreat_badge,
-                    state.weeklyRetreatCount
-                )
-                binding.tvWaqfaWeeklyRetreat.visibility = View.VISIBLE
+            if (!state.isRemote) {
+                val parts = buildList {
+                    if (state.weeklyRetreatCount > 0) {
+                        add(getString(R.string.waqfa_stats_summary_retreats, state.weeklyRetreatCount))
+                    }
+                    if (state.dhikrStats.totalCount > 0 || state.dhikrStats.todayCount > 0) {
+                        add(
+                            getString(
+                                R.string.waqfa_dhikr_stats_badge,
+                                state.dhikrStats.todayCount,
+                                state.dhikrStats.totalCount
+                            )
+                        )
+                    }
+                }
+                if (parts.isNotEmpty()) {
+                    binding.tvWaqfaStatsSummary.text = parts.joinToString(" · ")
+                    binding.tvWaqfaStatsSummary.visibility = View.VISIBLE
+                } else {
+                    binding.tvWaqfaStatsSummary.visibility = View.GONE
+                }
             } else {
-                binding.tvWaqfaWeeklyRetreat.visibility = View.GONE
+                binding.tvWaqfaStatsSummary.visibility = View.GONE
             }
 
             renderStatusBanner(state)
@@ -620,6 +655,10 @@ class WaqfaSettingsActivity : AppCompatActivity() {
 
             if (binding.swReasonRequired.isChecked != config.isReasonRequired) {
                 binding.swReasonRequired.isChecked = config.isReasonRequired
+            }
+
+            if (binding.swShowGateStats.isChecked != config.showGateStatsDuringPause) {
+                binding.swShowGateStats.isChecked = config.showGateStatsDuringPause
             }
 
             durationsReactionBinder.render(config)
@@ -679,14 +718,16 @@ class WaqfaSettingsActivity : AppCompatActivity() {
             state.needsLegacyInstantModeMigration -> {
                 binding.tvWaqfaSaveHint.setText(R.string.waqfa_legacy_migration_hint)
                 binding.tvWaqfaSaveHint.visibility = View.VISIBLE
-                binding.btnSaveWaqfaSettings.setText(R.string.waqfa_btn_save_settings)
+                binding.btnSaveWaqfaSettings.setText(R.string.waqfa_btn_save_changes)
             }
             else -> {
                 binding.tvWaqfaSaveHint.visibility = View.GONE
-                binding.btnSaveWaqfaSettings.setText(R.string.waqfa_btn_save_settings)
+                binding.btnSaveWaqfaSettings.setText(R.string.waqfa_btn_save_changes)
             }
         }
-        binding.btnSaveWaqfaSettings.isEnabled = !state.isLoading
+        val canSave = !state.isLoading && (state.hasUnsavedChanges || state.needsLegacyInstantModeMigration)
+        binding.btnSaveWaqfaSettings.isEnabled = canSave
+        binding.btnSaveWaqfaSettings.alpha = if (canSave) 1.0f else 0.45f
     }
 
     private fun showNumberInputDialog(
@@ -789,6 +830,10 @@ class WaqfaSettingsActivity : AppCompatActivity() {
         }
         outState.putBoolean(KEY_AWAITING_A11Y_RETURN, awaitingA11yReturn)
         outState.putBoolean(KEY_AWAITING_USAGE_RETURN, awaitingUsageReturn)
+        if (::durationsReactionBinder.isInitialized) {
+            outState.putBoolean(KEY_DURATIONS_EXPANDED, durationsReactionBinder.isDurationsExpanded())
+            outState.putBoolean(KEY_TIMEOUT_EXPANDED, durationsReactionBinder.isTimeoutExpanded())
+        }
     }
 
     companion object {
@@ -801,6 +846,8 @@ class WaqfaSettingsActivity : AppCompatActivity() {
         private const val DIM_ANIMATION_DURATION_MS = 180L
         private const val KEY_AWAITING_A11Y_RETURN = "key_awaiting_a11y_return"
         private const val KEY_AWAITING_USAGE_RETURN = "key_awaiting_usage_return"
+        private const val KEY_DURATIONS_EXPANDED = "key_durations_expanded"
+        private const val KEY_TIMEOUT_EXPANDED = "key_timeout_expanded"
         private const val REQ_ADD_DURATION = "req_waqfa_add_duration"
         private const val TAG_ADD_DURATION = "tag_waqfa_add_duration"
         private const val REQ_EDIT_COOLDOWN = "req_waqfa_edit_cooldown"

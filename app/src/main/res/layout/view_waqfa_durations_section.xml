@@ -1,58 +1,85 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout
+<com.google.android.material.card.MaterialCardView
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    style="@style/Widget.Hisn.Card.Surface"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:orientation="vertical">
+    android:layout_marginTop="12dp">
 
-    <!-- Section 3: Session Durations -->
-    <TextView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginStart="4dp"
-        android:layout_marginTop="20dp"
-        android:layout_marginBottom="8dp"
-        android:text="@string/waqfa_section_durations"
-        android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
-        android:textColor="?attr/colorPrimary" />
-
-    <com.google.android.material.card.MaterialCardView
-        style="@style/Widget.Hisn.Card.Surface"
+    <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content">
+        android:layout_height="wrap_content"
+        android:orientation="vertical">
 
+        <!-- Collapsible Header -->
         <LinearLayout
+            android:id="@+id/rowDurationsHeader"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="vertical">
+            android:background="?attr/selectableItemBackground"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:minHeight="56dp"
+            android:orientation="horizontal"
+            android:paddingHorizontal="16dp"
+            android:paddingVertical="12dp">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="10dp"
+                android:layout_weight="1"
+                android:text="@string/waqfa_section_durations"
+                android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                android:textColor="?attr/colorOnSurface" />
+
+            <TextView
+                android:id="@+id/tvDurationsSummary"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="6dp"
+                android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+                android:textColor="?attr/colorOnSurfaceVariant"
+                tools:text="10 · 15 · 30 د" />
+
+            <ImageView
+                android:id="@+id/ivDurationsChevron"
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_expand_more"
+                app:tint="?attr/colorOnSurfaceVariant" />
+        </LinearLayout>
+
+        <!-- Collapsible Body (collapsed by default) -->
+        <LinearLayout
+            android:id="@+id/layoutDurationsBody"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:visibility="gone"
+            tools:visibility="visible">
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginHorizontal="16dp"
+                android:background="?attr/colorOutlineVariant" />
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
-                android:padding="16dp">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/waqfa_quick_durations_title"
-                    android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
-                    android:textColor="?attr/colorOnSurface" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:text="@string/waqfa_quick_durations_desc"
-                    android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
-                    android:textColor="?attr/colorOnSurfaceVariant" />
+                android:paddingHorizontal="16dp"
+                android:paddingVertical="12dp">
 
                 <com.google.android.material.chip.ChipGroup
                     android:id="@+id/cgQuickDurations"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
                     app:chipSpacingHorizontal="8dp"
                     app:chipSpacingVertical="4dp" />
 
@@ -88,33 +115,19 @@
                 android:clickable="true"
                 android:focusable="true"
                 android:gravity="center_vertical"
-                android:minHeight="56dp"
+                android:minHeight="52dp"
                 android:orientation="horizontal"
-                android:padding="16dp">
+                android:paddingHorizontal="16dp"
+                android:paddingVertical="10dp">
 
-                <LinearLayout
+                <TextView
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_marginEnd="16dp"
+                    android:layout_marginEnd="12dp"
                     android:layout_weight="1"
-                    android:orientation="vertical">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/waqfa_switch_allow_custom_duration"
-                        android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
-                        android:textColor="?attr/colorOnSurface" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:lineSpacingExtra="2dp"
-                        android:text="@string/waqfa_switch_allow_custom_duration_desc"
-                        android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
-                        android:textColor="?attr/colorOnSurfaceVariant" />
-                </LinearLayout>
+                    android:text="@string/waqfa_custom_duration_short_title"
+                    android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                    android:textColor="?attr/colorOnSurface" />
 
                 <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
                     android:id="@+id/pillLockWaqfaCustomDuration"
@@ -147,33 +160,19 @@
                 android:clickable="true"
                 android:focusable="true"
                 android:gravity="center_vertical"
-                android:minHeight="56dp"
+                android:minHeight="52dp"
                 android:orientation="horizontal"
-                android:padding="16dp">
+                android:paddingHorizontal="16dp"
+                android:paddingVertical="10dp">
 
-                <LinearLayout
+                <TextView
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_marginEnd="16dp"
+                    android:layout_marginEnd="12dp"
                     android:layout_weight="1"
-                    android:orientation="vertical">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/waqfa_switch_allow_open_session"
-                        android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
-                        android:textColor="?attr/colorOnSurface" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:lineSpacingExtra="2dp"
-                        android:text="@string/waqfa_switch_allow_open_session_desc"
-                        android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
-                        android:textColor="?attr/colorOnSurfaceVariant" />
-                </LinearLayout>
+                    android:text="@string/waqfa_open_session_short_title"
+                    android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                    android:textColor="?attr/colorOnSurface" />
 
                 <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
                     android:id="@+id/pillLockWaqfaOpenSession"
@@ -192,5 +191,5 @@
                     android:saveEnabled="false" />
             </LinearLayout>
         </LinearLayout>
-    </com.google.android.material.card.MaterialCardView>
-</LinearLayout>
+    </LinearLayout>
+</com.google.android.material.card.MaterialCardView>

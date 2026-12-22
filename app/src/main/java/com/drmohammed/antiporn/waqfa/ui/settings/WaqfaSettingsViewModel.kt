@@ -25,6 +25,7 @@ import com.drmohammed.antiporn.waqfa.engine.WaqfaSessionManager
 import com.drmohammed.antiporn.waqfa.model.WaqfaConfig
 import com.drmohammed.antiporn.waqfa.model.WaqfaDhikrOption
 import com.drmohammed.antiporn.waqfa.model.WaqfaPauseMode
+import com.drmohammed.antiporn.waqfa.model.WaqfaRapidTapAction
 import com.drmohammed.antiporn.waqfa.model.WaqfaTimeoutReactionType
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
@@ -480,8 +481,25 @@ class WaqfaSettingsViewModel(
     }
 
     fun setDhikrCustomPhrase(phrase: String) {
-        val bounded = phrase.take(WaqfaConfig.MAX_DHIKR_CUSTOM_LENGTH)
+        val bounded = WaqfaConfig.truncatePreservingSurrogatePairs(phrase, WaqfaConfig.MAX_DHIKR_CUSTOM_LENGTH)
         updateConfig { it.copy(dhikrCustomPhrase = bounded) }
+    }
+
+    fun setDhikrHapticEnabled(enabled: Boolean) {
+        updateConfig { it.copy(dhikrHapticEnabled = enabled) }
+    }
+
+    fun setDhikrRapidTapAction(action: WaqfaRapidTapAction) {
+        updateConfig { it.copy(dhikrRapidTapAction = action) }
+    }
+
+    fun setDhikrRapidTapMessage(message: String) {
+        val bounded = WaqfaConfig.truncatePreservingSurrogatePairs(message, WaqfaConfig.MAX_DHIKR_WARNING_LENGTH)
+        updateConfig { it.copy(dhikrRapidTapMessage = bounded) }
+    }
+
+    fun setShowGateStatsDuringPause(show: Boolean) {
+        updateConfig { it.copy(showGateStatsDuringPause = show) }
     }
 
     fun setTimeoutReactionType(type: WaqfaTimeoutReactionType) {
@@ -551,9 +569,10 @@ class WaqfaSettingsViewModel(
             return
         }
         val state = _uiState.value
-        val configToSave = state.config.copy(
-            useInstantAccessibilityMode = false,
-            dhikrCustomPhrase = WaqfaConfig.sanitizeCustomPhrase(state.config.dhikrCustomPhrase)
+        val submittedRawConfig = state.config.copy(useInstantAccessibilityMode = false)
+        val configToSave = submittedRawConfig.copy(
+            dhikrCustomPhrase = WaqfaConfig.sanitizeCustomPhrase(submittedRawConfig.dhikrCustomPhrase),
+            dhikrRapidTapMessage = WaqfaConfig.sanitizeWarningMessage(submittedRawConfig.dhikrRapidTapMessage)
         )
         _uiState.update {
             it.copy(
@@ -600,7 +619,7 @@ class WaqfaSettingsViewModel(
                         initialConfig = pushed.waqfaConfig
                         val savedConfig = pushed.waqfaConfig
                         _uiState.update { current ->
-                            val editedInFlight = current.config.copy(useInstantAccessibilityMode = false) != configToSave
+                            val editedInFlight = current.config.copy(useInstantAccessibilityMode = false) != submittedRawConfig
                             val nextConfig = if (editedInFlight) current.config else savedConfig
                             current.copy(
                                 config = nextConfig,
@@ -669,7 +688,7 @@ class WaqfaSettingsViewModel(
                         val savedConfig = updatedPolicy.waqfaConfig
 
                         _uiState.update { current ->
-                            val editedInFlight = current.config.copy(useInstantAccessibilityMode = false) != configToSave
+                            val editedInFlight = current.config.copy(useInstantAccessibilityMode = false) != submittedRawConfig
                             val nextConfig = if (editedInFlight) current.config else savedConfig
                             current.copy(
                                 config = nextConfig,

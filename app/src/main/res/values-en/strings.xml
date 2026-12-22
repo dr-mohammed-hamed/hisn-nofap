@@ -1151,18 +1151,12 @@
     <string name="guide_waqfa_how_it_works_title">How does «Waqfa» work?</string>
     <string name="guide_waqfa_how_it_works_msg">When you try to open a selected app on impulse, «Waqfa» intercepts you for a few calm breathing seconds to break autopilot, so you can decide mindfully: step back and reclaim your time, or enter with a clear intention and time limit.</string>
     <string name="waqfa_reason_required_title">Require Reason / Feeling</string>
-    <string name="waqfa_reason_required_desc">Prevent opening the app until an explicit purpose or emotion is entered</string>
     <string name="waqfa_progressive_delay_title">Progressive Breathing Delay</string>
-    <string name="waqfa_progressive_delay_desc">Gradually increase breathing pause duration with repeated daily opens of the same app (4s → 7s → 10s → 12s → 15s)</string>
-    <string name="waqfa_timeout_reaction_desc">Action triggered as soon as the session time expires</string>
     <string name="waqfa_reaction_exit_only">Return to Home Screen only</string>
     <string name="waqfa_reaction_exit_and_freeze">Exit and temporarily cooldown</string>
     <string name="waqfa_reaction_notify_only">Notification alert only</string>
     <string name="waqfa_cooldown_duration_title">Cooldown freeze duration</string>
-    <string name="waqfa_cooldown_duration_desc">Duration to freeze the app when exit &amp; freeze is selected (minutes)</string>
     <string name="waqfa_quick_durations_title">Quick duration options (minutes)</string>
-    <string name="waqfa_quick_durations_desc">Default duration chips shown to user during interception</string>
-    <string name="waqfa_btn_save_settings">Save and apply Waqfa settings</string>
     <string name="waqfa_settings_saved_toast">Waqfa settings saved and applied successfully</string>
     <string name="waqfa_settings_save_failed_toast">Failed to save settings, please try again</string>
     <string name="waqfa_card_status_active">Active (%1$d apps)</string>
@@ -1172,7 +1166,6 @@
     <string name="waqfa_guardian_card_desc">Configure app interception and mindful gate rules for the ward</string>
 
     <!-- Waqfa Settings Redesign & Preview -->
-    <string name="waqfa_switch_master_desc_short">Pause briefly before opening distracting apps</string>
     <string name="waqfa_btn_preview_gate">Preview Gate</string>
     <string name="waqfa_section_apps">Protected Apps</string>
     <string name="waqfa_section_behavior">Pause Behavior</string>
@@ -1195,8 +1188,6 @@
         <item quantity="one">1 min</item>
         <item quantity="other">%1$d min</item>
     </plurals>
-    <string name="waqfa_cooldown_decrement_cd">Decrease cooldown duration</string>
-    <string name="waqfa_cooldown_increment_cd">Increase cooldown duration</string>
     <string name="waqfa_dialog_edit_cooldown_title">Set Cooldown Duration</string>
     <string name="waqfa_dialog_edit_cooldown_hint">Duration in minutes (1 - 180)</string>
     <string name="waqfa_btn_save_changes">Save Changes</string>
@@ -1405,9 +1396,7 @@
 
     <!-- Waqfa Flexibility & Open Session Strings -->
     <string name="waqfa_switch_allow_open_session">Allow Open Session</string>
-    <string name="waqfa_switch_allow_open_session_desc">Allow entering a session without a forced timeout or ejection</string>
     <string name="waqfa_switch_allow_custom_duration">Allow Custom Manual Time</string>
-    <string name="waqfa_switch_allow_custom_duration_desc">Allow typing a custom duration in the Waqfa gate screen</string>
     <string name="waqfa_btn_add_duration">Add Duration</string>
     <string name="waqfa_dialog_add_duration_title">Add New Quick Duration</string>
     <string name="waqfa_dialog_add_duration_hint">Duration in minutes (1 - 180)</string>
@@ -2339,7 +2328,6 @@
     <!-- Waqfa Mindful Gate Redesign -->
     <string name="waqfa_breathing_title">Take a deep breath...</string>
     <string name="waqfa_weekly_retreat_badge">You paused &amp; retreated %1$d times this week</string>
-    <string name="waqfa_daily_open_count_badge">Open attempt #%1$d for this app today</string>
     <string name="waqfa_retreat_primary_button">Retreat &amp; stay focused</string>
     <string name="waqfa_continue_to_options_button">I need to open the app</string>
     <string name="waqfa_start_session_minutes_button">Open app for %1$d min</string>
@@ -2348,6 +2336,32 @@
     <!-- Waqfa Dhikr Counter Gate -->
     <string name="waqfa_dhikr_tap_hint">Tap anywhere to count</string>
     <string name="waqfa_dhikr_slow_down_warning">Slow down — don\'t miss the reward</string>
+    <string name="waqfa_master_short_title">Enable Waqfa</string>
+    <string name="waqfa_pause_mode_timed_short">Timed Breath</string>
+    <string name="waqfa_progressive_short_title">Auto-escalate duration</string>
+    <string name="waqfa_progressive_short_hint">4 → 15s gradually</string>
+    <string name="waqfa_reason_short_title">Require open reason</string>
+    <string name="waqfa_custom_duration_short_title">Custom duration</string>
+    <string name="waqfa_open_session_short_title">Open session</string>
+    <string name="waqfa_dhikr_haptic_title">Light tap haptics</string>
+    <string name="waqfa_dhikr_rapid_tap_title">On rapid tapping</string>
+    <string name="waqfa_rapid_tap_warn_only">Warn only</string>
+    <string name="waqfa_rapid_tap_ignore">Ignore tap</string>
+    <string name="waqfa_rapid_tap_reset">Reset count</string>
+    <string name="waqfa_rapid_tap_retreat">Auto exit</string>
+    <string name="waqfa_rapid_tap_message_hint">Warning message (leave blank for default)</string>
+    <string name="waqfa_show_gate_stats_title">Show stats during pause</string>
+    <string name="waqfa_min_short">m</string>
+    <string name="waqfa_minutes_short_format">%1$d %2$s</string>
+    <string name="waqfa_chip_custom_count_format">%1$s (%2$d)</string>
+    <string name="waqfa_section_expanded_state">Expanded</string>
+    <string name="waqfa_section_collapsed_state">Collapsed</string>
+    <string name="waqfa_gate_header_with_count">%1$s · Attempt #%2$d today</string>
+    <string name="waqfa_stats_summary_retreats">%d retreats this week</string>
+    <string name="waqfa_stats_summary_dhikr">%d dhikr</string>
+    <string name="waqfa_reaction_exit_only_short">Exit only</string>
+    <string name="waqfa_reaction_exit_and_freeze_short">Freeze %dm</string>
+    <string name="waqfa_reaction_notify_only_short">Notify only</string>
     <string name="waqfa_dhikr_target_label_format">/ %1$d</string>
     <string name="waqfa_dhikr_circle_cd">Dhikr counter: %1$d of %2$d. Tap to count</string>
     <string name="waqfa_dhikr_preset_subhanallah">SubhanAllah</string>
@@ -2359,11 +2373,6 @@
     <string name="waqfa_pause_mode_timed">Timed</string>
     <string name="waqfa_pause_mode_dhikr">Dhikr</string>
     <string name="waqfa_dhikr_target_title">Tasbih count</string>
-    <string name="waqfa_dhikr_target_desc">Choose how many times before entering (10 – 100)</string>
-    <string name="waqfa_dhikr_decrement_cd">Decrease tasbih count</string>
-    <string name="waqfa_dhikr_increment_cd">Increase tasbih count</string>
-    <string name="waqfa_stepper_minus">−</string>
-    <string name="waqfa_stepper_plus">+</string>
     <string name="waqfa_value_cd_format">%1$s, %2$s</string>
     <string name="waqfa_dialog_edit_dhikr_count_title">Set tasbih count</string>
     <string name="waqfa_dialog_edit_dhikr_count_hint">Count (10 - 100)</string>

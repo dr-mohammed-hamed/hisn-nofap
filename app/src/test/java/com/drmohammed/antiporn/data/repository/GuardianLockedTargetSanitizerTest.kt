@@ -10,6 +10,8 @@ import com.drmohammed.antiporn.hiddenbrowser.model.HiddenBrowserShieldConfig
 import com.drmohammed.antiporn.ui.control.gate.model.GuardianTargetLockMode
 import com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds
 import com.drmohammed.antiporn.waqfa.model.WaqfaConfig
+import com.drmohammed.antiporn.waqfa.model.WaqfaPauseMode
+import com.drmohammed.antiporn.waqfa.model.WaqfaRapidTapAction
 import com.drmohammed.antiporn.wordshield.model.WordShieldConfig
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -256,6 +258,32 @@ class GuardianLockedTargetSanitizerTest {
         )
 
         assertTrue(toConsume.isEmpty())
+    }
+
+    @Test
+    fun waqfaPauseModeLockRevertsDhikrRapidTapActionWeakening() {
+        val current = supervisedWithLocks(
+            mapOf(LockTargetIds.WAQFA_PAUSE_MODE to GuardianTargetLockMode.HARD_LOCKED)
+        ) {
+            it.copy(
+                waqfaConfig = WaqfaConfig(
+                    isEnabled = true,
+                    pauseMode = WaqfaPauseMode.DHIKR_COUNTER,
+                    dhikrTargetCount = 33,
+                    dhikrRapidTapAction = WaqfaRapidTapAction.RETREAT_HOME
+                )
+            )
+        }
+        val draft = current.copy(
+            waqfaConfig = current.waqfaConfig.copy(
+                dhikrRapidTapAction = WaqfaRapidTapAction.WARN_ONLY
+            )
+        )
+
+        val result = GuardianLockedTargetSanitizer.sanitize(draft, current) { false }
+
+        assertEquals(WaqfaRapidTapAction.RETREAT_HOME, result.policy.waqfaConfig.dhikrRapidTapAction)
+        assertTrue(LockTargetIds.WAQFA_PAUSE_MODE in result.blockedTargetIds)
     }
 
     @Test

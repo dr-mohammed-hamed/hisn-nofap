@@ -12,7 +12,9 @@ import com.drmohammed.antiporn.hiddenbrowser.model.HiddenBrowserReaction
 import com.drmohammed.antiporn.hiddenbrowser.model.HiddenBrowserShieldConfig
 import com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds
 import com.drmohammed.antiporn.waqfa.model.WaqfaConfig
+import com.drmohammed.antiporn.waqfa.model.WaqfaPauseMode
 import com.drmohammed.antiporn.waqfa.model.WaqfaTimeoutReactionType
+import com.drmohammed.antiporn.waqfa.ui.gate.WaqfaDhikrPaceGuard
 import com.drmohammed.antiporn.wordshield.model.WordShieldConfig
 import com.drmohammed.antiporn.wordshield.model.WordShieldReaction
 import com.drmohammed.antiporn.wordshield.model.WordShieldScopeMode
@@ -325,7 +327,13 @@ object PolicyWeakeningDiffEvaluator {
         if (initial.targetPackages.any { it !in draft.targetPackages }) {
             out += LockTargetIds.WAQFA_APPS
         }
-        if (initial.pauseMode != draft.pauseMode || draft.dhikrTargetCount < initial.dhikrTargetCount) {
+        val initialMinPaceMs = WaqfaDhikrPaceGuard.recommendedMinIntervalForConfig(initial)
+        val draftMinPaceMs = WaqfaDhikrPaceGuard.recommendedMinIntervalForConfig(draft)
+        if (initial.pauseMode != draft.pauseMode ||
+            draft.dhikrTargetCount < initial.dhikrTargetCount ||
+            draft.dhikrRapidTapAction.strictnessRank < initial.dhikrRapidTapAction.strictnessRank ||
+            (initial.pauseMode == WaqfaPauseMode.DHIKR_COUNTER && draftMinPaceMs < initialMinPaceMs)
+        ) {
             out += LockTargetIds.WAQFA_PAUSE_MODE
         }
         if (initial.isProgressiveDelayEnabled && !draft.isProgressiveDelayEnabled) {

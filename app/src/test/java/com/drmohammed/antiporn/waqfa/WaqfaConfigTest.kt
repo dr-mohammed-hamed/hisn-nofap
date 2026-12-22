@@ -4,6 +4,7 @@ import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.waqfa.model.WaqfaConfig
 import com.drmohammed.antiporn.waqfa.model.WaqfaDhikrOption
 import com.drmohammed.antiporn.waqfa.model.WaqfaPauseMode
+import com.drmohammed.antiporn.waqfa.model.WaqfaRapidTapAction
 import com.drmohammed.antiporn.waqfa.model.WaqfaTimeoutReaction
 import com.drmohammed.antiporn.waqfa.model.WaqfaTimeoutReactionType
 import org.json.JSONObject
@@ -30,6 +31,10 @@ class WaqfaConfigTest {
         assertEquals(WaqfaConfig.DEFAULT_DHIKR_TARGET_COUNT, config.dhikrTargetCount)
         assertEquals(WaqfaDhikrOption.SUBHANALLAH.id, config.dhikrOptionId)
         assertEquals("", config.dhikrCustomPhrase)
+        assertTrue(config.dhikrHapticEnabled)
+        assertEquals(WaqfaRapidTapAction.WARN_ONLY, config.dhikrRapidTapAction)
+        assertEquals("", config.dhikrRapidTapMessage)
+        assertFalse(config.showGateStatsDuringPause)
     }
 
     @Test
@@ -231,5 +236,101 @@ class WaqfaConfigTest {
 
         val r3 = WaqfaTimeoutReaction.fromType(WaqfaTimeoutReactionType.NOTIFY_ONLY)
         assertTrue(r3 is WaqfaTimeoutReaction.NotifyOnly)
+    }
+
+    @Test
+    fun `test new dhikr customization fields roundtrip map and json`() {
+        val original = WaqfaConfig(
+            pauseMode = WaqfaPauseMode.DHIKR_COUNTER,
+            dhikrHapticEnabled = false,
+            dhikrRapidTapAction = WaqfaRapidTapAction.RETREAT_HOME,
+            dhikrRapidTapMessage = "اذكر الله بتأنٍ",
+            showGateStatsDuringPause = true
+        )
+
+        val fromMap = WaqfaConfig.fromMap(original.toMap())
+        assertFalse(fromMap.dhikrHapticEnabled)
+        assertEquals(WaqfaRapidTapAction.RETREAT_HOME, fromMap.dhikrRapidTapAction)
+        assertEquals("اذكر الله بتأنٍ", fromMap.dhikrRapidTapMessage)
+        assertTrue(fromMap.showGateStatsDuringPause)
+
+        val fromJson = WaqfaConfig.fromJson(original.toJson())
+        assertFalse(fromJson.dhikrHapticEnabled)
+        assertEquals(WaqfaRapidTapAction.RETREAT_HOME, fromJson.dhikrRapidTapAction)
+        assertEquals("اذكر الله بتأنٍ", fromJson.dhikrRapidTapMessage)
+        assertTrue(fromJson.showGateStatsDuringPause)
+    }
+
+    @Test
+    fun `test legacy payload without new dhikr fields uses safe defaults`() {
+        val legacyMap = mapOf(
+            "isEnabled" to true,
+            "pauseMode" to WaqfaPauseMode.DHIKR_COUNTER.name,
+            "dhikrTargetCount" to 33
+        )
+        val fromMap = WaqfaConfig.fromMap(legacyMap)
+        assertTrue(fromMap.dhikrHapticEnabled)
+        assertEquals(WaqfaRapidTapAction.WARN_ONLY, fromMap.dhikrRapidTapAction)
+        assertEquals("", fromMap.dhikrRapidTapMessage)
+        assertFalse(fromMap.showGateStatsDuringPause)
+
+        val legacyJson = JSONObject().apply {
+            put("isEnabled", true)
+            put("pauseMode", WaqfaPauseMode.DHIKR_COUNTER.name)
+            put("dhikrTargetCount", 33)
+        }
+        val fromJson = WaqfaConfig.fromJson(legacyJson)
+        assertTrue(fromJson.dhikrHapticEnabled)
+        assertEquals(WaqfaRapidTapAction.WARN_ONLY, fromJson.dhikrRapidTapAction)
+        assertEquals("", fromJson.dhikrRapidTapMessage)
+        assertFalse(fromJson.showGateStatsDuringPause)
+
+        val nullJson = JSONObject().apply {
+            put("dhikrHapticEnabled", JSONObject.NULL)
+            put("dhikrRapidTapAction", JSONObject.NULL)
+            put("dhikrRapidTapMessage", JSONObject.NULL)
+            put("showGateStatsDuringPause", JSONObject.NULL)
+        }
+        val fromNullJson = WaqfaConfig.fromJson(nullJson)
+        assertTrue(fromNullJson.dhikrHapticEnabled)
+        assertEquals(WaqfaRapidTapAction.WARN_ONLY, fromNullJson.dhikrRapidTapAction)
+        assertEquals("", fromNullJson.dhikrRapidTapMessage)
+        assertFalse(fromNullJson.showGateStatsDuringPause)
+    }
+
+    @Test
+    fun `test sanitizeWarningMessage strips control chars and caps at 80 chars`() {
+        assertEquals(
+            "تمهل واذكر الله",
+            WaqfaConfig.sanitizeWarningMessage("  \u202Eتمهل\n\tواذكر الله\u0007  ")
+        )
+        val overLimit = "أ".repeat(120)
+        assertEquals(
+            WaqfaConfig.MAX_DHIKR_WARNING_LENGTH,
+            WaqfaConfig.sanitizeWarningMessage(overLimit).length
+        )
+        val withEmojiAtBoundary = "a".repeat(WaqfaConfig.MAX_DHIKR_WARNING_LENGTH - 1) + "\uD83D\uDE00"
+        assertEquals(
+            WaqfaConfig.MAX_DHIKR_WARNING_LENGTH - 1,
+            WaqfaConfig.sanitizeWarningMessage(withEmojiAtBoundary).length
+        )
+    }
+
+    @Test
+    fun `test WaqfaRapidTapAction fromNameOrDefault is locale independent`() {
+        val previous = java.util.Locale.getDefault()
+        try {
+            java.util.Locale.setDefault(java.util.Locale("tr", "TR"))
+            assertEquals(
+                WaqfaRapidTapAction.IGNORE_RAPID_TAP,
+                WaqfaRapidTapAction.fromNameOrDefault("ignore_rapid_tap")
+            )
+            assertEquals(
+                WaqfaRapidTapAction.RETREAT_HOME,
+                WaqfaRapidTapAction.fromNameOrDefault("retreat_home")
+            )
+        } finally {
+            java.util.Locale.setDefault(previous)
+        }
     }
 }

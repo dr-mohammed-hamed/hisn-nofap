@@ -57,32 +57,13 @@
                         android:orientation="vertical"
                         android:paddingEnd="@dimen/hisn_space_md">
 
-                        <!-- Header Badge -->
-                        <LinearLayout
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_gravity="center_horizontal"
-                            android:background="@drawable/bg_shield_icon_circle"
-                            android:gravity="center_vertical"
-                            android:orientation="horizontal"
-                            android:paddingHorizontal="14dp"
-                            android:paddingVertical="4dp">
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="@string/waqfa_title"
-                                android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
-                                android:textColor="?attr/colorPrimary" />
-                        </LinearLayout>
-
                         <!-- Safe Isolated Preview Mode Badge -->
                         <TextView
                             android:id="@+id/tvPreviewModeBadge"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_gravity="center_horizontal"
-                            android:layout_marginTop="8dp"
+                            android:layout_marginTop="4dp"
                             android:background="@drawable/bg_app_badge_amber"
                             android:gravity="center"
                             android:paddingHorizontal="12dp"
@@ -94,32 +75,53 @@
                             tools:text="معاينة"
                             tools:visibility="visible" />
 
-                        <!-- Target App Subtitle -->
-                        <TextView
-                            android:id="@+id/tvTargetApp"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="10dp"
-                            android:gravity="center"
-                            android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
-                            android:textColor="?attr/colorOnSurfaceVariant"
-                            tools:text="أنت تحاول فتح: يوتيوب" />
-
-                        <!-- Daily Open Attempt Counter Badge -->
-                        <TextView
-                            android:id="@+id/tvDailyOpenCountBadge"
+                        <!-- Minimal App Context Header -->
+                        <LinearLayout
+                            android:id="@+id/layoutGateAppHeader"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_gravity="center_horizontal"
                             android:layout_marginTop="8dp"
-                            android:background="@drawable/bg_app_badge_amber"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <ImageView
+                                android:id="@+id/ivGateAppIcon"
+                                android:layout_width="20dp"
+                                android:layout_height="20dp"
+                                android:layout_marginEnd="8dp"
+                                android:contentDescription="@null"
+                                android:visibility="gone"
+                                tools:src="@drawable/ic_shield_waqfa"
+                                tools:visibility="visible" />
+
+                            <TextView
+                                android:id="@+id/tvTargetApp"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:ellipsize="end"
+                                android:gravity="center"
+                                android:maxLines="2"
+                                android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
+                                android:textColor="?attr/colorOnSurfaceVariant"
+                                tools:text="YouTube · المحاولة ٢ اليوم" />
+                        </LinearLayout>
+
+                        <!-- Optional Calm Phase-1 Stats Strip -->
+                        <TextView
+                            android:id="@+id/tvGateStatsStrip"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_gravity="center_horizontal"
+                            android:layout_marginTop="8dp"
+                            android:background="@drawable/bg_app_badge_neutral"
                             android:gravity="center"
                             android:paddingHorizontal="12dp"
                             android:paddingVertical="4dp"
                             android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
-                            android:textColor="@color/shield_amber_calm"
+                            android:textColor="?attr/colorOnSurfaceVariant"
                             android:visibility="gone"
-                            tools:text="محاولة الفتح رقم 3 لهذا التطبيق اليوم"
+                            tools:text="تراجعتَ 5 مرة هذا الأسبوع · متبقي 12 د"
                             tools:visibility="visible" />
 
                         <!-- Optional Daily App Timer Remaining Quota Hint -->
@@ -137,23 +139,6 @@
                             android:textColor="@color/shield_amber_calm"
                             android:visibility="gone"
                             tools:text="الوقت المتاح اليوم: متبقي 12 د من 30 د"
-                            tools:visibility="visible" />
-
-                        <!-- Compassionate Weekly Retreat Counter -->
-                        <TextView
-                            android:id="@+id/tvWeeklyRetreatBadge"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_gravity="center_horizontal"
-                            android:layout_marginTop="8dp"
-                            android:background="@drawable/bg_app_badge_green"
-                            android:gravity="center"
-                            android:paddingHorizontal="12dp"
-                            android:paddingVertical="5dp"
-                            android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
-                            android:textColor="@color/status_green"
-                            android:visibility="gone"
-                            tools:text="تراجعتَ 5 مرة هذا الأسبوع — أحسنت"
                             tools:visibility="visible" />
                     </LinearLayout>
 
@@ -192,9 +177,10 @@
                                     android:indeterminate="false"
                                     android:max="400"
                                     app:indicatorColor="?attr/colorPrimary"
-                                    app:indicatorSize="84dp"
+                                    app:indicatorSize="176dp"
                                     app:trackColor="?attr/colorSurfaceContainerHigh"
-                                    app:trackThickness="5dp" />
+                                    app:trackCornerRadius="3dp"
+                                    app:trackThickness="6dp" />
 
                                 <TextView
                                     android:id="@+id/tvBreathingSeconds"
@@ -228,23 +214,11 @@
                             android:visibility="gone"
                             tools:visibility="gone">
 
-                            <TextView
-                                android:id="@+id/tvDhikrPhrase"
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:ellipsize="end"
-                                android:gravity="center"
-                                android:maxLines="3"
-                                android:paddingHorizontal="8dp"
-                                android:textAppearance="@style/TextAppearance.Hisn.HeadlineSmall"
-                                android:textColor="?attr/colorOnSurface"
-                                tools:text="سبحان الله" />
-
                             <FrameLayout
                                 android:id="@+id/frameDhikrCircle"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:layout_marginTop="10dp"
+                                android:layout_marginTop="8dp"
                                 android:accessibilityLiveRegion="polite"
                                 android:background="?attr/selectableItemBackgroundBorderless"
                                 android:clickable="false"
@@ -260,7 +234,7 @@
                                     android:indeterminate="false"
                                     android:max="1000"
                                     app:indicatorColor="?attr/colorPrimary"
-                                    app:indicatorSize="168dp"
+                                    app:indicatorSize="224dp"
                                     app:trackColor="?attr/colorSurfaceContainerHigh"
                                     app:trackCornerRadius="4dp"
                                     app:trackThickness="8dp" />
@@ -273,23 +247,49 @@
                                     android:orientation="vertical">
 
                                     <TextView
-                                        android:id="@+id/tvDhikrCount"
-                                        android:layout_width="wrap_content"
+                                        android:id="@+id/tvDhikrPhrase"
+                                        android:layout_width="176dp"
                                         android:layout_height="wrap_content"
-                                        android:importantForAccessibility="no"
-                                        android:textAppearance="@style/TextAppearance.Hisn.DisplayMedium"
-                                        android:textColor="?attr/colorPrimary"
-                                        tools:text="7" />
+                                        android:gravity="center"
+                                        android:maxLines="3"
+                                        android:minHeight="44dp"
+                                        android:textAppearance="@style/TextAppearance.Hisn.HeadlineSmall"
+                                        android:textColor="?attr/colorOnSurface"
+                                        android:textStyle="bold"
+                                        app:autoSizeMaxTextSize="26sp"
+                                        app:autoSizeMinTextSize="15sp"
+                                        app:autoSizeStepGranularity="1sp"
+                                        app:autoSizeTextType="uniform"
+                                        tools:text="سبحان الله" />
 
-                                    <TextView
-                                        android:id="@+id/tvDhikrTargetLabel"
+                                    <LinearLayout
                                         android:layout_width="wrap_content"
                                         android:layout_height="wrap_content"
-                                        android:importantForAccessibility="no"
-                                        android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
-                                        android:textColor="?attr/colorOnSurfaceVariant"
-                                        android:textDirection="ltr"
-                                        tools:text="/ 33" />
+                                        android:layout_marginTop="10dp"
+                                        android:gravity="center_vertical"
+                                        android:orientation="horizontal">
+
+                                        <TextView
+                                            android:id="@+id/tvDhikrCount"
+                                            android:layout_width="wrap_content"
+                                            android:layout_height="wrap_content"
+                                            android:importantForAccessibility="no"
+                                            android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
+                                            android:textColor="?attr/colorPrimary"
+                                            android:textStyle="bold"
+                                            tools:text="7" />
+
+                                        <TextView
+                                            android:id="@+id/tvDhikrTargetLabel"
+                                            android:layout_width="wrap_content"
+                                            android:layout_height="wrap_content"
+                                            android:layout_marginStart="4dp"
+                                            android:importantForAccessibility="no"
+                                            android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+                                            android:textColor="?attr/colorOnSurfaceVariant"
+                                            android:textDirection="ltr"
+                                            tools:text="/ 33" />
+                                    </LinearLayout>
                                 </LinearLayout>
                             </FrameLayout>
 
@@ -297,7 +297,7 @@
                                 android:id="@+id/tvDhikrTapHint"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:layout_marginTop="8dp"
+                                android:layout_marginTop="12dp"
                                 android:gravity="center"
                                 android:text="@string/waqfa_dhikr_tap_hint"
                                 android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
@@ -330,6 +330,23 @@
                             android:orientation="vertical"
                             android:visibility="gone"
                             tools:visibility="visible">
+
+                            <!-- Compassionate Weekly Retreat Counter -->
+                            <TextView
+                                android:id="@+id/tvWeeklyRetreatBadge"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_gravity="center_horizontal"
+                                android:layout_marginBottom="6dp"
+                                android:background="@drawable/bg_app_badge_green"
+                                android:gravity="center"
+                                android:paddingHorizontal="12dp"
+                                android:paddingVertical="5dp"
+                                android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
+                                android:textColor="@color/status_green"
+                                android:visibility="gone"
+                                tools:text="تراجعتَ 5 مرة هذا الأسبوع — أحسنت"
+                                tools:visibility="visible" />
 
                             <TextView
                                 android:layout_width="match_parent"

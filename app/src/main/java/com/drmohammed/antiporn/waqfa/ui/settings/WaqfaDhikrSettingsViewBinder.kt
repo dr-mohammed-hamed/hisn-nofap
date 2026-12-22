@@ -9,6 +9,7 @@ import com.drmohammed.antiporn.ui.common.HisnHaptics
 import com.drmohammed.antiporn.waqfa.model.WaqfaConfig
 import com.drmohammed.antiporn.waqfa.model.WaqfaDhikrOption
 import com.drmohammed.antiporn.waqfa.model.WaqfaPauseMode
+import com.drmohammed.antiporn.waqfa.model.WaqfaRapidTapAction
 import com.google.android.material.chip.Chip
 
 /**
@@ -30,12 +31,16 @@ internal class WaqfaDhikrSettingsViewBinder(
     private val isBindingUi: () -> Boolean,
     private val setBindingUi: (Boolean) -> Unit,
     private val viewModel: WaqfaSettingsViewModel,
+    private val applySwitchRowAccessibility: (View, com.google.android.material.materialswitch.MaterialSwitch) -> Unit,
     private val onRequestEditCount: () -> Unit
 ) {
     private val context get() = binding.root.context
     private val dhikrCountPresetChips = linkedMapOf<Int, Chip>()
+    private var chipDhikrCountCustom: Chip? = null
     private val dhikrOptionChips = linkedMapOf<String, Chip>()
+    private val rapidTapActionChips = linkedMapOf<WaqfaRapidTapAction, Chip>()
     private var isSyncingCustomPhrase = false
+    private var isSyncingRapidTapMessage = false
 
     fun setup() {
         val chipColors = chipColorsProvider()
@@ -71,6 +76,22 @@ internal class WaqfaDhikrSettingsViewBinder(
             dhikrCountPresetChips[count] = chip
             binding.cgDhikrCountPresets.addView(chip)
         }
+        chipDhikrCountCustom = Chip(context).apply {
+            id = View.generateViewId()
+            text = context.getString(R.string.waqfa_chip_custom)
+            isCheckable = true
+            isCheckedIconVisible = false
+            setEnsureMinTouchTargetSize(true)
+            chipBackgroundColor = chipColors.background
+            setTextColor(chipColors.text)
+            chipStrokeColor = chipColors.stroke
+            chipStrokeWidth = strokeWidthPx
+            setOnClickListener {
+                if (isBindingUi()) return@setOnClickListener
+                HisnHaptics.toggle(this)
+                onRequestEditCount()
+            }
+        }.also { binding.cgDhikrCountPresets.addView(it) }
 
         binding.cgDhikrOptions.removeAllViews()
         dhikrOptionChips.clear()
@@ -105,6 +126,36 @@ internal class WaqfaDhikrSettingsViewBinder(
             binding.cgDhikrOptions.addView(chip)
         }
 
+        binding.cgRapidTapAction.removeAllViews()
+        rapidTapActionChips.clear()
+        val rapidItems = listOf(
+            WaqfaRapidTapAction.WARN_ONLY to R.string.waqfa_rapid_tap_warn_only,
+            WaqfaRapidTapAction.IGNORE_RAPID_TAP to R.string.waqfa_rapid_tap_ignore,
+            WaqfaRapidTapAction.RESET_COUNT to R.string.waqfa_rapid_tap_reset,
+            WaqfaRapidTapAction.RETREAT_HOME to R.string.waqfa_rapid_tap_retreat
+        )
+        for ((action, labelRes) in rapidItems) {
+            val chip = Chip(context).apply {
+                id = View.generateViewId()
+                tag = action.name
+                text = context.getString(labelRes)
+                isCheckable = true
+                isCheckedIconVisible = false
+                setEnsureMinTouchTargetSize(true)
+                chipBackgroundColor = chipColors.background
+                setTextColor(chipColors.text)
+                chipStrokeColor = chipColors.stroke
+                chipStrokeWidth = strokeWidthPx
+                setOnClickListener {
+                    if (isBindingUi()) return@setOnClickListener
+                    HisnHaptics.toggle(this)
+                    viewModel.setDhikrRapidTapAction(action)
+                }
+            }
+            rapidTapActionChips[action] = chip
+            binding.cgRapidTapAction.addView(chip)
+        }
+
         binding.tgPauseMode.addOnButtonCheckedListener { _, checkedId, isChecked ->
             if (!isChecked || isBindingUi()) return@addOnButtonCheckedListener
             HisnHaptics.toggle(binding.tgPauseMode)
@@ -114,44 +165,29 @@ internal class WaqfaDhikrSettingsViewBinder(
             }
         }
 
-        binding.btnDhikrCountMinus.setOnClickListener {
+        binding.rowDhikrHaptic.setOnClickListener {
             HisnHaptics.toggle(it)
-            viewModel.setDhikrTargetCount(viewModel.uiState.value.config.dhikrTargetCount - 1)
+            binding.swDhikrHaptic.toggle()
         }
-
-        binding.btnDhikrCountPlus.setOnClickListener {
-            HisnHaptics.toggle(it)
-            viewModel.setDhikrTargetCount(viewModel.uiState.value.config.dhikrTargetCount + 1)
-        }
-
-        binding.cardDhikrCountValue.setOnClickListener {
-            HisnHaptics.toggle(it)
-            onRequestEditCount()
+        applySwitchRowAccessibility(binding.rowDhikrHaptic, binding.swDhikrHaptic)
+        binding.swDhikrHaptic.setOnCheckedChangeListener { _, isChecked ->
+            if (isBindingUi()) return@setOnCheckedChangeListener
+            viewModel.setDhikrHapticEnabled(isChecked)
         }
 
         binding.etDhikrCustomPhrase.doAfterTextChanged { editable ->
             if (isBindingUi() || isSyncingCustomPhrase) return@doAfterTextChanged
             viewModel.setDhikrCustomPhrase(editable?.toString().orEmpty())
         }
+
+        binding.etRapidTapMessage.doAfterTextChanged { editable ->
+            if (isBindingUi() || isSyncingRapidTapMessage) return@doAfterTextChanged
+            viewModel.setDhikrRapidTapMessage(editable?.toString().orEmpty())
+        }
     }
 
     fun render(state: WaqfaSettingsUiState) {
         val config = state.config
-
-        val showDhikrStats = !state.isRemote && (
-            config.pauseMode == WaqfaPauseMode.DHIKR_COUNTER ||
-                state.dhikrStats.totalCount > 0
-            )
-        if (showDhikrStats) {
-            binding.tvWaqfaDhikrStats.text = context.getString(
-                R.string.waqfa_dhikr_stats_badge,
-                state.dhikrStats.todayCount,
-                state.dhikrStats.totalCount
-            )
-            binding.tvWaqfaDhikrStats.visibility = View.VISIBLE
-        } else {
-            binding.tvWaqfaDhikrStats.visibility = View.GONE
-        }
 
         val isDhikrMode = config.pauseMode == WaqfaPauseMode.DHIKR_COUNTER
         val expectedModeButtonId = if (isDhikrMode) R.id.btnPauseModeDhikr else R.id.btnPauseModeTimed
@@ -165,15 +201,6 @@ internal class WaqfaDhikrSettingsViewBinder(
             WaqfaConfig.MIN_DHIKR_TARGET_COUNT,
             WaqfaConfig.MAX_DHIKR_TARGET_COUNT
         )
-        val dhikrCountText = dhikrCount.toString()
-        binding.tvDhikrCountValue.text = dhikrCountText
-        binding.cardDhikrCountValue.contentDescription = context.getString(
-            R.string.waqfa_value_cd_format,
-            context.getString(R.string.waqfa_dialog_edit_dhikr_count_title),
-            dhikrCountText
-        )
-        binding.btnDhikrCountMinus.isEnabled = dhikrCount > WaqfaConfig.MIN_DHIKR_TARGET_COUNT
-        binding.btnDhikrCountPlus.isEnabled = dhikrCount < WaqfaConfig.MAX_DHIKR_TARGET_COUNT
         renderCountPresetSelection(dhikrCount)
 
         val activeOption = WaqfaDhikrOption.fromId(config.dhikrOptionId)
@@ -185,7 +212,7 @@ internal class WaqfaDhikrSettingsViewBinder(
         val showCustomInput = activeOption == WaqfaDhikrOption.CUSTOM
         binding.tilDhikrCustomPhrase.visibility = if (showCustomInput) View.VISIBLE else View.GONE
         val currentPhrase = binding.etDhikrCustomPhrase.text?.toString().orEmpty()
-        if (currentPhrase != config.dhikrCustomPhrase) {
+        if (!binding.etDhikrCustomPhrase.hasFocus() && currentPhrase != config.dhikrCustomPhrase) {
             isSyncingCustomPhrase = true
             try {
                 binding.etDhikrCustomPhrase.setText(config.dhikrCustomPhrase)
@@ -194,13 +221,59 @@ internal class WaqfaDhikrSettingsViewBinder(
                 isSyncingCustomPhrase = false
             }
         }
+
+        if (binding.swDhikrHaptic.isChecked != config.dhikrHapticEnabled) {
+            binding.swDhikrHaptic.isChecked = config.dhikrHapticEnabled
+        }
+
+        rapidTapActionChips[config.dhikrRapidTapAction]?.let { matchingChip ->
+            if (!matchingChip.isChecked) {
+                binding.cgRapidTapAction.check(matchingChip.id)
+            }
+        }
+
+        val currentWarning = binding.etRapidTapMessage.text?.toString().orEmpty()
+        if (!binding.etRapidTapMessage.hasFocus() && currentWarning != config.dhikrRapidTapMessage) {
+            isSyncingRapidTapMessage = true
+            try {
+                binding.etRapidTapMessage.setText(config.dhikrRapidTapMessage)
+                binding.etRapidTapMessage.setSelection(binding.etRapidTapMessage.text?.length ?: 0)
+            } finally {
+                isSyncingRapidTapMessage = false
+            }
+        }
+    }
+
+    fun syncCountSelection(dhikrCount: Int) {
+        val clamped = dhikrCount.coerceIn(
+            WaqfaConfig.MIN_DHIKR_TARGET_COUNT,
+            WaqfaConfig.MAX_DHIKR_TARGET_COUNT
+        )
+        val previous = isBindingUi()
+        setBindingUi(true)
+        try {
+            renderCountPresetSelection(clamped)
+        } finally {
+            setBindingUi(previous)
+        }
     }
 
     private fun renderCountPresetSelection(dhikrCount: Int) {
         val matchingChip = dhikrCountPresetChips[dhikrCount]
+        val customChip = chipDhikrCountCustom
         if (matchingChip != null) {
+            customChip?.text = context.getString(R.string.waqfa_chip_custom)
             if (!matchingChip.isChecked) {
                 binding.cgDhikrCountPresets.check(matchingChip.id)
+            }
+        } else if (customChip != null) {
+            customChip.text = context.getString(
+                R.string.waqfa_chip_custom_count_format,
+                context.getString(R.string.waqfa_chip_custom),
+                dhikrCount
+            )
+            if (!customChip.isChecked) {
+                binding.cgDhikrCountPresets.check(customChip.id)
             }
         } else {
             binding.cgDhikrCountPresets.clearCheck()
