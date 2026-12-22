@@ -4,11 +4,14 @@ import android.app.ActivityManager
 import android.app.Application
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.BatteryManager
 import android.os.Build
+import android.os.Process
 import android.util.Log
 import androidx.core.content.pm.PackageInfoCompat
+import kotlin.system.exitProcess
 import com.drmohammed.antiporn.AdminReceiver
 import com.drmohammed.antiporn.data.local.db.HisnRoomDatabase
 import com.drmohammed.antiporn.data.local.db.entity.DiagnosticEventEntity
@@ -31,21 +34,69 @@ class GlobalCrashHandler private constructor(
 ) : Thread.UncaughtExceptionHandler {
 
     override fun uncaughtException(thread: Thread, throwable: Throwable) {
+        var launchedRecovery = false
         try {
             val crashReport = generateCrashReport(thread, throwable)
 
             // Step 1: Emergency raw disk persistence (Highest resilience, no external dependencies)
             writeCrashDumpToDisk(crashReport)
 
-            // Step 2: Attempt synchronous persistence into SQLite WAL table
+            // Step 2: Best-effort Room persistence (skipped for OOM/SQLite or if DB is unavailable)
             writeCrashToDatabase(thread, throwable, crashReport)
 
+            // Step 3: Launch isolated :crash_reporter UI so user can share/upload logs even on startup crash
+            launchedRecovery = tryLaunchCrashRecoveryActivity()
         } catch (t: Throwable) {
             // Safety net: Never allow exceptions in the crash handler to block app termination
             Log.e(TAG, "Secondary error in GlobalCrashHandler while capturing crash", t)
         } finally {
-            // Step 3: Clean delegation to Android's default uncaught exception handler
-            defaultHandler?.uncaughtException(thread, throwable)
+            if (launchedRecovery) {
+                Process.killProcess(Process.myPid())
+                exitProcess(10)
+            } else {
+                defaultHandler?.uncaughtException(thread, throwable)
+            }
+        }
+    }
+
+    private fun tryLaunchCrashRecoveryActivity(): Boolean {
+        val now = System.currentTimeMillis()
+        val lastLaunch = readLastRecoveryLaunchMs()
+        if (lastLaunch > 0L && (now - lastLaunch) in 0L..RECOVERY_LAUNCH_COOLDOWN_MS) {
+            return false
+        }
+        return runCatching {
+            val intent = Intent().apply {
+                setClassName(context.packageName, "com.drmohammed.antiporn.ui.crash.CrashRecoveryActivity")
+                addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_CLEAR_TASK or
+                        Intent.FLAG_ACTIVITY_NO_ANIMATION
+                )
+                putExtra("extra_crash_reason", "uncaught_exception")
+            }
+            context.startActivity(intent)
+            writeLastRecoveryLaunchMs(now)
+            true
+        }.onFailure { t ->
+            Log.e(TAG, "Failed launching CrashRecoveryActivity", t)
+        }.getOrDefault(false)
+    }
+
+    private fun readLastRecoveryLaunchMs(): Long = runCatching {
+        val f = File(context.filesDir, RECOVERY_COOLDOWN_FILE)
+        if (f.exists()) f.readText(Charsets.UTF_8).trim().toLongOrNull() ?: 0L else 0L
+    }.getOrDefault(0L)
+
+    private fun writeLastRecoveryLaunchMs(ts: Long) {
+        runCatching {
+            val file = File(context.filesDir, RECOVERY_COOLDOWN_FILE)
+            file.parentFile?.mkdirs()
+            FileOutputStream(file).use { fos ->
+                fos.write(ts.toString().toByteArray(Charsets.UTF_8))
+                fos.flush()
+                runCatching { fos.fd.sync() }
+            }
         }
     }
 
@@ -190,6 +241,8 @@ class GlobalCrashHandler private constructor(
         private const val TAG = "AntiPorn_CrashHandler"
         const val DUMP_FILE_TXT = "latest_crash_dump.txt"
         const val DUMP_FILE_JSON = "latest_crash_dump.json"
+        private const val RECOVERY_COOLDOWN_FILE = "hisn_recovery_launch_ts.txt"
+        private const val RECOVERY_LAUNCH_COOLDOWN_MS = 3_000L
 
         @Volatile
         private var isInstalled = false

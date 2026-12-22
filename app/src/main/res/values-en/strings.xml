@@ -3125,4 +3125,19 @@
     <string name="do_save_gate_dialog_title">Self-Activation Required</string>
     <string name="do_save_gate_dialog_msg">To save settings or enable protection and locks safely without unintended lockouts, activate Device Owner via Self-Activation first.</string>
     <string name="do_save_gate_fortress_msg">Emergency Fortress and custom Fortresses require Device Owner activation first to isolate internet access and suspend apps.</string>
+    <!-- Isolated Crash Recovery Screen -->
+    <string name="crash_recovery_title">Hisn Could Not Start</string>
+    <string name="crash_recovery_subtitle">An unexpected error stopped the app. Your data and protection settings are safe, and nothing was sent automatically.</string>
+    <string name="crash_recovery_privacy_note">Privacy first: you can preview the full report before choosing to share or upload it to the developer.</string>
+    <string name="crash_recovery_btn_upload">Upload Logs Directly to Developer</string>
+    <string name="crash_recovery_btn_share">Share Log File</string>
+    <string name="crash_recovery_btn_copy">Copy Logs</string>
+    <string name="crash_recovery_btn_preview">Preview Report Before Sending</string>
+    <string name="crash_recovery_btn_telegram">Hisn Developer Channel (Telegram)</string>
+    <string name="crash_recovery_btn_clear_cache_retry">Clear Cache &amp; Retry</string>
+    <string name="crash_recovery_preview_title">Crash Report Preview</string>
+    <string name="crash_recovery_copied_toast">Crash report copied to clipboard</string>
+    <string name="crash_recovery_telegram_fallback_toast">Copied Hisn channel link (https://t.me/hisn_org) — open it in your browser or Telegram</string>
+    <string name="crash_recovery_cache_cleared_toast">Temporary cache cleared, restarting Hisn...</string>
+    <string name="crash_recovery_share_failed_toast">Could not open share sheet; report was copied to clipboard instead</string>
 </resources>

@@ -55,6 +55,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.drmohammed.antiporn.ota.repository.OtaRepository
 import com.drmohammed.antiporn.shields.DnsShield
+import com.drmohammed.antiporn.telemetry.CrashLoopGuard
 import com.drmohammed.antiporn.ui.ProtectionUiState
 import com.drmohammed.antiporn.assistant.ui.AssistantFragment
 import com.drmohammed.antiporn.ui.accountability.AccountabilityFragment
@@ -98,6 +99,9 @@ class MainActivity : AppCompatActivity(),
     private var splashController: SplashAnimationController? = null
     private var resumeSyncJob: kotlinx.coroutines.Job? = null
     private var colorOsGuidanceJob: kotlinx.coroutines.Job? = null
+    private var startupHealthJob: kotlinx.coroutines.Job? = null
+    @Volatile
+    private var hasMarkedStartupHealthy: Boolean = false
     private var aiToggleJob: kotlinx.coroutines.Job? = null
     private var colorOsGuidanceDialog: androidx.appcompat.app.AlertDialog? = null
     private var lastAiToggleMs = 0L
@@ -407,6 +411,14 @@ class MainActivity : AppCompatActivity(),
 
     override fun onResume() {
         super.onResume()
+        if (!hasMarkedStartupHealthy) {
+            startupHealthJob?.cancel()
+            startupHealthJob = lifecycleScope.launch(Dispatchers.IO) {
+                delay(5_000L)
+                CrashLoopGuard.markStartupHealthy(applicationContext.filesDir)
+                hasMarkedStartupHealthy = true
+            }
+        }
         resumeSyncJob?.cancel()
         resumeSyncJob = lifecycleScope.launch(Dispatchers.IO) {
             val appCtx = applicationContext
@@ -483,6 +495,8 @@ class MainActivity : AppCompatActivity(),
     }
 
     override fun onPause() {
+        startupHealthJob?.cancel()
+        startupHealthJob = null
         super.onPause()
         resumeSyncJob?.cancel()
         resumeSyncJob = null

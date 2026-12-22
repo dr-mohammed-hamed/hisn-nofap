@@ -381,6 +381,16 @@
             android:launchMode="singleTop"
             android:label="@string/title_log_viewer" />
 
+        <activity
+            android:name=".ui.crash.CrashRecoveryActivity"
+            android:exported="false"
+            android:process=":crash_reporter"
+            android:launchMode="singleTask"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Antiporn"
+            android:label="@string/crash_recovery_title" />
+
         <!-- Device Owner In-App Provisioning -->
         <activity
             android:name=".provisioning.ui.ProvisioningWizardActivity"

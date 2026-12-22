@@ -890,4 +890,13 @@ class TelemetryAndGatewayTest {
         val outcome = SafeDpmGateway.rebootDeviceBlocking(dummyContext)
         assertEquals(SafeDpmGateway.RebootOutcome.FAILED, outcome)
     }
+
+    @Test
+    fun testTelemetryCloudUploaderCrashRecoveryTriggerAndEndpoint() {
+        assertEquals("crash_recovery", TelemetryCloudUploader.UploadTrigger.CRASH_RECOVERY.wireName)
+        assertEquals(
+            "https://example.workers.dev/v1/logs",
+            TelemetryCloudUploader.normalizeUploadEndpoint("https://example.workers.dev/")
+        )
+    }
 }
