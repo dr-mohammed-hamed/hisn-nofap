@@ -13,6 +13,7 @@ import androidx.annotation.StringRes
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.provisioning.engine.NotificationReadiness
@@ -30,7 +31,8 @@ internal data class WizardClickCallbacks(
     val onSplitScreenRequested: () -> Unit,
     val onDismissSplitScreenEscalation: () -> Unit,
     val onToggleManualPorts: () -> Unit,
-    val onPairAndActivate: (code: String) -> Unit
+    val onPairAndActivate: (code: String) -> Unit,
+    val onFastPathAction: () -> Unit
 )
 
 /**
@@ -83,6 +85,14 @@ internal class ProvisioningWizardViewBinder {
     private lateinit var etSplitManualConnectPort: TextInputEditText
     private lateinit var btnSplitPairAndActivate: MaterialButton
     private lateinit var btnSplitReopenSettings: MaterialButton
+    private lateinit var layoutFastPath: View
+    private lateinit var tvFastPathTitle: TextView
+    private lateinit var tvFastPathDesc: TextView
+    private lateinit var btnFastPathActivate: MaterialButton
+    private lateinit var layoutSplitFastPath: View
+    private lateinit var tvSplitFastPathTitle: TextView
+    private lateinit var tvSplitFastPathDesc: TextView
+    private lateinit var btnSplitFastPathActivate: MaterialButton
 
     private lateinit var cardNotificationTip: View
     private lateinit var btnTrySplitScreen: MaterialButton
@@ -121,6 +131,7 @@ internal class ProvisioningWizardViewBinder {
     private lateinit var statusRenderer: ProvisioningWizardStatusRenderer
     private var wasConnectRecovery = false
     private var oemSettingsObserver: ContentObserver? = null
+    private var adbWifiObserver: ContentObserver? = null
 
     fun bindViews(
         activity: AppCompatActivity,
@@ -187,6 +198,14 @@ internal class ProvisioningWizardViewBinder {
         etSplitManualConnectPort = activity.findViewById(R.id.etSplitManualConnectPort)
         btnSplitPairAndActivate = activity.findViewById(R.id.btnSplitPairAndActivate)
         btnSplitReopenSettings = activity.findViewById(R.id.btnSplitReopenSettings)
+        layoutFastPath = activity.findViewById(R.id.layoutFastPath)
+        tvFastPathTitle = activity.findViewById(R.id.tvFastPathTitle)
+        tvFastPathDesc = activity.findViewById(R.id.tvFastPathDesc)
+        btnFastPathActivate = activity.findViewById(R.id.btnFastPathActivate)
+        layoutSplitFastPath = activity.findViewById(R.id.layoutSplitFastPath)
+        tvSplitFastPathTitle = activity.findViewById(R.id.tvSplitFastPathTitle)
+        tvSplitFastPathDesc = activity.findViewById(R.id.tvSplitFastPathDesc)
+        btnSplitFastPathActivate = activity.findViewById(R.id.btnSplitFastPathActivate)
 
         cardNotificationTip = activity.findViewById(R.id.cardNotificationTip)
         btnTrySplitScreen = activity.findViewById(R.id.btnTrySplitScreen)
@@ -284,6 +303,8 @@ internal class ProvisioningWizardViewBinder {
         btnSplitToggleManualPorts.setOnClickListener { callbacks.onToggleManualPorts() }
         btnPairAndActivate.setOnClickListener { callbacks.onPairAndActivate(currentPairingCode(isSplit = false)) }
         btnSplitPairAndActivate.setOnClickListener { callbacks.onPairAndActivate(currentPairingCode(isSplit = true)) }
+        btnFastPathActivate.setOnClickListener { callbacks.onFastPathAction() }
+        btnSplitFastPathActivate.setOnClickListener { callbacks.onFastPathAction() }
     }
 
     fun currentPairingCode(isSplit: Boolean = false): String {
@@ -310,7 +331,7 @@ internal class ProvisioningWizardViewBinder {
         statusRenderer.updateStepperUi(context, portsDiscovered)
     }
 
-    fun renderPromotionUi(context: Context, state: ProvisioningWizardUiState) {
+    fun renderPromotionUi(context: Context, state: ProvisioningWizardUiState, isDevOptionsEnabled: Boolean = true) {
         if (state.isConnectRecovery != wasConnectRecovery && state.manualConnectPort == null) {
             etManualConnectPort.setText("")
         }
@@ -361,6 +382,30 @@ internal class ProvisioningWizardViewBinder {
         cardStuckNotificationFallback.visibility =
             if (state.shouldSuggestSplitScreenFallback()) View.VISIBLE else View.GONE
 
+        val showFastPath = state.shouldShowFastPathCard()
+        val fastPathVis = if (showFastPath) View.VISIBLE else View.GONE
+        layoutFastPath.visibility = fastPathVis
+        layoutSplitFastPath.visibility = fastPathVis
+        if (showFastPath) {
+            val isReady = state.isFastPathReadyToActivate()
+            val descRes = when {
+                isReady -> R.string.provisioning_fast_path_desc_ready
+                isDevOptionsEnabled -> R.string.provisioning_fast_path_desc_enable_wireless
+                else -> R.string.provisioning_step2_desc_disabled
+            }
+            val btnRes = when {
+                isReady -> R.string.provisioning_fast_path_btn_activate
+                isDevOptionsEnabled -> R.string.provisioning_fast_path_btn_enable_wireless
+                else -> R.string.provisioning_btn_enable_dev_options
+            }
+            tvFastPathTitle.setText(R.string.provisioning_fast_path_title)
+            tvSplitFastPathTitle.setText(R.string.provisioning_fast_path_title)
+            tvFastPathDesc.setText(descRes)
+            tvSplitFastPathDesc.setText(descRes)
+            btnFastPathActivate.setText(btnRes)
+            btnSplitFastPathActivate.setText(btnRes)
+        }
+
         inputSyncHelper.restoreManualPortFieldsIfNeeded(state)
         updateRadarUi(context, state)
     }
@@ -381,6 +426,8 @@ internal class ProvisioningWizardViewBinder {
         if (busyTextRes != null) {
             btnPairAndActivate.isEnabled = false
             btnSplitPairAndActivate.isEnabled = false
+            btnFastPathActivate.isEnabled = false
+            btnSplitFastPathActivate.isEnabled = false
             btnPairAndActivate.setText(busyTextRes)
             btnSplitPairAndActivate.setText(busyTextRes)
         } else {
@@ -397,8 +444,19 @@ internal class ProvisioningWizardViewBinder {
         if (state.isPromoting || isBusy) {
             btnPairAndActivate.isEnabled = false
             btnSplitPairAndActivate.isEnabled = false
+            btnFastPathActivate.isEnabled = false
+            btnSplitFastPathActivate.isEnabled = false
             return
         }
+        val fastPathEnabled = if (state.isFastPathReadyToActivate()) {
+            state.canRunFastPathNow(isWifiValid) &&
+                !state.hasInvalidExpandedManualPort() &&
+                !state.hasMatchingManualPorts()
+        } else {
+            state.shouldShowFastPathCard()
+        }
+        btnFastPathActivate.isEnabled = fastPathEnabled
+        btnSplitFastPathActivate.isEnabled = fastPathEnabled
         val isValid = if (state.resumeConnectDiscoveryAttempt != null) {
             isWifiValid
         } else if (state.isConnectRecovery) {
@@ -420,33 +478,72 @@ internal class ProvisioningWizardViewBinder {
         guidanceHelper.refreshOemPreFlightStatus(activity)
     }
 
-    fun startOemSettingsObserver(activity: AppCompatActivity) {
-        if (oemSettingsObserver != null) return
-        val uri = Settings.Global.getUriFor(OemDeveloperSettingNavigator.KEY_DISABLE_PERMISSION_MONITOR) ?: return
-        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
-            override fun onChange(selfChange: Boolean) {
-                if (!activity.isFinishing && !activity.isDestroyed) {
-                    refreshOemPreFlightStatus(activity)
+    fun startOemSettingsObserver(activity: AppCompatActivity, onAdbWifiChanged: () -> Unit = {}) {
+        val resolver = activity.contentResolver ?: return
+        if (oemSettingsObserver == null) {
+            val uri = Settings.Global.getUriFor(OemDeveloperSettingNavigator.KEY_DISABLE_PERMISSION_MONITOR)
+            if (uri != null) {
+                val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+                    override fun onChange(selfChange: Boolean) {
+                        if (!activity.isFinishing && !activity.isDestroyed &&
+                            activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+                        ) {
+                            refreshOemPreFlightStatus(activity)
+                        }
+                    }
+                }
+                try {
+                    resolver.registerContentObserver(uri, false, observer)
+                    oemSettingsObserver = observer
+                } catch (e: Exception) {
+                    Timber.tag("AntiPorn_WizBinder").d(e, "Failed registering OEM settings observer")
                 }
             }
         }
-        try {
-            val resolver = activity.contentResolver ?: return
-            resolver.registerContentObserver(uri, false, observer)
-            oemSettingsObserver = observer
-        } catch (e: Exception) {
-            Timber.tag("AntiPorn_WizBinder").d(e, "Failed registering OEM settings observer")
+        if (adbWifiObserver == null) {
+            val wifiUri = Settings.Global.getUriFor(KEY_ADB_WIFI_ENABLED)
+            if (wifiUri != null) {
+                val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+                    override fun onChange(selfChange: Boolean) {
+                        if (!activity.isFinishing && !activity.isDestroyed &&
+                            activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+                        ) {
+                            onAdbWifiChanged()
+                        }
+                    }
+                }
+                try {
+                    resolver.registerContentObserver(wifiUri, false, observer)
+                    adbWifiObserver = observer
+                } catch (e: Exception) {
+                    Timber.tag("AntiPorn_WizBinder").d(e, "Failed registering adb_wifi_enabled observer")
+                }
+            }
         }
     }
 
     fun stopOemSettingsObserver(activity: AppCompatActivity) {
-        val observer = oemSettingsObserver ?: return
-        oemSettingsObserver = null
-        try {
-            activity.contentResolver?.unregisterContentObserver(observer)
-        } catch (e: Exception) {
-            Timber.tag("AntiPorn_WizBinder").d(e, "Failed unregistering OEM settings observer")
+        val resolver = activity.contentResolver
+        oemSettingsObserver?.let { observer ->
+            oemSettingsObserver = null
+            try {
+                resolver?.unregisterContentObserver(observer)
+            } catch (e: Exception) {
+                Timber.tag("AntiPorn_WizBinder").d(e, "Failed unregistering OEM settings observer")
+            }
         }
+        adbWifiObserver?.let { observer ->
+            adbWifiObserver = null
+            try {
+                resolver?.unregisterContentObserver(observer)
+            } catch (e: Exception) {
+                Timber.tag("AntiPorn_WizBinder").d(e, "Failed unregistering adb_wifi_enabled observer")
+            }
+        }
+    }
+
+    private companion object {
+        const val KEY_ADB_WIFI_ENABLED = "adb_wifi_enabled"
     }
 
     fun setupLegacyPureSite() {

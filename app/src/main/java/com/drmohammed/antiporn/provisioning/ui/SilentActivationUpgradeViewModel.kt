@@ -27,6 +27,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -36,7 +38,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
-import java.io.File
+import java.util.concurrent.atomic.AtomicLong
 
 data class SilentUpgradeUiState(
     val isWifiConnected: Boolean = false,
@@ -95,7 +97,8 @@ data class SilentUpgradeUiState(
             isWifiConnected &&
             (
                 resumeConnectDiscoveryAttempt != null ||
-                    ((hasSavedPairingKey || isConnectRecovery) && effectiveConnectPort() in 1..65535)
+                    (isConnectRecovery && effectiveConnectPort() in 1..65535) ||
+                    (hasSavedPairingKey && (isWirelessDebuggingEnabled || effectiveConnectPort() in 1..65535))
                 )
 }
 
@@ -152,9 +155,7 @@ class SilentActivationUpgradeViewModel(
 
     @VisibleForTesting
     internal var hasSavedPairingKeyCheck: (Context) -> Boolean = { ctx ->
-        val appCtx = safeAppContext(ctx)
-        val filesDir = appCtx.filesDir
-        filesDir != null && File(filesDir, ADB_KEY_FILENAME).exists()
+        DeviceOwnerPromoter.hasVerifiedPairingKey(safeAppContext(ctx))
     }
 
     @VisibleForTesting
@@ -162,8 +163,10 @@ class SilentActivationUpgradeViewModel(
         OemPermissionMonitorHelper.inspect(ctx)
     }
 
+    private val keyStateSeq = AtomicLong(0L)
     private var envRefreshJob: Job? = null
     private var oemRefreshJob: Job? = null
+    private var savedKeyRefreshJob: Job? = null
 
     private val _uiState = MutableStateFlow(SilentUpgradeUiState())
     val uiState: StateFlow<SilentUpgradeUiState> = _uiState.asStateFlow()
@@ -173,15 +176,19 @@ class SilentActivationUpgradeViewModel(
 
     fun refreshEnvironmentState(context: Context) {
         val appCtx = safeAppContext(context)
+        val seq = keyStateSeq.incrementAndGet()
         envRefreshJob?.cancel()
         envRefreshJob = workScope.launch(ioDispatcher) {
-            val resolver = appCtx.contentResolver
+            val current = _uiState.value
+            val resolver = runCatching { appCtx.contentResolver }.getOrNull()
             val devOptsEnabled = if (resolver != null) {
                 try {
                     Settings.Global.getInt(resolver, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) == 1
+                } catch (ce: CancellationException) {
+                    throw ce
                 } catch (e: Exception) {
                     Timber.tag(TAG).w(e, "Failed reading DEVELOPMENT_SETTINGS_ENABLED")
-                    false
+                    current.isDeveloperOptionsEnabled
                 }
             } else {
                 false
@@ -189,32 +196,50 @@ class SilentActivationUpgradeViewModel(
             val wirelessDebuggingEnabled = if (resolver != null) {
                 try {
                     Settings.Global.getInt(resolver, SETTING_ADB_WIFI_ENABLED, 0) == 1
+                } catch (ce: CancellationException) {
+                    throw ce
                 } catch (e: Exception) {
                     Timber.tag(TAG).w(e, "Failed reading adb_wifi_enabled")
-                    false
+                    current.isWirelessDebuggingEnabled
                 }
             } else {
                 false
             }
             val hasKey = try {
                 hasSavedPairingKeyCheck(appCtx)
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (e: Exception) {
                 Timber.tag(TAG).w(e, "Failed checking saved pairing key")
-                false
+                current.hasSavedPairingKey
             }
             val preFlight = try {
                 oemPreFlightInspector(appCtx)
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (e: Exception) {
                 Timber.tag(TAG).w(e, "Failed inspecting OEM pre-flight state")
                 OemPreFlightInspection(OemPreFlightStatus.NOT_APPLICABLE, null)
             }
-            _uiState.update {
-                it.copy(
-                    isDeveloperOptionsEnabled = devOptsEnabled,
-                    isWirelessDebuggingEnabled = wirelessDebuggingEnabled,
-                    hasSavedPairingKey = hasKey,
-                    oemPreFlight = preFlight
-                )
+            currentCoroutineContext().ensureActive()
+            _uiState.update { state ->
+                val clearedPort = if (!wirelessDebuggingEnabled) 0 else state.connectPort
+                if (seq >= keyStateSeq.get()) {
+                    state.copy(
+                        isDeveloperOptionsEnabled = devOptsEnabled,
+                        isWirelessDebuggingEnabled = wirelessDebuggingEnabled,
+                        connectPort = clearedPort,
+                        hasSavedPairingKey = hasKey,
+                        oemPreFlight = preFlight
+                    )
+                } else {
+                    state.copy(
+                        isDeveloperOptionsEnabled = devOptsEnabled,
+                        isWirelessDebuggingEnabled = wirelessDebuggingEnabled,
+                        connectPort = clearedPort,
+                        oemPreFlight = preFlight
+                    )
+                }
             }
         }
     }
@@ -361,12 +386,12 @@ class SilentActivationUpgradeViewModel(
                 val err = safeString(appCtx, R.string.provisioning_error_unknown, "Unexpected error.")
                 emitError(err)
             } finally {
+                val seq = keyStateSeq.incrementAndGet()
+                val hasKey = safeCheckHasSavedPairingKey(appCtx)
                 _uiState.update {
                     it.copy(
                         isPromoting = isPromotionActiveCheck(),
-                        hasSavedPairingKey = runCatching { hasSavedPairingKeyCheck(appCtx) }
-                            .onFailure { e -> Timber.tag(TAG).w(e, "Failed re-checking saved pairing key after pairing") }
-                            .getOrDefault(it.hasSavedPairingKey)
+                        hasSavedPairingKey = if (seq >= keyStateSeq.get()) hasKey else it.hasSavedPairingKey
                     )
                 }
             }
@@ -418,7 +443,14 @@ class SilentActivationUpgradeViewModel(
                 val err = safeString(appCtx, R.string.provisioning_error_unknown, "Unexpected error.")
                 emitError(err)
             } finally {
-                _uiState.update { it.copy(isPromoting = isPromotionActiveCheck()) }
+                val seq = keyStateSeq.incrementAndGet()
+                val hasKey = safeCheckHasSavedPairingKey(appCtx)
+                _uiState.update {
+                    it.copy(
+                        isPromoting = isPromotionActiveCheck(),
+                        hasSavedPairingKey = if (seq >= keyStateSeq.get()) hasKey else it.hasSavedPairingKey
+                    )
+                }
             }
         }
     }
@@ -455,6 +487,7 @@ class SilentActivationUpgradeViewModel(
                     errorMessage = null
                 )
             }
+            refreshSavedPairingKeyAsync()
         } else if (connectRecovery) {
             val msg = errorMsg?.takeIf { it.isNotBlank() }
             _uiState.update {
@@ -467,6 +500,7 @@ class SilentActivationUpgradeViewModel(
                     errorMessage = msg
                 )
             }
+            refreshSavedPairingKeyAsync()
             if (msg != null) {
                 workScope.launch {
                     _events.send(SilentUpgradeEvent.ShowError(msg))
@@ -483,6 +517,7 @@ class SilentActivationUpgradeViewModel(
                     errorMessage = msg
                 )
             }
+            refreshSavedPairingKeyAsync()
             if (msg != null) {
                 workScope.launch {
                     _events.send(SilentUpgradeEvent.ShowError(msg))
@@ -558,6 +593,33 @@ class SilentActivationUpgradeViewModel(
         }
     }
 
+    private suspend fun safeCheckHasSavedPairingKey(appCtx: Context): Boolean =
+        withContext(NonCancellable + ioDispatcher) {
+            runCatching { hasSavedPairingKeyCheck(appCtx) }
+                .onFailure { e -> Timber.tag(TAG).w(e, "Failed re-checking saved pairing key") }
+                .getOrDefault(_uiState.value.hasSavedPairingKey)
+        }
+
+    private fun refreshSavedPairingKeyAsync() {
+        val appCtx = safeAppContext(getApplication())
+        val seq = keyStateSeq.incrementAndGet()
+        savedKeyRefreshJob?.cancel()
+        savedKeyRefreshJob = workScope.launch(ioDispatcher) {
+            val hasKey = try {
+                hasSavedPairingKeyCheck(appCtx)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "Failed re-checking saved pairing key after external result")
+                _uiState.value.hasSavedPairingKey
+            }
+            currentCoroutineContext().ensureActive()
+            _uiState.update { state ->
+                if (seq >= keyStateSeq.get()) state.copy(hasSavedPairingKey = hasKey) else state
+            }
+        }
+    }
+
     private fun safeString(context: Context, resId: Int, fallback: String): String =
         runCatching { context.getString(resId) }.getOrNull() ?: fallback
 
@@ -566,7 +628,6 @@ class SilentActivationUpgradeViewModel(
 
     companion object {
         private const val TAG = "AntiPorn_SilentUpgradeVM"
-        private const val ADB_KEY_FILENAME = "antiporn_adb.key"
         private const val SETTING_ADB_WIFI_ENABLED = "adb_wifi_enabled"
     }
 }

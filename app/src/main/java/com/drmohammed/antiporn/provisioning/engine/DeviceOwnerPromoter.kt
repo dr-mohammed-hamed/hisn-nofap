@@ -81,7 +81,7 @@ object DeviceOwnerPromoter {
 
     private const val TAG = "AntiPorn_Promoter"
     private const val LOCALHOST = "127.0.0.1"
-    private const val ADB_KEY_FILENAME = "antiporn_adb.key"
+    private const val ADB_KEY_FILENAME = AdbPairingKeyStore.ADB_KEY_FILENAME
     private const val PAIRING_TIMEOUT_MS = 60_000L
     private const val PAIR_PER_HOST_TIMEOUT_MS = 20_000L
     private const val PROMOTION_TIMEOUT_MS = 65_000L
@@ -105,23 +105,18 @@ object DeviceOwnerPromoter {
     val isPromotionActive: Boolean
         get() = promotionMutex.isLocked
 
-    internal fun deleteAdbPairingKey(appContext: Context, forceEvenIfPendingLedger: Boolean = false) {
-        if (!forceEvenIfPendingLedger && ProvisioningFreezeRecoveryStore.readPendingLedgerResult(appContext) !is LedgerReadResult.Empty) {
-            Timber.tag(TAG).d("Skipping ADB pairing key deletion while freeze recovery ledger is pending or corrupt")
-            return
-        }
-        val filesDir = appContext.filesDir ?: return
-        listOf(
-            File(filesDir, ADB_KEY_FILENAME),
-            File(filesDir, "$ADB_KEY_FILENAME.pub")
-        ).forEach { file ->
-            try {
-                if (file.exists() && !file.delete()) {
-                    Timber.tag(TAG).w("Failed to delete ADB pairing key file: ${file.name}")
-                }
-            } catch (e: Exception) {
-                Timber.tag(TAG).w(e, "Exception deleting ADB pairing key file: ${file.name}")
-            }
+    internal fun hasVerifiedPairingKey(context: Context): Boolean =
+        AdbPairingKeyStore.hasVerifiedPairingKey(context)
+
+    internal fun deleteAdbPairingKey(appContext: Context, forceEvenIfPendingLedger: Boolean = false) =
+        AdbPairingKeyStore.deleteAdbPairingKey(appContext, forceEvenIfPendingLedger)
+
+    private fun handleNotPairedKeyCleanup(appContext: Context, justPairedInCurrentRun: Boolean) {
+        if (justPairedInCurrentRun) return
+        if (ProvisioningFreezeRecoveryStore.readPendingLedgerResult(appContext) is LedgerReadResult.Empty) {
+            AdbPairingKeyStore.deleteAdbPairingKey(appContext, forceEvenIfPendingLedger = false)
+        } else {
+            AdbPairingKeyStore.markPairingKeyUnverified(appContext)
         }
     }
 
@@ -165,11 +160,19 @@ object DeviceOwnerPromoter {
                 localizedString(appContext, R.string.provisioning_error_unknown) ?: "Storage unavailable."
             )
             val keyProvider = FileKeyProvider(File(filesDir, ADB_KEY_FILENAME))
+            val hadVerifiedKey = hasVerifiedPairingKey(appContext)
+            if (!hadVerifiedKey && !AdbPairingKeyStore.markPairingKeyUnverified(appContext)) {
+                return@runWithPromotionLockAndTimeout PromotionResult.Failure(
+                    localizedString(appContext, R.string.provisioning_error_unknown) ?: "Storage unavailable."
+                )
+            }
+            var pairCompleted = false
             BlackBoxRecorder.recordPairing(appContext, "PAIR_TLS_START", isSuccess = true)
             try {
                 withTimeout(PAIRING_TIMEOUT_MS) {
                     pairWithHostFallback(pairingPort, pairingCode.trim(), keyProvider)
                 }
+                pairCompleted = true
             } catch (te: TimeoutCancellationException) {
                 return@runWithPromotionLockAndTimeout resolveTimeoutRecoveryOutcome(
                     appContext = appContext,
@@ -192,8 +195,15 @@ object DeviceOwnerPromoter {
                     )
                 }
                 throw e
+            } finally {
+                if (!pairCompleted && !hadVerifiedKey) {
+                    deleteAdbPairingKey(appContext, forceEvenIfPendingLedger = false)
+                }
             }
             pairingSucceeded.set(true)
+            if (!AdbPairingKeyStore.markPairingKeyVerified(appContext)) {
+                Timber.tag(TAG).e("Pairing succeeded but could not clear unverified key marker")
+            }
 
             val pairDuration = SystemClock.elapsedRealtime() - startTime
             Timber.tag(TAG).i("Pairing handshake successful in ${pairDuration}ms! Waiting 500ms for adbd key persistence...")
@@ -263,11 +273,19 @@ object DeviceOwnerPromoter {
                 localizedString(appContext, R.string.provisioning_error_unknown) ?: "Storage unavailable."
             )
             val keyProvider = FileKeyProvider(File(filesDir, ADB_KEY_FILENAME))
+            val hadVerifiedKey = hasVerifiedPairingKey(appContext)
+            if (!hadVerifiedKey && !AdbPairingKeyStore.markPairingKeyUnverified(appContext)) {
+                return@runWithPromotionLockAndTimeout PromotionResult.Failure(
+                    localizedString(appContext, R.string.provisioning_error_unknown) ?: "Storage unavailable."
+                )
+            }
+            var pairCompleted = false
             BlackBoxRecorder.recordPairing(appContext, "SILENT_UPGRADE_PAIR_TLS_START", isSuccess = true)
             try {
                 withTimeout(PAIRING_TIMEOUT_MS) {
                     pairWithHostFallback(pairingPort, pairingCode.trim(), keyProvider)
                 }
+                pairCompleted = true
             } catch (te: TimeoutCancellationException) {
                 return@runWithPromotionLockAndTimeout resolveTimeoutRecoveryOutcome(
                     appContext = appContext,
@@ -290,8 +308,15 @@ object DeviceOwnerPromoter {
                     )
                 }
                 throw e
+            } finally {
+                if (!pairCompleted && !hadVerifiedKey) {
+                    deleteAdbPairingKey(appContext, forceEvenIfPendingLedger = false)
+                }
             }
             pairingSucceeded.set(true)
+            if (!AdbPairingKeyStore.markPairingKeyVerified(appContext)) {
+                Timber.tag(TAG).e("Silent upgrade pairing succeeded but could not clear unverified key marker")
+            }
 
             val pairDuration = SystemClock.elapsedRealtime() - startTime
             Timber.tag(TAG).i("Silent upgrade pairing handshake succeeded in ${pairDuration}ms")
@@ -349,11 +374,8 @@ object DeviceOwnerPromoter {
             flowMode = WirelessAdbFlowMode.SILENT_PERMISSION_UPGRADE
         ) { startTime ->
             AdbSilentUpgradeExecutor.verifyPreconditions(appContext)?.let { return@runWithPromotionLockAndTimeout it }
-            val filesDir = appContext.filesDir ?: return@runWithPromotionLockAndTimeout PromotionResult.Failure(
-                localizedString(appContext, R.string.provisioning_error_unknown) ?: "Storage unavailable."
-            )
-            val keyFile = File(filesDir, ADB_KEY_FILENAME)
-            if (!keyFile.exists()) {
+            val keyFile = AdbPairingKeyStore.keyFile(appContext)
+            if (keyFile == null || !hasVerifiedPairingKey(appContext)) {
                 return@runWithPromotionLockAndTimeout PromotionResult.Failure(
                     localizedString(appContext, R.string.provisioning_error_not_paired) ?: "Device has not been paired yet."
                 )
@@ -479,8 +501,8 @@ object DeviceOwnerPromoter {
             ownsRecovery = true,
             allowDoTimeoutSuccessRecovery = true
         ) { startTime ->
-            val keyFile = File(appContext.filesDir, ADB_KEY_FILENAME)
-            if (!keyFile.exists()) {
+            val keyFile = AdbPairingKeyStore.keyFile(appContext)
+            if (keyFile == null || !hasVerifiedPairingKey(appContext)) {
                 return@runWithPromotionLockAndTimeout PromotionResult.Failure(
                     localizedString(appContext, R.string.provisioning_error_not_paired) ?: "Device has not been paired yet."
                 )
@@ -532,8 +554,8 @@ object DeviceOwnerPromoter {
             "REMOVE_USERS_AND_PROMOTE_EXCEPTION",
             allowDoTimeoutSuccessRecovery = true
         ) { startTime ->
-            val keyFile = File(appContext.filesDir, ADB_KEY_FILENAME)
-            if (!keyFile.exists()) {
+            val keyFile = AdbPairingKeyStore.keyFile(appContext)
+            if (keyFile == null || !hasVerifiedPairingKey(appContext)) {
                 return@runWithPromotionLockAndTimeout PromotionResult.Failure(
                     localizedString(appContext, R.string.provisioning_error_adb_not_paired) ?: "Wireless pairing session expired."
                 )
@@ -592,6 +614,9 @@ object DeviceOwnerPromoter {
                     promotionOutcome
                 }
             }
+            if (finalResult is PromotionResult.Failure && finalResult.reason == PromotionFailureReason.NOT_PAIRED) {
+                handleNotPairedKeyCleanup(appContext, justPairedInCurrentRun = false)
+            }
             recordPromotionOutcome(appContext, finalResult, SystemClock.elapsedRealtime() - startTime, afterCleanup = true)
             finalResult
         }
@@ -621,6 +646,7 @@ object DeviceOwnerPromoter {
                     )
                 }
             }
+            // Intentionally check raw key existence for freeze-recovery healing (last-resort pass under pending ledger).
             val keyFile = File(appContext.filesDir, ADB_KEY_FILENAME)
             if (!keyFile.exists()) return@withContext HealingOutcome.NotPaired
 
@@ -755,7 +781,8 @@ object DeviceOwnerPromoter {
                     result.cause is TimeoutCancellationException &&
                     pairingSucceeded.get() &&
                     !promotionConnected.get()
-                updateConnectRecoveryAfterPromotion(appContext, result, flowMode, timedOutBeforeConnect)
+                val justPairedInCurrentRun = requiresPairingPhase && pairingSucceeded.get()
+                updateConnectRecoveryAfterPromotion(appContext, result, flowMode, timedOutBeforeConnect, justPairedInCurrentRun)
             }
             result
         } finally {
@@ -770,13 +797,15 @@ object DeviceOwnerPromoter {
         appContext: Context,
         result: PromotionResult,
         flowMode: WirelessAdbFlowMode,
-        timedOutBeforeConnect: Boolean
+        timedOutBeforeConnect: Boolean,
+        justPairedInCurrentRun: Boolean = false
     ) {
         when {
             result is PromotionResult.Failure && result.reason == PromotionFailureReason.ACK_REQUIRED -> {
                 // N09: preserve pending connect recovery when user only needs to re-ack danger warning.
             }
             result is PromotionResult.Failure && result.reason == PromotionFailureReason.NOT_PAIRED -> {
+                handleNotPairedKeyCleanup(appContext, justPairedInCurrentRun)
                 ConnectRecoveryStore.clear(appContext, flowMode)
             }
             result is PromotionResult.Failure && (result.reason == PromotionFailureReason.CONNECT_PORT_TIMEOUT || timedOutBeforeConnect) -> {

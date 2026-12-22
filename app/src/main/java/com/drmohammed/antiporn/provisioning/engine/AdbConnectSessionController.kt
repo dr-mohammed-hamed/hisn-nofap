@@ -84,9 +84,10 @@ internal object AdbConnectSessionController {
         appContext: Context,
         lastException: Throwable?,
         usedLoopbackFallbackOnly: Boolean,
-        preserveRecoveryOnTransientError: Boolean
+        preserveRecoveryOnTransientError: Boolean,
+        lastExceptionIsFallback: Boolean = false
     ): PromotionResult.Failure? {
-        if (lastException != null && isNotPairedException(lastException)) {
+        if (lastException != null && isNotPairedException(lastException) && !lastExceptionIsFallback) {
             val notPairedMsg = localizedString(appContext, R.string.provisioning_error_adb_not_paired)
                 ?: "Wireless pairing session expired. Please enter a new pairing code."
             return PromotionResult.Failure(
@@ -96,6 +97,7 @@ internal object AdbConnectSessionController {
             )
         }
         if (usedLoopbackFallbackOnly ||
+            lastExceptionIsFallback && lastException != null && isNotPairedException(lastException) ||
             (preserveRecoveryOnTransientError && lastException != null && isTransportConnectFailure(lastException))
         ) {
             val timeoutErr = localizedString(appContext, R.string.provisioning_error_connect_port_timeout)
@@ -284,6 +286,7 @@ internal object AdbConnectSessionController {
         }
         Timber.tag(TAG).i("Connecting to discovered ADB service")
         var lastException: Exception? = null
+        var lastExceptionIsFallback = false
         var connectedClient: AdbClient? = null
         var connectedPort = effectiveConnectPort
         var isRetry = false
@@ -353,6 +356,7 @@ internal object AdbConnectSessionController {
                     throw e
                 } catch (e: Exception) {
                     lastException = e
+                    lastExceptionIsFallback = candidatePort in singleAttemptPorts
                     isRetry = true
                     Timber.tag(TAG).w("Connect attempt $attempt failed: ${e.javaClass.simpleName}")
                     if (attempt < maxAttempts) delay(500)
@@ -365,7 +369,8 @@ internal object AdbConnectSessionController {
                 appContext = appContext,
                 lastException = lastException,
                 usedLoopbackFallbackOnly = usedLoopbackFallbackOnly,
-                preserveRecoveryOnTransientError = preserveRecoveryOnTransientError
+                preserveRecoveryOnTransientError = preserveRecoveryOnTransientError,
+                lastExceptionIsFallback = lastExceptionIsFallback
             )
             if (classified != null) {
                 val event = if (classified.reason == PromotionFailureReason.NOT_PAIRED) "CONNECT_NOT_PAIRED" else "CONNECT_PORT_TIMEOUT"

@@ -67,6 +67,7 @@ class SilentActivationUpgradeActivity : AppCompatActivity() {
     private var isReceiverRegistered: Boolean = false
     private var hasNotifPermissionRequested: Boolean = false
     private var permissionMonitorObserver: ContentObserver? = null
+    private var adbWifiObserver: ContentObserver? = null
     private var resumeReconcileJob: Job? = null
     private val devOptionsHandler = SilentUpgradeDevOptionsHandler(::finishWithSuccessResult)
 
@@ -377,8 +378,22 @@ class SilentActivationUpgradeActivity : AppCompatActivity() {
         }
 
         binding.btnFastPathActivate.setOnClickListener {
-            viewModel.clearError()
-            viewModel.retryWithExistingPairing(this, allowDirectEnable)
+            val state = viewModel.uiState.value
+            if (state.isPromoting) return@setOnClickListener
+            if (state.isConnectRecovery ||
+                state.resumeConnectDiscoveryAttempt != null ||
+                (state.hasSavedPairingKey && (state.isWirelessDebuggingEnabled || state.effectiveConnectPort() in 1..65535))
+            ) {
+                if (!state.canFastPathRetry()) return@setOnClickListener
+                viewModel.clearError()
+                viewModel.retryWithExistingPairing(this, allowDirectEnable)
+            } else if (!state.hasSavedPairingKey) {
+                return@setOnClickListener
+            } else if (state.isDeveloperOptionsEnabled) {
+                OemDeveloperSettingNavigator.openWirelessDebuggingHighlighted(this)
+            } else {
+                launchAboutPhoneSettings()
+            }
         }
 
         binding.btnToggleManualPorts.setOnClickListener {
@@ -583,20 +598,31 @@ class SilentActivationUpgradeActivity : AppCompatActivity() {
     }
 
     private fun renderStep2Card(state: SilentUpgradeUiState) {
-        val inConnectRecovery = state.isConnectRecovery
-        val showFastPath = !state.isPromoting &&
-            (inConnectRecovery || (state.hasSavedPairingKey && state.effectiveConnectPort() > 0))
+        val inConnectRecovery = state.isConnectRecovery || state.resumeConnectDiscoveryAttempt != null
+        val showFastPath = !state.isPromoting && (inConnectRecovery || state.hasSavedPairingKey)
         binding.layoutFastPath.isVisible = showFastPath
         if (inConnectRecovery) {
             binding.tvFastPathTitle.setText(R.string.silent_upgrade_connect_recovery_title)
             binding.tvFastPathDesc.setText(R.string.silent_upgrade_connect_recovery_desc)
             binding.btnFastPathActivate.setText(R.string.silent_upgrade_connect_recovery_btn)
+            binding.btnFastPathActivate.isEnabled = state.canFastPathRetry()
+        } else if (state.isWirelessDebuggingEnabled || state.effectiveConnectPort() in 1..65535) {
+            binding.tvFastPathTitle.setText(R.string.provisioning_fast_path_title)
+            binding.tvFastPathDesc.setText(R.string.provisioning_fast_path_desc_ready)
+            binding.btnFastPathActivate.setText(R.string.provisioning_fast_path_btn_activate)
+            binding.btnFastPathActivate.isEnabled = state.canFastPathRetry()
         } else {
-            binding.tvFastPathTitle.setText(R.string.silent_upgrade_fast_path_title)
-            binding.tvFastPathDesc.setText(R.string.silent_upgrade_fast_path_desc)
-            binding.btnFastPathActivate.setText(R.string.silent_upgrade_btn_fast_path)
+            binding.tvFastPathTitle.setText(R.string.provisioning_fast_path_title)
+            binding.tvFastPathDesc.setText(
+                if (state.isDeveloperOptionsEnabled) R.string.provisioning_fast_path_desc_enable_wireless
+                else R.string.silent_upgrade_step1_desc_dev_off
+            )
+            binding.btnFastPathActivate.setText(
+                if (state.isDeveloperOptionsEnabled) R.string.provisioning_fast_path_btn_enable_wireless
+                else R.string.silent_upgrade_btn_about_phone
+            )
+            binding.btnFastPathActivate.isEnabled = !state.isPromoting
         }
-        binding.btnFastPathActivate.isEnabled = state.canFastPathRetry()
 
         // W03: When in connect-recovery mode after pairing succeeded, ask for connect port instead of 6-digit code.
         binding.tilPairingCode.isVisible = !inConnectRecovery
@@ -777,31 +803,61 @@ class SilentActivationUpgradeActivity : AppCompatActivity() {
     }
 
     private fun registerPermissionMonitorObserver() {
-        if (permissionMonitorObserver != null) return
-        val uri = Settings.Global.getUriFor(OemDeveloperSettingNavigator.KEY_DISABLE_PERMISSION_MONITOR) ?: return
-        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
-            override fun onChange(selfChange: Boolean) {
-                if (isFinishing || isDestroyed) return
-                viewModel.refreshOemPreFlight(this@SilentActivationUpgradeActivity)
+        val resolver = contentResolver ?: return
+        if (permissionMonitorObserver == null) {
+            val uri = Settings.Global.getUriFor(OemDeveloperSettingNavigator.KEY_DISABLE_PERMISSION_MONITOR)
+            if (uri != null) {
+                val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+                    override fun onChange(selfChange: Boolean) {
+                        if (isFinishing || isDestroyed || !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
+                        viewModel.refreshOemPreFlight(this@SilentActivationUpgradeActivity)
+                    }
+                }
+                try {
+                    resolver.registerContentObserver(uri, false, observer)
+                    permissionMonitorObserver = observer
+                } catch (e: Exception) {
+                    Timber.tag(TAG).w(e, "Failed registering permission monitor ContentObserver")
+                }
             }
         }
-        try {
-            val resolver = contentResolver ?: return
-            resolver.registerContentObserver(uri, false, observer)
-            permissionMonitorObserver = observer
-        } catch (e: Exception) {
-            Timber.tag(TAG).w(e, "Failed registering permission monitor ContentObserver")
+        if (adbWifiObserver == null) {
+            val wifiUri = Settings.Global.getUriFor(KEY_ADB_WIFI_ENABLED)
+            if (wifiUri != null) {
+                val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+                    override fun onChange(selfChange: Boolean) {
+                        if (isFinishing || isDestroyed || !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
+                        viewModel.refreshEnvironmentState(this@SilentActivationUpgradeActivity)
+                    }
+                }
+                try {
+                    resolver.registerContentObserver(wifiUri, false, observer)
+                    adbWifiObserver = observer
+                } catch (e: Exception) {
+                    Timber.tag(TAG).w(e, "Failed registering adb_wifi_enabled ContentObserver")
+                }
+            }
         }
     }
 
     private fun unregisterPermissionMonitorObserver() {
-        val observer = permissionMonitorObserver ?: return
-        try {
-            contentResolver?.unregisterContentObserver(observer)
-        } catch (e: Exception) {
-            Timber.tag(TAG).w(e, "Failed unregistering permission monitor ContentObserver")
-        } finally {
-            permissionMonitorObserver = null
+        permissionMonitorObserver?.let { observer ->
+            try {
+                contentResolver?.unregisterContentObserver(observer)
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "Failed unregistering permission monitor ContentObserver")
+            } finally {
+                permissionMonitorObserver = null
+            }
+        }
+        adbWifiObserver?.let { observer ->
+            try {
+                contentResolver?.unregisterContentObserver(observer)
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "Failed unregistering adb_wifi_enabled ContentObserver")
+            } finally {
+                adbWifiObserver = null
+            }
         }
     }
 
@@ -831,6 +887,7 @@ class SilentActivationUpgradeActivity : AppCompatActivity() {
         internal var isForegroundActive: Boolean = false
         private const val TAG = "AntiPorn_SilentUpgradeAct"
         private const val KEY_ALLOW_DIRECT_ENABLE = "state_allow_direct_enable"
+        private const val KEY_ADB_WIFI_ENABLED = "adb_wifi_enabled"
 
         const val EXTRA_POST_UPGRADE_OUTCOME = "extra_post_upgrade_outcome"
         const val EXTRA_REVIEW_DEV_OPTIONS = "extra_review_dev_options"

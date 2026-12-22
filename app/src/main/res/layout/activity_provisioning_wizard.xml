@@ -956,6 +956,43 @@
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
 
+                <!-- Fast-Path Container (saved pairing key available) -->
+                <LinearLayout
+                    android:id="@+id/layoutFastPath"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:background="@drawable/bg_tip_callout"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:id="@+id/tvFastPathTitle"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/provisioning_fast_path_title"
+                        android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
+                        android:textColor="?attr/colorOnSecondaryContainer" />
+
+                    <TextView
+                        android:id="@+id/tvFastPathDesc"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:lineSpacingExtra="2dp"
+                        android:text="@string/provisioning_fast_path_desc_ready"
+                        android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                        android:textColor="?attr/colorOnSecondaryContainer" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnFastPathActivate"
+                        style="@style/Widget.Hisn.Button.Primary"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:text="@string/provisioning_fast_path_btn_activate" />
+                </LinearLayout>
+
                 <!-- Manual 6-digit Code Input Fallback -->
                 <com.google.android.material.textfield.TextInputLayout
                     android:id="@+id/tilPairingCode"
@@ -1259,6 +1296,43 @@
                             android:text="@string/provisioning_radar_waiting"
                             android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
                             android:textColor="@color/status_orange" />
+                    </LinearLayout>
+
+                    <!-- Fast-Path Container in Split Mode (saved pairing key available) -->
+                    <LinearLayout
+                        android:id="@+id/layoutSplitFastPath"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:background="@drawable/bg_tip_callout"
+                        android:orientation="vertical"
+                        android:visibility="gone">
+
+                        <TextView
+                            android:id="@+id/tvSplitFastPathTitle"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="@string/provisioning_fast_path_title"
+                            android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
+                            android:textColor="?attr/colorOnSecondaryContainer" />
+
+                        <TextView
+                            android:id="@+id/tvSplitFastPathDesc"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:lineSpacingExtra="2dp"
+                            android:text="@string/provisioning_fast_path_desc_ready"
+                            android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                            android:textColor="?attr/colorOnSecondaryContainer" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnSplitFastPathActivate"
+                            style="@style/Widget.Hisn.Button.Primary"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:text="@string/provisioning_fast_path_btn_activate" />
                     </LinearLayout>
 
                     <!-- High Contrast 6-Digit Code Input -->

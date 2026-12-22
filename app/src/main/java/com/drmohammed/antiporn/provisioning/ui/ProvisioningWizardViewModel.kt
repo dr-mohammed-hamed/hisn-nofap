@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.provider.Settings
 import androidx.annotation.VisibleForTesting
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
@@ -26,8 +27,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -37,6 +41,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
+import java.util.concurrent.atomic.AtomicLong
 
 data class ProvisioningWizardUiState(
     val discoveredPairingPort: Int = 0,
@@ -54,10 +59,21 @@ data class ProvisioningWizardUiState(
     val isCleaningSecondaryUsers: Boolean = false,
     val pendingBlockingUsersJson: String? = null,
     val unsubmittedPortCaptureCount: Int = 0,
-    val isSplitScreenEscalationDismissed: Boolean = false
+    val isSplitScreenEscalationDismissed: Boolean = false,
+    val hasSavedPairingKey: Boolean = false,
+    val isWirelessDebuggingEnabled: Boolean = false
 ) {
     fun shouldSuggestSplitScreenFallback(): Boolean =
         unsubmittedPortCaptureCount >= 2 && !isPromoting && !isSplitScreenEscalationDismissed
+
+    fun shouldShowFastPathCard(): Boolean =
+        !isPromoting && !isConnectRecovery && resumeConnectDiscoveryAttempt == null && hasSavedPairingKey
+
+    fun isFastPathReadyToActivate(): Boolean =
+        isWirelessDebuggingEnabled || effectiveConnectPort() in 1..65535
+
+    fun canRunFastPathNow(isWifiValid: Boolean): Boolean =
+        shouldShowFastPathCard() && isWifiValid && isFastPathReadyToActivate()
 
     // N07: Prefer valid manual pairing port when expanded; ignore collapsed manual ports.
     fun effectivePairingPort(): Int =
@@ -155,6 +171,30 @@ class ProvisioningWizardViewModel(
     internal var isDeviceOwnerCheck: () -> Boolean = { SafeDpmGateway.isDeviceOwner(getApplication()) }
 
     @VisibleForTesting
+    internal var hasSavedPairingKeyCheck: (Context) -> Boolean = { ctx ->
+        DeviceOwnerPromoter.hasVerifiedPairingKey(ctx)
+    }
+
+    @VisibleForTesting
+    internal var isWirelessDebuggingEnabledCheck: (Context) -> Boolean = { ctx ->
+        val resolver = runCatching { ctx.contentResolver }.getOrNull()
+        if (resolver != null) {
+            try {
+                Settings.Global.getInt(resolver, SETTING_ADB_WIFI_ENABLED, 0) == 1
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "Failed reading adb_wifi_enabled")
+                false
+            }
+        } else {
+            false
+        }
+    }
+
+    private val keyStateSeq = AtomicLong(0L)
+    private var readinessRefreshJob: Job? = null
+    private var externalOutcomeKeyJob: Job? = null
+
+    @VisibleForTesting
     internal var stopOwnedServiceAction: (Context) -> Unit = { ctx ->
         AdbPairingNotificationService.stopIfOwnedBy(ctx, WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING)
     }
@@ -195,6 +235,47 @@ class ProvisioningWizardViewModel(
 
     fun dismissSplitScreenEscalation() {
         _uiState.update { it.copy(isSplitScreenEscalationDismissed = true) }
+    }
+
+    fun refreshPairingReadiness(context: Context) {
+        val appCtx = safeAppContext(context)
+        val seq = keyStateSeq.incrementAndGet()
+        readinessRefreshJob?.cancel()
+        readinessRefreshJob = workScope.launch(ioDispatcher) {
+            val current = _uiState.value
+            val hasKey = try {
+                hasSavedPairingKeyCheck(appCtx)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "Failed checking saved pairing key")
+                current.hasSavedPairingKey
+            }
+            val wirelessEnabled = try {
+                isWirelessDebuggingEnabledCheck(appCtx)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "Failed checking wireless debugging state")
+                current.isWirelessDebuggingEnabled
+            }
+            currentCoroutineContext().ensureActive()
+            _uiState.update { state ->
+                val clearedPort = if (!wirelessEnabled) 0 else state.discoveredConnectPort
+                if (seq >= keyStateSeq.get()) {
+                    state.copy(
+                        hasSavedPairingKey = hasKey,
+                        isWirelessDebuggingEnabled = wirelessEnabled,
+                        discoveredConnectPort = clearedPort
+                    )
+                } else {
+                    state.copy(
+                        isWirelessDebuggingEnabled = wirelessEnabled,
+                        discoveredConnectPort = clearedPort
+                    )
+                }
+            }
+        }
     }
 
     fun setAutoDiscoveryExhausted(exhausted: Boolean) {
@@ -288,7 +369,11 @@ class ProvisioningWizardViewModel(
             return
         }
         _uiState.update { it.copy(isPromoting = false, isCleaningSecondaryUsers = false, connectDiscoveryAttempt = 0) }
-        workScope.launch {
+        val seq = keyStateSeq.incrementAndGet()
+        externalOutcomeKeyJob?.cancel()
+        externalOutcomeKeyJob = workScope.launch {
+            val hasKey = safeCheckHasSavedPairingKey()
+            publishHasSavedPairingKey(seq, hasKey)
             when {
                 blockingUsers.isNotEmpty() -> {
                     _uiState.update {
@@ -329,6 +414,13 @@ class ProvisioningWizardViewModel(
                     if (resumeAttempt != null) resumeConnectDiscoveryAction(resumeAttempt)
                     else promoteIfAlreadyPairedAction(connectPort)
                 }
+                _uiState.update {
+                    it.copy(
+                        isPromoting = false,
+                        isCleaningSecondaryUsers = false,
+                        connectDiscoveryAttempt = 0
+                    )
+                }
                 handlePromotionResult(result)
                 if (result is PromotionResult.Failure &&
                     result.reason != PromotionFailureReason.CONNECT_PORT_TIMEOUT &&
@@ -345,7 +437,16 @@ class ProvisioningWizardViewModel(
                 exitConnectRecovery()
                 _events.send(ProvisioningWizardEvent.UnexpectedError(t.javaClass.simpleName, t.message))
             } finally {
-                _uiState.update { it.copy(isPromoting = false, isCleaningSecondaryUsers = false, connectDiscoveryAttempt = 0) }
+                val seq = keyStateSeq.incrementAndGet()
+                val hasKey = safeCheckHasSavedPairingKey()
+                _uiState.update {
+                    it.copy(
+                        isPromoting = false,
+                        isCleaningSecondaryUsers = false,
+                        connectDiscoveryAttempt = 0,
+                        hasSavedPairingKey = if (seq >= keyStateSeq.get()) hasKey else it.hasSavedPairingKey
+                    )
+                }
             }
         }
     }
@@ -373,6 +474,13 @@ class ProvisioningWizardViewModel(
                 val result = withContext(ioDispatcher) {
                     pairAndPromoteAction(pairingPort, connectPort, code)
                 }
+                _uiState.update {
+                    it.copy(
+                        isPromoting = false,
+                        isCleaningSecondaryUsers = false,
+                        connectDiscoveryAttempt = 0
+                    )
+                }
                 handlePromotionResult(result)
             } catch (t: Throwable) {
                 if (t is CancellationException) {
@@ -382,7 +490,16 @@ class ProvisioningWizardViewModel(
                 Timber.tag(TAG).e(t, "Unexpected error in wizard activation")
                 _events.send(ProvisioningWizardEvent.UnexpectedError(t.javaClass.simpleName, t.message))
             } finally {
-                _uiState.update { it.copy(isPromoting = false, isCleaningSecondaryUsers = false, connectDiscoveryAttempt = 0) }
+                val seq = keyStateSeq.incrementAndGet()
+                val hasKey = safeCheckHasSavedPairingKey()
+                _uiState.update {
+                    it.copy(
+                        isPromoting = false,
+                        isCleaningSecondaryUsers = false,
+                        connectDiscoveryAttempt = 0,
+                        hasSavedPairingKey = if (seq >= keyStateSeq.get()) hasKey else it.hasSavedPairingKey
+                    )
+                }
             }
         }
     }
@@ -422,7 +539,16 @@ class ProvisioningWizardViewModel(
                 _events.send(ProvisioningWizardEvent.UnexpectedError(t.javaClass.simpleName, t.message))
             } finally {
                 pendingExpectedSnapshots = emptyMap()
-                _uiState.update { it.copy(isPromoting = false, isCleaningSecondaryUsers = false, connectDiscoveryAttempt = 0) }
+                val seq = keyStateSeq.incrementAndGet()
+                val hasKey = safeCheckHasSavedPairingKey()
+                _uiState.update {
+                    it.copy(
+                        isPromoting = false,
+                        isCleaningSecondaryUsers = false,
+                        connectDiscoveryAttempt = 0,
+                        hasSavedPairingKey = if (seq >= keyStateSeq.get()) hasKey else it.hasSavedPairingKey
+                    )
+                }
             }
         }
     }
@@ -519,7 +645,25 @@ class ProvisioningWizardViewModel(
         }
     }
 
+    private fun publishHasSavedPairingKey(seq: Long, hasKey: Boolean) {
+        _uiState.update { state ->
+            if (seq >= keyStateSeq.get()) state.copy(hasSavedPairingKey = hasKey) else state
+        }
+    }
+
+    private suspend fun safeCheckHasSavedPairingKey(): Boolean =
+        withContext(NonCancellable + ioDispatcher) {
+            val appCtx = safeAppContext(getApplication())
+            runCatching { hasSavedPairingKeyCheck(appCtx) }
+                .onFailure { e -> Timber.tag(TAG).w(e, "Failed re-checking saved pairing key") }
+                .getOrDefault(_uiState.value.hasSavedPairingKey)
+        }
+
+    private fun safeAppContext(context: Context): Context =
+        runCatching { context.applicationContext }.getOrNull() ?: context
+
     companion object {
         private const val TAG = "AntiPorn_WizardVM"
+        private const val SETTING_ADB_WIFI_ENABLED = "adb_wifi_enabled"
     }
 }

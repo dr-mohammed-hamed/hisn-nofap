@@ -626,6 +626,9 @@ class HomeFragment : Fragment() {
         a11yBannerJob?.cancel()
         a11yBannerJob = viewLifecycleOwner.lifecycleScope.launch {
             val (outcome, isSupervised, isSilentEligible) = withContext(Dispatchers.IO) {
+                if (SafeDpmGateway.isDeviceOwnerOrNull(appCtx) == false) {
+                    return@withContext Triple(AccessibilityActivationOutcome.NOT_REQUIRED, false, false)
+                }
                 val policy = try {
                     PolicyRepository.getInstance(appCtx).getCurrentPolicy()
                 } catch (e: Exception) {
@@ -676,6 +679,7 @@ class HomeFragment : Fragment() {
         usageAccessJob?.cancel()
         usageAccessJob = viewLifecycleOwner.lifecycleScope.launch {
             val shouldShow = withContext(Dispatchers.IO) {
+                if (SafeDpmGateway.isDeviceOwnerOrNull(appCtx) == false) return@withContext false
                 val policy = runCatching {
                     PolicyRepository.getInstance(appCtx).getCurrentPolicy()
                 }.getOrNull() ?: return@withContext false

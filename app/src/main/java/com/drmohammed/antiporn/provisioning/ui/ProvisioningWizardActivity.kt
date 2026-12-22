@@ -321,6 +321,14 @@ class ProvisioningWizardActivity : AppCompatActivity() {
                 onPairAndActivate = { code ->
                     if (viewModel.uiState.value.isConnectRecovery || viewModel.uiState.value.resumeConnectDiscoveryAttempt != null) executeRetryAlreadyPaired()
                     else onPairAndActivateClicked(code)
+                },
+                onFastPathAction = {
+                    val s = viewModel.uiState.value
+                    if (!recoveryCoordinator.isHealing && s.shouldShowFastPathCard()) {
+                        if (s.isFastPathReadyToActivate()) {
+                            if (s.canRunFastPathNow(isWifiValid) && !s.hasInvalidExpandedManualPort() && !s.hasMatchingManualPorts()) executeRetryAlreadyPaired()
+                        } else onOpenDevOptionsClicked(requireWifi = false)
+                    }
                 }
             )
         )
@@ -328,23 +336,17 @@ class ProvisioningWizardActivity : AppCompatActivity() {
 
     private fun openWifiSettings() {
         try {
-            val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY)
-            } else {
-                Intent(Settings.ACTION_WIFI_SETTINGS)
-            }
+            val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY)
+            else Intent(Settings.ACTION_WIFI_SETTINGS)
             startActivity(intent)
         } catch (_: Exception) {
-            try {
-                startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
-            } catch (_: Exception) {
-                Toast.makeText(this, R.string.toast_open_settings_failed, Toast.LENGTH_SHORT).show()
-            }
+            try { startActivity(Intent(Settings.ACTION_WIFI_SETTINGS)) }
+            catch (_: Exception) { Toast.makeText(this, R.string.toast_open_settings_failed, Toast.LENGTH_SHORT).show() }
         }
     }
 
-    private fun onOpenDevOptionsClicked() {
-        if (!isWifiValid) {
+    private fun onOpenDevOptionsClicked(requireWifi: Boolean = true) {
+        if (requireWifi && !isWifiValid) {
             Toast.makeText(this, R.string.provisioning_wifi_required_title, Toast.LENGTH_SHORT).show()
             return
         }
@@ -382,7 +384,7 @@ class ProvisioningWizardActivity : AppCompatActivity() {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch {
                     viewModel.uiState.collect { state ->
-                        viewBinder.renderPromotionUi(this@ProvisioningWizardActivity, state)
+                        viewBinder.renderPromotionUi(this@ProvisioningWizardActivity, state, isDevOptionsEnabled())
                         syncAutoDiscoveryEscalation(state)
                         validateInputs()
                     }
@@ -736,7 +738,7 @@ class ProvisioningWizardActivity : AppCompatActivity() {
             AdbPairingNotificationService.start(this)
         }
         wifiWatcher.startWatching()
-        viewBinder.startOemSettingsObserver(this)
+        viewBinder.startOemSettingsObserver(this) { viewModel.refreshPairingReadiness(this) }
     }
 
     override fun onResume() {
@@ -769,6 +771,7 @@ class ProvisioningWizardActivity : AppCompatActivity() {
             AdbPairingNotificationService.unsubmittedPortCaptureCount
         )
         refreshNotificationHealthBanner()
+        viewModel.refreshPairingReadiness(this)
         viewBinder.setupOemGuidance(this)
         viewBinder.refreshOemPreFlightStatus(this)
         viewBinder.updateDevOptionsStatus(

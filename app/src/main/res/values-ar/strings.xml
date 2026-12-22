@@ -3121,6 +3121,11 @@
     <string name="silent_upgrade_fast_path_title">يتوفر مفتاح إقران محفوظ</string>
     <string name="silent_upgrade_fast_path_desc">يمكنك محاولة الاتصال بالمفتاح المحفوظ أولاً قبل إدخال رمز إقران جديد.</string>
     <string name="silent_upgrade_btn_fast_path">إكمال التفعيل الفوري الآن</string>
+    <string name="provisioning_fast_path_title">جهازك مقترن بالفعل</string>
+    <string name="provisioning_fast_path_desc_ready">يمكنك إكمال التفعيل مباشرة بالاقتران المحفوظ بدون إدخال رمز جديد.</string>
+    <string name="provisioning_fast_path_btn_activate">إكمال التفعيل الفوري الآن</string>
+    <string name="provisioning_fast_path_desc_enable_wireless">جهازك مقترن بالفعل — فقط فعّل خيار «التصحيح اللاسلكي» بدون إعادة الاقتران.</string>
+    <string name="provisioning_fast_path_btn_enable_wireless">فتح التصحيح اللاسلكي</string>
     <string name="silent_upgrade_radar_waiting">بانتظار رصد خدمة التصحيح اللاسلكي تلقائياً…</string>
     <string name="silent_upgrade_radar_ready">تم رصد الجهاز تلقائياً (المنفذ %1$d) — جاهز للمتابعة.</string>
     <string name="silent_upgrade_radar_manual_ready">تم إدخال المنفذ يدوياً (المنفذ %1$d) — جاهز للمتابعة.</string>

@@ -2819,6 +2819,11 @@
     <string name="silent_upgrade_fast_path_title">A saved key is available</string>
     <string name="silent_upgrade_fast_path_desc">Try connecting before entering a new code.</string>
     <string name="silent_upgrade_btn_fast_path">Complete Instant Activation Now</string>
+    <string name="provisioning_fast_path_title">Your device is already paired</string>
+    <string name="provisioning_fast_path_desc_ready">You can complete activation directly using the saved pairing without entering a new code.</string>
+    <string name="provisioning_fast_path_btn_activate">Complete Instant Activation Now</string>
+    <string name="provisioning_fast_path_desc_enable_wireless">Your device is already paired — just turn on Wireless Debugging without re-pairing.</string>
+    <string name="provisioning_fast_path_btn_enable_wireless">Open Wireless Debugging</string>
     <string name="silent_upgrade_radar_waiting">Waiting to detect Wireless Debugging automatically…</string>
     <string name="silent_upgrade_radar_ready">Device detected automatically (port %1$d) — ready to continue.</string>
     <string name="silent_upgrade_radar_manual_ready">Using manually entered port (port %1$d) — ready to continue.</string>

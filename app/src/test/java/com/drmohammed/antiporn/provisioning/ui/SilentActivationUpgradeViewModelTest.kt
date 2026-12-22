@@ -459,6 +459,116 @@ class SilentActivationUpgradeViewModelTest {
         }
     }
 
+    @Test
+    fun `canFastPathRetry returns true when wireless debugging is enabled even if connect port is zero`() {
+        val state = SilentUpgradeUiState(
+            isWifiConnected = true,
+            hasSavedPairingKey = true,
+            isWirelessDebuggingEnabled = true,
+            connectPort = 0,
+            isConnectRecovery = false,
+            resumeConnectDiscoveryAttempt = null
+        )
+        assertTrue(state.canFastPathRetry())
+    }
+
+    @Test
+    fun `canFastPathRetry returns false when wireless debugging is off, connect port is zero, and not in recovery`() {
+        val state = SilentUpgradeUiState(
+            isWifiConnected = true,
+            hasSavedPairingKey = true,
+            isWirelessDebuggingEnabled = false,
+            connectPort = 0,
+            isConnectRecovery = false,
+            resumeConnectDiscoveryAttempt = null
+        )
+        assertFalse(state.canFastPathRetry())
+    }
+
+    @Test
+    fun `retryWithExistingPairing rechecks saved pairing key in finally and hides fast path when NOT_PAIRED purged it`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            var hasKey = true
+            val vm = createViewModel(
+                scope = scope,
+                retryAction = { _, _, _ ->
+                    hasKey = false
+                    PromotionResult.Failure("Not paired", reason = PromotionFailureReason.NOT_PAIRED)
+                },
+                hasKeyCheck = { hasKey }
+            ).apply {
+                oemPreFlightInspector = {
+                    com.drmohammed.antiporn.provisioning.engine.OemPreFlightInspection(
+                        com.drmohammed.antiporn.provisioning.engine.OemPreFlightStatus.NOT_APPLICABLE,
+                        null
+                    )
+                }
+            }
+            vm.updateWifiConnected(true)
+            vm.refreshEnvironmentState(Application())
+            vm.updateDiscoveredPorts(pairingPort = 0, connectPort = 41234)
+            assertTrue(vm.uiState.value.hasSavedPairingKey)
+            assertTrue(vm.uiState.value.canFastPathRetry())
+
+            vm.retryWithExistingPairing(Application(), allowDirectEnable = false)
+
+            assertFalse(vm.uiState.value.hasSavedPairingKey)
+            assertFalse(vm.uiState.value.canFastPathRetry())
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `canFastPathRetry requires valid connect port in connect recovery mode`() {
+        val noPort = SilentUpgradeUiState(
+            isWifiConnected = true,
+            hasSavedPairingKey = false,
+            isWirelessDebuggingEnabled = false,
+            connectPort = 0,
+            manualConnectPort = 0,
+            isConnectRecovery = true,
+            resumeConnectDiscoveryAttempt = null
+        )
+        assertFalse(noPort.canFastPathRetry())
+        assertTrue(noPort.copy(manualConnectPort = 41234).canFastPathRetry())
+    }
+
+    @Test
+    fun `retryWithExistingPairing rechecks saved pairing key in finally even when action throws`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            var hasKey = true
+            val vm = createViewModel(
+                scope = scope,
+                retryAction = { _, _, _ ->
+                    hasKey = false
+                    throw IllegalStateException("Boom after key purge")
+                },
+                hasKeyCheck = { hasKey }
+            ).apply {
+                oemPreFlightInspector = {
+                    com.drmohammed.antiporn.provisioning.engine.OemPreFlightInspection(
+                        com.drmohammed.antiporn.provisioning.engine.OemPreFlightStatus.NOT_APPLICABLE,
+                        null
+                    )
+                }
+            }
+            vm.updateWifiConnected(true)
+            vm.refreshEnvironmentState(Application())
+            vm.updateDiscoveredPorts(pairingPort = 0, connectPort = 41234)
+            assertTrue(vm.uiState.value.hasSavedPairingKey)
+
+            vm.retryWithExistingPairing(Application(), allowDirectEnable = false)
+
+            assertFalse(vm.uiState.value.hasSavedPairingKey)
+            assertFalse(vm.uiState.value.canFastPathRetry())
+        } finally {
+            scope.cancel()
+        }
+    }
+
     private fun defaultPostResult(shouldPromptDevOpts: Boolean = false) = SilentUpgradePostResult(
         activationOutcome = AccessibilityActivationOutcome.ENABLED_SILENTLY,
         wirelessAdbDisabled = true,

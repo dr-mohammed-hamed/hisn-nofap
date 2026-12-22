@@ -560,4 +560,207 @@ class ProvisioningWizardViewModelTest {
         cancelled.await()
         assertTrue("Cancellation cleanup must run after cancelling hung pairing", cleanupCalled)
     }
+
+    @Test
+    fun `shouldShowFastPathCard is true only when saved key exists and wizard is idle without recovery or resume`() {
+        val base = ProvisioningWizardUiState(
+            hasSavedPairingKey = true,
+            isPromoting = false,
+            isConnectRecovery = false,
+            resumeConnectDiscoveryAttempt = null
+        )
+        assertTrue(base.shouldShowFastPathCard())
+        assertFalse(base.copy(isConnectRecovery = true).shouldShowFastPathCard())
+        assertFalse(base.copy(resumeConnectDiscoveryAttempt = 1).shouldShowFastPathCard())
+        assertFalse(base.copy(isPromoting = true).shouldShowFastPathCard())
+        assertFalse(base.copy(hasSavedPairingKey = false).shouldShowFastPathCard())
+    }
+
+    @Test
+    fun `isFastPathReadyToActivate accepts wireless debugging enabled or valid connect port`() {
+        assertTrue(
+            ProvisioningWizardUiState(
+                isWirelessDebuggingEnabled = true,
+                discoveredConnectPort = 0
+            ).isFastPathReadyToActivate()
+        )
+        assertTrue(
+            ProvisioningWizardUiState(
+                isWirelessDebuggingEnabled = false,
+                discoveredConnectPort = 41234
+            ).isFastPathReadyToActivate()
+        )
+        assertFalse(
+            ProvisioningWizardUiState(
+                isWirelessDebuggingEnabled = false,
+                discoveredConnectPort = 0
+            ).isFastPathReadyToActivate()
+        )
+    }
+
+    @Test
+    fun `canRunFastPathNow requires valid wifi, visibility, and readiness`() {
+        val ready = ProvisioningWizardUiState(
+            hasSavedPairingKey = true,
+            isWirelessDebuggingEnabled = true,
+            discoveredConnectPort = 0
+        )
+        assertFalse(ready.canRunFastPathNow(isWifiValid = false))
+        assertTrue(ready.canRunFastPathNow(isWifiValid = true))
+        assertFalse(ready.copy(isWirelessDebuggingEnabled = false).canRunFastPathNow(isWifiValid = true))
+    }
+
+    @Test
+    fun `refreshPairingReadiness updates hasSavedPairingKey and isWirelessDebuggingEnabled via hooks`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            var hasKey = true
+            var wirelessEnabled = true
+            val vm = createViewModel(scope).apply {
+                hasSavedPairingKeyCheck = { hasKey }
+                isWirelessDebuggingEnabledCheck = { wirelessEnabled }
+            }
+
+            vm.refreshPairingReadiness(Application())
+            assertTrue(vm.uiState.value.hasSavedPairingKey)
+            assertTrue(vm.uiState.value.isWirelessDebuggingEnabled)
+
+            hasKey = false
+            wirelessEnabled = false
+            vm.refreshPairingReadiness(Application())
+            assertFalse(vm.uiState.value.hasSavedPairingKey)
+            assertFalse(vm.uiState.value.isWirelessDebuggingEnabled)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `retryAlreadyPaired rechecks saved key in finally and hides fast path when purged`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            var hasKey = true
+            val vm = createViewModel(scope).apply {
+                hasSavedPairingKeyCheck = { hasKey }
+                isWirelessDebuggingEnabledCheck = { true }
+                promoteIfAlreadyPairedAction = {
+                    hasKey = false
+                    PromotionResult.Failure(
+                        message = "Not paired",
+                        reason = com.drmohammed.antiporn.provisioning.engine.PromotionFailureReason.NOT_PAIRED
+                    )
+                }
+            }
+
+            vm.refreshPairingReadiness(Application())
+            assertTrue(vm.uiState.value.hasSavedPairingKey)
+            assertTrue(vm.uiState.value.shouldShowFastPathCard())
+
+            vm.retryAlreadyPaired()
+            assertFalse(vm.uiState.value.hasSavedPairingKey)
+            assertFalse(vm.uiState.value.shouldShowFastPathCard())
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `startPairingAndPromotion refreshes saved key after completion so fast path appears when pairing succeeded`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            var hasKey = false
+            val vm = createViewModel(
+                scope = scope,
+                pairAction = { _, _, _ ->
+                    hasKey = true
+                    PromotionResult.Failure("Promotion failed after pairing")
+                }
+            ).apply {
+                hasSavedPairingKeyCheck = { hasKey }
+                isWirelessDebuggingEnabledCheck = { true }
+            }
+
+            vm.refreshPairingReadiness(Application())
+            assertFalse(vm.uiState.value.hasSavedPairingKey)
+            assertFalse(vm.uiState.value.shouldShowFastPathCard())
+
+            vm.startPairingAndPromotion("123456")
+            assertTrue(vm.uiState.value.hasSavedPairingKey)
+            assertTrue(vm.uiState.value.shouldShowFastPathCard())
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `retryAlreadyPaired rechecks saved key in finally even when action throws`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            var hasKey = true
+            val vm = createViewModel(scope).apply {
+                hasSavedPairingKeyCheck = { hasKey }
+                isWirelessDebuggingEnabledCheck = { true }
+                promoteIfAlreadyPairedAction = {
+                    hasKey = false
+                    throw IllegalStateException("Boom after key purge")
+                }
+            }
+
+            vm.refreshPairingReadiness(Application())
+            assertTrue(vm.uiState.value.hasSavedPairingKey)
+
+            vm.retryAlreadyPaired()
+            assertFalse(vm.uiState.value.hasSavedPairingKey)
+            assertFalse(vm.uiState.value.shouldShowFastPathCard())
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `startPairingAndPromotion rechecks saved key in finally even when action throws`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            var hasKey = false
+            val vm = createViewModel(
+                scope = scope,
+                pairAction = { _, _, _ ->
+                    hasKey = true
+                    throw IllegalStateException("Boom after pairing wrote key")
+                }
+            ).apply {
+                hasSavedPairingKeyCheck = { hasKey }
+                isWirelessDebuggingEnabledCheck = { true }
+            }
+
+            vm.refreshPairingReadiness(Application())
+            assertFalse(vm.uiState.value.hasSavedPairingKey)
+
+            vm.startPairingAndPromotion("123456")
+            assertTrue(vm.uiState.value.hasSavedPairingKey)
+            assertTrue(vm.uiState.value.shouldShowFastPathCard())
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `refreshPairingReadiness clears stale discovered connect port when wireless debugging is off`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val vm = createViewModel(scope).apply {
+                hasSavedPairingKeyCheck = { true }
+                isWirelessDebuggingEnabledCheck = { false }
+            }
+            vm.updateDiscoveredPorts(pairingPort = 0, connectPort = 41234)
+            assertEquals(41234, vm.uiState.value.discoveredConnectPort)
+
+            vm.refreshPairingReadiness(Application())
+            assertFalse(vm.uiState.value.isWirelessDebuggingEnabled)
+            assertEquals(0, vm.uiState.value.discoveredConnectPort)
+            assertFalse(vm.uiState.value.isFastPathReadyToActivate())
+        } finally {
+            scope.cancel()
+        }
+    }
 }

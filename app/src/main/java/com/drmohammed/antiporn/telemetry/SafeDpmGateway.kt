@@ -57,13 +57,20 @@ object SafeDpmGateway : SafeDpmPackageBridge, SafeDpmPolicyBridge, SafeDpmPrefer
     /**
      * Checks if the app is actively running as the device-wide Device Owner.
      */
-    fun isDeviceOwner(context: Context): Boolean {
+    fun isDeviceOwner(context: Context): Boolean = isDeviceOwnerOrNull(context) == true
+
+    /**
+     * Returns whether the app is Device Owner, or `null` when [DevicePolicyManager] is
+     * unavailable or threw a transient error so callers can avoid misclassifying failures
+     * as a confirmed non-Device-Owner state.
+     */
+    fun isDeviceOwnerOrNull(context: Context): Boolean? {
         return try {
-            val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as? DevicePolicyManager ?: return false
+            val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as? DevicePolicyManager ?: return null
             dpm.isDeviceOwnerApp(context.packageName)
         } catch (e: Exception) {
             Timber.tag(TAG).w(e, "Error checking isDeviceOwnerApp")
-            false
+            null
         }
     }
 
