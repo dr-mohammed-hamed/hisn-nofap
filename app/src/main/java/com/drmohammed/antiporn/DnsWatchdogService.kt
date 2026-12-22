@@ -12,6 +12,7 @@ import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard
 import com.drmohammed.antiporn.core.locale.withAppLocale
+import com.drmohammed.antiporn.notification.manager.NotificationPrivacyHelper
 import com.drmohammed.antiporn.notification.registry.NotificationRegistry
 import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
 import com.drmohammed.antiporn.watchdog.ProtectionWatchdogRuntime
@@ -216,7 +217,7 @@ class DnsWatchdogService : Service() {
                 (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
             val contentPendingIntent = PendingIntent.getActivity(this, NOTIFICATION_ID, openAppIntent, piFlags)
 
-            val notification = NotificationCompat.Builder(this, CHANNEL_ID)
+            val builder = NotificationCompat.Builder(this, CHANNEL_ID)
                 .setContentTitle(channelTitle)
                 .setContentText(channelDesc)
                 .setContentIntent(contentPendingIntent)
@@ -227,7 +228,12 @@ class DnsWatchdogService : Service() {
                 .setSilent(true)
                 .setOnlyAlertOnce(true)
                 .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-                .build()
+            val notification = NotificationPrivacyHelper.applyLockScreenPrivacy(
+                this,
+                builder,
+                CHANNEL_ID,
+                R.drawable.ic_shield_dns
+            ).build()
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 try {

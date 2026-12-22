@@ -10,6 +10,7 @@ import androidx.core.app.NotificationCompat
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.core.locale.withAppLocale
 import com.drmohammed.antiporn.notification.manager.AppNotificationManager
+import com.drmohammed.antiporn.notification.manager.NotificationPrivacyHelper
 import com.drmohammed.antiporn.notification.model.NotificationCategory
 import com.drmohammed.antiporn.notification.preferences.NotificationPreferenceGroup
 import com.drmohammed.antiporn.notification.preferences.NotificationPreferencesStore
@@ -114,6 +115,12 @@ object WaqfaNotificationHelper {
                 builder.setDeleteIntent(dismissPendingIntent)
             }
 
+            NotificationPrivacyHelper.applyLockScreenPrivacy(
+                appContext,
+                builder,
+                NotificationRegistry.CHANNEL_ID_WAQFA_ONGOING,
+                R.drawable.ic_shield_dns
+            )
             notificationManager.notify(NotificationRegistry.NOTIF_WAQFA_ONGOING_ID, builder.build())
             Timber.tag(TAG).i("Posted ongoing countdown notification for %s (isOpen=%b, plannedEnd=%d)", session.packageName, isOpen, session.plannedEndAtTrustedMs)
         } catch (e: Exception) {
@@ -163,8 +170,9 @@ object WaqfaNotificationHelper {
                 )
             } else null
 
-            val title = appContext.getString(R.string.waqfa_notif_warning_title)
-            val msg = appContext.getString(R.string.waqfa_notif_warning_msg, session.appName)
+            val localizedCtx = appContext.withAppLocale()
+            val title = localizedCtx.getString(R.string.waqfa_notif_warning_title)
+            val msg = localizedCtx.getString(R.string.waqfa_notif_warning_msg, session.appName)
 
             val builder = NotificationCompat.Builder(appContext, NotificationRegistry.CHANNEL_ID_PROTECTION_EVENTS)
                 .setSmallIcon(R.drawable.ic_shield_curfew)
@@ -195,11 +203,18 @@ object WaqfaNotificationHelper {
                 )
                 builder.addAction(
                     android.R.drawable.ic_input_add,
-                    appContext.getString(R.string.waqfa_notif_btn_extend_2m),
+                    localizedCtx.getString(R.string.waqfa_notif_btn_extend_2m),
                     extendPendingIntent
                 )
             }
 
+            NotificationPrivacyHelper.applyLockScreenPrivacy(
+                localizedCtx,
+                builder,
+                NotificationRegistry.CHANNEL_ID_PROTECTION_EVENTS,
+                R.drawable.ic_shield_curfew,
+                alreadyLocalized = true
+            )
             notificationManager.notify(session.packageName, NotificationRegistry.NOTIF_WAQFA_WARNING_ID, builder.build())
             Timber.tag(TAG).i("Posted pre-timeout warning notification (T-60s) for %s", session.packageName)
         } catch (e: Exception) {

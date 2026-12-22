@@ -47,7 +47,7 @@
     <string name="toast_deactivation_cancelled">تم إلغاء طلب الحذف واستمرار الحماية</string>
     <string name="toast_deactivation_success">تم فك جميع القيود وإلغاء صلاحية مالك الجهاز بنجاح.</string>
     <string name="toast_deactivation_not_ready">مهلة الأمان لم تنتهِ بعد، يرجى الانتظار.</string>
-    <string name="toast_guardian_deactivation_alert">تنبيه: طلب المُتابَع إيقاف الحماية الكاملة.</string>
+    <string name="toast_guardian_deactivation_alert">تنبيه من حصن</string>
     <string name="guardian_deactivation_alert_msg">طلب %1$s إيقاف الحماية الكاملة! متبقي: %2$s</string>
     <string name="dialog_deactivation_cancel_confirm">هل أنت متأكد من إلغاء طلب إزالة الصلاحية والاستمرار في الحماية؟</string>
     <string name="dialog_deactivation_execute_confirm">انتهت مهلة الأمان المحددة. هل تريد فك جميع القيود وإلغاء صلاحية مالك الجهاز نهائياً الآن؟</string>
@@ -276,50 +276,50 @@
     <string name="nap_countdown_format">متبقٍ %1$02d:%2$02d</string>
 
     <!-- Curfew Blackhole VPN Strings -->
-    <string name="curfew_vpn_channel_name">عزل شبكة الحظر الليلي</string>
+    <string name="curfew_vpn_channel_name">وضع التركيز</string>
 
-    <string name="curfew_vpn_channel_desc">قناة إشعارات حظر الإنترنت التام أثناء فترة النوم</string>
+    <string name="curfew_vpn_channel_desc">إشعارات وضع التركيز المجدول</string>
 
-    <string name="curfew_vpn_notification_title">الحظر الليلي نشط: تم عزل الإنترنت</string>
+    <string name="curfew_vpn_notification_title">وضع التركيز نشط</string>
 
-    <string name="curfew_vpn_notification_desc">تم قطع اتصال الإنترنت بالكامل. المكالمات ورسائل SMS تعمل بشكل طبيعي.</string>
+    <string name="curfew_vpn_notification_desc">الاتصال متوقف مؤقتاً. المكالمات وSMS تعمل.</string>
 
-    <string name="dns_vpn_notification_title">درع الفلترة والحماية الرقمية نشط</string>
-    <string name="dns_vpn_notification_desc">فلترة شبكة DNS المحلية وحظر المحتوى الإباحي تعمل في الخلفية</string>
+    <string name="dns_vpn_notification_title">حصن نشط</string>
+    <string name="dns_vpn_notification_desc">حماية الشبكة قيد التشغيل</string>
 
     <string name="curfew_vpn_session_name">عزل شبكة الحظر الليلي (حِصْن)</string>
     <string name="curfew_vpn_dns_filter_session">حماية حصن</string>
 
     <!-- Unified Protection & Curfew Notification Strings -->
-    <string name="protection_vpn_channel_name">درع الحماية وفلترة الشبكة (حِصْن)</string>
-    <string name="protection_vpn_channel_desc">إشعارات فلترة DNS المحلية، أوضاع الحظر الليلي، وعزل الإنترنت</string>
-    <string name="protection_events_channel_name">تنبيهات وأحداث الحماية</string>
-    <string name="protection_events_channel_desc">تنبيهات استجابات المشرف وانتهاء فترات الحظر</string>
-    <string name="critical_alerts_channel_name">تنبيهات الأمان الحرجة</string>
-    <string name="critical_alerts_channel_desc">إشعارات عاجلة لمحاولات التلاعب الأمني وتجاوز الحماية</string>
+    <string name="protection_vpn_channel_name">خدمة الشبكة</string>
+    <string name="protection_vpn_channel_desc">حالة تشغيل خدمة الشبكة وأوضاع التركيز</string>
+    <string name="protection_events_channel_name">التنبيهات العامة</string>
+    <string name="protection_events_channel_desc">تحديثات التطبيق والتنبيهات اليومية</string>
+    <string name="critical_alerts_channel_name">تنبيهات مهمة</string>
+    <string name="critical_alerts_channel_desc">تنبيهات حالة الإعدادات والنظام</string>
     <string name="info_quiet_channel_name">تحديثات صامتة</string>
     <string name="info_quiet_channel_desc">إشعارات معلوماتية صامتة بدون صوت أو اهتزاز</string>
-    <string name="ward_self_control_channel_name">تعديلات المُتابَعين الذاتية</string>
-    <string name="ward_self_control_channel_desc">تنبيهات عند قيام المُتابَع بتعديل إعدادات الحماية ذاتياً</string>
+    <string name="ward_self_control_channel_name">تحديثات الحساب</string>
+    <string name="ward_self_control_channel_desc">إشعارات تحديث الإعدادات</string>
 
-    <string name="notif_nap_active_title">وضع القيلولة قيد التشغيل</string>
-    <string name="notif_nap_active_desc">تم عزل الإنترنت وتجميد التطبيقات لحفظ وقتك وتركيزك.</string>
+    <string name="notif_nap_active_title">وضع الراحة نشط</string>
+    <string name="notif_nap_active_desc">التطبيقات والاتصال متوقفان مؤقتاً.</string>
     <string name="notif_action_extend_nap">تمديد 60 دقيقة</string>
-    <string name="notif_nap_ended_title">انتهى وضع القيلولة</string>
-    <string name="notif_nap_ended_desc">تمت استعادة التطبيقات والاتصال بالإنترنت بنجاح.</string>
-    <string name="notif_nap_ended_desc_curfew_still_active">انتهت القيلولة، لكن الحظر لا يزال نشطاً على جهازك.</string>
+    <string name="notif_nap_ended_title">انتهى وضع الراحة</string>
+    <string name="notif_nap_ended_desc">التطبيقات والاتصال متاحان الآن.</string>
+    <string name="notif_nap_ended_desc_curfew_still_active">انتهت الراحة، ووضع التركيز المجدول مستمر.</string>
 
-    <string name="notif_curfew_active_title">الحظر الليلي نشط: تم عزل الإنترنت</string>
-    <string name="notif_curfew_active_desc_format">تم عزل الإنترنت والتطبيقات حتى %1$s. المكالمات وSMS تعمل بشكل طبيعي.</string>
+    <string name="notif_curfew_active_title">وضع التركيز نشط</string>
+    <string name="notif_curfew_active_desc_format">مفعّل حتى %1$s.</string>
 
-    <string name="notif_apps_suspended_title">تطبيقات التشتت معطلة مؤقتاً</string>
-    <string name="notif_apps_suspended_nap_desc">وضع القيلولة نشط: التطبيقات معطلة مؤقتاً لحفظ وقتك.</string>
-    <string name="notif_apps_suspended_curfew_desc_format">الحظر الليلي نشط: التطبيقات معطلة حتى %1$s لحفظ وقتك.</string>
+    <string name="notif_apps_suspended_title">تطبيقات متوقفة مؤقتاً</string>
+    <string name="notif_apps_suspended_nap_desc">وضع الراحة نشط.</string>
+    <string name="notif_apps_suspended_curfew_desc_format">متوقفة حتى %1$s.</string>
 
-    <string name="notif_approval_granted_title">تمت الموافقة على التطبيق</string>
-    <string name="notif_approval_granted_desc">وافق المشرف %1$s على تشغيل تطبيق %2$s.</string>
-    <string name="notif_approval_rejected_title">تم رفض طلب التطبيق</string>
-    <string name="notif_approval_rejected_desc">رفض المشرف %1$s فك حظر تطبيق %2$s.</string>
+    <string name="notif_approval_granted_title">تحديث التطبيق</string>
+    <string name="notif_approval_granted_desc">أصبح %1$s متاحاً الآن.</string>
+    <string name="notif_approval_rejected_title">تحديث التطبيق</string>
+    <string name="notif_approval_rejected_desc">%1$s غير متاح حالياً.</string>
 
     <!-- AI Shield Strings -->
     <string name="card_ai_shield_title">درع الذكاء الاصطناعي</string>
@@ -350,16 +350,16 @@
 
     <string name="ai_alert_soft_porn">تنبيه: تم رصد محتوى فاضح / عري جزئي: %1$s (الثقة: %2$d%%)</string>
 
-    <string name="ai_service_notification_title">فحص الذكاء الاصطناعي نشط</string>
+    <string name="ai_service_notification_title">حصن نشط</string>
 
-    <string name="ai_service_notification_desc">مراقبة الشاشة وحفظ العورات تعمل محلياً على الهاتف</string>
+    <string name="ai_service_notification_desc">الخدمة الذكية قيد التشغيل</string>
 
-    <string name="ai_service_channel_name">درع الذكاء الاصطناعي (AI Shield)</string>
+    <string name="ai_service_channel_name">خدمة الخلفية</string>
 
-    <string name="ai_service_channel_desc">إشعارات خدمة التقاط الشاشة وتحليل النماذج المحلية</string>
+    <string name="ai_service_channel_desc">حالة تشغيل الخدمة الذكية في الخلفية</string>
 
     <string name="ai_service_action_stop">إيقاف</string>
-    <string name="ai_service_resume_prompt">تم إيقاف الفحص مؤقتاً عند قفل الشاشة. انقر هنا لإعادة تفعيل الدرع فوراً.</string>
+    <string name="ai_service_resume_prompt">اضغط لاستئناف التشغيل</string>
 
     <string name="ai_permission_denied">تم رفض إذن التقاط الشاشة</string>
 
@@ -922,7 +922,7 @@
     <string name="error_switch_account_while_supervised">لا يمكن التبديل إلى حساب Google مسجل مسبقاً أثناء خضوع الجهاز للإشراف حمايةً لرابط الإشراف</string>
 
     <!-- Guardian Self-Control Alert Banner -->
-    <string name="guardian_self_control_alert_title">عدّل المُتابَع بعض الإعدادات ذاتياً</string>
+    <string name="guardian_self_control_alert_title">تحديث من حصن</string>
     <string name="guardian_self_control_alert_msg">قام %1$s بتعديل إعدادات الحماية ذاتياً في %2$s. يمكنك استعادة إعداداتك السابقة أو إقرار هذا التعديل.</string>
     <string name="btn_revert_self_control">استعادة إعداداتي السابقة</string>
     <string name="btn_dismiss_self_control">اعتماد التعديل</string>
@@ -1389,18 +1389,18 @@
     <string name="btn_confirm_clear">مسح</string>
 
     <!-- Event Notification Strings -->
-    <string name="notif_curfew_pre_warn_title">اقتراب موعد حظر التجوال</string>
-    <string name="notif_curfew_pre_warn_msg">سيبدأ حظر التجوال الليلي خلال 15 دقيقة (الساعة %1$s). يُرجى إنهاء مهامك وحفظ عملك.</string>
-    <string name="notif_curfew_start_title">بدء سريان حظر التجوال الليلي</string>
-    <string name="notif_curfew_start_msg">تم تفعيل حظر التجوال الليلي. التطبيقات والإنترنت محظورة الآن حتى الصباح.</string>
-    <string name="notif_curfew_end_title">صباح الخير! انتهى موعد حظر التجوال</string>
-    <string name="notif_curfew_end_msg">انتهت فترة حظر التجوال الليلي، وفُتحت التطبيقات والإنترنت بنجاح.</string>
-    <string name="notif_tamper_alert_title">رصد محاولة تعديل دروع الحماية</string>
-    <string name="notif_tamper_alert_msg">تم رصد محاولة تعطيل أو تغيير إعدادات الحماية (مثل DNS أو الوقت) وتمت إعادة فرض الحصانة تلقائياً.</string>
-    <string name="notif_policy_update_title">تحديث إعدادات الحماية</string>
-    <string name="notif_policy_update_msg">قام المشرف بتحديث إعدادات الحماية والسياسات الخاصة بجهازك.</string>
-    <string name="notif_ota_success_title">اكتمل تحديث التطبيق بنجاح</string>
-    <string name="notif_ota_success_msg">تم تحديث تطبيق «حِصْن» إلى الإصدار %1$s بنجاح وتطبيق كافة تدابير الحماية.</string>
+    <string name="notif_curfew_pre_warn_title">وضع التركيز قريباً</string>
+    <string name="notif_curfew_pre_warn_msg">يبدأ خلال 15 دقيقة (%1$s).</string>
+    <string name="notif_curfew_start_title">بدأ وضع التركيز</string>
+    <string name="notif_curfew_start_msg">وضع التركيز مفعّل الآن.</string>
+    <string name="notif_curfew_end_title">انتهى وضع التركيز</string>
+    <string name="notif_curfew_end_msg">التطبيقات والاتصال متاحان الآن.</string>
+    <string name="notif_tamper_alert_title">تحديث الإعدادات</string>
+    <string name="notif_tamper_alert_msg">تمت إعادة ضبط إعدادات التطبيق تلقائياً.</string>
+    <string name="notif_policy_update_title">تحديث الإعدادات</string>
+    <string name="notif_policy_update_msg">تم تحديث إعدادات التطبيق.</string>
+    <string name="notif_ota_success_title">اكتمل التحديث</string>
+    <string name="notif_ota_success_msg">تم التحديث إلى الإصدار %1$s بنجاح.</string>
     <string name="notif_ota_fail_title">تعذر تثبيت التحديث التلقائي</string>
     <string name="notif_ota_fail_msg">فشل تثبيت حزمة التحديث (رمز الخطأ: %1$d).</string>
     <string name="notif_ota_fail_msg_with_reason">فشل تثبيت حزمة التحديث (رمز الخطأ: %1$d — %2$s).</string>
@@ -1416,18 +1416,18 @@
     <string name="notif_ota_repo_fail_msg">فشل تثبيت التحديث (%1$s): %2$s</string>
     <string name="notif_ota_repo_download_fail_title">تعذر تنزيل التحديث التلقائي</string>
     <string name="notif_ota_repo_download_fail_msg">حدث خطأ أثناء تنزيل أو معالجة التحديث (%1$s).</string>
-    <string name="notif_approval_deferred_curfew_desc">تمت الموافقة على %1$s من قِبل %2$s، وسيُتاح للاستخدام فور انتهاء موعد الحظر الصباحي.</string>
-    <string name="notif_breakout_alert_title">طلب فتح طوارئ معلّق</string>
-    <string name="notif_breakout_alert_desc">طلب %1$s فك حظر الطوارئ (متبقي %2$s). يمكنك الرفض لحماية المكفول.</string>
-    <string name="notif_ward_approval_req_title">طلب تطبيق جديد للمراجعة</string>
-    <string name="notif_ward_approval_req_desc">يطلب المكفول تثبيت واستخدام تطبيق (%1$s).</string>
-    <string name="notif_ward_self_qr_approved_title">تمت الموافقة عبر قفل التحكم الذاتي</string>
-    <string name="notif_ward_self_qr_approved_desc">وافق المكفول على تشغيل %1$s ذاتياً بعد اجتياز أقفال التحكم الذاتي.</string>
-    <string name="notif_self_qr_approval_granted_desc">تمت الموافقة الذاتية عبر رمز QR على تشغيل تطبيق %1$s بنجاح.</string>
-    <string name="notif_self_qr_approval_deferred_curfew_desc">تمت الموافقة الذاتية على %1$s عبر رمز QR، وسيُتاح للاستخدام فور انتهاء موعد الحظر الصباحي.</string>
-    <string name="notif_self_qr_approval_rejected_desc">تم رفض تشغيل تطبيق %1$s ذاتياً ولا يمكن تشغيله إلا بموافقة المشرف.</string>
-    <string name="notif_ward_self_qr_rejected_title">تم الرفض ذاتياً من المكفول</string>
-    <string name="notif_ward_self_qr_rejected_desc">رفض المكفول تشغيل تطبيق %1$s ذاتياً من جهازه.</string>
+    <string name="notif_approval_deferred_curfew_desc">سيتاح %1$s بعد انتهاء وضع التركيز.</string>
+    <string name="notif_breakout_alert_title">تنبيه من حصن</string>
+    <string name="notif_breakout_alert_desc">لديك طلب جديد من %1$s (متبقي %2$s). افتح التطبيق للمراجعة.</string>
+    <string name="notif_ward_approval_req_title">طلب جديد</string>
+    <string name="notif_ward_approval_req_desc">لديك طلب جديد (%1$s). افتح التطبيق للمراجعة.</string>
+    <string name="notif_ward_self_qr_approved_title">تحديث جديد</string>
+    <string name="notif_ward_self_qr_approved_desc">تم تحديث حالة %1$s.</string>
+    <string name="notif_self_qr_approval_granted_desc">أصبح %1$s متاحاً الآن.</string>
+    <string name="notif_self_qr_approval_deferred_curfew_desc">سيتاح %1$s بعد انتهاء وضع التركيز.</string>
+    <string name="notif_self_qr_approval_rejected_desc">%1$s غير متاح حالياً.</string>
+    <string name="notif_ward_self_qr_rejected_title">تحديث جديد</string>
+    <string name="notif_ward_self_qr_rejected_desc">تم تحديث حالة %1$s.</string>
     <string name="label_decision_source_self_qr">تمت الموافقة ذاتياً عبر QR</string>
     <string name="label_decision_source_self_rejected">تم الرفض ذاتياً</string>
     <string name="label_decision_source_guardian">تمت الموافقة بواسطة: %1$s</string>
@@ -1493,8 +1493,8 @@
     <string name="waqfa_chip_custom">مخصص</string>
     <string name="waqfa_chip_custom_format">مخصص (%1$d د)</string>
     <string name="waqfa_chip_open">وقت مفتوح</string>
-    <string name="waqfa_notif_open_session_title">جلسة «وَقْفَة» مفتوحة: %1$s</string>
-    <string name="waqfa_notif_open_session_msg">الوقت المنقضي:</string>
+    <string name="waqfa_notif_open_session_title">جلسة %1$s</string>
+    <string name="waqfa_notif_open_session_msg">المنقضي:</string>
     <string name="waqfa_error_min_one_duration">يجب الإبقاء على مدة سريعة واحدة على الأقل</string>
     <string name="waqfa_error_invalid_duration">يرجى إدخال مدة صحيحة بين 1 و 180 دقيقة</string>
     <string name="waqfa_btn_cancel">إلغاء</string>
@@ -1570,22 +1570,22 @@
     <!-- Waqfa Notifications -->
     <string name="waqfa_ongoing_channel_name">عداد جلسات وقفة النشطة</string>
     <string name="waqfa_ongoing_channel_desc">إشعار مستمر يعرض الوقت المتبقي لجلسة التطبيق الخاضع لنظام وقفة بالوقت الفعلي</string>
-    <string name="waqfa_notif_ongoing_title">جلسة «وَقْفَة» نشطة: %1$s</string>
-    <string name="waqfa_notif_ongoing_msg">الوقت المتبقي للجلسة:</string>
-    <string name="waqfa_notif_paused_title">جلسة «وَقْفَة» متوقفة مؤقتاً: %1$s</string>
-    <string name="waqfa_notif_paused_msg">الوقت المتبقي المحفوظ: %1$s (لا يُخصم أثناء خروجك)</string>
+    <string name="waqfa_notif_ongoing_title">جلسة %1$s</string>
+    <string name="waqfa_notif_ongoing_msg">المتبقي:</string>
+    <string name="waqfa_notif_paused_title">جلسة %1$s (متوقفة)</string>
+    <string name="waqfa_notif_paused_msg">المتبقي: %1$s</string>
     <string name="waqfa_notif_btn_early_exit">إنهاء الجلسة الآن</string>
-    <string name="waqfa_notif_warning_title">شارفت جلسة «وَقْفَة» على الانتهاء</string>
-    <string name="waqfa_notif_warning_msg">تبقى دقيقة واحدة فقط لتطبيق %1$s. احفظ ما تعمل عليه الآن.</string>
+    <string name="waqfa_notif_warning_title">قاربت الجلسة على الانتهاء</string>
+    <string name="waqfa_notif_warning_msg">متبقي دقيقة لـ %1$s.</string>
     <string name="waqfa_notif_btn_extend_2m">تمديد طارئ (+2 دقيقة)</string>
     <string name="waqfa_toast_extended_success">تم تمديد الجلسة دقيقتين إضافيتين لإنقاذ عملك</string>
     <string name="waqfa_toast_already_extended">تم استخدام التمديد الاستثنائي مسبقاً لهذه الجلسة</string>
-    <string name="waqfa_notif_cooldown_started_title">تم تجميد التطبيق مؤقتاً</string>
-    <string name="waqfa_notif_cooldown_started_msg">تم تجميد تطبيق %1$s لمدة %2$d دقائق للتهدئة واستعادة التركيز.</string>
-    <string name="waqfa_notif_cooldown_ended_title">فك تجميد التطبيق</string>
-    <string name="waqfa_notif_cooldown_ended_msg">انتهت فترة التهدئة لتطبيق %1$s وأصبح بإمكانك استخدامه بوعي.</string>
-    <string name="waqfa_notif_session_timeout_title">انتهى وقت جلسة «وَقْفَة»</string>
-    <string name="waqfa_notif_session_timeout_msg">انتهت مدة الـ %1$d دقيقة المحددة لتطبيق %2$s.</string>
+    <string name="waqfa_notif_cooldown_started_title">توقف مؤقت</string>
+    <string name="waqfa_notif_cooldown_started_msg">%1$s متوقف لمدة %2$d د.</string>
+    <string name="waqfa_notif_cooldown_ended_title">التطبيق متاح الآن</string>
+    <string name="waqfa_notif_cooldown_ended_msg">أصبح %1$s جاهزاً للاستخدام.</string>
+    <string name="waqfa_notif_session_timeout_title">انتهت الجلسة</string>
+    <string name="waqfa_notif_session_timeout_msg">انتهت مدة %2$s (%1$d د).</string>
 
     <!-- Modern Distributed Hub & Sub-Screens -->
     <string name="hub_title_curfew">الحظر الليلي</string>
@@ -1727,16 +1727,18 @@
     <string name="btn_confirm_freeze_new_installs">تفعيل التجميد</string>
     <string name="badge_high_risk_app">شديد الخطورة</string>
     <string name="toast_high_risk_app_suspended">تم تجميد هذا التطبيق لاحتوائه على مخاطر عالية، وهو بانتظار موافقة المشرف</string>
-    <string name="notification_high_risk_app_frozen_title">تطبيق شديد الخطورة معلّق</string>
-    <string name="notification_high_risk_app_frozen_msg">تم تجميد %1$s لاحتوائه على مخاطر عالية، وهو بانتظار الموافقة في لوحة التحكم.</string>
+    <string name="notification_high_risk_app_frozen_title">تطبيق معلّق</string>
+    <string name="notification_high_risk_app_frozen_msg">%1$s بانتظار المراجعة.</string>
+    <string name="notif_app_pending_review_title">تطبيق معلّق</string>
+    <string name="notif_app_pending_review_msg">%1$s بانتظار التفعيل.</string>
     <!-- Remote Self-Control QR Reset Additions -->
     <string name="btn_reset_ward_qr_lock">تصفير جميع أقفال التحكم الذاتي</string>
     <string name="dialog_reset_ward_qr_title">تصفير جميع أقفال التحكم الذاتي؟</string>
     <string name="dialog_reset_ward_qr_msg">سيؤدي هذا إلى إزالة جميع أقفال التحكم الذاتي المفعّلة (بما في ذلك الخزنة الزمنية وQR وNFC والرمز السري) من جهاز المكفول.</string>
     <string name="toast_reset_ward_qr_success">تم إرسال أمر التصفير الفوري؛ سيتم تفعيل التغيير فور اتصال جهاز المكفول.</string>
     <string name="toast_reset_ward_qr_failed">تعذر إرسال أمر التصفير. يرجى المحاولة لاحقاً.</string>
-    <string name="notif_self_control_qr_reset_by_guardian_title">تم تصفير أقفال التحكم الذاتي</string>
-    <string name="notif_self_control_qr_reset_by_guardian_msg">قام المشرف بتصفير جميع أقفال التحكم الذاتي عن بُعد.</string>
+    <string name="notif_self_control_qr_reset_by_guardian_title">تحديث الإعدادات</string>
+    <string name="notif_self_control_qr_reset_by_guardian_msg">تم تحديث خيارات القفل.</string>
 
     <!-- Safe Banking Cloak -->
     <string name="banking_app_not_installed">تطبيق البنك غير مثبت على الهاتف</string>
@@ -1752,13 +1754,13 @@
     <string name="btn_pin_shortcut">اختصار</string>
     <string name="banking_pin_shortcut_cd">تثبيت اختصار %1$s على الشاشة الرئيسية</string>
     <string name="no_banking_apps_installed">لا توجد تطبيقات بنكية مثبتة</string>
-    <string name="notif_banking_cloak_active_title">الوضع البنكي الآمن نشط</string>
-    <string name="notif_banking_cloak_active_auto_msg">تم إيقاف خدمة الوصول مؤقتاً لحماية معاملاتك البنكية. اضغط هنا لاستعادة الحماية فوراً عند الانتهاء.</string>
-    <string name="notif_banking_cloak_active_manual_msg">تم إيقاف خدمة الوصول مؤقتاً لحماية معاملاتك البنكية. اضغط هنا لفتح إعدادات إمكانية الوصول وإعادة تفعيلها عند الانتهاء.</string>
-    <string name="notif_banking_manual_restore_title">أعِد تفعيل خدمة الوصول</string>
-    <string name="notif_banking_manual_restore_msg">انتهت جلستك البنكية. اضغط هنا لفتح إعدادات إمكانية الوصول وإعادة تفعيل حماية حصن.</string>
-    <string name="notif_banking_vision_ai_resume_title">استئناف حارس غض البصر</string>
-    <string name="notif_banking_vision_ai_resume_msg">تم إنهاء الجلسة البنكية الآمنة. اضغط هنا لإعادة تشغيل محرك غض البصر.</string>
+    <string name="notif_banking_cloak_active_title">الوضع البنكي نشط</string>
+    <string name="notif_banking_cloak_active_auto_msg">اضغط للاستئناف عند الانتهاء.</string>
+    <string name="notif_banking_cloak_active_manual_msg">اضغط لفتح الإعدادات عند الانتهاء.</string>
+    <string name="notif_banking_manual_restore_title">استئناف الخدمة</string>
+    <string name="notif_banking_manual_restore_msg">انتهت الجلسة البنكية. اضغط لإعادة التفعيل.</string>
+    <string name="notif_banking_vision_ai_resume_title">استئناف التشغيل</string>
+    <string name="notif_banking_vision_ai_resume_msg">انتهت الجلسة البنكية. اضغط للاستئناف.</string>
     <string name="bottom_sheet_do_title">الحماية الكاملة للجهاز</string>
     <string name="bottom_sheet_do_subtitle">إدارة الحماية الكاملة وإيقافها بأمان</string>
     <string name="card_do_status_active_title">الصلاحية نشطة ومحمية</string>
@@ -1786,18 +1788,18 @@
     <string name="page_shield_reaction_exit_and_freeze">الإخراج وتجميد التطبيق (Exit &amp; Freeze)</string>
     <string name="page_shield_freeze_duration_label">مدة التجميد (بالدقائق)</string>
     <string name="page_shield_freeze_duration_hint">15</string>
-    <string name="page_shield_notif_frozen_title">تم تجميد التطبيق مؤقتاً</string>
-    <string name="page_shield_notif_frozen_msg">تم تجميد %1$s لمدة %2$d دقيقة بسبب محاولة دخول صفحة محظورة</string>
-    <string name="page_shield_notif_unfrozen_title">انتهت فترة تجميد التطبيق</string>
-    <string name="page_shield_notif_unfrozen_msg">تم رفع التجميد عن %1$s وأصبح جاهزاً للاستخدام</string>
-    <string name="word_shield_notif_frozen_title">تم تجميد التطبيق مؤقتاً</string>
-    <string name="word_shield_notif_frozen_msg">تم تجميد %1$s لمدة %2$d دقيقة بواسطة درع الكلمات</string>
-    <string name="word_shield_notif_unfrozen_title">انتهت فترة تجميد التطبيق</string>
-    <string name="word_shield_notif_unfrozen_msg">تم رفع التجميد عن %1$s وأصبح جاهزاً للاستخدام</string>
-    <string name="hidden_browser_notif_frozen_title">تم تجميد التطبيق مؤقتاً</string>
-    <string name="hidden_browser_notif_frozen_msg">تم تجميد %1$s لمدة %2$d دقيقة بواسطة درع المتصفحات المخفية</string>
-    <string name="hidden_browser_notif_unfrozen_title">انتهت فترة تجميد التطبيق</string>
-    <string name="hidden_browser_notif_unfrozen_msg">تم رفع التجميد عن %1$s وأصبح جاهزاً للاستخدام</string>
+    <string name="page_shield_notif_frozen_title">توقف مؤقت</string>
+    <string name="page_shield_notif_frozen_msg">%1$s متوقف لمدة %2$d د.</string>
+    <string name="page_shield_notif_unfrozen_title">التطبيق متاح الآن</string>
+    <string name="page_shield_notif_unfrozen_msg">أصبح %1$s جاهزاً للاستخدام.</string>
+    <string name="word_shield_notif_frozen_title">توقف مؤقت</string>
+    <string name="word_shield_notif_frozen_msg">%1$s متوقف لمدة %2$d د.</string>
+    <string name="word_shield_notif_unfrozen_title">التطبيق متاح الآن</string>
+    <string name="word_shield_notif_unfrozen_msg">أصبح %1$s جاهزاً للاستخدام.</string>
+    <string name="hidden_browser_notif_frozen_title">توقف مؤقت</string>
+    <string name="hidden_browser_notif_frozen_msg">%1$s متوقف لمدة %2$d د.</string>
+    <string name="hidden_browser_notif_unfrozen_title">التطبيق متاح الآن</string>
+    <string name="hidden_browser_notif_unfrozen_msg">أصبح %1$s جاهزاً للاستخدام.</string>
     <string name="hidden_browser_closed_toast">تم إغلاق المتصفح الداخلي بواسطة درع المتصفحات المخفية</string>
     <string name="hidden_browser_engine_status_active">محرك درع المتصفحات المخفية نشط (خدمة الوصول تعمل)</string>
     <string name="hidden_browser_engine_status_active_toast">خدمة الوصول نشطة ودرع المتصفحات المخفية يعمل بأعلى كفاءة</string>
@@ -1852,16 +1854,13 @@
 
     <!-- Remote Accessibility, Capability Sync & Guardian Vision Guard AI -->
     <string name="feature_name_page_shield">درع الصفحات</string>
-    <string name="feature_name_waqfa">نظام «وَقْفَة»</string>
-    <string name="feature_name_vision_ai">حارس غض البصر (الذكاء الاصطناعي)</string>
     <string name="feature_name_word_shield">درع الكلمات</string>
     <string name="feature_name_hidden_browser">درع المتصفحات المخفية</string>
-    <string name="feature_name_custom_shield">الدرع المخصص</string>
     <string name="list_separator">، </string>
-    <string name="notif_remote_a11y_required_title">يلزم تفعيل خدمة الوصول للحماية</string>
-    <string name="notif_remote_a11y_required_msg">تتطلب إعدادات الحماية (%1$s) تفعيل خدمة إمكانية الوصول لتطبيق الحصن. اضغط هنا لفتح الإعدادات وتفعيلها.</string>
-    <string name="notif_remote_usage_access_required_title">يلزم منح إذن الوصول لبيانات الاستخدام</string>
-    <string name="notif_remote_usage_access_required_msg">يتطلب نظام «وَقْفَة» منح إذن الوصول لبيانات الاستخدام لمراقبة التطبيقات المستهدفة. اضغط هنا لفتح الإعدادات.</string>
+    <string name="notif_remote_a11y_required_title">مطلوب تفعيل إذن</string>
+    <string name="notif_remote_a11y_required_msg">اضغط لتفعيل خدمة الوصول لاستمرار عمل التطبيق.</string>
+    <string name="notif_remote_usage_access_required_title">مطلوب تفعيل إذن</string>
+    <string name="notif_remote_usage_access_required_msg">اضغط لمنح إذن بيانات الاستخدام.</string>
     <string name="guardian_vision_ai_title">حارس غض البصر (الذكاء الاصطناعي)</string>
     <string name="guardian_vision_ai_desc">تفعيل الفحص الذكي اللحظي لحفظ العورات على جهاز المكفول</string>
     <string name="guardian_vision_ai_banking_note">ميزة تجريبية: افتح تطبيقات البنوك من «الدخول البنكي الآمن» لتجنب أي تعارض.</string>
@@ -1985,10 +1984,10 @@
     <string name="toast_guardian_supervision_ended">انتهى الإشراف على هذا الجهاز</string>
     <string name="btn_approve_immediate_teardown">موافقة وإزالة فورية الآن</string>
     <string name="guardian_remote_teardown_pending_banner">بانتظار تنفيذ أمر إزالة الصلاحية الفورية على هاتف «%1$s» فور اتصاله بالإنترنت.</string>
-    <string name="notif_guardian_remote_teardown_completed_title">اكتملت إزالة الصلاحية من هاتف المكفول</string>
-    <string name="notif_guardian_remote_teardown_completed_msg">نفّذ هاتف «%1$s» أمر إزالة صلاحية مالك الجهاز بالكامل بنجاح، وتم إنهاء الإشراف بأمان.</string>
-    <string name="notif_ward_remote_teardown_completed_title">تمت إزالة صلاحية مالك الجهاز</string>
-    <string name="notif_ward_remote_teardown_completed_msg">قام مشرفك بإزالة صلاحية مالك الجهاز بالكامل من هاتفك وفك كافة القيود. يمكنك حذف التطبيق الآن بأمان إن شئت.</string>
+    <string name="notif_guardian_remote_teardown_completed_title">تحديث من حصن</string>
+    <string name="notif_guardian_remote_teardown_completed_msg">اكتمل تحديث جهاز %1$s.</string>
+    <string name="notif_ward_remote_teardown_completed_title">تم تحديث الإعدادات</string>
+    <string name="notif_ward_remote_teardown_completed_msg">تم إنهاء الإعداد بنجاح.</string>
 
     <!-- Hierarchical Clarity Web Filter & BottomSheets -->
     <string name="web_engine_status_light_title">الحماية نشطة • عبر خادم DNS</string>
@@ -2030,8 +2029,8 @@
     <string name="web_filter_btn_save_apply">حفظ وتطبيق التغييرات</string>
     <string name="switch_local_vpn_fallback_title">الوضع الاحتياطي للشبكة</string>
     <string name="switch_local_vpn_fallback_desc">يعمل تلقائياً فقط إذا تعثّر خادم الحماية على شبكتك</string>
-    <string name="notif_dns_fallback_consent_title">مطلوب موافقتك لحل تعثر شبكة الـ DNS</string>
-    <string name="notif_dns_fallback_consent_msg">خادم Private DNS يعلق على هذه الشبكة. اضغط للموافقة لمرة واحدة على تشغيل المحرك الاحتياطي (Local DNS VPN) بصمت عند الحاجة.</string>
+    <string name="notif_dns_fallback_consent_title">تأكيد إعداد الشبكة</string>
+    <string name="notif_dns_fallback_consent_msg">اضغط لتشغيل وضع الشبكة البديل على هذه الشبكة.</string>
     <string name="dialog_dns_fallback_consent_title">تشغيل المحرك الاحتياطي للـ DNS؟</string>
     <string name="dialog_dns_fallback_consent_desc">تعذّر الاتصال بخوادم Private DNS على هذه الشبكة (يحدث ذلك في بعض الهواتف مثل OPPO/Realme أو الشبكات المقيدة).\n\nبالموافقة لمرة واحدة، سيعمل محرك Local DNS VPN الاحتياطي بصمت عند الحاجة فقط لضمان استمرار الإنترنت والحماية، وسيعود تلقائياً لـ Private DNS بمجرد تحسن الشبكة.</string>
     <string name="btn_dns_fallback_approve">موافقة وتفعيل الآن</string>
@@ -2265,13 +2264,13 @@
     <!-- Fortresses -->
     <string name="fortress_emergency_default_name">حصن الطوارئ</string>
     <string name="toast_fortress_extended">تم تمديد الحصن بنجاح</string>
-    <string name="notif_fortress_active_title">الحصن نشط: تم عزل الإنترنت</string>
-    <string name="notif_fortress_active_desc_format">حصن «%1$s» نشط: تم عزل الإنترنت وتجميد التطبيقات المشتتة.</string>
-    <string name="notif_fortress_ended_title">انتهت مدة الحصن</string>
-    <string name="notif_fortress_ended_desc">تمت استعادة التطبيقات والاتصال بالإنترنت بنجاح.</string>
-    <string name="notif_fortress_ended_desc_curfew_still_active">انتهى الحصن، لكن الحظر لا يزال نشطاً على جهازك.</string>
+    <string name="notif_fortress_active_title">وضع التركيز نشط</string>
+    <string name="notif_fortress_active_desc_format">«%1$s» قيد التشغيل.</string>
+    <string name="notif_fortress_ended_title">انتهى وضع التركيز</string>
+    <string name="notif_fortress_ended_desc">التطبيقات والاتصال متاحان الآن.</string>
+    <string name="notif_fortress_ended_desc_curfew_still_active">انتهت الجلسة، ووضع التركيز المجدول مستمر.</string>
     <string name="notif_action_extend_fortress">تمديد الحصن</string>
-    <string name="notif_apps_suspended_fortress_desc_format">حصن «%1$s» نشط: التطبيقات المشتتة معطلة مؤقتاً.</string>
+    <string name="notif_apps_suspended_fortress_desc_format">وضع «%1$s» نشط.</string>
 
     <!-- Fortresses UI (Phase 3) -->
     <string name="curfew_picker_desc_run_only">حدد التطبيقات التي يُسمح بفتحها فقط أثناء التقييد (بدون إنترنت)</string>
@@ -2465,7 +2464,7 @@
     <string name="shield_saved_disabled_remote_toast_format">تم إرسال إعدادات %1$s، تنبيه: الدرع ما زال متوقفاً لدى المكفول</string>
 
     <!-- App Timer (الوقت المتاح للتطبيق) Notifications -->
-    <string name="app_timer_notif_warn_title">تنبيه الوقت المتاح: %1$s</string>
+    <string name="app_timer_notif_warn_title">تنبيه الوقت: %1$s</string>
     <plurals name="app_timer_notif_warn_msg">
         <item quantity="zero">متبقي %1$d دقيقة من حصتك اليومية في %2$s.</item>
         <item quantity="one">متبقي %1$d دقيقة من حصتك اليومية في %2$s.</item>
@@ -2474,13 +2473,13 @@
         <item quantity="many">متبقي %1$d دقيقة من حصتك اليومية في %2$s.</item>
         <item quantity="other">متبقي %1$d دقيقة من حصتك اليومية في %2$s.</item>
     </plurals>
-    <string name="app_timer_notif_warn_one_min_msg">متبقي أقل من دقيقة واحدة من حصتك اليومية في %1$s.</string>
-    <string name="app_timer_notif_frozen_title">انتهى الوقت المتاح اليوم</string>
-    <string name="app_timer_notif_frozen_msg">استنفدت حصة %1$s (%2$d د) لهذا اليوم؛ سيتجدد فتحه عند منتصف الليل.</string>
-    <string name="app_timer_notif_unfrozen_title">تجدد الوقت المتاح للتطبيق</string>
-    <string name="app_timer_notif_unfrozen_msg">تم فك تجميد %1$s وتجديد رصيده اليومي.</string>
-    <string name="app_schedule_notif_unfrozen_title">انتهى وقت الإغلاق المجدول</string>
-    <string name="app_schedule_notif_unfrozen_msg">أصبح تطبيق %1$s متاحاً الآن بعد انتهاء جدول الإغلاق.</string>
+    <string name="app_timer_notif_warn_one_min_msg">متبقي أقل من دقيقة في %1$s.</string>
+    <string name="app_timer_notif_frozen_title">انتهى الوقت اليوم</string>
+    <string name="app_timer_notif_frozen_msg">انتهت حصة %1$s (%2$d د) اليوم. يُفتح منتصف الليل.</string>
+    <string name="app_timer_notif_unfrozen_title">تجدد الوقت</string>
+    <string name="app_timer_notif_unfrozen_msg">أصبح %1$s متاحاً الآن.</string>
+    <string name="app_schedule_notif_unfrozen_title">انتهى التوقف المجدول</string>
+    <string name="app_schedule_notif_unfrozen_msg">أصبح %1$s متاحاً الآن.</string>
     <string name="feature_name_app_schedule">جدول إغلاق التطبيق</string>
     <string name="app_manager_filter_scheduled">مجدول</string>
     <string name="app_status_frozen_app_schedule">مغلق حسب الجدول اليومي</string>
@@ -2499,8 +2498,8 @@
     <string name="app_schedule_guardian_protected_toast">لا يمكن حذف أو تقليص جدول إغلاق وضعه الرقيب</string>
     <string name="app_sheet_unsuspend_blocked_schedule">لا يمكن فك التجميد يدوياً أثناء وقت الإغلاق المجدول</string>
     <string name="toast_quick_unsuspend_blocked_by_schedule">التطبيق مغلق حالياً حسب جدوله اليومي</string>
-    <string name="app_timer_notif_paused_title">تتبع الوقت المتاح متوقف مؤقتاً</string>
-    <string name="app_timer_notif_paused_msg">فعّل خدمة إمكانية الوصول أو إذن بيانات الاستخدام ليستمر احتساب الوقت المتاح للتطبيقات.</string>
+    <string name="app_timer_notif_paused_title">المؤقت متوقف مؤقتاً</string>
+    <string name="app_timer_notif_paused_msg">فعّل الإذن المطلوب لاستمرار احتساب الوقت.</string>
     <string name="feature_name_app_timer">الوقت المتاح للتطبيق</string>
     <string name="a11y_onboarding_reason_app_timer">لحساب الوقت المتاح لكل تطبيق لحظياً وإغلاقه تلقائياً فور نفاد الحصة اليومية، يحتاج «الحِصْن» إلى خدمة إمكانية الوصول.</string>
 
@@ -2615,8 +2614,8 @@
     <string name="settings_language_dialog_title">اختر لغة التطبيق</string>
     <string name="settings_language_system">لغة النظام (تلقائي)</string>
     <string name="banking_zero_rated_badge">يعمل بدون رصيد</string>
-    <string name="notif_zero_rated_bypass_active_title">الوضع المؤقت للتطبيق نشط</string>
-    <string name="notif_zero_rated_bypass_active_msg">تم استثناء التطبيق مؤقتاً من فلترة الشبكة ليعمل بدون رصيد. اضغط هنا لإلغاء الاستثناء فوراً عند الانتهاء.</string>
+    <string name="notif_zero_rated_bypass_active_title">الوضع المؤقت نشط</string>
+    <string name="notif_zero_rated_bypass_active_msg">اضغط للعودة للوضع العادي عند الانتهاء.</string>
     <string name="btn_diagnose_ksp">تشخيص KSP وإظهار نافذة النتائج</string>
     <string name="toast_ksp_debug_pushed">تم تفعيل وضع التشخيص لـ Knox Service Plugin. افتح تطبيقه واضغط Apply latest policies ثم صوّر شاشة النتائج.</string>
     <string name="toast_ksp_debug_push_failed">تعذر إرسال سياسة التشخيص إلى Knox Service Plugin. تأكد من صلاحية مالك الجهاز وحالة النظام.</string>
@@ -2749,8 +2748,8 @@
     <string name="gate_mode_enabled_toast">تم تفعيل مستوى القفل بنجاح</string>
 
     <!-- Session Cooldown Notification -->
-    <string name="app_timer_notif_session_frozen_title">انتهى حد الجلسة المتواصلة</string>
-    <string name="app_timer_notif_session_frozen_msg">تم إيقاف %1$s لمدة %2$d دقيقة لأخذ استراحة.</string>
+    <string name="app_timer_notif_session_frozen_title">انتهت الجلسة</string>
+    <string name="app_timer_notif_session_frozen_msg">%1$s متوقف لمدة %2$d د للاستراحة.</string>
 
     <!-- App Groups & Max Continuous Session -->
     <string name="app_groups_title">مجموعات التطبيقات المشتركة</string>
@@ -2815,9 +2814,9 @@
     <string name="enforcement_status_pending_sync">بانتظار اتصال جهاز المكفول لتطبيق القرار…</string>
 
     <!-- Data Saver & Network Resilience Alerts -->
-    <string name="notif_data_saver_blocked_title">موفر البيانات يحظر اتصال حِصْن</string>
-    <string name="notif_data_saver_fallback_msg">تم التحويل مؤقتاً إلى DNS النظام الخاص لحماية اتصالك بالإنترنت. اضغط للسماح بالبيانات غير المقيدة لحِصْن (وفي أجهزة شاومي HyperOS راجع أيضاً «تقييد استخدام البيانات» داخل معلومات التطبيق).</string>
-    <string name="notif_data_saver_strict_lock_msg">موفر البيانات يمنع حِصْن من الاتصال أثناء وجود قفل حماية نشط. اضغط للسماح بالبيانات غير المقيدة (وفي أجهزة شاومي HyperOS فعّل Wi-Fi وبيانات الهاتف في «تقييد استخدام البيانات»).</string>
+    <string name="notif_data_saver_blocked_title">تنبيه الاتصال</string>
+    <string name="notif_data_saver_fallback_msg">موفر البيانات يقيد اتصال التطبيق. اضغط للسماح بالبيانات غير المقيدة.</string>
+    <string name="notif_data_saver_strict_lock_msg">موفر البيانات يمنع اتصال التطبيق. اضغط للسماح بالبيانات غير المقيدة.</string>
     <string name="home_notice_data_saver_title">تقييد بيانات الخلفية مفعّل على حِصْن</string>
     <string name="home_notice_data_saver_desc">قد يحدّ موفر البيانات من الاتصال في الخلفية على الشبكات محسوبة الاستهلاك. اسمح بالبيانات غير المقيدة لحِصْن إذا تعطلت الفلترة.</string>
     <string name="wifi_recovery_uncertain">تعذّر على حِصْن التحقق من اتصال الإنترنت عبر الواي فاي. تأكد من اتصال الشبكة وأعد الفحص.</string>
@@ -3187,7 +3186,7 @@
     <string name="silent_upgrade_prestep_xiaomi_unknown_title">تحقق من إعدادات الأمان</string>
     <string name="silent_upgrade_prestep_xiaomi_unknown_desc">تعذّر التحقق من حالة الخيار تلقائياً. تأكد من تفعيل «إعدادات الأمان» داخل خيارات المطور إذا لم يكن مفعّلاً.</string>
     <string name="silent_upgrade_prompt_stale_reopen_desc">انتهت صلاحية جلسة الإقران السابقة أو تغيّرت. اضغط لفتح الشاشة وإدخال الرمز الحالي.</string>
-    <string name="notif_self_control_single_lock_reset_by_guardian_msg">قام المشرف بفك قفل «%1$s» عن بُعد لصفحة التحكم الذاتي.</string>
+    <string name="notif_self_control_single_lock_reset_by_guardian_msg">تم تحديث قفل «%1$s».</string>
     <string name="self_control_perm_lock_settings_title">إعدادات أقفال التحكم الذاتي</string>
     <string name="self_control_perm_lock_settings_desc">السماح للمكفول بإدارة أو تعديل أقفال صفحة التحكم الذاتي</string>
     <string name="guardian_ward_locks_none_active">لا توجد أقفال تحكم ذاتي مفعّلة حالياً لدى المكفول</string>
@@ -3202,8 +3201,8 @@
     <string name="dialog_reset_ward_single_lock_title">فك قفل %1$s للمكفول؟</string>
     <string name="dialog_reset_ward_single_lock_msg">سيتم إزالة قفل «%1$s» عن بُعد من جهاز المكفول مع الإبقاء على باقي الأقفال المفعّلة كما هي.</string>
     <string name="toast_guardian_lock_reset_sent">تم إرسال أمر فك القفل للمكفول بنجاح</string>
-    <string name="guardian_alert_lock_emergency_title">بدء فك طوارئ لأقفال التحكم الذاتي</string>
-    <string name="guardian_alert_lock_emergency_msg">بدأ %1$s عدّاً تنازلياً لفك الطوارئ على (%2$d) من أقفال التحكم الذاتي.</string>
+    <string name="guardian_alert_lock_emergency_title">تنبيه من حصن</string>
+    <string name="guardian_alert_lock_emergency_msg">لديك تحديث جديد من %1$s (%2$d). افتح التطبيق للمراجعة.</string>
     <string name="telegram_link_chooser_title">فتح رابط تيليجرام باستخدام</string>
 
     <!-- Device Owner Branding, Reassurance & Telegram Community -->
@@ -3526,4 +3525,13 @@
     <string name="dialog_deactivation_challenge_hint">اكتب عبارة التأكيد هنا</string>
     <string name="btn_start_deactivation_delay">بدء مهلة الأمان</string>
     <string name="time_format_days_hours">%1$d يوم و %2$d ساعة</string>
+    <string name="notif_lockscreen_public_title">حصن</string>
+    <string name="notif_lockscreen_public_body">لديك إشعار جديد</string>
+
+    <!-- Dedicated privacy-safe OS notification strings (split from in-app UI copy) -->
+    <string name="notif_guardian_deactivation_alert_title">تنبيه من حصن</string>
+    <string name="notif_guardian_deactivation_alert_msg">لديك طلب جديد من %1$s (متبقي %2$s). افتح التطبيق للمراجعة.</string>
+    <string name="notif_guardian_a11y_tamper_title">تنبيه من حصن</string>
+    <string name="notif_guardian_a11y_tamper_msg">توجد حالة تحتاج مراجعتك داخل التطبيق.</string>
+    <string name="notif_guardian_self_control_alert_msg">قام %1$s بتحديث الإعدادات في %2$s.</string>
 </resources>

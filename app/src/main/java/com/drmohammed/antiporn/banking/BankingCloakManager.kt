@@ -23,6 +23,7 @@ import com.drmohammed.antiporn.accessibility.ui.AccessibilityActivationOutcome
 import com.drmohammed.antiporn.accessibility.control.OnDemandA11yController
 import com.drmohammed.antiporn.core.locale.withAppLocale
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
+import com.drmohammed.antiporn.notification.manager.NotificationPrivacyHelper
 import com.drmohammed.antiporn.notification.registry.NotificationRegistry
 import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
 import java.lang.ref.WeakReference
@@ -907,7 +908,7 @@ object BankingCloakManager {
                 }
             )
 
-            val notification = NotificationCompat.Builder(appContext, NotificationRegistry.CHANNEL_ID_INFO_QUIET)
+            val builder = NotificationCompat.Builder(appContext, NotificationRegistry.CHANNEL_ID_INFO_QUIET)
                 .setSmallIcon(R.drawable.ic_shield_device_owner)
                 .setContentTitle(title)
                 .setContentText(message)
@@ -918,7 +919,13 @@ object BankingCloakManager {
                 .setSilent(true)
                 .setOnlyAlertOnce(true)
                 .setContentIntent(pendingIntent)
-                .build()
+            NotificationPrivacyHelper.applyLockScreenPrivacy(
+                appContext,
+                builder,
+                NotificationRegistry.CHANNEL_ID_INFO_QUIET,
+                R.drawable.ic_shield_device_owner
+            )
+            val notification = builder.build()
 
             manager.notify(NotificationRegistry.EVENT_BANKING_CLOAK_ACTIVE_ID, notification)
         } catch (e: Exception) {
@@ -944,7 +951,7 @@ object BankingCloakManager {
             val title = localizedCtx.getString(R.string.notif_banking_manual_restore_title)
             val message = localizedCtx.getString(R.string.notif_banking_manual_restore_msg)
 
-            val notification = NotificationCompat.Builder(appContext, NotificationRegistry.CHANNEL_ID_PROTECTION_EVENTS)
+            val builder = NotificationCompat.Builder(appContext, NotificationRegistry.CHANNEL_ID_PROTECTION_EVENTS)
                 .setSmallIcon(R.drawable.ic_shield_device_owner)
                 .setContentTitle(title)
                 .setContentText(message)
@@ -952,7 +959,13 @@ object BankingCloakManager {
                 .setAutoCancel(true)
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setContentIntent(pendingIntent)
-                .build()
+            NotificationPrivacyHelper.applyLockScreenPrivacy(
+                appContext,
+                builder,
+                NotificationRegistry.CHANNEL_ID_PROTECTION_EVENTS,
+                R.drawable.ic_shield_device_owner
+            )
+            val notification = builder.build()
 
             manager.notify(NotificationRegistry.EVENT_BANKING_MANUAL_RESTORE_ID, notification)
         } catch (e: Exception) {
@@ -1073,7 +1086,7 @@ object BankingCloakManager {
             val title = localizedCtx.getString(R.string.notif_banking_vision_ai_resume_title)
             val message = localizedCtx.getString(R.string.notif_banking_vision_ai_resume_msg)
 
-            val notification = NotificationCompat.Builder(appContext, NotificationRegistry.CHANNEL_ID_PROTECTION_EVENTS)
+            val builder = NotificationCompat.Builder(appContext, NotificationRegistry.CHANNEL_ID_PROTECTION_EVENTS)
                 .setSmallIcon(R.drawable.ic_shield_device_owner)
                 .setContentTitle(title)
                 .setContentText(message)
@@ -1081,7 +1094,13 @@ object BankingCloakManager {
                 .setAutoCancel(true)
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setContentIntent(pendingIntent)
-                .build()
+            NotificationPrivacyHelper.applyLockScreenPrivacy(
+                appContext,
+                builder,
+                NotificationRegistry.CHANNEL_ID_PROTECTION_EVENTS,
+                R.drawable.ic_shield_device_owner
+            )
+            val notification = builder.build()
 
             manager.notify(NotificationRegistry.EVENT_BANKING_VISION_AI_RESUME_ID, notification)
         } catch (e: Exception) {

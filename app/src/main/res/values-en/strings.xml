@@ -16,43 +16,43 @@
     <string name="admin_disable_warning">Hisn protection cannot be disabled to prevent bypassing.</string>
     <string name="curfew_vpn_session_name">Hisn Curfew Network Isolation</string>
     <string name="curfew_vpn_dns_filter_session">Hisn Protection</string>
-    <string name="curfew_vpn_channel_name">Curfew Network Isolation</string>
-    <string name="curfew_vpn_channel_desc">Notification channel for full internet blackout during sleep hours</string>
-    <string name="curfew_vpn_notification_title">Night Curfew Active: Internet Isolated</string>
-    <string name="curfew_vpn_notification_desc">Internet connection completely cut off. Voice calls and SMS work normally.</string>
-    <string name="dns_vpn_notification_title">Digital Protection &amp; DNS Filter Active</string>
-    <string name="dns_vpn_notification_desc">Local DNS filtering and adult content blocking are active in the background</string>
+    <string name="curfew_vpn_channel_name">Focus Mode</string>
+    <string name="curfew_vpn_channel_desc">Scheduled focus mode notifications</string>
+    <string name="curfew_vpn_notification_title">Focus Mode Active</string>
+    <string name="curfew_vpn_notification_desc">Internet paused. Calls and SMS still work.</string>
+    <string name="dns_vpn_notification_title">Hisn Active</string>
+    <string name="dns_vpn_notification_desc">Network service is running</string>
 
     <!-- Unified Protection & Curfew Notification Strings -->
-    <string name="protection_vpn_channel_name">Hisn Protection &amp; Network Shield</string>
-    <string name="protection_vpn_channel_desc">Notifications for local DNS filtering, night curfew, and internet isolation</string>
-    <string name="protection_events_channel_name">Protection &amp; Approval Alerts</string>
-    <string name="protection_events_channel_desc">Alerts for guardian responses and timer completions</string>
-    <string name="critical_alerts_channel_name">Critical Security Alerts</string>
-    <string name="critical_alerts_channel_desc">Urgent alerts for security tampering and protection bypass attempts</string>
+    <string name="protection_vpn_channel_name">Network Service</string>
+    <string name="protection_vpn_channel_desc">Status for network service and focus modes</string>
+    <string name="protection_events_channel_name">General Alerts</string>
+    <string name="protection_events_channel_desc">App updates and daily alerts</string>
+    <string name="critical_alerts_channel_name">Important Alerts</string>
+    <string name="critical_alerts_channel_desc">System and settings status alerts</string>
     <string name="info_quiet_channel_name">Quiet Status Updates</string>
     <string name="info_quiet_channel_desc">Silent informational updates without sound or vibration</string>
-    <string name="ward_self_control_channel_name">Ward Self-Control Updates</string>
-    <string name="ward_self_control_channel_desc">Alerts when a supervised member modifies protection settings via Self-Control</string>
+    <string name="ward_self_control_channel_name">Account Updates</string>
+    <string name="ward_self_control_channel_desc">Settings update notifications</string>
 
-    <string name="notif_nap_active_title">Nap Mode is Active</string>
-    <string name="notif_nap_active_desc">Internet isolated and apps paused to protect your time and focus.</string>
+    <string name="notif_nap_active_title">Rest Mode Active</string>
+    <string name="notif_nap_active_desc">Apps and internet are paused.</string>
     <string name="notif_action_extend_nap">Extend 60 mins</string>
-    <string name="notif_nap_ended_title">Nap Mode Finished</string>
-    <string name="notif_nap_ended_desc">Apps and internet connection have been restored successfully.</string>
-    <string name="notif_nap_ended_desc_curfew_still_active">Nap mode finished, but curfew protection remains active on your device.</string>
+    <string name="notif_nap_ended_title">Rest Mode Ended</string>
+    <string name="notif_nap_ended_desc">Apps and internet are available again.</string>
+    <string name="notif_nap_ended_desc_curfew_still_active">Rest ended; scheduled focus mode continues.</string>
 
-    <string name="notif_curfew_active_title">Night Curfew Active: Internet Isolated</string>
-    <string name="notif_curfew_active_desc_format">Internet and apps isolated until %1$s. Calls and SMS work normally.</string>
+    <string name="notif_curfew_active_title">Focus Mode Active</string>
+    <string name="notif_curfew_active_desc_format">Active until %1$s.</string>
 
-    <string name="notif_apps_suspended_title">Distraction Apps Temporarily Paused</string>
-    <string name="notif_apps_suspended_nap_desc">Nap mode active: Distraction apps paused to protect your focus.</string>
-    <string name="notif_apps_suspended_curfew_desc_format">Night curfew active: Apps paused until %1$s to protect your sleep.</string>
+    <string name="notif_apps_suspended_title">Apps Paused</string>
+    <string name="notif_apps_suspended_nap_desc">Rest mode is active.</string>
+    <string name="notif_apps_suspended_curfew_desc_format">Paused until %1$s.</string>
 
-    <string name="notif_approval_granted_title">Application Approved</string>
-    <string name="notif_approval_granted_desc">Guardian %1$s approved application %2$s.</string>
-    <string name="notif_approval_rejected_title">Application Request Rejected</string>
-    <string name="notif_approval_rejected_desc">Guardian %1$s rejected application %2$s.</string>
+    <string name="notif_approval_granted_title">App Update</string>
+    <string name="notif_approval_granted_desc">%1$s is now available.</string>
+    <string name="notif_approval_rejected_title">App Update</string>
+    <string name="notif_approval_rejected_desc">%1$s is currently unavailable.</string>
     <string name="toast_app_suspended_by_guardian">This app has been suspended pending guardian approval</string>
     <string name="guardian_curfew_master_switch_title">Enable Scheduled Night Curfew</string>
     <string name="guardian_curfew_master_switch_desc">Enable or completely turn off automated night curfew on ward device</string>
@@ -334,7 +334,7 @@
     <string name="error_switch_account_while_supervised">Cannot switch to an existing Google account while supervised to prevent breaking your active guardian link</string>
 
     <!-- Guardian Self-Control Alert Banner -->
-    <string name="guardian_self_control_alert_title">Member updated settings via Self-Control</string>
+    <string name="guardian_self_control_alert_title">Hisn Update</string>
     <string name="guardian_self_control_alert_msg">%1$s modified protection settings on %2$s. You can revert to your previous settings or accept the changes.</string>
     <string name="btn_revert_self_control">Revert to My Settings</string>
     <string name="btn_dismiss_self_control">Accept Changes</string>
@@ -832,12 +832,12 @@
     <string name="ai_last_detection_format">Last detection: %1$s (Confidence: %2$d%%)</string>
     <string name="ai_no_detections_yet">No detections recorded.</string>
     <string name="ai_alert_toast_format">Detection Alert: %1$s (Confidence: %2$d%%)</string>
-    <string name="ai_service_notification_title">AI Visual Shield Running</string>
-    <string name="ai_service_notification_desc">Monitoring screen content in real-time.</string>
-    <string name="ai_service_channel_name">AI Visual Shield Service</string>
-    <string name="ai_service_channel_desc">Persistent foreground notification for AI screen protection.</string>
-    <string name="ai_service_action_stop">Stop AI Shield</string>
-    <string name="ai_service_resume_prompt">Screen AI paused while locked. Tap here to resume shield immediately.</string>
+    <string name="ai_service_notification_title">Hisn Active</string>
+    <string name="ai_service_notification_desc">Smart service is running</string>
+    <string name="ai_service_channel_name">Background Service</string>
+    <string name="ai_service_channel_desc">Status for smart background service</string>
+    <string name="ai_service_action_stop">Stop</string>
+    <string name="ai_service_resume_prompt">Tap to resume</string>
     <string name="ai_permission_denied">Screen capture permission was denied.</string>
     <string name="title_guardian_control">Accountability &amp; Supervision</string>
     <string name="my_pairing_code_label">Your Pairing Code</string>
@@ -1070,18 +1070,18 @@
     <string name="btn_confirm_clear">Clear</string>
 
     <!-- Event Notification Strings -->
-    <string name="notif_curfew_pre_warn_title">Curfew starting soon</string>
-    <string name="notif_curfew_pre_warn_msg">Night curfew will begin in 15 minutes (at %1$s). Please wrap up your tasks and save your work.</string>
-    <string name="notif_curfew_start_title">Night curfew is now active</string>
-    <string name="notif_curfew_start_msg">Night curfew has been activated. Distraction apps and internet access are paused until morning.</string>
-    <string name="notif_curfew_end_title">Good morning! Night curfew ended</string>
-    <string name="notif_curfew_end_msg">Night curfew has concluded. Apps and internet connection are now restored.</string>
-    <string name="notif_tamper_alert_title">Protection shield modification detected</string>
-    <string name="notif_tamper_alert_msg">An attempt to disable or modify protection settings (DNS or time) was detected, and shield enforcement was automatically restored.</string>
-    <string name="notif_policy_update_title">Protection policy updated</string>
-    <string name="notif_policy_update_msg">Your guardian has updated device protection policies and configurations.</string>
-    <string name="notif_ota_success_title">Update completed successfully</string>
-    <string name="notif_ota_success_msg">Hisn has been successfully updated to version %1$s with all protection measures intact.</string>
+    <string name="notif_curfew_pre_warn_title">Focus Mode Starting Soon</string>
+    <string name="notif_curfew_pre_warn_msg">Starts in 15 min (%1$s).</string>
+    <string name="notif_curfew_start_title">Focus Mode Started</string>
+    <string name="notif_curfew_start_msg">Focus mode is now active.</string>
+    <string name="notif_curfew_end_title">Focus Mode Ended</string>
+    <string name="notif_curfew_end_msg">Apps and internet are available again.</string>
+    <string name="notif_tamper_alert_title">Settings Updated</string>
+    <string name="notif_tamper_alert_msg">App settings were restored automatically.</string>
+    <string name="notif_policy_update_title">Settings Updated</string>
+    <string name="notif_policy_update_msg">App settings have been updated.</string>
+    <string name="notif_ota_success_title">Update Complete</string>
+    <string name="notif_ota_success_msg">Updated to version %1$s.</string>
     <string name="notif_ota_fail_title">Automatic update failed</string>
     <string name="notif_ota_fail_msg">Failed to install the update package (error code: %1$d).</string>
     <string name="notif_ota_fail_msg_with_reason">Failed to install the update package (error code: %1$d — %2$s).</string>
@@ -1097,18 +1097,18 @@
     <string name="notif_ota_repo_fail_msg">Failed to install update (%1$s): %2$s</string>
     <string name="notif_ota_repo_download_fail_title">Unable to download automatic update</string>
     <string name="notif_ota_repo_download_fail_msg">An error occurred while downloading or verifying update package (%1$s).</string>
-    <string name="notif_approval_deferred_curfew_desc">%1$s was approved by %2$s, and will be unlocked as soon as morning curfew ends.</string>
-    <string name="notif_breakout_alert_title">Pending emergency unlock request</string>
-    <string name="notif_breakout_alert_desc">%1$s requested an emergency unlock (%2$s remaining). You can reject to protect your ward.</string>
-    <string name="notif_ward_approval_req_title">New application review request</string>
-    <string name="notif_ward_approval_req_desc">Ward is requesting permission to install and use (%1$s).</string>
-    <string name="notif_ward_self_qr_approved_title">Approved via Self-Control Lock</string>
-    <string name="notif_ward_self_qr_approved_desc">Self-approved %1$s after passing Self-Control locks.</string>
-    <string name="notif_self_qr_approval_granted_desc">Self-approved %1$s via QR code successfully.</string>
-    <string name="notif_self_qr_approval_deferred_curfew_desc">%1$s was self-approved via QR code and will be available after curfew ends.</string>
-    <string name="notif_self_qr_approval_rejected_desc">Self-rejected %1$s. It remains blocked unless approved by your guardian.</string>
-    <string name="notif_ward_self_qr_rejected_title">Self-Rejected by Ward</string>
-    <string name="notif_ward_self_qr_rejected_desc">Ward self-rejected running application %1$s from their device.</string>
+    <string name="notif_approval_deferred_curfew_desc">%1$s will be available after focus mode ends.</string>
+    <string name="notif_breakout_alert_title">Hisn Alert</string>
+    <string name="notif_breakout_alert_desc">New request from %1$s (%2$s remaining). Open the app to review.</string>
+    <string name="notif_ward_approval_req_title">New Request</string>
+    <string name="notif_ward_approval_req_desc">New request (%1$s). Open the app to review.</string>
+    <string name="notif_ward_self_qr_approved_title">New Update</string>
+    <string name="notif_ward_self_qr_approved_desc">Status updated for %1$s.</string>
+    <string name="notif_self_qr_approval_granted_desc">%1$s is now available.</string>
+    <string name="notif_self_qr_approval_deferred_curfew_desc">%1$s will be available after focus mode ends.</string>
+    <string name="notif_self_qr_approval_rejected_desc">%1$s is currently unavailable.</string>
+    <string name="notif_ward_self_qr_rejected_title">New Update</string>
+    <string name="notif_ward_self_qr_rejected_desc">Status updated for %1$s.</string>
     <string name="label_decision_source_self_qr">Self-approved via QR</string>
     <string name="label_decision_source_self_rejected">Self-rejected</string>
     <string name="label_decision_source_guardian">Approved by: %1$s</string>
@@ -1227,12 +1227,12 @@
     <string name="waqfa_btn_confirm_selection_count">Confirm Selection (%1$d selected)</string>
 
     <!-- Waqfa Notifications -->
-    <string name="waqfa_notif_cooldown_started_title">App Temporarily Frozen</string>
-    <string name="waqfa_notif_cooldown_started_msg">%1$s is frozen for %2$d minutes to cooldown and regain focus.</string>
-    <string name="waqfa_notif_cooldown_ended_title">App Unfrozen</string>
-    <string name="waqfa_notif_cooldown_ended_msg">Cooldown ended for %1$s. You may now use it mindfully.</string>
-    <string name="waqfa_notif_session_timeout_title">«Waqfa» Session Ended</string>
-    <string name="waqfa_notif_session_timeout_msg">The %1$d minute limit for %2$s has expired.</string>
+    <string name="waqfa_notif_cooldown_started_title">Temporarily Paused</string>
+    <string name="waqfa_notif_cooldown_started_msg">%1$s is paused for %2$d min.</string>
+    <string name="waqfa_notif_cooldown_ended_title">App Available</string>
+    <string name="waqfa_notif_cooldown_ended_msg">%1$s is ready to use.</string>
+    <string name="waqfa_notif_session_timeout_title">Session Ended</string>
+    <string name="waqfa_notif_session_timeout_msg">%2$s session (%1$d min) ended.</string>
 
     <!-- Modern Distributed Hub & Sub-Screens -->
     <string name="hub_title_curfew">Night Curfew</string>
@@ -1375,7 +1375,7 @@
     <string name="toast_deactivation_cancelled">Deactivation request cancelled. Protection continues.</string>
     <string name="toast_deactivation_success">All restrictions cleared and Device Owner deactivated successfully.</string>
     <string name="toast_deactivation_not_ready">The cooling-off period has not elapsed yet. Please wait.</string>
-    <string name="toast_guardian_deactivation_alert">Alert: Member requested to disable Full Protection.</string>
+    <string name="toast_guardian_deactivation_alert">Hisn Alert</string>
     <string name="remote_app_manager_ai_scan_switch">AI Smart Scanning</string>
     <string name="remote_app_manager_ai_scan_disabled_hint">AI screen inspection is currently disabled in general settings</string>
 
@@ -1401,13 +1401,13 @@
     <!-- Waqfa Notifications -->
     <string name="waqfa_ongoing_channel_name">Active Waqfa Sessions Timer</string>
     <string name="waqfa_ongoing_channel_desc">Ongoing real-time notification showing remaining session time for apps managed under Waqfa</string>
-    <string name="waqfa_notif_ongoing_title">Active Waqfa Session: %1$s</string>
-    <string name="waqfa_notif_ongoing_msg">Remaining session time:</string>
-    <string name="waqfa_notif_paused_title">Waqfa Session Paused: %1$s</string>
-    <string name="waqfa_notif_paused_msg">Saved remaining time: %1$s (paused while outside app)</string>
+    <string name="waqfa_notif_ongoing_title">%1$s Session</string>
+    <string name="waqfa_notif_ongoing_msg">Remaining:</string>
+    <string name="waqfa_notif_paused_title">%1$s Session (Paused)</string>
+    <string name="waqfa_notif_paused_msg">Remaining: %1$s</string>
     <string name="waqfa_notif_btn_early_exit">End Session Now</string>
-    <string name="waqfa_notif_warning_title">Waqfa Session Ending Soon</string>
-    <string name="waqfa_notif_warning_msg">1 minute remaining for %1$s. Save your progress now.</string>
+    <string name="waqfa_notif_warning_title">Session Ending Soon</string>
+    <string name="waqfa_notif_warning_msg">1 min left for %1$s.</string>
     <string name="waqfa_notif_btn_extend_2m">Extend (+2 mins)</string>
     <string name="waqfa_toast_extended_success">Session extended by 2 minutes to save your work</string>
     <string name="waqfa_toast_already_extended">Emergency extension has already been used for this session</string>
@@ -1425,8 +1425,8 @@
     <string name="waqfa_chip_custom">Custom</string>
     <string name="waqfa_chip_custom_format">Custom (%1$d m)</string>
     <string name="waqfa_chip_open">Open Session</string>
-    <string name="waqfa_notif_open_session_title">Open Waqfa Session: %1$s</string>
-    <string name="waqfa_notif_open_session_msg">Elapsed time:</string>
+    <string name="waqfa_notif_open_session_title">%1$s Session</string>
+    <string name="waqfa_notif_open_session_msg">Elapsed:</string>
     <string name="waqfa_error_min_one_duration">At least one quick duration must be kept</string>
     <string name="waqfa_error_invalid_duration">Please enter a valid duration between 1 and 180 minutes</string>
     <string name="waqfa_btn_cancel">Cancel</string>
@@ -1439,16 +1439,18 @@
     <string name="btn_confirm_freeze_new_installs">Enable Freezing</string>
     <string name="badge_high_risk_app">High Risk</string>
     <string name="toast_high_risk_app_suspended">This application was frozen due to high security risks and requires approval</string>
-    <string name="notification_high_risk_app_frozen_title">High-Risk App Suspended</string>
-    <string name="notification_high_risk_app_frozen_msg">%1$s was frozen due to high security risks and is awaiting approval in the dashboard.</string>
+    <string name="notification_high_risk_app_frozen_title">App Paused</string>
+    <string name="notification_high_risk_app_frozen_msg">%1$s is awaiting review.</string>
+    <string name="notif_app_pending_review_title">App Paused</string>
+    <string name="notif_app_pending_review_msg">%1$s is awaiting activation.</string>
     <!-- Remote Self-Control QR Reset Additions -->
     <string name="btn_reset_ward_qr_lock">Reset All Self-Control Locks</string>
     <string name="dialog_reset_ward_qr_title">Reset All Self-Control Locks?</string>
     <string name="dialog_reset_ward_qr_msg">This will clear all active Self-Control locks (including Time-Lock Vault, QR, NFC, and Secret Code) on the ward\'s device.</string>
     <string name="toast_reset_ward_qr_success">Remote reset command sent; changes will take effect once the ward device connects.</string>
     <string name="toast_reset_ward_qr_failed">Failed to send reset command. Please try again later.</string>
-    <string name="notif_self_control_qr_reset_by_guardian_title">Self-Control Locks Reset</string>
-    <string name="notif_self_control_qr_reset_by_guardian_msg">Your guardian remotely reset all Self-Control locks.</string>
+    <string name="notif_self_control_qr_reset_by_guardian_title">Settings Updated</string>
+    <string name="notif_self_control_qr_reset_by_guardian_msg">Lock options have been updated.</string>
 
     <!-- Safe Banking Cloak -->
     <string name="banking_app_not_installed">Banking application is not installed on this device</string>
@@ -1464,13 +1466,13 @@
     <string name="btn_pin_shortcut">Shortcut</string>
     <string name="banking_pin_shortcut_cd">Pin %1$s shortcut to home screen</string>
     <string name="no_banking_apps_installed">No banking apps installed</string>
-    <string name="notif_banking_cloak_active_title">Safe Banking Mode Active</string>
-    <string name="notif_banking_cloak_active_auto_msg">Accessibility is temporarily paused for your banking session. Tap here to restore protection immediately when finished.</string>
-    <string name="notif_banking_cloak_active_manual_msg">Accessibility is temporarily paused for your banking session. Tap here to open Accessibility Settings and re-enable it when finished.</string>
-    <string name="notif_banking_manual_restore_title">Re-enable Accessibility Protection</string>
-    <string name="notif_banking_manual_restore_msg">Your banking session has ended. Tap here to open Accessibility Settings and re-enable Hisn protection.</string>
-    <string name="notif_banking_vision_ai_resume_title">Resume Vision Guard AI</string>
-    <string name="notif_banking_vision_ai_resume_msg">Safe banking session ended. Tap here to resume Vision Guard AI.</string>
+    <string name="notif_banking_cloak_active_title">Banking Mode Active</string>
+    <string name="notif_banking_cloak_active_auto_msg">Tap to resume when finished.</string>
+    <string name="notif_banking_cloak_active_manual_msg">Tap to open settings when finished.</string>
+    <string name="notif_banking_manual_restore_title">Resume Service</string>
+    <string name="notif_banking_manual_restore_msg">Banking session ended. Tap to re-enable.</string>
+    <string name="notif_banking_vision_ai_resume_title">Resume Service</string>
+    <string name="notif_banking_vision_ai_resume_msg">Banking session ended. Tap to resume.</string>
     <string name="bottom_sheet_do_title">Full Device Protection</string>
     <string name="bottom_sheet_do_subtitle">Manage Full Protection and safe deactivation</string>
     <string name="card_do_status_active_title">Authority Active &amp; Protected</string>
@@ -1498,18 +1500,18 @@
     <string name="page_shield_reaction_exit_and_freeze">Exit &amp; Freeze Application (Exit &amp; Freeze)</string>
     <string name="page_shield_freeze_duration_label">Freeze Duration (Minutes)</string>
     <string name="page_shield_freeze_duration_hint">15</string>
-    <string name="page_shield_notif_frozen_title">App Temporarily Frozen</string>
-    <string name="page_shield_notif_frozen_msg">%1$s has been frozen for %2$d minutes due to accessing a blocked page</string>
-    <string name="page_shield_notif_unfrozen_title">App Freeze Expired</string>
-    <string name="page_shield_notif_unfrozen_msg">%1$s is now unfrozen and ready to use</string>
-    <string name="word_shield_notif_frozen_title">App Temporarily Frozen</string>
-    <string name="word_shield_notif_frozen_msg">%1$s has been frozen for %2$d minutes by Word Shield</string>
-    <string name="word_shield_notif_unfrozen_title">App Freeze Expired</string>
-    <string name="word_shield_notif_unfrozen_msg">%1$s is now unfrozen and ready to use</string>
-    <string name="hidden_browser_notif_frozen_title">App Temporarily Frozen</string>
-    <string name="hidden_browser_notif_frozen_msg">%1$s has been frozen for %2$d minutes by Hidden Browser Shield</string>
-    <string name="hidden_browser_notif_unfrozen_title">App Freeze Expired</string>
-    <string name="hidden_browser_notif_unfrozen_msg">%1$s is now unfrozen and ready to use</string>
+    <string name="page_shield_notif_frozen_title">Temporarily Paused</string>
+    <string name="page_shield_notif_frozen_msg">%1$s is paused for %2$d min.</string>
+    <string name="page_shield_notif_unfrozen_title">App Available</string>
+    <string name="page_shield_notif_unfrozen_msg">%1$s is ready to use.</string>
+    <string name="word_shield_notif_frozen_title">Temporarily Paused</string>
+    <string name="word_shield_notif_frozen_msg">%1$s is paused for %2$d min.</string>
+    <string name="word_shield_notif_unfrozen_title">App Available</string>
+    <string name="word_shield_notif_unfrozen_msg">%1$s is ready to use.</string>
+    <string name="hidden_browser_notif_frozen_title">Temporarily Paused</string>
+    <string name="hidden_browser_notif_frozen_msg">%1$s is paused for %2$d min.</string>
+    <string name="hidden_browser_notif_unfrozen_title">App Available</string>
+    <string name="hidden_browser_notif_unfrozen_msg">%1$s is ready to use.</string>
     <string name="hidden_browser_closed_toast">In-app browser closed by Hidden Browser Shield</string>
     <string name="hidden_browser_engine_status_active">Hidden Browser Shield engine active (Accessibility running)</string>
     <string name="hidden_browser_engine_status_active_toast">Accessibility is active and Hidden Browser Shield is running at full efficiency</string>
@@ -1564,16 +1566,13 @@
 
     <!-- Remote Accessibility, Capability Sync & Guardian Vision Guard AI -->
     <string name="feature_name_page_shield">Page Shield</string>
-    <string name="feature_name_waqfa">Waqfa</string>
-    <string name="feature_name_vision_ai">Vision Guard AI</string>
     <string name="feature_name_word_shield">Word Shield</string>
     <string name="feature_name_hidden_browser">Hidden Browser Shield</string>
-    <string name="feature_name_custom_shield">Custom Shield</string>
     <string name="list_separator">, </string>
-    <string name="notif_remote_a11y_required_title">Accessibility Required for Protection</string>
-    <string name="notif_remote_a11y_required_msg">Protection settings (%1$s) require Hisn Accessibility Service to be enabled. Tap here to open Settings.</string>
-    <string name="notif_remote_usage_access_required_title">Usage Access Permission Required</string>
-    <string name="notif_remote_usage_access_required_msg">Waqfa requires Usage Access permission to monitor target apps. Tap here to open Settings.</string>
+    <string name="notif_remote_a11y_required_title">Permission Required</string>
+    <string name="notif_remote_a11y_required_msg">Tap to enable Accessibility Service to keep the app running.</string>
+    <string name="notif_remote_usage_access_required_title">Permission Required</string>
+    <string name="notif_remote_usage_access_required_msg">Tap to grant Usage Access permission.</string>
     <string name="guardian_vision_ai_title">Vision Guard AI</string>
     <string name="guardian_vision_ai_desc">Enable on-device real-time modesty inspection on the ward device</string>
     <string name="guardian_vision_ai_banking_note">Experimental: Open banking apps via Safe Banking to avoid conflicts.</string>
@@ -1697,10 +1696,10 @@
     <string name="toast_guardian_supervision_ended">Supervision for this device has ended</string>
     <string name="btn_approve_immediate_teardown">Approve &amp; Remove Now</string>
     <string name="guardian_remote_teardown_pending_banner">Waiting for \"%1$s\"\'s phone to execute the immediate permission removal once online.</string>
-    <string name="notif_guardian_remote_teardown_completed_title">Ward Permission Removal Completed</string>
-    <string name="notif_guardian_remote_teardown_completed_msg">\"%1$s\"\'s phone successfully completed full Device Owner removal and supervision has safely ended.</string>
-    <string name="notif_ward_remote_teardown_completed_title">Device Owner Permissions Removed</string>
-    <string name="notif_ward_remote_teardown_completed_msg">Your guardian removed Device Owner permissions and lifted all restrictions from your phone. You may now safely uninstall the app if desired.</string>
+    <string name="notif_guardian_remote_teardown_completed_title">Hisn Update</string>
+    <string name="notif_guardian_remote_teardown_completed_msg">Update completed for %1$s.</string>
+    <string name="notif_ward_remote_teardown_completed_title">Settings Updated</string>
+    <string name="notif_ward_remote_teardown_completed_msg">Setup has been completed.</string>
 
     <!-- Hierarchical Clarity Web Filter & BottomSheets -->
     <string name="web_engine_status_light_title">Protection Active • Via DNS</string>
@@ -1742,8 +1741,8 @@
     <string name="web_filter_btn_save_apply">Save &amp; Apply Changes</string>
     <string name="switch_local_vpn_fallback_title">Network Backup Mode</string>
     <string name="switch_local_vpn_fallback_desc">Activates automatically only if the protection server stalls on your network</string>
-    <string name="notif_dns_fallback_consent_title">Action needed to resolve Private DNS issue</string>
-    <string name="notif_dns_fallback_consent_msg">Private DNS is stalling on this network. Tap to grant one-time approval for the silent Local DNS VPN backup engine when needed.</string>
+    <string name="notif_dns_fallback_consent_title">Network Setup Required</string>
+    <string name="notif_dns_fallback_consent_msg">Tap to enable fallback network mode on this network.</string>
     <string name="dialog_dns_fallback_consent_title">Enable Local DNS VPN Backup?</string>
     <string name="dialog_dns_fallback_consent_desc">Private DNS servers could not be reached on this network (common on some OPPO/Realme devices or restricted networks).\n\nWith one-time approval, the Local DNS VPN backup engine will run silently only when needed to keep protection and internet working, and automatically switch back to Private DNS when the network recovers.</string>
     <string name="btn_dns_fallback_approve">Approve &amp; Enable</string>
@@ -1977,13 +1976,13 @@
     <!-- Fortresses -->
     <string name="fortress_emergency_default_name">Emergency Fortress</string>
     <string name="toast_fortress_extended">Fortress extended successfully</string>
-    <string name="notif_fortress_active_title">Fortress Active: Internet Isolated</string>
-    <string name="notif_fortress_active_desc_format">%1$s is active: Internet isolated and distraction apps paused.</string>
-    <string name="notif_fortress_ended_title">Fortress Session Finished</string>
-    <string name="notif_fortress_ended_desc">Apps and internet connection have been restored successfully.</string>
-    <string name="notif_fortress_ended_desc_curfew_still_active">Fortress finished, but protection remains active on your device.</string>
+    <string name="notif_fortress_active_title">Focus Mode Active</string>
+    <string name="notif_fortress_active_desc_format">%1$s is running.</string>
+    <string name="notif_fortress_ended_title">Focus Mode Ended</string>
+    <string name="notif_fortress_ended_desc">Apps and internet are available again.</string>
+    <string name="notif_fortress_ended_desc_curfew_still_active">Session ended; scheduled focus mode continues.</string>
     <string name="notif_action_extend_fortress">Extend Fortress</string>
-    <string name="notif_apps_suspended_fortress_desc_format">%1$s is active: Distraction apps temporarily paused.</string>
+    <string name="notif_apps_suspended_fortress_desc_format">%1$s is active.</string>
 
     <!-- Fortresses UI (Phase 3) -->
     <string name="curfew_picker_desc_run_only">Select apps allowed to open only (internet remains blocked)</string>
@@ -2174,18 +2173,18 @@
     <string name="shield_saved_disabled_remote_toast_format">%1$s settings sent — Warning: the shield is still off on the ward\u2019s device</string>
 
     <!-- App Timer Notifications -->
-    <string name="app_timer_notif_warn_title">App Timer Warning: %1$s</string>
+    <string name="app_timer_notif_warn_title">Time Alert: %1$s</string>
     <plurals name="app_timer_notif_warn_msg">
         <item quantity="one">%1$d minute remaining of your daily quota for %2$s.</item>
         <item quantity="other">%1$d minutes remaining of your daily quota for %2$s.</item>
     </plurals>
-    <string name="app_timer_notif_warn_one_min_msg">Less than 1 minute remaining of your daily quota for %1$s.</string>
-    <string name="app_timer_notif_frozen_title">Daily App Time Exhausted</string>
-    <string name="app_timer_notif_frozen_msg">You reached today\'s %2$d min limit for %1$s. It will unlock at midnight.</string>
-    <string name="app_timer_notif_unfrozen_title">Daily App Time Renewed</string>
-    <string name="app_timer_notif_unfrozen_msg">%1$s has been unfrozen with a fresh daily timer quota.</string>
-    <string name="app_schedule_notif_unfrozen_title">Scheduled lock ended</string>
-    <string name="app_schedule_notif_unfrozen_msg">%1$s is now available again after its scheduled lock ended.</string>
+    <string name="app_timer_notif_warn_one_min_msg">Less than 1 min left for %1$s.</string>
+    <string name="app_timer_notif_frozen_title">Daily Time Ended</string>
+    <string name="app_timer_notif_frozen_msg">%1$s daily limit (%2$d min) reached. Unlocks at midnight.</string>
+    <string name="app_timer_notif_unfrozen_title">Time Renewed</string>
+    <string name="app_timer_notif_unfrozen_msg">%1$s is available again.</string>
+    <string name="app_schedule_notif_unfrozen_title">Scheduled Pause Ended</string>
+    <string name="app_schedule_notif_unfrozen_msg">%1$s is available again.</string>
     <string name="feature_name_app_schedule">App Schedule</string>
     <string name="app_manager_filter_scheduled">Scheduled</string>
     <string name="app_status_frozen_app_schedule">Locked by daily schedule</string>
@@ -2204,8 +2203,8 @@
     <string name="app_schedule_guardian_protected_toast">Cannot remove or shorten a Guardian-set schedule</string>
     <string name="app_sheet_unsuspend_blocked_schedule">Cannot manually unsuspend during a scheduled lock window</string>
     <string name="toast_quick_unsuspend_blocked_by_schedule">This app is currently locked by its daily schedule</string>
-    <string name="app_timer_notif_paused_title">App Timer Tracking Paused</string>
-    <string name="app_timer_notif_paused_msg">Enable Accessibility Service or Usage Access permission so daily app limits continue tracking.</string>
+    <string name="app_timer_notif_paused_title">Timer Paused</string>
+    <string name="app_timer_notif_paused_msg">Enable required permission to resume tracking.</string>
     <string name="feature_name_app_timer">Daily App Timers</string>
     <string name="a11y_onboarding_reason_app_timer">To track daily app time accurately in real time and freeze apps upon reaching their quota, Hisn needs Accessibility Service enabled.</string>
 
@@ -2316,8 +2315,8 @@
     <string name="settings_language_dialog_title">Choose App Language</string>
     <string name="settings_language_system">System Default</string>
     <string name="banking_zero_rated_badge">Works without balance</string>
-    <string name="notif_zero_rated_bypass_active_title">Temporary App Bypass Active</string>
-    <string name="notif_zero_rated_bypass_active_msg">This app is temporarily excluded from DNS filtering to work without balance. Tap here to restore full protection when finished.</string>
+    <string name="notif_zero_rated_bypass_active_title">Temporary Mode Active</string>
+    <string name="notif_zero_rated_bypass_active_msg">Tap to restore normal mode when finished.</string>
     <string name="btn_diagnose_ksp">Diagnose KSP (Show Results Window)</string>
     <string name="toast_ksp_debug_pushed">KSP debug mode enabled. Open Knox Service Plugin, tap Apply latest policies, and capture Configuration results.</string>
     <string name="toast_ksp_debug_push_failed">Failed to push diagnostic policy to Knox Service Plugin. Verify Device Owner status.</string>
@@ -2450,8 +2449,8 @@
     <string name="gate_mode_enabled_toast">Lock level enabled</string>
 
     <!-- Session Cooldown Notification -->
-    <string name="app_timer_notif_session_frozen_title">Continuous Session Limit Reached</string>
-    <string name="app_timer_notif_session_frozen_msg">%1$s is paused for %2$d minutes so you can take a break.</string>
+    <string name="app_timer_notif_session_frozen_title">Session Limit Reached</string>
+    <string name="app_timer_notif_session_frozen_msg">%1$s paused for %2$d min.</string>
 
     <!-- App Groups & Max Continuous Session -->
     <string name="app_groups_title">Shared App Groups</string>
@@ -2516,9 +2515,9 @@
     <string name="enforcement_status_pending_sync">Waiting for ward\'s device to apply…</string>
 
     <!-- Data Saver & Network Resilience Alerts -->
-    <string name="notif_data_saver_blocked_title">Data Saver is blocking Hisn</string>
-    <string name="notif_data_saver_fallback_msg">Temporarily switched to Private DNS to keep your internet working. Tap to allow Unrestricted Data for Hisn (on Xiaomi HyperOS, also check \"Restrict data usage\" in App Info).</string>
-    <string name="notif_data_saver_strict_lock_msg">Data Saver is blocking Hisn while a strict protection lock is active. Tap to allow Unrestricted Data (on Xiaomi HyperOS, also allow Wi-Fi &amp; Mobile Data under \"Restrict data usage\").</string>
+    <string name="notif_data_saver_blocked_title">Connection Alert</string>
+    <string name="notif_data_saver_fallback_msg">Data Saver is restricting the app. Tap to allow unrestricted data.</string>
+    <string name="notif_data_saver_strict_lock_msg">Data Saver is blocking the app. Tap to allow unrestricted data.</string>
     <string name="home_notice_data_saver_title">Background data is restricted for Hisn</string>
     <string name="home_notice_data_saver_desc">Data Saver may limit background access on metered networks. Allow unrestricted data for Hisn if filtering is interrupted.</string>
     <string name="wifi_recovery_uncertain">Hisn could not verify internet access over Wi-Fi. Check your connection and try again.</string>
@@ -2884,7 +2883,7 @@
     <string name="silent_upgrade_prestep_xiaomi_unknown_title">Check Security settings</string>
     <string name="silent_upgrade_prestep_xiaomi_unknown_desc">We could not verify this toggle automatically. Make sure Security settings is enabled in Developer options.</string>
     <string name="silent_upgrade_prompt_stale_reopen_desc">The previous pairing session expired or changed. Tap to reopen and enter the current code.</string>
-    <string name="notif_self_control_single_lock_reset_by_guardian_msg">Your guardian remotely unlocked \"%1$s\" for Self-Control.</string>
+    <string name="notif_self_control_single_lock_reset_by_guardian_msg">Lock \"%1$s\" has been updated.</string>
     <string name="self_control_perm_lock_settings_title">Self-Control Lock Settings</string>
     <string name="self_control_perm_lock_settings_desc">Allow the ward to configure or modify Self-Control page locks</string>
     <string name="guardian_ward_locks_none_active">No self-control locks are currently active on the ward\'s device</string>
@@ -2899,8 +2898,8 @@
     <string name="dialog_reset_ward_single_lock_title">Unlock Ward\'s %1$s?</string>
     <string name="dialog_reset_ward_single_lock_msg">This will remotely remove \"%1$s\" on the ward\'s device while keeping all other active locks intact.</string>
     <string name="toast_guardian_lock_reset_sent">Remote lock unlock command sent to ward</string>
-    <string name="guardian_alert_lock_emergency_title">Self-Control Lock Emergency Recovery Started</string>
-    <string name="guardian_alert_lock_emergency_msg">%1$s started an emergency recovery countdown on %2$d self-control lock(s).</string>
+    <string name="guardian_alert_lock_emergency_title">Hisn Alert</string>
+    <string name="guardian_alert_lock_emergency_msg">New update from %1$s (%2$d). Open the app to review.</string>
     <string name="telegram_link_chooser_title">Open Telegram link with</string>
 
     <!-- Device Owner Branding, Reassurance & Telegram Community -->
@@ -3211,4 +3210,13 @@
     <string name="dialog_deactivation_challenge_hint">Type confirmation phrase here</string>
     <string name="btn_start_deactivation_delay">Start Safety Delay</string>
     <string name="time_format_days_hours">%1$dd %2$dh</string>
+    <string name="notif_lockscreen_public_title">Hisn</string>
+    <string name="notif_lockscreen_public_body">New notification</string>
+
+    <!-- Dedicated privacy-safe OS notification strings (split from in-app UI copy) -->
+    <string name="notif_guardian_deactivation_alert_title">Hisn Alert</string>
+    <string name="notif_guardian_deactivation_alert_msg">New request from %1$s (%2$s remaining). Open the app to review.</string>
+    <string name="notif_guardian_a11y_tamper_title">Hisn Alert</string>
+    <string name="notif_guardian_a11y_tamper_msg">There is a status update to review in the app.</string>
+    <string name="notif_guardian_self_control_alert_msg">%1$s updated settings at %2$s.</string>
 </resources>

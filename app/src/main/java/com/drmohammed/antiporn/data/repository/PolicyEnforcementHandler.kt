@@ -16,6 +16,7 @@ import com.drmohammed.antiporn.accessibility.core.AccessibilityCoreBootstrap
 import com.drmohammed.antiporn.accessibility.core.AccessibilityModuleRegistry
 import com.drmohammed.antiporn.ai.service.AiInferenceCoordinator
 import com.drmohammed.antiporn.ai.service.ScreenAiProjectionService
+import com.drmohammed.antiporn.core.locale.withAppLocale
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.model.IslamicTimeZoneRegistry
 import com.drmohammed.antiporn.core.policy.AppPolicyRegistry
@@ -699,23 +700,9 @@ internal class PolicyEnforcementHandler(
     private fun postRemoteAccessibilityRequiredNotification(reasons: Set<AccessibilityRequirementReason>) {
         if (reasons.isEmpty()) return
         try {
-            val separator = appContext.getString(R.string.list_separator)
-            val featureNames = reasons.map { reason ->
-                when (reason) {
-                    AccessibilityRequirementReason.PAGE_SHIELD -> appContext.getString(R.string.feature_name_page_shield)
-                    AccessibilityRequirementReason.WAQFA_INSTANT -> appContext.getString(R.string.feature_name_waqfa)
-                    AccessibilityRequirementReason.APP_TIMER -> appContext.getString(R.string.feature_name_app_timer)
-                    AccessibilityRequirementReason.VISION_AI -> appContext.getString(R.string.feature_name_vision_ai)
-                    AccessibilityRequirementReason.WORD_SHIELD -> appContext.getString(R.string.feature_name_word_shield)
-                    AccessibilityRequirementReason.HIDDEN_BROWSER_SHIELD -> appContext.getString(R.string.feature_name_hidden_browser_shield)
-                    AccessibilityRequirementReason.UNMANAGED_BROWSER_GUARD -> appContext.getString(R.string.feature_name_unmanaged_browser_guard)
-                    AccessibilityRequirementReason.CUSTOM_SHIELD -> appContext.getString(R.string.feature_name_custom_shield)
-                    AccessibilityRequirementReason.RECENTS_LOCK_GUARD -> appContext.getString(R.string.feature_name_recents_lock_guard)
-                }
-            }.joinToString(separator)
-
-            val title = appContext.getString(R.string.notif_remote_a11y_required_title)
-            val message = appContext.getString(R.string.notif_remote_a11y_required_msg, featureNames)
+            val localizedCtx = appContext.withAppLocale()
+            val title = localizedCtx.getString(R.string.notif_remote_a11y_required_title)
+            val message = localizedCtx.getString(R.string.notif_remote_a11y_required_msg)
             AppNotificationManager.getInstance(appContext).postEventNotification(
                 category = NotificationCategory.SYSTEM,
                 title = title,

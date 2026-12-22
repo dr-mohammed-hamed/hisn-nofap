@@ -12,6 +12,7 @@ import androidx.core.app.RemoteInput
 import androidx.core.content.ContextCompat
 import com.drmohammed.antiporn.MainActivity
 import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.notification.manager.NotificationPrivacyHelper
 import com.drmohammed.antiporn.notification.registry.NotificationRegistry
 import com.drmohammed.antiporn.provisioning.engine.OemProvisioningHelper
 import com.drmohammed.antiporn.provisioning.engine.ProvisioningAckStore
@@ -87,7 +88,7 @@ internal object AdbPairingNotificationFactory {
             .setStyle(NotificationCompat.BigTextStyle().bigText(message))
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setOngoing(true)
-            .build()
+            .buildPrivate(context, AdbPairingNotificationService.CHANNEL_ID_GUIDE)
     }
 
     fun buildInProgressNotification(
@@ -107,7 +108,7 @@ internal object AdbPairingNotificationFactory {
             .setContentTitle(context.getString(titleRes))
             .setContentText(desc)
             .setOngoing(true)
-            .build()
+            .buildPrivate(context, AdbPairingNotificationService.CHANNEL_ID_HEADS_UP)
     }
 
     fun buildBusyNotification(
@@ -153,7 +154,7 @@ internal object AdbPairingNotificationFactory {
             .setOnlyAlertOnce(true)
             .setOngoing(false)
             .setAutoCancel(true)
-            .build()
+            .buildPrivate(context, AdbPairingNotificationService.CHANNEL_ID_HEADS_UP)
     }
 
     fun buildSuccessNotification(
@@ -176,7 +177,7 @@ internal object AdbPairingNotificationFactory {
             .setContentText(context.getString(descRes))
             .setContentIntent(successPending)
             .setAutoCancel(true)
-            .build()
+            .buildPrivate(context, AdbPairingNotificationService.CHANNEL_ID_HEADS_UP)
     }
 
     fun buildPartialSuccessNotification(
@@ -199,7 +200,7 @@ internal object AdbPairingNotificationFactory {
             .setContentIntent(pending)
             .setAutoCancel(true)
             .setOngoing(false)
-            .build()
+            .buildPrivate(context, AdbPairingNotificationService.CHANNEL_ID_HEADS_UP)
     }
 
     fun buildBlockingUsersNotification(context: Context, wizardIntent: Intent): Notification {
@@ -221,7 +222,7 @@ internal object AdbPairingNotificationFactory {
             .setVibrate(VIBRATION_PATTERN)
             .setContentIntent(wizardPending)
             .setAutoCancel(true)
-            .build()
+            .buildPrivate(context, AdbPairingNotificationService.CHANNEL_ID_HEADS_UP)
     }
 
     fun buildOemPermissionNotification(
@@ -245,7 +246,7 @@ internal object AdbPairingNotificationFactory {
             .setVibrate(VIBRATION_PATTERN)
             .setContentIntent(wizardPending)
             .setAutoCancel(true)
-            .build()
+            .buildPrivate(context, AdbPairingNotificationService.CHANNEL_ID_HEADS_UP)
     }
 
     fun buildAccountsBlockingNotification(
@@ -266,13 +267,6 @@ internal object AdbPairingNotificationFactory {
             ?.joinToString(", ")
             ?: context.getString(R.string.provisioning_accounts_fallback_label)
         val desc = context.getString(R.string.provisioning_accounts_notif_desc, summary)
-        val publicDesc = context.getString(R.string.provisioning_accounts_notif_public_desc)
-        val publicVersion = NotificationCompat.Builder(context, AdbPairingNotificationService.CHANNEL_ID_HEADS_UP)
-            .setSmallIcon(R.drawable.ic_shield_device_owner)
-            .setContentTitle(context.getString(R.string.provisioning_accounts_notif_title))
-            .setContentText(publicDesc)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .build()
         return NotificationCompat.Builder(context, AdbPairingNotificationService.CHANNEL_ID_HEADS_UP)
             .setSmallIcon(R.drawable.ic_shield_device_owner)
             .setContentTitle(context.getString(R.string.provisioning_accounts_notif_title))
@@ -280,12 +274,10 @@ internal object AdbPairingNotificationFactory {
             .setStyle(NotificationCompat.BigTextStyle().bigText(desc))
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
-            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-            .setPublicVersion(publicVersion)
             .setVibrate(VIBRATION_PATTERN)
             .setContentIntent(wizardPending)
             .setAutoCancel(true)
-            .build()
+            .buildPrivate(context, AdbPairingNotificationService.CHANNEL_ID_HEADS_UP)
     }
 
     fun buildFreezeRecoveryNotification(
@@ -309,7 +301,7 @@ internal object AdbPairingNotificationFactory {
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setContentIntent(wizardPending)
             .setAutoCancel(true)
-            .build()
+            .buildPrivate(context, NotificationRegistry.CHANNEL_ID_CRITICAL_ALERTS)
     }
 
     fun buildFailureNotification(
@@ -345,7 +337,7 @@ internal object AdbPairingNotificationFactory {
             .setContentIntent(wizardPending)
             .setAutoCancel(true)
             .setOngoing(false)
-            .build()
+            .buildPrivate(context, AdbPairingNotificationService.CHANNEL_ID_HEADS_UP)
     }
 
     fun buildDevOptionsReviewNotification(
@@ -367,7 +359,7 @@ internal object AdbPairingNotificationFactory {
             .setContentIntent(pending)
             .setAutoCancel(true)
             .setOngoing(false)
-            .build()
+            .buildPrivate(context, AdbPairingNotificationService.CHANNEL_ID_HEADS_UP)
     }
 
     fun buildStaleReplyReopenNotification(
@@ -410,7 +402,7 @@ internal object AdbPairingNotificationFactory {
             .setContentIntent(pending)
             .setOngoing(false)
             .setAutoCancel(true)
-            .build()
+            .buildPrivate(context, AdbPairingNotificationService.CHANNEL_ID_HEADS_UP)
     }
 
     fun buildPairingPromptNotification(
@@ -459,7 +451,7 @@ internal object AdbPairingNotificationFactory {
                 .setContentIntent(reopenPending)
                 .setOngoing(false)
                 .setAutoCancel(true)
-                .build()
+                .buildPrivate(context, AdbPairingNotificationService.CHANNEL_ID_HEADS_UP)
         }
 
         val allowNotificationSubmit = canSubmitFromNotif ?: (
@@ -493,7 +485,7 @@ internal object AdbPairingNotificationFactory {
                 .setContentIntent(ackPendingIntent)
                 .setOngoing(true)
                 .setAutoCancel(false)
-                .build()
+                .buildPrivate(context, AdbPairingNotificationService.CHANNEL_ID_HEADS_UP)
         }
 
         val remoteInput = RemoteInput.Builder(PairingCodeReceiver.EXTRA_PAIRING_CODE)
@@ -557,6 +549,17 @@ internal object AdbPairingNotificationFactory {
             .addAction(submitAction)
             .setOngoing(true)
             .setAutoCancel(false)
-            .build()
+            .buildPrivate(context, AdbPairingNotificationService.CHANNEL_ID_HEADS_UP)
+    }
+
+    private fun NotificationCompat.Builder.buildPrivate(
+        context: Context,
+        channelId: String,
+        iconRes: Int = R.drawable.ic_shield_device_owner
+    ): Notification {
+        runCatching {
+            NotificationPrivacyHelper.applyLockScreenPrivacy(context, this, channelId, iconRes)
+        }
+        return build()
     }
 }
