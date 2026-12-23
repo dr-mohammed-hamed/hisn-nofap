@@ -110,6 +110,9 @@ class GuardianApprovalUnlockDialogFragment : DialogFragment() {
             orientation = LinearLayout.VERTICAL
             setPadding((24 * dp).toInt(), (12 * dp).toInt(), (24 * dp).toInt(), (12 * dp).toInt())
         }
+        createGateStepBadgeView(ctx, arguments?.getString(EXTRA_STEP_BADGE_TEXT))?.let {
+            container.addView(it)
+        }
         val card = MaterialCardView(ctx).apply {
             radius = 14 * dp; cardElevation = 0f; strokeWidth = 0
             setCardBackgroundColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorSurfaceContainerHigh))
@@ -423,13 +426,22 @@ class GuardianApprovalUnlockDialogFragment : DialogFragment() {
         const val TAG = "GuardianApprovalUnlockDialog"
         const val EXTRA_REQUEST_KEY = "request_key"
         const val EXTRA_TARGET_ID = "target_id"
+        const val EXTRA_STEP_BADGE_TEXT = "step_badge_text"
         const val DEFAULT_REQUEST_KEY = "guardian_approval_unlock_result"
         const val RESULT_KEY_READY = "ready"
         const val RESULT_KEY_CANCELLED = "cancelled"
 
-        fun newInstance(requestKey: String, targetId: String): GuardianApprovalUnlockDialogFragment =
+        fun newInstance(
+            requestKey: String,
+            targetId: String,
+            stepBadgeText: String? = null
+        ): GuardianApprovalUnlockDialogFragment =
             GuardianApprovalUnlockDialogFragment().apply {
-                arguments = bundleOf(EXTRA_REQUEST_KEY to requestKey, EXTRA_TARGET_ID to targetId)
+                arguments = bundleOf(
+                    EXTRA_REQUEST_KEY to requestKey,
+                    EXTRA_TARGET_ID to targetId,
+                    EXTRA_STEP_BADGE_TEXT to stepBadgeText
+                )
             }
     }
 }

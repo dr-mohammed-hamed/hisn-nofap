@@ -98,6 +98,12 @@ class SelfControlOptionLockHelperTest {
         @Suppress("UNCHECKED_CAST")
         override fun getStringList(key: String): List<String>? = map[key] as? List<String>
 
+        override fun putInt(key: String, value: Int) {
+            map[key] = value
+        }
+
+        override fun getInt(key: String, defaultValue: Int): Int = (map[key] as? Int) ?: defaultValue
+
         override fun keys(): Set<String> = map.keys.toSet()
     }
 
@@ -326,5 +332,240 @@ class SelfControlOptionLockHelperTest {
         assertEquals(0, chainAllowed)
         assertEquals(listOf("req_guardian_single", "req_guardian_save_step_0"), driver.launchedRequestKeys)
         assertEquals(LockTargetIds.WEB_FORCE_GOOGLE, driver.activeRequests["req_guardian_save_step_0"]?.targetId)
+    }
+
+    @Test
+    fun resolveUnlockedPresentation_hideWhenUnlocked_hidesCapsuleAndKeepsToolbarVisible() {
+        val unlockedHidden = HisnLockPillView.resolveUnlockedPresentation(
+            hideWhenUnlocked = true,
+            showUnlockedLabel = false,
+            isCompactIconOnly = false
+        )
+        assertFalse(unlockedHidden.isVisible)
+
+        val toolbarUnlocked = HisnLockPillView.resolveUnlockedPresentation(
+            hideWhenUnlocked = false,
+            showUnlockedLabel = true,
+            isCompactIconOnly = false
+        )
+        assertTrue(toolbarUnlocked.isVisible)
+        assertTrue(toolbarUnlocked.showBorder)
+        assertEquals(HisnLockPillView.LOCKED_ICON_SIZE_DP, toolbarUnlocked.iconSizeDp)
+        assertTrue(toolbarUnlocked.showLabel)
+    }
+
+    @Test
+    fun resolveUnlockedPresentation_subScreenUnlocked_usesFaintIconWithoutLabel() {
+        val subScreenUnlocked = HisnLockPillView.resolveUnlockedPresentation(
+            hideWhenUnlocked = false,
+            showUnlockedLabel = false,
+            isCompactIconOnly = false
+        )
+        assertTrue(subScreenUnlocked.isVisible)
+        assertFalse(subScreenUnlocked.showBorder)
+        assertEquals(HisnLockPillView.UNLOCKED_ICON_SIZE_DP, subScreenUnlocked.iconSizeDp)
+        assertEquals(0.50f, subScreenUnlocked.iconAlpha, 0.001f)
+        assertFalse(subScreenUnlocked.showLabel)
+    }
+
+    @Test
+    fun interceptSaveWithWeakeningDiff_multipleLockedTargets_emitsStepProgressInOrder() {
+        val driver = FakeGuardDriver(store)
+        val emittedSteps = mutableListOf<Pair<String, String?>>()
+        val helper = SelfControlOptionLockHelper(
+            activity = null,
+            fragmentManager = null,
+            lifecycleOwner = null,
+            lockStore = store,
+            isSectionPermittedCheck = { true },
+            onSectionDenied = {},
+            requestTargetUnlock = driver::requestUnlock,
+            exportGuardPendingFlow = driver::exportPendingFlow,
+            reattachGuardPendingUnlock = driver::reattachPendingUnlock,
+            requestTargetUnlockWithStep = { requestKey, targetId, section, stepBadgeText, onResult ->
+                emittedSteps.add(targetId to stepBadgeText)
+                driver.requestUnlock(requestKey, targetId, section, onResult)
+            },
+            stepBadgeTextProvider = { step, total -> "قفل $step من $total" }
+        )
+
+        assertTrue(store.setRuleFor(LockTargetIds.WEB_DNS, TargetLockRule(setOf(SelfControlLockType.QR_CODE))))
+        assertTrue(store.setRuleFor(LockTargetIds.WEB_SITE_RULES, TargetLockRule(setOf(SelfControlLockType.NFC_TAG))))
+        assertTrue(store.setRuleFor(LockTargetIds.WEB_INCOGNITO, TargetLockRule(setOf(SelfControlLockType.RANDOM_SECRET_CODE))))
+
+        var saveAllowed = 0
+        helper.interceptSaveWithWeakeningDiff(
+            weakenedTargetIds = linkedSetOf(
+                LockTargetIds.WEB_DNS,
+                LockTargetIds.WEB_SITE_RULES,
+                LockTargetIds.WEB_INCOGNITO
+            ),
+            section = SelfControlSection.WEB_FILTER,
+            requestKey = "req_save_3"
+        ) { saveAllowed++ }
+
+        assertEquals(listOf(LockTargetIds.WEB_DNS to "قفل 1 من 3"), emittedSteps)
+
+        driver.resolve("req_save_3_step_0", granted = true)
+        assertEquals(
+            listOf(
+                LockTargetIds.WEB_DNS to "قفل 1 من 3",
+                LockTargetIds.WEB_SITE_RULES to "قفل 2 من 3"
+            ),
+            emittedSteps
+        )
+
+        driver.resolve("req_save_3_step_1", granted = true)
+        assertEquals(
+            listOf(
+                LockTargetIds.WEB_DNS to "قفل 1 من 3",
+                LockTargetIds.WEB_SITE_RULES to "قفل 2 من 3",
+                LockTargetIds.WEB_INCOGNITO to "قفل 3 من 3"
+            ),
+            emittedSteps
+        )
+
+        driver.resolve("req_save_3_step_2", granted = true)
+        assertEquals(1, saveAllowed)
+    }
+
+    @Test
+    fun interceptSaveWithWeakeningDiff_singleLockedTarget_omitsStepBadge() {
+        val driver = FakeGuardDriver(store)
+        val emittedSteps = mutableListOf<Pair<String, String?>>()
+        val helper = SelfControlOptionLockHelper(
+            activity = null,
+            fragmentManager = null,
+            lifecycleOwner = null,
+            lockStore = store,
+            isSectionPermittedCheck = { true },
+            onSectionDenied = {},
+            requestTargetUnlock = driver::requestUnlock,
+            exportGuardPendingFlow = driver::exportPendingFlow,
+            reattachGuardPendingUnlock = driver::reattachPendingUnlock,
+            requestTargetUnlockWithStep = { requestKey, targetId, section, stepBadgeText, onResult ->
+                emittedSteps.add(targetId to stepBadgeText)
+                driver.requestUnlock(requestKey, targetId, section, onResult)
+            },
+            stepBadgeTextProvider = { step, total -> "قفل $step من $total" }
+        )
+
+        assertTrue(store.setRuleFor(LockTargetIds.WEB_DNS, TargetLockRule(setOf(SelfControlLockType.QR_CODE))))
+
+        var saveAllowed = 0
+        helper.interceptSaveWithWeakeningDiff(
+            weakenedTargetIds = linkedSetOf(LockTargetIds.WEB_DNS),
+            section = SelfControlSection.WEB_FILTER,
+            requestKey = "req_save_1"
+        ) { saveAllowed++ }
+
+        assertEquals(listOf(LockTargetIds.WEB_DNS to null), emittedSteps)
+        driver.resolve("req_save_1_step_0", granted = true)
+        assertEquals(1, saveAllowed)
+    }
+
+    @Test
+    fun exportAndReattachPendingUnlocks_preservesStepIndexAndTotalSteps() {
+        val driver = FakeGuardDriver(store)
+        val helperBefore = SelfControlOptionLockHelper(
+            activity = null,
+            fragmentManager = null,
+            lifecycleOwner = null,
+            lockStore = store,
+            isSectionPermittedCheck = { true },
+            onSectionDenied = {},
+            requestTargetUnlock = driver::requestUnlock,
+            exportGuardPendingFlow = driver::exportPendingFlow,
+            reattachGuardPendingUnlock = driver::reattachPendingUnlock,
+            requestTargetUnlockWithStep = { requestKey, targetId, section, _, onResult ->
+                driver.requestUnlock(requestKey, targetId, section, onResult)
+            },
+            stepBadgeTextProvider = { step, total -> "قفل $step من $total" }
+        )
+
+        assertTrue(store.setRuleFor(LockTargetIds.WEB_DNS, TargetLockRule(setOf(SelfControlLockType.QR_CODE))))
+        assertTrue(store.setRuleFor(LockTargetIds.WEB_SITE_RULES, TargetLockRule(setOf(SelfControlLockType.NFC_TAG))))
+
+        helperBefore.interceptSaveWithWeakeningDiff(
+            weakenedTargetIds = linkedSetOf(LockTargetIds.WEB_DNS, LockTargetIds.WEB_SITE_RULES),
+            section = SelfControlSection.WEB_FILTER,
+            requestKey = "req_chain_rot"
+        ) {}
+
+        val savedState = InMemoryPendingStateStore()
+        helperBefore.exportPendingUnlocksTo(savedState)
+        assertEquals(0, savedState.getInt("hisn_opt_lock_chain_step_index_req_chain_rot", -1))
+
+        val emittedAfter = mutableListOf<String?>()
+        val helperAfter = SelfControlOptionLockHelper(
+            activity = null,
+            fragmentManager = null,
+            lifecycleOwner = null,
+            lockStore = store,
+            isSectionPermittedCheck = { true },
+            onSectionDenied = {},
+            requestTargetUnlock = driver::requestUnlock,
+            exportGuardPendingFlow = driver::exportPendingFlow,
+            reattachGuardPendingUnlock = driver::reattachPendingUnlock,
+            requestTargetUnlockWithStep = { requestKey, targetId, section, stepBadgeText, onResult ->
+                emittedAfter.add(stepBadgeText)
+                driver.requestUnlock(requestKey, targetId, section, onResult)
+            },
+            stepBadgeTextProvider = { step, total -> "قفل $step من $total" }
+        )
+        var completed = 0
+        helperAfter.registerSaveChainHandler("req_chain_rot", SelfControlSection.WEB_FILTER) { completed++ }
+        helperAfter.reattachPendingUnlocksFrom(savedState)
+
+        driver.resolve("req_chain_rot_step_0", granted = true)
+        assertEquals(listOf("قفل 2 من 2"), emittedAfter)
+        driver.resolve("req_chain_rot_step_1", granted = true)
+        assertEquals(1, completed)
+    }
+
+    @Test
+    fun reattachPendingUnlocks_withoutStepSuffix_fallsBackToSavedStepIndex() {
+        val driver = FakeGuardDriver(store)
+        assertTrue(store.setRuleFor(LockTargetIds.WEB_DNS, TargetLockRule(setOf(SelfControlLockType.QR_CODE))))
+        assertTrue(store.setRuleFor(LockTargetIds.WEB_SITE_RULES, TargetLockRule(setOf(SelfControlLockType.NFC_TAG))))
+        assertTrue(store.setRuleFor(LockTargetIds.WEB_INCOGNITO, TargetLockRule(setOf(SelfControlLockType.RANDOM_SECRET_CODE))))
+
+        val savedState = InMemoryPendingStateStore().apply {
+            // Legacy/malformed key without "_step_<idx>" suffix must fall back to KEY_CHAIN_STEP_INDEX_PREFIX
+            putFlow("hisn_opt_lock_chain_req_fallback", "flow:req_fallback:${LockTargetIds.WEB_SITE_RULES}")
+            putStringList(
+                "hisn_opt_lock_chain_targets_req_fallback",
+                listOf(LockTargetIds.WEB_DNS, LockTargetIds.WEB_SITE_RULES, LockTargetIds.WEB_INCOGNITO)
+            )
+            putString("hisn_opt_lock_chain_section_req_fallback", SelfControlSection.WEB_FILTER.name)
+            putInt("hisn_opt_lock_chain_step_index_req_fallback", 1)
+        }
+
+        val emittedSteps = mutableListOf<Pair<String, String?>>()
+        val helper = SelfControlOptionLockHelper(
+            activity = null,
+            fragmentManager = null,
+            lifecycleOwner = null,
+            lockStore = store,
+            isSectionPermittedCheck = { true },
+            onSectionDenied = {},
+            requestTargetUnlock = driver::requestUnlock,
+            exportGuardPendingFlow = driver::exportPendingFlow,
+            reattachGuardPendingUnlock = driver::reattachPendingUnlock,
+            requestTargetUnlockWithStep = { requestKey, targetId, section, stepBadgeText, onResult ->
+                emittedSteps.add(targetId to stepBadgeText)
+                driver.requestUnlock(requestKey, targetId, section, onResult)
+            },
+            stepBadgeTextProvider = { step, total -> "قفل $step من $total" }
+        )
+        var completed = 0
+        helper.registerSaveChainHandler("req_fallback", SelfControlSection.WEB_FILTER) { completed++ }
+        helper.reattachPendingUnlocksFrom(savedState)
+
+        // Resolving the reattached step (index 1 from fallback) must advance directly to index 2 ("قفل 3 من 3")
+        driver.resolve("req_fallback", granted = true)
+        assertEquals(listOf(LockTargetIds.WEB_INCOGNITO to "قفل 3 من 3"), emittedSteps)
+        driver.resolve("req_fallback_step_2", granted = true)
+        assertEquals(1, completed)
     }
 }

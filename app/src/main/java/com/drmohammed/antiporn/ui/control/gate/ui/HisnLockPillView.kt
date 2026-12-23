@@ -51,6 +51,7 @@ class HisnLockPillView @JvmOverloads constructor(
         val primaryLabel: String?,
         val isCompactIconOnly: Boolean,
         val showUnlockedLabel: Boolean,
+        val hideWhenUnlocked: Boolean,
         val contentDescriptionOverride: String?
     )
 
@@ -101,7 +102,8 @@ class HisnLockPillView @JvmOverloads constructor(
         isGuardianLocked: Boolean = false,
         showUnlockedLabel: Boolean = false,
         isCompactIconOnly: Boolean = false,
-        policy: DevicePolicyBundle? = null
+        policy: DevicePolicyBundle? = null,
+        hideWhenUnlocked: Boolean = false
     ) {
         if (boundTargetId != targetId) {
             lastBadgeState = null
@@ -114,7 +116,8 @@ class HisnLockPillView @JvmOverloads constructor(
                 rule = null,
                 primaryLabel = null,
                 isCompactIconOnly = isCompactIconOnly,
-                showUnlockedLabel = false
+                showUnlockedLabel = false,
+                hideWhenUnlocked = hideWhenUnlocked
             )
             return
         }
@@ -150,7 +153,8 @@ class HisnLockPillView @JvmOverloads constructor(
                 rule = rule,
                 primaryLabel = null,
                 isCompactIconOnly = isCompactIconOnly,
-                showUnlockedLabel = false
+                showUnlockedLabel = false,
+                hideWhenUnlocked = hideWhenUnlocked
             )
             return
         }
@@ -161,7 +165,8 @@ class HisnLockPillView @JvmOverloads constructor(
                 rule = null,
                 primaryLabel = null,
                 isCompactIconOnly = isCompactIconOnly,
-                showUnlockedLabel = showUnlockedLabel
+                showUnlockedLabel = showUnlockedLabel,
+                hideWhenUnlocked = hideWhenUnlocked
             )
             return
         }
@@ -180,7 +185,8 @@ class HisnLockPillView @JvmOverloads constructor(
             rule = rule,
             primaryLabel = resolved.second,
             isCompactIconOnly = isCompactIconOnly,
-            showUnlockedLabel = showUnlockedLabel
+            showUnlockedLabel = showUnlockedLabel,
+            hideWhenUnlocked = hideWhenUnlocked
         )
     }
 
@@ -191,7 +197,8 @@ class HisnLockPillView @JvmOverloads constructor(
         isCompactIconOnly: Boolean = false,
         showUnlockedLabel: Boolean = false,
         animate: Boolean = true,
-        contentDescriptionOverride: String? = null
+        contentDescriptionOverride: String? = null,
+        hideWhenUnlocked: Boolean = false
     ) {
         val newSignature = RenderedPillSignature(
             state = state,
@@ -199,6 +206,7 @@ class HisnLockPillView @JvmOverloads constructor(
             primaryLabel = primaryLabel,
             isCompactIconOnly = isCompactIconOnly,
             showUnlockedLabel = showUnlockedLabel,
+            hideWhenUnlocked = hideWhenUnlocked,
             contentDescriptionOverride = contentDescriptionOverride
         )
         if (lastRenderedSignature == newSignature && lastBadgeState == state) {
@@ -209,27 +217,53 @@ class HisnLockPillView @JvmOverloads constructor(
         lastRenderedSignature = newSignature
         currentBadgeState = state
 
-        when (state) {
-            LockBadgeState.UNLOCKED -> {
-                capsule.setBackgroundResource(R.drawable.bg_lock_pill_unlocked)
-                iconView.setImageResource(R.drawable.ic_lock_open_rounded)
-                val tint = MaterialColors.getColor(
-                    this,
-                    com.google.android.material.R.attr.colorOnSurfaceVariant
-                )
-                ImageViewCompat.setImageTintList(iconView, ColorStateList.valueOf(tint))
-                iconView.alpha = 0.65f
-                val showText = showUnlockedLabel && !isCompactIconOnly
-                labelView.isVisible = showText
-                if (showText) {
-                    labelView.text = primaryLabel ?: context.getString(R.string.lock_pill_unlocked_label)
-                    labelView.setTextColor(tint)
-                    labelView.alpha = 0.78f
-                }
-                isClickable = true
-                isFocusable = true
-                contentDescription = context.getString(R.string.lock_pill_cd_unlocked)
+        if (state == LockBadgeState.UNLOCKED) {
+            val presentation = resolveUnlockedPresentation(
+                hideWhenUnlocked = hideWhenUnlocked,
+                showUnlockedLabel = showUnlockedLabel,
+                isCompactIconOnly = isCompactIconOnly
+            )
+            isVisible = presentation.isVisible
+            if (!presentation.isVisible) {
+                return
             }
+            iconView.setImageResource(R.drawable.ic_lock_open_rounded)
+            val tint = MaterialColors.getColor(
+                this,
+                com.google.android.material.R.attr.colorOnSurfaceVariant
+            )
+            ImageViewCompat.setImageTintList(iconView, ColorStateList.valueOf(tint))
+            if (presentation.showBorder) {
+                capsule.setBackgroundResource(R.drawable.bg_lock_pill_unlocked)
+            } else {
+                capsule.background = null
+                capsule.setPadding(0, 0, 0, 0)
+            }
+            setIconSizeDp(presentation.iconSizeDp)
+            iconView.alpha = presentation.iconAlpha
+            labelView.isVisible = presentation.showLabel
+            if (presentation.showLabel) {
+                labelView.text = primaryLabel ?: context.getString(R.string.lock_pill_unlocked_label)
+                labelView.setTextColor(tint)
+                labelView.alpha = 0.78f
+            }
+            isClickable = true
+            isFocusable = true
+            contentDescription = context.getString(R.string.lock_pill_cd_unlocked)
+            if (contentDescriptionOverride != null) {
+                contentDescription = contentDescriptionOverride
+            }
+            if (animate && previous != null && previous != state) {
+                animateLockStateChange()
+            }
+            return
+        }
+
+        isVisible = true
+        setIconSizeDp(LOCKED_ICON_SIZE_DP)
+
+        when (state) {
+            LockBadgeState.UNLOCKED -> Unit
 
             LockBadgeState.LOCKED_STANDARD -> {
                 capsule.setBackgroundResource(R.drawable.bg_app_badge_primary)
@@ -354,8 +388,8 @@ class HisnLockPillView @JvmOverloads constructor(
                 labelView.text = resolvedLabel
                 labelView.setTextColor(onSecondaryContainer)
                 labelView.alpha = 1f
-                isClickable = false
-                isFocusable = false
+                isClickable = true
+                isFocusable = true
                 contentDescription = context.getString(R.string.lock_pill_cd_guardian)
             }
 
@@ -533,6 +567,16 @@ class HisnLockPillView @JvmOverloads constructor(
         return LockBadgeState.LOCKED_STANDARD to label
     }
 
+    private fun setIconSizeDp(dp: Int) {
+        val px = (dp * resources.displayMetrics.density).toInt()
+        val lp = iconView.layoutParams
+        if (lp != null && (lp.width != px || lp.height != px)) {
+            lp.width = px
+            lp.height = px
+            iconView.layoutParams = lp
+        }
+    }
+
     private fun resolveSelectableBorderlessRes(context: Context): Int {
         val outValue = android.util.TypedValue()
         context.theme.resolveAttribute(
@@ -541,5 +585,51 @@ class HisnLockPillView @JvmOverloads constructor(
             true
         )
         return outValue.resourceId
+    }
+
+    internal data class UnlockedPresentation(
+        val isVisible: Boolean,
+        val showBorder: Boolean,
+        val iconSizeDp: Int,
+        val iconAlpha: Float,
+        val showLabel: Boolean
+    )
+
+    companion object {
+        internal const val LOCKED_ICON_SIZE_DP = 14
+        internal const val UNLOCKED_ICON_SIZE_DP = 18
+
+        internal fun resolveUnlockedPresentation(
+            hideWhenUnlocked: Boolean,
+            showUnlockedLabel: Boolean,
+            isCompactIconOnly: Boolean
+        ): UnlockedPresentation {
+            if (hideWhenUnlocked) {
+                return UnlockedPresentation(
+                    isVisible = false,
+                    showBorder = false,
+                    iconSizeDp = UNLOCKED_ICON_SIZE_DP,
+                    iconAlpha = 0.50f,
+                    showLabel = false
+                )
+            }
+            return if (showUnlockedLabel) {
+                UnlockedPresentation(
+                    isVisible = true,
+                    showBorder = true,
+                    iconSizeDp = LOCKED_ICON_SIZE_DP,
+                    iconAlpha = 0.65f,
+                    showLabel = !isCompactIconOnly
+                )
+            } else {
+                UnlockedPresentation(
+                    isVisible = true,
+                    showBorder = false,
+                    iconSizeDp = UNLOCKED_ICON_SIZE_DP,
+                    iconAlpha = 0.50f,
+                    showLabel = false
+                )
+            }
+        }
     }
 }

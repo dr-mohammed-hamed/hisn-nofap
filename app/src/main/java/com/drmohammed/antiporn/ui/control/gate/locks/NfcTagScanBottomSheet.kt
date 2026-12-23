@@ -72,6 +72,10 @@ class NfcTagScanBottomSheet : BottomSheetDialogFragment() {
         super.onViewCreated(view, savedInstanceState)
         nfcAdapter = NfcAdapter.getDefaultAdapter(requireContext().applicationContext)
 
+        val stepBadge = arguments?.getString(EXTRA_STEP_BADGE_TEXT)?.takeIf { it.isNotBlank() }
+        binding.cardStepBadge.isVisible = stepBadge != null
+        binding.tvStepBadge.text = stepBadge.orEmpty()
+
         val isRegister = mode == MODE_REGISTER
         binding.tilNfcLabel.isVisible = isRegister
         binding.tvNfcTitle.setText(
@@ -344,6 +348,7 @@ class NfcTagScanBottomSheet : BottomSheetDialogFragment() {
         const val EXTRA_MODE = "mode"
         const val EXTRA_REQUEST_KEY = "request_key"
         const val EXTRA_DEFER_EMERGENCY_COMPLETION = "defer_emergency_completion"
+        const val EXTRA_STEP_BADGE_TEXT = "step_badge_text"
         const val DEFAULT_REQUEST_KEY = "nfc_tag_scan_result"
         const val MODE_REGISTER = "register"
         const val MODE_VERIFY = "verify"
@@ -358,13 +363,15 @@ class NfcTagScanBottomSheet : BottomSheetDialogFragment() {
         fun newInstance(
             mode: String = MODE_VERIFY,
             requestKey: String = DEFAULT_REQUEST_KEY,
-            deferEmergencyCompletion: Boolean = false
+            deferEmergencyCompletion: Boolean = false,
+            stepBadgeText: String? = null
         ): NfcTagScanBottomSheet {
             return NfcTagScanBottomSheet().apply {
                 arguments = bundleOf(
                     EXTRA_MODE to mode,
                     EXTRA_REQUEST_KEY to requestKey,
-                    EXTRA_DEFER_EMERGENCY_COMPLETION to deferEmergencyCompletion
+                    EXTRA_DEFER_EMERGENCY_COMPLETION to deferEmergencyCompletion,
+                    EXTRA_STEP_BADGE_TEXT to stepBadgeText
                 )
             }
         }

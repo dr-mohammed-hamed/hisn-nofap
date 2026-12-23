@@ -23,6 +23,7 @@ import com.drmohammed.antiporn.ui.control.gate.engine.GuardianApprovalEvaluator
 import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlGuard
 import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore
 import com.drmohammed.antiporn.ui.control.gate.model.GuardianTargetLockMode
+import com.drmohammed.antiporn.ui.control.gate.model.LockBadgeState
 import com.drmohammed.antiporn.ui.control.gate.model.SelfControlLockType
 import com.google.android.material.appbar.MaterialToolbar
 import kotlinx.coroutines.Job
@@ -54,7 +55,17 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
         savedPendingFlow: Any?,
         onResult: (SelfControlGuard.UnlockResult) -> Unit
     ) -> Unit,
-    private val policyProvider: () -> DevicePolicyBundle? = { null }
+    private val policyProvider: () -> DevicePolicyBundle? = { null },
+    private val requestTargetUnlockWithStep: ((
+        requestKey: String,
+        targetId: String,
+        section: SelfControlSection,
+        stepBadgeText: String?,
+        onResult: (SelfControlGuard.UnlockResult) -> Unit
+    ) -> Unit)? = null,
+    private val stepBadgeTextProvider: (stepNumber: Int, totalSteps: Int) -> String? = { step, total ->
+        activity?.getString(R.string.lock_chain_step_indicator, step, total)
+    }
 ) {
     constructor(
         activity: FragmentActivity,
@@ -101,6 +112,18 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
             runCatching {
                 PolicyRepository.getInstance(activity.applicationContext ?: activity).getCurrentPolicy()
             }.getOrNull()
+        },
+        requestTargetUnlockWithStep = { requestKey, targetId, section, stepBadgeText, onResult ->
+            selfControlGuard.requireUnlockForTarget(
+                activity = activity,
+                fragmentManager = fragmentManager,
+                lifecycleOwner = lifecycleOwner,
+                requestKey = requestKey,
+                targetId = targetId,
+                section = section,
+                stepBadgeText = stepBadgeText,
+                onResult = onResult
+            )
         }
     )
 
@@ -111,6 +134,8 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
         fun getString(key: String): String?
         fun putStringList(key: String, value: List<String>)
         fun getStringList(key: String): List<String>?
+        fun putInt(key: String, value: Int) {}
+        fun getInt(key: String, defaultValue: Int): Int = defaultValue
         fun keys(): Set<String>
     }
 
@@ -124,6 +149,8 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
         override fun putStringList(key: String, value: List<String>) =
             bundle.putStringArrayList(key, ArrayList(value))
         override fun getStringList(key: String): List<String>? = bundle.getStringArrayList(key)
+        override fun putInt(key: String, value: Int) = bundle.putInt(key, value)
+        override fun getInt(key: String, defaultValue: Int): Int = bundle.getInt(key, defaultValue)
         override fun keys(): Set<String> = bundle.keySet().orEmpty()
     }
     private data class AttachedPill(
@@ -131,14 +158,16 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
         val targetId: String,
         val isGuardianLocked: Boolean,
         val showUnlockedLabel: Boolean,
-        val isCompactIconOnly: Boolean
+        val isCompactIconOnly: Boolean,
+        val hideWhenUnlocked: Boolean
     )
 
     private data class PendingChain(
         val requestKey: String,
         val remainingTargetIds: List<String>,
         val section: SelfControlSection,
-        val onAllAllowed: () -> Unit
+        val onAllAllowed: () -> Unit,
+        var currentStepIndex: Int = 0
     )
 
     private val attachedPills = mutableListOf<AttachedPill>()
@@ -194,6 +223,7 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
         isGuardianLocked: Boolean = false,
         showUnlockedLabel: Boolean = false,
         isCompactIconOnly: Boolean = false,
+        hideWhenUnlocked: Boolean = false,
         onRuleChanged: (() -> Unit)? = null
     ) {
         attachedPills.removeAll { it.pillRef.get() == null || it.pillRef.get() === pill }
@@ -203,7 +233,8 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
                 targetId = targetId,
                 isGuardianLocked = isGuardianLocked,
                 showUnlockedLabel = showUnlockedLabel,
-                isCompactIconOnly = isCompactIconOnly
+                isCompactIconOnly = isCompactIconOnly,
+                hideWhenUnlocked = hideWhenUnlocked
             )
         )
         observeLockStoreUpdates()
@@ -213,7 +244,8 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
             isGuardianLocked = isGuardianLocked,
             showUnlockedLabel = showUnlockedLabel,
             isCompactIconOnly = isCompactIconOnly,
-            policy = policyProvider()
+            policy = policyProvider(),
+            hideWhenUnlocked = hideWhenUnlocked
         )
         val act = activity ?: return
         val fm = fragmentManager ?: return
@@ -226,14 +258,21 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
             }
         }
         if (isGuardianLocked) {
-            pill.setOnClickListener(null)
-            pill.isClickable = false
+            pill.isClickable = true
+            pill.isFocusable = true
+            pill.setOnClickListener {
+                showHardLockedInfo(fm, targetId, title)
+            }
             return
         }
         pill.setOnClickListener {
+            if (pill.currentBadgeState == LockBadgeState.GUARDIAN_LOCKED) {
+                showHardLockedInfo(fm, targetId, title)
+                return@setOnClickListener
+            }
             val policy = policyProvider()
             val isSupervised = policy?.isSupervised == true
-            val guardianMode = if (isSupervised) policy?.guardianLockModeFor(targetId) else null
+            val guardianMode = if (isSupervised) policy.guardianLockModeFor(targetId) else null
             val hasLocalGuardian = isSupervised &&
                 SelfControlLockType.GUARDIAN_APPROVAL in lockStore.getRuleFor(targetId).activeLocks
             if (guardianMode != null || hasLocalGuardian) {
@@ -290,6 +329,17 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
         }
     }
 
+    private fun showHardLockedInfo(fm: FragmentManager, targetId: String, title: String) {
+        fm.showSafely("${GuardianLockedInfoDialogFragment.TAG}_$targetId") {
+            GuardianLockedInfoDialogFragment.newInstance(
+                targetId = targetId,
+                title = title,
+                isHardLocked = true,
+                statusMode = GuardianLockedInfoDialogFragment.MODE_HARD_LOCKED
+            )
+        }
+    }
+
     fun bindToolbarPageLock(
         toolbar: MaterialToolbar,
         pageTargetId: String,
@@ -340,7 +390,8 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
                 isGuardianLocked = entry.isGuardianLocked,
                 showUnlockedLabel = entry.showUnlockedLabel,
                 isCompactIconOnly = entry.isCompactIconOnly,
-                policy = currentPolicy
+                policy = currentPolicy,
+                hideWhenUnlocked = entry.hideWhenUnlocked
             )
         }
     }
@@ -413,15 +464,27 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
             refreshAllAttachedPills()
             return
         }
+        chain.currentStepIndex = index
         val currentTarget = allTargets[index]
         val stepKey = "${chain.requestKey}_step_$index"
-        requestTargetUnlock(stepKey, currentTarget, chain.section) { result ->
+        val stepText = if (allTargets.size > 1) {
+            stepBadgeTextProvider(index + 1, allTargets.size)
+        } else {
+            null
+        }
+        val onStepResult: (SelfControlGuard.UnlockResult) -> Unit = { result ->
             if (result.granted) {
                 runNextInChain(chain, allTargets, index + 1)
             } else {
                 pendingChains.remove(chain.requestKey)
                 allTargets.forEach { lockStore.consumeVerifiedTargetAccess(it) }
             }
+        }
+        val withStep = requestTargetUnlockWithStep
+        if (withStep != null) {
+            withStep(stepKey, currentTarget, chain.section, stepText, onStepResult)
+        } else {
+            requestTargetUnlock(stepKey, currentTarget, chain.section, onStepResult)
         }
     }
 
@@ -452,6 +515,7 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
                     chain.remainingTargetIds
                 )
                 outState.putString("$KEY_CHAIN_SECTION_PREFIX${chain.requestKey}", chain.section.name)
+                outState.putInt("$KEY_CHAIN_STEP_INDEX_PREFIX${chain.requestKey}", chain.currentStepIndex)
             }
         }
     }
@@ -488,7 +552,8 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
                 bundleKey.startsWith(KEY_CHAIN_PREFIX) -> {
                     val stepKey = bundleKey.removePrefix(KEY_CHAIN_PREFIX)
                     val reqKey = stepKey.substringBeforeLast("_step_")
-                    val idx = stepKey.substringAfterLast("_step_").toIntOrNull() ?: return@forEach
+                    val idx = stepKey.substringAfterLast("_step_").toIntOrNull()
+                        ?: savedInstanceState.getInt("$KEY_CHAIN_STEP_INDEX_PREFIX$reqKey", 0)
                     val chain = pendingChains[reqKey] ?: run {
                         val durable = durableChainHandlers[reqKey] ?: return@forEach
                         val targets = savedInstanceState.getStringList("$KEY_CHAIN_TARGETS_PREFIX$reqKey")
@@ -502,9 +567,11 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
                             requestKey = reqKey,
                             remainingTargetIds = targets,
                             section = section,
-                            onAllAllowed = durable.second
+                            onAllAllowed = durable.second,
+                            currentStepIndex = idx
                         ).also { pendingChains[reqKey] = it }
                     }
+                    chain.currentStepIndex = idx
                     reattachGuardPendingUnlock(stepKey, savedInstanceState.getFlow(bundleKey)) { result ->
                         if (result.granted) {
                             runNextInChain(chain, chain.remainingTargetIds, idx + 1)
@@ -525,5 +592,6 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
         private const val KEY_CHAIN_PREFIX = "hisn_opt_lock_chain_"
         private const val KEY_CHAIN_TARGETS_PREFIX = "hisn_opt_lock_chain_targets_"
         private const val KEY_CHAIN_SECTION_PREFIX = "hisn_opt_lock_chain_section_"
+        private const val KEY_CHAIN_STEP_INDEX_PREFIX = "hisn_opt_lock_chain_step_index_"
     }
 }

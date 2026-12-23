@@ -95,58 +95,130 @@
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
-            <!-- Active Locked Pages & Options -->
-            <TextView
-                style="@style/Widget.Hisn.SectionHeader"
+            <!-- 3-Tab Segmented Switcher -->
+            <com.google.android.material.button.MaterialButtonToggleGroup
+                android:id="@+id/toggleGroupVaultTabs"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="4dp"
-                android:layout_marginTop="16dp"
-                android:layout_marginBottom="8dp"
-                android:text="@string/lock_vault_active_locks_title"
-                android:textAlignment="viewStart" />
+                android:layout_marginTop="14dp"
+                app:selectionRequired="true"
+                app:singleSelection="true">
 
-            <com.google.android.material.card.MaterialCardView
-                android:id="@+id/cardActiveLocks"
-                style="@style/Widget.Hisn.Card.Surface"
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnVaultTabActive"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:maxLines="2"
+                    android:minHeight="@dimen/hisn_control_height"
+                    android:minWidth="0dp"
+                    android:paddingHorizontal="4dp"
+                    android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
+                    tools:text="الأقفال النشطة (0)" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnVaultTabKeys"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:maxLines="2"
+                    android:minHeight="@dimen/hisn_control_height"
+                    android:minWidth="0dp"
+                    android:paddingHorizontal="4dp"
+                    android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
+                    tools:text="مفاتيحي (1)" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnVaultTabEmergency"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:maxLines="2"
+                    android:minHeight="@dimen/hisn_control_height"
+                    android:minWidth="0dp"
+                    android:paddingHorizontal="4dp"
+                    android:text="@string/vault_tab_emergency"
+                    android:textAppearance="@style/TextAppearance.Hisn.LabelSmall" />
+            </com.google.android.material.button.MaterialButtonToggleGroup>
+
+            <!-- Tab 1: Active Locked Pages & Options -->
+            <LinearLayout
+                android:id="@+id/layoutVaultTabActive"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content">
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
 
-                <LinearLayout
+                <TextView
+                    style="@style/Widget.Hisn.SectionHeader"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:padding="@dimen/hisn_card_padding">
+                    android:layout_marginStart="4dp"
+                    android:layout_marginTop="16dp"
+                    android:layout_marginBottom="8dp"
+                    android:text="@string/lock_vault_active_locks_title"
+                    android:textAlignment="viewStart" />
 
-                    <TextView
-                        android:id="@+id/tvActiveLocksEmpty"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:padding="4dp"
-                        android:text="@string/lock_vault_active_locks_empty"
-                        android:textAlignment="viewStart"
-                        android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
-                        android:textColor="?attr/colorOnSurfaceVariant" />
+                <com.google.android.material.card.MaterialCardView
+                    android:id="@+id/cardActiveLocks"
+                    style="@style/Widget.Hisn.Card.Surface"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content">
 
                     <LinearLayout
-                        android:id="@+id/layoutActiveLocksList"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:orientation="vertical"
-                        android:visibility="gone" />
-                </LinearLayout>
-            </com.google.android.material.card.MaterialCardView>
+                        android:padding="@dimen/hisn_card_padding">
 
-            <!-- Reusable Keys Section -->
-            <TextView
-                style="@style/Widget.Hisn.SectionHeader"
+                        <TextView
+                            android:id="@+id/tvActiveLocksEmpty"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:padding="4dp"
+                            android:text="@string/lock_vault_active_locks_empty"
+                            android:textAlignment="viewStart"
+                            android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+                            android:textColor="?attr/colorOnSurfaceVariant" />
+
+                        <LinearLayout
+                            android:id="@+id/layoutActiveLocksList"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical"
+                            android:visibility="gone" />
+                    </LinearLayout>
+                </com.google.android.material.card.MaterialCardView>
+            </LinearLayout>
+
+            <!-- Tab 2: Reusable Keys & Built-in Conditions -->
+            <LinearLayout
+                android:id="@+id/layoutVaultTabKeys"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="4dp"
-                android:layout_marginTop="18dp"
-                android:layout_marginBottom="8dp"
-                android:text="@string/lock_vault_reusable_keys_header"
-                android:textAlignment="viewStart" />
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <TextView
+                    style="@style/Widget.Hisn.SectionHeader"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="4dp"
+                    android:layout_marginTop="16dp"
+                    android:layout_marginBottom="8dp"
+                    android:text="@string/lock_vault_reusable_keys_header"
+                    android:textAlignment="viewStart" />
 
             <!-- 1. QR Code Key -->
             <com.google.android.material.card.MaterialCardView
@@ -647,13 +719,21 @@
                     </LinearLayout>
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
+            </LinearLayout>
 
-            <!-- Shared Emergency Delay Card (12h - 30d) -->
+            <!-- Tab 3: Shared Emergency Delay Card (12h - 30d) -->
+            <LinearLayout
+                android:id="@+id/layoutVaultTabEmergency"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:orientation="vertical"
+                android:visibility="gone">
+
             <com.google.android.material.card.MaterialCardView
                 style="@style/Widget.Hisn.Card.Surface"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp">
+                android:layout_height="wrap_content">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -747,6 +827,7 @@
                     </com.google.android.material.card.MaterialCardView>
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
+            </LinearLayout>
         </LinearLayout>
     </androidx.core.widget.NestedScrollView>
 </androidx.coordinatorlayout.widget.CoordinatorLayout>

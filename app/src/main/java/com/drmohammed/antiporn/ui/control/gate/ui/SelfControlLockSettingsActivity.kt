@@ -15,6 +15,7 @@ import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.databinding.ActivitySelfControlLockSettingsBinding
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
+import com.drmohammed.antiporn.ui.common.HisnFeedback
 import com.drmohammed.antiporn.ui.common.HisnHaptics
 import com.drmohammed.antiporn.ui.common.showSafely
 import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
@@ -55,6 +56,8 @@ class SelfControlLockSettingsActivity : AppCompatActivity() {
     }
 
     private var pendingKeyAction: String? = null
+    private var selectedTabIndex: Int = TAB_UNSET
+    private var isUpdatingTabSelection = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -66,6 +69,7 @@ class SelfControlLockSettingsActivity : AppCompatActivity() {
         }
         TrustedTimeProvider.initialize(applicationContext)
         pendingKeyAction = savedInstanceState?.getString(KEY_PENDING_KEY_ACTION)
+        selectedTabIndex = savedInstanceState?.getInt(KEY_SELECTED_TAB_INDEX, TAB_UNSET) ?: TAB_UNSET
 
         binding = ActivitySelfControlLockSettingsBinding.inflate(layoutInflater)
         setContentView(binding.root)
@@ -89,6 +93,7 @@ class SelfControlLockSettingsActivity : AppCompatActivity() {
         binding.cardNfcLock.isVisible = NfcHardwareHelper.isNfcSupported(this)
 
         setupEmergencyPresetChips()
+        setupVaultTabs()
         setupListeners()
         registerFragmentResults()
 
@@ -102,6 +107,7 @@ class SelfControlLockSettingsActivity : AppCompatActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         pendingKeyAction?.let { outState.putString(KEY_PENDING_KEY_ACTION, it) }
+        outState.putInt(KEY_SELECTED_TAB_INDEX, selectedTabIndex)
     }
 
     override fun onResume() {
@@ -112,6 +118,44 @@ class SelfControlLockSettingsActivity : AppCompatActivity() {
             return
         }
         viewModel.refresh()
+    }
+
+    private fun setupVaultTabs() {
+        binding.toggleGroupVaultTabs.addOnButtonCheckedListener { _, checkedId, isChecked ->
+            if (!isChecked || isUpdatingTabSelection) return@addOnButtonCheckedListener
+            val nextIndex = when (checkedId) {
+                R.id.btnVaultTabActive -> TAB_ACTIVE
+                R.id.btnVaultTabKeys -> TAB_KEYS
+                R.id.btnVaultTabEmergency -> TAB_EMERGENCY
+                else -> return@addOnButtonCheckedListener
+            }
+            if (selectedTabIndex != nextIndex) {
+                HisnHaptics.toggle(binding.toggleGroupVaultTabs)
+                selectedTabIndex = nextIndex
+                applyTabVisibility(selectedTabIndex)
+            }
+        }
+    }
+
+    private fun applyTabVisibility(tabIndex: Int) {
+        val resolved = tabIndex.coerceIn(TAB_ACTIVE, TAB_EMERGENCY)
+        binding.layoutVaultTabActive.isVisible = resolved == TAB_ACTIVE
+        binding.layoutVaultTabKeys.isVisible = resolved == TAB_KEYS
+        binding.layoutVaultTabEmergency.isVisible = resolved == TAB_EMERGENCY
+
+        val targetButtonId = when (resolved) {
+            TAB_ACTIVE -> R.id.btnVaultTabActive
+            TAB_KEYS -> R.id.btnVaultTabKeys
+            else -> R.id.btnVaultTabEmergency
+        }
+        if (binding.toggleGroupVaultTabs.checkedButtonId != targetButtonId) {
+            isUpdatingTabSelection = true
+            try {
+                binding.toggleGroupVaultTabs.check(targetButtonId)
+            } finally {
+                isUpdatingTabSelection = false
+            }
+        }
     }
 
     private fun setupEmergencyPresetChips() {
@@ -215,7 +259,11 @@ class SelfControlLockSettingsActivity : AppCompatActivity() {
             } else {
                 binding.tilCustomEmergencyHours.error = null
                 if (applyEmergencyDelayHours(raw)) {
-                    Toast.makeText(this, getString(R.string.lock_emergency_saved, raw), Toast.LENGTH_SHORT).show()
+                    HisnFeedback.show(
+                        binding.layoutRootLockSettings,
+                        getString(R.string.lock_emergency_saved, raw),
+                        HisnFeedback.Severity.SUCCESS
+                    )
                 }
             }
         }
@@ -224,7 +272,11 @@ class SelfControlLockSettingsActivity : AppCompatActivity() {
     private fun applyEmergencyDelayHours(hours: Int): Boolean {
         val ok = viewModel.setEmergencyDelayHours(hours)
         if (!ok) {
-            Toast.makeText(this, R.string.lock_vault_delay_lower_auth_required, Toast.LENGTH_LONG).show()
+            HisnFeedback.show(
+                binding.layoutRootLockSettings,
+                R.string.lock_vault_delay_lower_auth_required,
+                HisnFeedback.Severity.WARNING
+            )
         } else {
             HisnHaptics.confirm(binding.root)
         }
@@ -448,6 +500,10 @@ class SelfControlLockSettingsActivity : AppCompatActivity() {
     private fun render(state: LockSettingsUiState) {
         isRendering = true
         try {
+            if (selectedTabIndex == TAB_UNSET) {
+                selectedTabIndex = if (state.lockedTargetIds.isNotEmpty()) TAB_ACTIVE else TAB_KEYS
+            }
+            applyTabVisibility(selectedTabIndex)
             SelfControlLockSettingsRenderer.render(
                 context = this,
                 binding = binding,
@@ -477,6 +533,12 @@ class SelfControlLockSettingsActivity : AppCompatActivity() {
 
     companion object {
         private const val KEY_PENDING_KEY_ACTION = "state_pending_key_action"
+        private const val KEY_SELECTED_TAB_INDEX = "state_selected_vault_tab_index"
+
+        private const val TAB_UNSET = -1
+        private const val TAB_ACTIVE = 0
+        private const val TAB_KEYS = 1
+        private const val TAB_EMERGENCY = 2
 
         private const val ACTION_VIEW_QR = "action_view_qr"
         private const val ACTION_REGEN_QR = "action_regen_qr"

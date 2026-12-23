@@ -239,7 +239,7 @@
 
     <string name="card_curfew_night_locked_hint">الحظر الليلي قيد التشغيل المجدول ولا يمكن إيقافه أثناء ساعات الحظر</string>
 
-    <string name="curfew_play_store_blocked">متجر Google Play مغلق أثناء حظر التجول الليلي لحماية وقتك!</string>
+    <string name="curfew_play_store_blocked">متجر Google Play مغلق أثناء الحظر الليلي لحماية وقتك</string>
 
     <string name="btn_grant_usage_access">منح إذن الوصول لبيانات الاستخدام</string>
 
@@ -248,7 +248,7 @@
     <string name="toast_open_settings_failed">تعذر فتح شاشة الإعدادات</string>
     <string name="toast_open_app_failed">تعذر فتح التطبيق المطلوب</string>
 
-    <string name="curfew_google_search_blocked">بحث Google وتطبيق Gemini مغلقان أثناء حظر التجول الليلي!</string>
+    <string name="curfew_google_search_blocked">بحث Google وتطبيق Gemini مغلقان أثناء الحظر الليلي</string>
 
     <!-- Nap Mode Strings -->
     <string name="btn_nap_start">وضع القيلولة — ساعة كاملة</string>
@@ -362,23 +362,23 @@
 
     <string name="subtitle_accountability_hub">إدارة الحماية المشتركة والتحكم التبادلي بين الأصدقاء</string>
 
-    <string name="title_guardian_control">لوحة تحكم الصديق</string>
+    <string name="title_guardian_control">لوحة تحكم المكفول</string>
 
     <string name="my_pairing_code_label">رمز الاقتران الخاص بجهازي</string>
 
-    <string name="my_pairing_code_hint">شارك هذا الرمز المكون من 6 خانات مع صديقك ليتمكن من ربط حمايتك</string>
+    <string name="my_pairing_code_hint">شارك هذا الرمز المكون من 6 خانات مع المشرف ليتمكن من ربط حمايتك</string>
 
     <string name="btn_copy_code">نسخ الرمز</string>
 
-    <string name="btn_add_partner">إضافة صديق / شريك جديد</string>
+    <string name="btn_add_partner">إضافة مشرف / مكفول جديد</string>
 
     <string name="section_my_wards">من أحميهم</string>
 
     <string name="section_my_guardians">من يحمونني</string>
 
-    <string name="empty_wards_msg">لا يوجد أشخاص تحت إشرافك حالياً. أضف صديقك عبر رمزه لحمايته.</string>
+    <string name="empty_wards_msg">لا يوجد أشخاص تحت إشرافك حالياً. أضف المكفول عبر رمزه لحمايته.</string>
 
-    <string name="empty_guardians_msg">لم تربط حمايتك بأي صديق بعد. شارك رمزك مع صديق موثوق.</string>
+    <string name="empty_guardians_msg">لم تربط حمايتك بأي مشرف بعد. شارك رمزك مع شخص موثوق.</string>
 
     <string name="dialog_add_partner_title">إضافة شريك مساءلة</string>
 
@@ -398,9 +398,9 @@
 
     <string name="toast_partner_failed">فشل ربط الشريك: %1$s</string>
 
-    <string name="toast_policy_saved">تم إرسال السياسة الجديدة إلى جهاز الصديق بنجاح</string>
+    <string name="toast_policy_saved">تم إرسال السياسة الجديدة إلى جهاز المكفول بنجاح</string>
 
-    <string name="btn_open_accountability_hub">مركز المساءلة وشريك الحماية</string>
+    <string name="btn_open_accountability_hub">مركز الإشراف والمساءلة</string>
 
     <string name="card_accountability_title">شريك المساءلة السحابي (Accountability Hub)</string>
 
@@ -450,7 +450,7 @@
 
     <string name="btn_delete_partner">حذف</string>
 
-    <string name="guardian_default_name">الحارس</string>
+    <string name="guardian_default_name">المشرف</string>
 
     <string name="toast_approval_granted">تمت الموافقة وفك التجميد</string>
 
@@ -484,13 +484,14 @@
     <string name="error_pairing_code_publish_failed">تعذر الاتصال بالسحابة لتوليد رمز الاقتران. تحقق من الاتصال بالإنترنت وحاول مجدداً.</string>
     <string name="pairing_code_auto_refreshed">تم تحديث رمز الاقتران تلقائياً ليتطابق مع هوية الجهاز الحالية. استخدم الرمز الجديد الظاهر أمامك.</string>
 
-    <string name="partner_default_name">صديق المساءلة</string>
+    <string name="partner_default_name">المشرف</string>
+    <string name="ward_default_name">المكفول</string>
 
     <string name="error_cannot_pair_self">لا يمكنك الاقتران مع رمز جهازك نفسه!</string>
 
     <string name="dialog_cannot_delete_guardian_title">حماية شريك المساءلة</string>
 
-    <string name="dialog_cannot_delete_guardian_msg">لا يمكن حذف شريك الحماية من هذا الجهاز منعاً للالتفاف الذاتي. يجب على المشرف إزالتك من تطبيقه أو استخدام منفذ ADB للطوارئ.</string>
+    <string name="dialog_cannot_delete_guardian_msg">لا يمكن حذف المشرف من هذا الجهاز منعاً للالتفاف الذاتي. يجب على المشرف إزالتك من تطبيقه أو استخدام منفذ ADB للطوارئ.</string>
 
     <string name="guardian_dns_title">خادم حظر المواقع الإباحية (DNS)</string>
 
@@ -571,7 +572,7 @@
     <!-- Remote Curfew & App Management Controls -->
     <string name="guardian_curfew_master_switch_title">تفعيل الحظر الليلي المجدول</string>
 
-    <string name="guardian_curfew_master_switch_desc">تشغيل أو إيقاف الحظر الليلي التلقائي بالكامل عن هاتف الصديق</string>
+    <string name="guardian_curfew_master_switch_desc">تشغيل أو إيقاف الحظر الليلي التلقائي بالكامل عن هاتف المكفول</string>
 
     <string name="guardian_weekend_curfew_title">جدولة عطلة نهاية الأسبوع (الخميس والجمعة)</string>
 
@@ -605,13 +606,13 @@
 
     <string name="guardian_mode_vpn_blackhole_desc">قطع الإنترنت تلقائياً أثناء ساعات الحظر الليلي فقط</string>
 
-    <string name="guardian_app_manager_card_title">إدارة تطبيقات الصديق</string>
+    <string name="guardian_app_manager_card_title">إدارة تطبيقات المكفول</string>
 
     <string name="guardian_app_manager_card_desc">جرد شامل لجميع التطبيقات المثبتة مع إمكانية التجميد 24/7، الاستثناء ليلاً، ومنع الحذف</string>
 
     <string name="btn_open_app_manager">فتح إدارة التطبيقات</string>
 
-    <string name="remote_app_manager_title">تطبيقات الصديق</string>
+    <string name="remote_app_manager_title">تطبيقات المكفول</string>
 
     <string name="remote_app_manager_search_hint">بحث باسم التطبيق أو الحزمة...</string>
 
@@ -721,7 +722,7 @@
 
     <string name="provisioning_otg_title">هل تواجه مشكلة أو لا تملك Wi-Fi؟</string>
 
-    <string name="provisioning_otg_desc">يمكنك توصيل هاتفك بهاتف آخر عبر كابل الشاحن (Type-C to Type-C) وتفعيل الحماية بضغطة واحدة من هاتف الصديق دون الحاجة لشبكة Wi-Fi أو كمبيوتر.</string>
+    <string name="provisioning_otg_desc">يمكنك توصيل هاتفك بهاتف آخر عبر كابل الشاحن (Type-C to Type-C) وتفعيل الحماية بضغطة واحدة من هاتف المشرف دون الحاجة لشبكة Wi-Fi أو كمبيوتر.</string>
 
     <string name="provisioning_radar_active_title">رادار اقتران Device Owner نشط</string>
 
@@ -1224,7 +1225,7 @@
     <string name="qr_scan_camera_permission_grant">منح الإذن</string>
     <string name="qr_torch_on">تشغيل الفلاش</string>
     <string name="qr_torch_off">إطفاء الفلاش</string>
-    <string name="qr_emergency_bypass_title">طلب تجاوز الطوارئ</string>
+    <string name="qr_emergency_bypass_title">طلب فتح الطوارئ</string>
     <string name="qr_emergency_bypass_active_format">طلب الطوارئ قيد الانتظار: متبقي %s</string>
     <string name="qr_emergency_bypass_ready">انتهت فترة الانتظار! انقر للمتابعة</string>
     <string name="qr_emergency_bypass_action">طلب فتح طوارئ (تأخير %d ساعة)</string>
@@ -1322,8 +1323,8 @@
     <string name="error_share_report_failed">تعذر فتح نافذة مشاركة ملف التقرير</string>
     <!-- Self Control Locked Gate State -->
     <string name="self_control_locked_title">التحكم الذاتي مقفل</string>
-    <string name="self_control_locked_desc">قام المشرف أو شريك التعافي بقفل إعدادات التحكم الذاتي لحمايتك وضمان ثباتك.</string>
-    <string name="btn_go_to_accountability">الانتقال إلى شريك التعافي</string>
+    <string name="self_control_locked_desc">قام المشرف بقفل إعدادات التحكم الذاتي لحمايتك وضمان ثباتك.</string>
+    <string name="btn_go_to_accountability">الانتقال إلى المشرف</string>
 
     <!-- Black Box Diagnostic Log Viewer -->
     <string name="title_log_viewer">سجل الصندوق الأسود</string>
@@ -1767,8 +1768,8 @@
     <string name="page_shield_app_pages_none">لا توجد صفحات محجوبة</string>
     <string name="page_shield_target_pages_label">الصفحات المستهدفة للحجب</string>
     <string name="page_shield_reaction_label">رد الفعل عند دخول الصفحة</string>
-    <string name="page_shield_reaction_exit_only">الإخراج من التطبيق فقط (Exit Only)</string>
-    <string name="page_shield_reaction_exit_and_freeze">الإخراج وتجميد التطبيق (Exit &amp; Freeze)</string>
+    <string name="page_shield_reaction_exit_only">إغلاق التطبيق فقط</string>
+    <string name="page_shield_reaction_exit_and_freeze">إغلاق وتجميد مؤقت</string>
     <string name="page_shield_freeze_duration_label">مدة التجميد (بالدقائق)</string>
     <string name="page_shield_freeze_duration_hint">15</string>
     <string name="page_shield_notif_frozen_title">توقف مؤقت</string>
@@ -2472,8 +2473,8 @@
     <string name="app_schedule_btn_end">إلى: %1$s</string>
     <string name="app_schedule_badge_compact">جدول %1$s–%2$s</string>
     <string name="app_schedule_invalid_same_time">يجب أن يختلف وقت البداية عن وقت النهاية</string>
-    <string name="app_schedule_locked_by_guardian">تعديل جدول التطبيقات مقفل من قِبل الرقيب</string>
-    <string name="app_schedule_guardian_protected_toast">لا يمكن حذف أو تقليص جدول إغلاق وضعه الرقيب</string>
+    <string name="app_schedule_locked_by_guardian">تعديل جدول التطبيقات مقفل من قِبل المشرف</string>
+    <string name="app_schedule_guardian_protected_toast">لا يمكن حذف أو تقليص جدول إغلاق وضعه المشرف</string>
     <string name="app_sheet_unsuspend_blocked_schedule">لا يمكن فك التجميد يدوياً أثناء وقت الإغلاق المجدول</string>
     <string name="toast_quick_unsuspend_blocked_by_schedule">التطبيق مغلق حالياً حسب جدوله اليومي</string>
     <string name="app_timer_notif_paused_title">المؤقت متوقف مؤقتاً</string>
@@ -2927,13 +2928,13 @@
     <string name="gate_composite_title">قفل التحكم الذاتي المتعدد</string>
     <string name="gate_choose_lock_title">اختر طريقة للفتح</string>
     <string name="gate_blocked_conditions_title">القفل نشط حالياً</string>
-    <string name="gate_condition_timelock_active">المؤقت الصارم نشط — المتبقي: %1$s</string>
+    <string name="gate_condition_timelock_active">خزنة الوقت نشطة — المتبقي: %1$s</string>
     <string name="gate_condition_willpower_closed">خارج نافذة الإرادة القوية — تفتح خلال: %1$s</string>
     <string name="gate_condition_charger_required">وصّل الهاتف بالشاحن للفتح</string>
     <string name="gate_duration_days_hours">%1$d يوم و %2$d ساعة</string>
     <string name="gate_duration_hours_mins">%1$d ساعة و %2$d دقيقة</string>
     <string name="gate_duration_mins">%1$d دقيقة</string>
-    <string name="lock_name_timelock">قفل المؤقت الصارم</string>
+    <string name="lock_name_timelock">خزنة الوقت</string>
     <string name="lock_name_willpower">نافذة الإرادة القوية</string>
     <string name="lock_name_charger">قفل الشاحن</string>
     <string name="lock_name_paragraph">تحدي الكتابة الواعية</string>
@@ -2948,11 +2949,11 @@
     <string name="lock_summary_single">قفل واحد مفعّل لحماية الإعدادات</string>
     <string name="lock_summary_active_count">%1$d أقفال مفعّلة (%2$s)</string>
     <string name="lock_combination_title">منطق الجمع بين الأقفال</string>
-    <string name="lock_combination_and">الكل مطلوب (AND)</string>
-    <string name="lock_combination_or">أي قفل يكفي (OR)</string>
+    <string name="lock_combination_and">يتطلب كل الأقفال</string>
+    <string name="lock_combination_or">يكفي أي قفل</string>
     <string name="lock_combination_and_desc">يجب اجتياز جميع الأقفال المفعّلة للفتح.</string>
     <string name="lock_combination_or_desc">يكفي اجتياز قفل واحد فقط من الأقفال المفعّلة للفتح.</string>
-    <string name="lock_combination_or_timelock_warning">تنبيه: وضع (أي قفل يكفي OR) يسمح بتجاوز المؤقت الصارم عبر أي قفل آخر مفعّل. اختر (الكل مطلوب AND) لمنع التجاوز.</string>
+    <string name="lock_combination_or_timelock_warning">تنبيه: وضع (يكفي أي قفل) يسمح بتجاوز خزنة الوقت عبر أي قفل آخر مفعّل. اختر (يتطلب كل الأقفال) لمنع التجاوز.</string>
     <string name="lock_qr_regenerate_confirm_title">توليد رمز QR جديد؟</string>
     <string name="lock_qr_regenerate_confirm_message">سيؤدي توليد رمز جديد إلى إبطال الرمز القديم فوراً وتعطيل قفل QR حتى تفعّله بالرمز الجديد.</string>
     <string name="lock_qr_regenerate_confirm_action">توليد رمز جديد</string>
@@ -2965,12 +2966,12 @@
     <string name="lock_willpower_pick_end">اختر وقت النهاية</string>
     <string name="lock_willpower_edit_action">تعديل النافذة</string>
     <string name="lock_willpower_summary">%1$d أيام • %2$s – %3$s</string>
-    <string name="lock_timelock_strict_warning">تحذير: المؤقت الصارم لا يقبل الإلغاء أو فتح الطوارئ حتى ينتهي الوقت تماماً. يمكنك تمديده فقط.</string>
-    <string name="lock_timelock_extend_warning">اختر مدة جديدة أطول من المتبقي لتمديد المؤقت الصارم:</string>
+    <string name="lock_timelock_strict_warning">تحذير: خزنة الوقت لا تقبل الإلغاء أو فتح الطوارئ حتى ينتهي الوقت تماماً. يمكنك تمديدها فقط.</string>
+    <string name="lock_timelock_extend_warning">اختر مدة جديدة أطول من المتبقي لتمديد خزنة الوقت:</string>
     <string name="lock_timelock_activate_action">تفعيل المؤقت</string>
     <string name="lock_timelock_set_action">تحديد المدة</string>
     <string name="lock_timelock_extend_action">تمديد المؤقت</string>
-    <string name="lock_timelock_extend_rejected">لا يمكن تقصير مدة المؤقت الصارم — التمديد للأمام فقط</string>
+    <string name="lock_timelock_extend_rejected">لا يمكن تقصير مدة خزنة الوقت — التمديد للأمام فقط</string>
     <string name="lock_timelock_active_remaining">نشط — المتبقي %1$d ساعة و %2$d دقيقة</string>
     <string name="lock_timelock_desc">يقفل الإعدادات حتى انتهاء المدة المحددة بدون أي تجاوز</string>
     <string name="lock_preset_6h">6 ساعات</string>
@@ -3000,7 +3001,7 @@
     <string name="lock_emergency_custom_hint">مدة مخصصة بالساعات (12 – 720)</string>
     <string name="lock_emergency_custom_error">أدخل رقماً بين %1$d و %2$d ساعة</string>
     <string name="lock_emergency_saved">تم حفظ مدة الطوارئ (%1$d ساعة)</string>
-    <string name="lock_emergency_delay_exclusion_note">ينطبق على QR والرمز السري وNFC فقط — لا ينطبق على المؤقت الصارم أو نافذة الإرادة.</string>
+    <string name="lock_emergency_delay_exclusion_note">ينطبق على QR والرمز السري وNFC فقط — لا ينطبق على خزنة الوقت أو نافذة الإرادة.</string>
     <string name="lock_willpower_same_time_error">يجب أن يختلف وقت البداية عن وقت النهاية</string>
     <string name="gate_emergency_unavailable">تعذّر بدء مهلة الطوارئ حالياً، حاول مرة أخرى</string>
     <string name="qr_token_decrypt_failed">تعذّر فك تشفير رمز QR الحالي. جدّد الرمز من الإعدادات.</string>
@@ -3193,8 +3194,8 @@
     <string name="self_control_perm_lock_settings_title">إعدادات أقفال التحكم الذاتي</string>
     <string name="self_control_perm_lock_settings_desc">السماح للمكفول بإدارة أو تعديل أقفال صفحة التحكم الذاتي</string>
     <string name="guardian_ward_locks_none_active">لا توجد أقفال تحكم ذاتي مفعّلة حالياً لدى المكفول</string>
-    <string name="guardian_ward_locks_summary_and">الأقفال المفعّلة (%1$d) — وضع الدمج: يجب اجتياز جميع الأقفال (AND)</string>
-    <string name="guardian_ward_locks_summary_or">الأقفال المفعّلة (%1$d) — وضع الدمج: يكفي اجتياز قفل واحد (OR)</string>
+    <string name="guardian_ward_locks_summary_and">الأقفال المفعّلة (%1$d) — وضع الدمج: يتطلب كل الأقفال</string>
+    <string name="guardian_ward_locks_summary_or">الأقفال المفعّلة (%1$d) — وضع الدمج: يكفي أي قفل</string>
     <string name="guardian_ward_lock_emergency_banner">تنبيه: بدأ المكفول عدّاً تنازلياً لفك الطوارئ على (%1$d) قفل</string>
     <string name="guardian_ward_lock_emergency_row_subtitle">العدّ التنازلي لفك الطوارئ نشط</string>
     <string name="guardian_ward_lock_unlock_single_btn">فك</string>
@@ -3249,11 +3250,11 @@
     <string name="lock_pill_delay_pending">انتظار %1$s</string>
     <string name="lock_pill_delay_ready">جاهز</string>
     <string name="lock_pill_emergency_pending">طوارئ %1$s</string>
-    <string name="lock_pill_guardian_locked">بإشراف الوصي</string>
+    <string name="lock_pill_guardian_locked">بإشراف المشرف</string>
     <string name="lock_pill_unlocked_label">قفل</string>
     <string name="lock_pill_cd_unlocked">مفتوح — اضغط لإعداد قفل لهذا الخيار</string>
     <string name="lock_pill_cd_locked">مقفول (%1$s) — اضغط لإدارة القفل</string>
-    <string name="lock_pill_cd_guardian">مقفول بإشراف الوصي</string>
+    <string name="lock_pill_cd_guardian">مقفول بإشراف المشرف</string>
     <string name="lock_compact_days">%1$dي</string>
     <string name="lock_compact_hours">%1$dس</string>
     <string name="lock_compact_mins">%1$dد</string>
@@ -3811,4 +3812,25 @@
     <string name="kiosk_toast_app_unavailable">تعذّر فتح هذا التطبيق حالياً</string>
     <string name="kiosk_toast_dialer_unavailable">تعذّر فتح شاشة الاتصال</string>
     <string name="kiosk_toast_lock_task_failed">تعذّر تثبيت شاشة القوة الكاملة</string>
+
+    <!-- UX V2 Phase 1 Unified Strings -->
+    <string name="lock_chain_step_indicator">قفل %1$d من %2$d</string>
+    <string name="web_engine_status_light_badge">خفيف على البطارية</string>
+    <string name="web_engine_status_vpn_badge">كل التطبيقات</string>
+    <string name="web_dns_adblock_included_badge">يحجب الإعلانات عبر DNS</string>
+    <string name="web_advanced_vpn_section_title">محرك الفلترة الشاملة (VPN محلي)</string>
+    <string name="web_advanced_vpn_impact_note">حماية DNS تكفي 95%؛ فعّله فقط لحظر نطاقات داخل التطبيقات • يستهلك بطارية إضافية.</string>
+    <string name="web_whitelist_switch_cta">وضع القائمة البيضاء الصارم</string>
+    <string name="hidden_browser_mode_all">الكل (موصى به)</string>
+    <string name="hidden_browser_mode_external">الروابط الخارجية</string>
+    <string name="hidden_browser_mode_internal">المتصفح الداخلي</string>
+    <string name="hidden_browser_freeze_duration_label">مدة التجميد (بالدقائق)</string>
+    <string name="hidden_browser_fortress_dropdown_label">اختر الحصن</string>
+    <string name="other_prevent_clear_data_title">منع مسح بيانات التطبيقات</string>
+    <string name="other_prevent_dual_apps_title">منع التطبيقات المزدوجة (شاومي)</string>
+    <string name="system_apps_badge_critical">حرج</string>
+    <string name="system_apps_filter_show_critical">إظهار حزم النظام الحرجة</string>
+    <string name="vault_tab_active">الأقفال النشطة (%1$d)</string>
+    <string name="vault_tab_keys">مفاتيحي (%1$d)</string>
+    <string name="vault_tab_emergency">الطوارئ</string>
 </resources>

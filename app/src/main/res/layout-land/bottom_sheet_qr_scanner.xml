@@ -19,6 +19,27 @@
             style="@style/Widget.Hisn.BottomSheet.Handle"
             android:layout_marginBottom="10dp" />
 
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/cardStepBadge"
+            style="@style/Widget.Hisn.Card.Badge"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="8dp"
+            android:visibility="gone"
+            app:cardBackgroundColor="?attr/colorPrimaryContainer">
+
+            <TextView
+                android:id="@+id/tvStepBadge"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:paddingStart="10dp"
+                android:paddingTop="4dp"
+                android:paddingEnd="10dp"
+                android:paddingBottom="4dp"
+                android:textAppearance="@style/TextAppearance.Hisn.Overline"
+                android:textColor="?attr/colorOnPrimaryContainer" />
+        </com.google.android.material.card.MaterialCardView>
+
         <!-- Compact Header Row -->
         <LinearLayout
             android:layout_width="match_parent"

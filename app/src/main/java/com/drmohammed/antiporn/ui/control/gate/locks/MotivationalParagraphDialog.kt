@@ -22,6 +22,7 @@ import androidx.core.os.bundleOf
 import androidx.fragment.app.DialogFragment
 import androidx.lifecycle.lifecycleScope
 import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.ui.control.gate.engine.createGateStepBadgeView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
@@ -61,6 +62,10 @@ class MotivationalParagraphDialog : DialogFragment() {
         val container = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(padH, padV, padH, 0)
+        }
+
+        createGateStepBadgeView(ctx, arguments?.getString(EXTRA_STEP_BADGE_TEXT))?.let {
+            container.addView(it)
         }
 
         val subtitleView = TextView(ctx).apply {
@@ -274,6 +279,7 @@ class MotivationalParagraphDialog : DialogFragment() {
     companion object {
         const val TAG = "MotivationalParagraphDialog"
         const val EXTRA_REQUEST_KEY = "request_key"
+        const val EXTRA_STEP_BADGE_TEXT = "step_badge_text"
         const val DEFAULT_REQUEST_KEY = "motivational_paragraph_result"
         const val RESULT_KEY_VERIFIED = "verified"
         const val RESULT_KEY_CANCELLED = "cancelled"
@@ -282,9 +288,15 @@ class MotivationalParagraphDialog : DialogFragment() {
         private const val KEY_PARAGRAPH_EN = "state_paragraph_en"
         private const val MAX_NET_INSERT_CHARS = 6
 
-        fun newInstance(requestKey: String = DEFAULT_REQUEST_KEY): MotivationalParagraphDialog {
+        fun newInstance(
+            requestKey: String = DEFAULT_REQUEST_KEY,
+            stepBadgeText: String? = null
+        ): MotivationalParagraphDialog {
             return MotivationalParagraphDialog().apply {
-                arguments = bundleOf(EXTRA_REQUEST_KEY to requestKey)
+                arguments = bundleOf(
+                    EXTRA_REQUEST_KEY to requestKey,
+                    EXTRA_STEP_BADGE_TEXT to stepBadgeText
+                )
             }
         }
     }

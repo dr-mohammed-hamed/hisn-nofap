@@ -20,6 +20,7 @@ import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
 import com.drmohammed.antiporn.ui.common.showSafely
 import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore
+import com.drmohammed.antiporn.ui.control.gate.engine.createGateStepBadgeView
 import com.drmohammed.antiporn.ui.control.gate.model.SelfControlLockType
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -68,6 +69,10 @@ class SecretCodeUnlockDialog : DialogFragment() {
         val container = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(padH, padV, padH, 0)
+        }
+
+        createGateStepBadgeView(ctx, arguments?.getString(EXTRA_STEP_BADGE_TEXT))?.let {
+            container.addView(it)
         }
 
         val statusView = TextView(ctx).apply {
@@ -340,6 +345,7 @@ class SecretCodeUnlockDialog : DialogFragment() {
         const val TAG = "SecretCodeUnlockDialog"
         const val EXTRA_REQUEST_KEY = "request_key"
         const val EXTRA_DEFER_EMERGENCY_COMPLETION = "defer_emergency_completion"
+        const val EXTRA_STEP_BADGE_TEXT = "step_badge_text"
         const val DEFAULT_REQUEST_KEY = "secret_code_unlock_result"
         const val RESULT_KEY_VERIFIED = "verified"
         const val RESULT_KEY_EMERGENCY_BYPASS = "emergency_bypass"
@@ -349,12 +355,14 @@ class SecretCodeUnlockDialog : DialogFragment() {
 
         fun newInstance(
             requestKey: String = DEFAULT_REQUEST_KEY,
-            deferEmergencyCompletion: Boolean = false
+            deferEmergencyCompletion: Boolean = false,
+            stepBadgeText: String? = null
         ): SecretCodeUnlockDialog {
             return SecretCodeUnlockDialog().apply {
                 arguments = bundleOf(
                     EXTRA_REQUEST_KEY to requestKey,
-                    EXTRA_DEFER_EMERGENCY_COMPLETION to deferEmergencyCompletion
+                    EXTRA_DEFER_EMERGENCY_COMPLETION to deferEmergencyCompletion,
+                    EXTRA_STEP_BADGE_TEXT to stepBadgeText
                 )
             }
         }

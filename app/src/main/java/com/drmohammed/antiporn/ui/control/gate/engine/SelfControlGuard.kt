@@ -46,7 +46,8 @@ class SelfControlGuard(
         val deferredEmergencyTypes: Set<SelfControlLockType> = emptySet(),
         val payload: String? = null,
         val targetId: String? = null,
-        val satisfiedLocks: Set<SelfControlLockType> = emptySet()
+        val satisfiedLocks: Set<SelfControlLockType> = emptySet(),
+        val stepBadgeText: String? = null
     ) {
         fun toBundle(): Bundle = Bundle().apply {
             putString(KEY_REQUEST_KEY, requestKey)
@@ -66,6 +67,7 @@ class SelfControlGuard(
                 KEY_SATISFIED_LOCKS,
                 ArrayList(satisfiedLocks.map { it.storageKey })
             )
+            putString(KEY_STEP_BADGE_TEXT, stepBadgeText)
         }
 
         companion object {
@@ -80,6 +82,7 @@ class SelfControlGuard(
             private const val KEY_PAYLOAD = "payload"
             private const val KEY_TARGET_ID = "target_id"
             private const val KEY_SATISFIED_LOCKS = "satisfied_locks"
+            private const val KEY_STEP_BADGE_TEXT = "step_badge_text"
 
             fun fromBundle(bundle: Bundle?): PendingFlow? {
                 if (bundle == null) return null
@@ -109,7 +112,8 @@ class SelfControlGuard(
                     deferredEmergencyTypes = deferredTypes,
                     payload = bundle.getString(KEY_PAYLOAD),
                     targetId = bundle.getString(KEY_TARGET_ID),
-                    satisfiedLocks = satisfiedTypes
+                    satisfiedLocks = satisfiedTypes,
+                    stepBadgeText = bundle.getString(KEY_STEP_BADGE_TEXT)
                 )
             }
         }
@@ -220,6 +224,7 @@ class SelfControlGuard(
         targetId: String,
         section: SelfControlSection = SelfControlSection.GENERAL,
         payload: String? = null,
+        stepBadgeText: String? = null,
         onResult: (UnlockResult) -> Unit
     ) {
         runUnlockEvaluation(
@@ -230,6 +235,7 @@ class SelfControlGuard(
             section = section,
             targetId = targetId,
             payload = payload,
+            stepBadgeText = stepBadgeText,
             planProvider = {
                 val satisfiedInSession = lockStore.getPageSatisfiedLocks(section)
                 evaluator.evaluateForTarget(
@@ -249,6 +255,7 @@ class SelfControlGuard(
         section: SelfControlSection,
         targetId: String?,
         payload: String?,
+        stepBadgeText: String? = null,
         planProvider: () -> CompositeLockEvaluator.EvaluationPlan,
         onResult: (UnlockResult) -> Unit
     ) {
@@ -311,6 +318,7 @@ class SelfControlGuard(
                     section = section,
                     targetId = targetId,
                     payload = payload,
+                    stepBadgeText = stepBadgeText,
                     failures = plan.failures,
                     onResult = onResult
                 )
@@ -322,7 +330,8 @@ class SelfControlGuard(
                     locks = plan.orderedLocks,
                     index = 0,
                     payload = payload,
-                    targetId = targetId
+                    targetId = targetId,
+                    stepBadgeText = stepBadgeText
                 )
                 pendingFlows[requestKey] = flow
                 runInteractiveStep(activity, fragmentManager, lifecycleOwner, flow, onResult, showDialog = true)
@@ -334,7 +343,8 @@ class SelfControlGuard(
                     locks = plan.interactiveLocks,
                     index = INDEX_CHOOSING,
                     payload = payload,
-                    targetId = targetId
+                    targetId = targetId,
+                    stepBadgeText = stepBadgeText
                 )
                 pendingFlows[requestKey] = flow
                 showChooseOneDialog(activity, fragmentManager, lifecycleOwner, flow, plan.unsatisfiedConditions, onResult, showDialog = true)
@@ -350,6 +360,7 @@ class SelfControlGuard(
         section: SelfControlSection,
         targetId: String?,
         payload: String?,
+        stepBadgeText: String? = null,
         failures: List<CompositeLockEvaluator.ConditionFailure>,
         onResult: (UnlockResult) -> Unit
     ) {
@@ -366,7 +377,8 @@ class SelfControlGuard(
                 locks = emptyList(),
                 index = INDEX_GUARDIAN_APPROVAL,
                 payload = payload,
-                targetId = resolvedGuardianTarget
+                targetId = resolvedGuardianTarget,
+                stepBadgeText = stepBadgeText
             )
             pendingFlows[requestKey] = flow
             showTargetGateDialog(activity, fragmentManager, lifecycleOwner, flow, onResult, showDialog = true)
@@ -381,7 +393,8 @@ class SelfControlGuard(
                 locks = emptyList(),
                 index = INDEX_DELAYED,
                 payload = payload,
-                targetId = resolvedDelayedTarget
+                targetId = resolvedDelayedTarget,
+                stepBadgeText = stepBadgeText
             )
             pendingFlows[requestKey] = flow
             showTargetGateDialog(activity, fragmentManager, lifecycleOwner, flow, onResult, showDialog = true)
@@ -400,6 +413,7 @@ class SelfControlGuard(
             requestKey = requestKey,
             section = section,
             payload = payload,
+            stepBadgeText = stepBadgeText,
             failures = failures,
             delayedActionTargetId = offerDelayedActionTarget,
             onResult = onResult
@@ -436,7 +450,17 @@ class SelfControlGuard(
                     onResult(UnlockResult(granted = false, payload = flow.payload))
                     return@setFragmentResultListener
                 }
-                requireUnlockForTarget(activity, fragmentManager, lifecycleOwner, flow.requestKey, resolvedTarget, flow.section, flow.payload, onResult)
+                requireUnlockForTarget(
+                    activity = activity,
+                    fragmentManager = fragmentManager,
+                    lifecycleOwner = lifecycleOwner,
+                    requestKey = flow.requestKey,
+                    targetId = resolvedTarget,
+                    section = flow.section,
+                    payload = flow.payload,
+                    stepBadgeText = flow.stepBadgeText,
+                    onResult = onResult
+                )
             } else {
                 onResult(UnlockResult(granted = false, payload = flow.payload))
             }
@@ -446,9 +470,17 @@ class SelfControlGuard(
             val tag = dialogTagFor(flow) ?: "${fallbackTag}_${flow.requestKey}"
             val shown = fragmentManager.showSafely(tag) {
                 if (isGuardian) {
-                    GuardianApprovalUnlockDialogFragment.newInstance(resultKey, resolvedTarget)
+                    GuardianApprovalUnlockDialogFragment.newInstance(
+                        requestKey = resultKey,
+                        targetId = resolvedTarget,
+                        stepBadgeText = flow.stepBadgeText
+                    )
                 } else {
-                    DelayedUnlockDialogFragment.newInstance(resultKey, resolvedTarget)
+                    DelayedUnlockDialogFragment.newInstance(
+                        requestKey = resultKey,
+                        targetId = resolvedTarget,
+                        stepBadgeText = flow.stepBadgeText
+                    )
                 }
             }
             if (!shown) {
@@ -594,7 +626,10 @@ class SelfControlGuard(
                 if (showDialog) {
                     val dialogTag = dialogTagFor(flow)
                     val shown = dialogTag != null && fragmentManager.showSafely(dialogTag) {
-                        MotivationalParagraphDialog.newInstance(paraKey)
+                        MotivationalParagraphDialog.newInstance(
+                            requestKey = paraKey,
+                            stepBadgeText = flow.stepBadgeText
+                        )
                     }
                     if (!shown) {
                         fragmentManager.clearFragmentResultListener(paraKey)
@@ -622,7 +657,8 @@ class SelfControlGuard(
                     val shown = dialogTag != null && fragmentManager.showSafely(dialogTag) {
                         SecretCodeUnlockDialog.newInstance(
                             requestKey = secretKey,
-                            deferEmergencyCompletion = true
+                            deferEmergencyCompletion = true,
+                            stepBadgeText = flow.stepBadgeText
                         )
                     }
                     if (!shown) {
@@ -652,7 +688,8 @@ class SelfControlGuard(
                         NfcTagScanBottomSheet.newInstance(
                             mode = NfcTagScanBottomSheet.MODE_VERIFY,
                             requestKey = nfcKey,
-                            deferEmergencyCompletion = true
+                            deferEmergencyCompletion = true,
+                            stepBadgeText = flow.stepBadgeText
                         )
                     }
                     if (!shown) {
@@ -682,7 +719,8 @@ class SelfControlGuard(
                     val shown = dialogTag != null && fragmentManager.showSafely(dialogTag) {
                         QrScannerBottomSheet.newInstance(
                             requestKey = qrKey,
-                            deferEmergencyCompletion = true
+                            deferEmergencyCompletion = true,
+                            stepBadgeText = flow.stepBadgeText
                         )
                     }
                     if (!shown) {
@@ -763,6 +801,7 @@ class SelfControlGuard(
                             section = flow.section,
                             targetId = flow.targetId,
                             payload = flow.payload,
+                            stepBadgeText = flow.stepBadgeText,
                             failures = plan.failures,
                             onResult = onResult
                         )
@@ -811,7 +850,8 @@ class SelfControlGuard(
                     labels = labels,
                     footer = footer,
                     watchCharger = watchCharger,
-                    delayedTargetId = delayedTarget
+                    delayedTargetId = delayedTarget,
+                    stepBadgeText = flow.stepBadgeText
                 )
             }
             if (!shown) {
@@ -829,6 +869,7 @@ class SelfControlGuard(
         requestKey: String,
         section: SelfControlSection,
         payload: String?,
+        stepBadgeText: String? = null,
         failures: List<CompositeLockEvaluator.ConditionFailure>,
         delayedActionTargetId: String?,
         onResult: (UnlockResult) -> Unit
@@ -856,7 +897,8 @@ class SelfControlGuard(
                     locks = emptyList(),
                     index = INDEX_DELAYED,
                     payload = payload,
-                    targetId = delayedActionTargetId
+                    targetId = delayedActionTargetId,
+                    stepBadgeText = stepBadgeText
                 )
                 pendingFlows[requestKey] = flow
                 showTargetGateDialog(activity, fragmentManager, lifecycleOwner, flow, onResult, showDialog = true)
@@ -864,12 +906,14 @@ class SelfControlGuard(
                 onResult(UnlockResult(granted = false, payload = payload))
             }
         }
-        val shown = fragmentManager.showSafely("${GateBlockedConditionsDialogFragment.TAG}_$requestKey") {
+        val blockedTag = "${GateBlockedConditionsDialogFragment.TAG}_$requestKey"
+        val shown = fragmentManager.showSafely(blockedTag) {
             GateBlockedConditionsDialogFragment.newInstance(
                 message = body,
                 showSyncTimeButton = showSyncTime,
                 delayedTargetId = delayedActionTargetId,
-                requestKey = blockedKey
+                requestKey = blockedKey,
+                stepBadgeText = stepBadgeText
             )
         }
         if (!shown) {

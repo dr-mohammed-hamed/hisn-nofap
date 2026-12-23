@@ -34,6 +34,16 @@ internal object SelfControlLockSettingsRenderer {
             formatCountsSummary(resources, state.lockedPagesCount, state.lockedOptionsCount)
         }
 
+        // Dynamic tab counters
+        val configuredKeysCount =
+            (if (state.hasQrToken) 1 else 0) +
+                (if (binding.cardNfcLock.isVisible && state.hasNfcTag) 1 else 0) +
+                (if (state.hasSecretCode) 1 else 0) +
+                1 // Default Willpower Window is always configured
+        binding.btnVaultTabActive.text = resources.getString(R.string.vault_tab_active, state.lockedTargetIds.size)
+        binding.btnVaultTabKeys.text = resources.getString(R.string.vault_tab_keys, configuredKeysCount)
+        binding.btnVaultTabEmergency.setText(R.string.vault_tab_emergency)
+
         // Active locks list
         val hasLockedTargets = state.lockedTargetIds.isNotEmpty()
         binding.tvActiveLocksEmpty.isVisible = !hasLockedTargets

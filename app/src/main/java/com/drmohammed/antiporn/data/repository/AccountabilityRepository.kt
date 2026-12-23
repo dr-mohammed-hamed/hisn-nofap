@@ -464,7 +464,12 @@ open class AccountabilityRepository(
             val targetUid = snapshot.getString("ownerUid")?.takeIf { it.isNotBlank() } ?: return@withContext Result.failure(
                 IllegalStateException(appContext.getString(R.string.error_pairing_code_incomplete))
             )
-            val targetName = snapshot.getString("ownerName") ?: appContext.getString(R.string.partner_default_name)
+            val defaultNameRes = if (role == PartnerEntity.ROLE_WARD) {
+                R.string.ward_default_name
+            } else {
+                R.string.partner_default_name
+            }
+            val targetName = snapshot.getString("ownerName") ?: appContext.getString(defaultNameRes)
 
             if (targetUid == myUid) {
                 return@withContext Result.failure(IllegalArgumentException(appContext.getString(R.string.error_cannot_pair_self)))

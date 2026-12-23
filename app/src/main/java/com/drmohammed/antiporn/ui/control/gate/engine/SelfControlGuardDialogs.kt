@@ -11,6 +11,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -18,6 +19,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.core.os.bundleOf
+import androidx.core.widget.TextViewCompat
 import androidx.fragment.app.DialogFragment
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
@@ -28,6 +30,46 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import org.koin.core.context.GlobalContext
 import timber.log.Timber
 import java.util.concurrent.TimeUnit
+
+internal fun createGateStepBadgeView(ctx: Context, stepBadgeText: String?): View? {
+    val badge = stepBadgeText?.takeIf { it.isNotBlank() } ?: return null
+    val dp = ctx.resources.displayMetrics.density
+    val bgColor = MaterialColors.getColor(
+        ctx,
+        com.google.android.material.R.attr.colorPrimaryContainer,
+        ContextCompat.getColor(ctx, android.R.color.transparent)
+    )
+    val textColor = MaterialColors.getColor(
+        ctx,
+        com.google.android.material.R.attr.colorOnPrimaryContainer,
+        ContextCompat.getColor(ctx, android.R.color.black)
+    )
+    return MaterialCardView(ctx).apply {
+        radius = 8 * dp
+        cardElevation = 0f
+        strokeWidth = 0
+        setCardBackgroundColor(bgColor)
+        layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply {
+            bottomMargin = (8 * dp).toInt()
+            gravity = Gravity.START
+        }
+        addView(TextView(ctx).apply {
+            text = badge
+            TextViewCompat.setTextAppearance(this, R.style.TextAppearance_Hisn_Overline)
+            setTextColor(textColor)
+            setPaddingRelative(
+                (10 * dp).toInt(),
+                (4 * dp).toInt(),
+                (10 * dp).toInt(),
+                (4 * dp).toInt()
+            )
+            gravity = Gravity.CENTER
+        })
+    }
+}
 
 class GateChooseLockDialogFragment : DialogFragment() {
 
@@ -50,6 +92,10 @@ class GateChooseLockDialogFragment : DialogFragment() {
         val container = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(padH, padTop, padH, padBottom)
+        }
+
+        createGateStepBadgeView(ctx, arguments?.getString(EXTRA_STEP_BADGE_TEXT))?.let {
+            container.addView(it)
         }
 
         if (!footer.isNullOrBlank()) {
@@ -214,6 +260,7 @@ class GateChooseLockDialogFragment : DialogFragment() {
         const val EXTRA_FOOTER = "footer"
         const val EXTRA_WATCH_CHARGER = "watch_charger"
         const val EXTRA_DELAYED_TARGET_ID = "delayed_target_id"
+        const val EXTRA_STEP_BADGE_TEXT = "step_badge_text"
         const val DEFAULT_REQUEST_KEY = "gate_choose_lock_result"
         const val RESULT_KEY_SELECTED_INDEX = "selected_index"
         const val RESULT_KEY_CONDITION_SATISFIED = "condition_satisfied"
@@ -225,14 +272,16 @@ class GateChooseLockDialogFragment : DialogFragment() {
             labels: Array<String>,
             footer: String?,
             watchCharger: Boolean = false,
-            delayedTargetId: String? = null
+            delayedTargetId: String? = null,
+            stepBadgeText: String? = null
         ): GateChooseLockDialogFragment = GateChooseLockDialogFragment().apply {
             arguments = bundleOf(
                 EXTRA_REQUEST_KEY to requestKey,
                 EXTRA_LABELS to labels,
                 EXTRA_FOOTER to footer,
                 EXTRA_WATCH_CHARGER to watchCharger,
-                EXTRA_DELAYED_TARGET_ID to delayedTargetId
+                EXTRA_DELAYED_TARGET_ID to delayedTargetId,
+                EXTRA_STEP_BADGE_TEXT to stepBadgeText
             )
         }
     }
@@ -249,8 +298,15 @@ class GateBlockedConditionsDialogFragment : DialogFragment() {
         val delayedTargetId = arguments?.getString(EXTRA_DELAYED_TARGET_ID).orEmpty()
         val requestKey = arguments?.getString(EXTRA_REQUEST_KEY).orEmpty()
 
+        val stepBadgeText = arguments?.getString(EXTRA_STEP_BADGE_TEXT)?.takeIf { it.isNotBlank() }
+        val title = if (stepBadgeText != null) {
+            "${getString(R.string.gate_blocked_conditions_title)} — $stepBadgeText"
+        } else {
+            getString(R.string.gate_blocked_conditions_title)
+        }
+
         val builder = MaterialAlertDialogBuilder(ctx)
-            .setTitle(R.string.gate_blocked_conditions_title)
+            .setTitle(title)
             .setMessage(message)
             .setPositiveButton(android.R.string.ok) { _, _ ->
                 emitDismissed(requestKey, openDelayed = false)
@@ -305,19 +361,22 @@ class GateBlockedConditionsDialogFragment : DialogFragment() {
         private const val EXTRA_SHOW_SYNC_TIME = "show_sync_time"
         private const val EXTRA_DELAYED_TARGET_ID = "delayed_target_id"
         private const val EXTRA_REQUEST_KEY = "request_key"
+        private const val EXTRA_STEP_BADGE_TEXT = "step_badge_text"
 
         fun newInstance(
             message: String,
             showSyncTimeButton: Boolean = false,
             delayedTargetId: String? = null,
-            requestKey: String? = null
+            requestKey: String? = null,
+            stepBadgeText: String? = null
         ): GateBlockedConditionsDialogFragment =
             GateBlockedConditionsDialogFragment().apply {
                 arguments = bundleOf(
                     EXTRA_MESSAGE to message,
                     EXTRA_SHOW_SYNC_TIME to showSyncTimeButton,
                     EXTRA_DELAYED_TARGET_ID to delayedTargetId,
-                    EXTRA_REQUEST_KEY to requestKey
+                    EXTRA_REQUEST_KEY to requestKey,
+                    EXTRA_STEP_BADGE_TEXT to stepBadgeText
                 )
             }
     }
@@ -359,6 +418,10 @@ class DelayedUnlockDialogFragment : DialogFragment() {
         val container = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(padH, padV, padH, padV / 2)
+        }
+
+        createGateStepBadgeView(ctx, arguments?.getString(EXTRA_STEP_BADGE_TEXT))?.let {
+            container.addView(it)
         }
 
         val card = MaterialCardView(ctx).apply {
@@ -545,6 +608,7 @@ class DelayedUnlockDialogFragment : DialogFragment() {
         const val TAG = "DelayedUnlockDialog"
         const val EXTRA_REQUEST_KEY = "request_key"
         const val EXTRA_TARGET_ID = "target_id"
+        const val EXTRA_STEP_BADGE_TEXT = "step_badge_text"
         const val DEFAULT_REQUEST_KEY = "delayed_unlock_result"
         const val RESULT_KEY_STARTED = "started"
         const val RESULT_KEY_READY = "ready"
@@ -552,11 +616,13 @@ class DelayedUnlockDialogFragment : DialogFragment() {
 
         fun newInstance(
             requestKey: String,
-            targetId: String
+            targetId: String,
+            stepBadgeText: String? = null
         ): DelayedUnlockDialogFragment = DelayedUnlockDialogFragment().apply {
             arguments = bundleOf(
                 EXTRA_REQUEST_KEY to requestKey,
-                EXTRA_TARGET_ID to targetId
+                EXTRA_TARGET_ID to targetId,
+                EXTRA_STEP_BADGE_TEXT to stepBadgeText
             )
         }
     }

@@ -105,6 +105,10 @@ class QrScannerBottomSheet : BottomSheetDialogFragment() {
         applyBottomSheetInsets(view, includeIme = false)
         isTorchOn = savedInstanceState?.getBoolean(KEY_IS_TORCH_ON, false) ?: false
 
+        val stepBadge = arguments?.getString(EXTRA_STEP_BADGE_TEXT)?.takeIf { it.isNotBlank() }
+        binding.cardStepBadge.isVisible = stepBadge != null
+        binding.tvStepBadge.text = stepBadge.orEmpty()
+
         defaultStatusColor = binding.tvScanStatus.currentTextColor
         cameraExecutor = Dispatchers.Default.asExecutor()
 
@@ -538,6 +542,7 @@ class QrScannerBottomSheet : BottomSheetDialogFragment() {
         const val EXTRA_REQUEST_KEY = "extra_request_key"
         const val EXTRA_PAYLOAD = "extra_payload"
         const val EXTRA_DEFER_EMERGENCY_COMPLETION = "extra_defer_emergency_completion"
+        const val EXTRA_STEP_BADGE_TEXT = "extra_step_badge_text"
         const val RESULT_KEY_VERIFIED = "result_key_verified"
         const val RESULT_KEY_EMERGENCY_BYPASS = "result_key_emergency_bypass"
         const val RESULT_KEY_CANCELLED = "result_key_cancelled"
@@ -551,14 +556,16 @@ class QrScannerBottomSheet : BottomSheetDialogFragment() {
         fun newInstance(
             requestKey: String? = null,
             payload: String? = null,
-            deferEmergencyCompletion: Boolean = false
+            deferEmergencyCompletion: Boolean = false,
+            stepBadgeText: String? = null
         ): QrScannerBottomSheet {
             return QrScannerBottomSheet().apply {
-                if (requestKey != null || payload != null || deferEmergencyCompletion) {
+                if (requestKey != null || payload != null || deferEmergencyCompletion || !stepBadgeText.isNullOrBlank()) {
                     arguments = Bundle().apply {
                         if (requestKey != null) putString(EXTRA_REQUEST_KEY, requestKey)
                         if (payload != null) putString(EXTRA_PAYLOAD, payload)
                         if (deferEmergencyCompletion) putBoolean(EXTRA_DEFER_EMERGENCY_COMPLETION, true)
+                        if (!stepBadgeText.isNullOrBlank()) putString(EXTRA_STEP_BADGE_TEXT, stepBadgeText)
                     }
                 }
             }

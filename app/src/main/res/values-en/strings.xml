@@ -3497,4 +3497,26 @@
     <string name="kiosk_toast_app_unavailable">This app is currently unavailable</string>
     <string name="kiosk_toast_dialer_unavailable">Could not open the phone dialer</string>
     <string name="kiosk_toast_lock_task_failed">Could not pin Full Power mode</string>
+
+    <!-- UX V2 Phase 1 Unified Strings -->
+    <string name="lock_chain_step_indicator">Lock %1$d of %2$d</string>
+    <string name="web_engine_status_light_badge">Battery friendly</string>
+    <string name="web_engine_status_vpn_badge">All apps</string>
+    <string name="web_dns_adblock_included_badge">Blocks ads via DNS</string>
+    <string name="web_advanced_vpn_section_title">Full-system filter (Local VPN)</string>
+    <string name="web_advanced_vpn_impact_note">DNS covers ~95%; enable only to block domains inside apps • Uses extra battery.</string>
+    <string name="web_whitelist_switch_cta">Strict whitelist mode</string>
+    <string name="hidden_browser_mode_all">All (Recommended)</string>
+    <string name="hidden_browser_mode_external">External links</string>
+    <string name="hidden_browser_mode_internal">In-app browser</string>
+    <string name="hidden_browser_freeze_duration_label">Freeze duration (minutes)</string>
+    <string name="hidden_browser_fortress_dropdown_label">Select fortress</string>
+    <string name="other_prevent_clear_data_title">Prevent clearing app data</string>
+    <string name="other_prevent_dual_apps_title">Prevent dual apps (Xiaomi)</string>
+    <string name="system_apps_badge_critical">Critical</string>
+    <string name="system_apps_filter_show_critical">Show critical system packages</string>
+    <string name="vault_tab_active">Active locks (%1$d)</string>
+    <string name="vault_tab_keys">My keys (%1$d)</string>
+    <string name="vault_tab_emergency">Emergency</string>
+    <string name="ward_default_name">Ward</string>
 </resources>
