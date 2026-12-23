@@ -195,7 +195,7 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="@string/switch_allow_apps_data_clearing"
+                            android:text="@string/other_prevent_clear_data_title"
                             android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
                             android:textColor="?attr/colorOnSurface" />
 
@@ -216,7 +216,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
-                        android:text="@string/desc_allow_apps_data_clearing"
+                        android:text="@string/other_prevent_clear_data_desc"
                         android:textAppearance="@style/TextAppearance.Hisn.Caption"
                         android:textColor="?attr/colorOnSurfaceVariant"
                         android:lineSpacingExtra="2dp" />
@@ -302,7 +302,7 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="@string/switch_allow_dual_apps"
+                            android:text="@string/other_prevent_dual_apps_title"
                             android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
                             android:textColor="?attr/colorOnSurface" />
 
@@ -324,7 +324,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
                         android:lineSpacingExtra="2dp"
-                        android:text="@string/desc_allow_dual_apps"
+                        android:text="@string/other_prevent_dual_apps_desc"
                         android:textAppearance="@style/TextAppearance.Hisn.Caption"
                         android:textColor="?attr/colorOnSurfaceVariant" />
                 </LinearLayout>
@@ -585,12 +585,14 @@
         </LinearLayout>
     </ScrollView>
 
-    <!-- Sticky Bottom Save Bar -->
+    <!-- Sticky Bottom Save Bar (Remote Smart Draft only) -->
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/cardBottomBarOtherSettings"
         style="@style/Widget.Hisn.Card.StickyBar"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content">
+        android:layout_height="wrap_content"
+        android:visibility="gone"
+        tools:visibility="visible">
 
         <LinearLayout
             android:layout_width="match_parent"

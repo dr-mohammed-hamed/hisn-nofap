@@ -3845,9 +3845,17 @@
     <string name="hidden_browser_freeze_preset_custom">مخصص</string>
     <string name="hidden_browser_freeze_caution_long">مدة طويلة: سيبقى التطبيق مجمّداً لأكثر من ساعتين.</string>
     <string name="other_prevent_clear_data_title">منع مسح بيانات التطبيقات</string>
+    <string name="other_prevent_clear_data_desc">يمنع مسح بيانات التطبيقات الأخرى، بينما يظل تطبيق حصن محمياً دائماً.</string>
     <string name="other_prevent_dual_apps_title">منع التطبيقات المزدوجة (شاومي)</string>
+    <string name="other_prevent_dual_apps_desc">يعطّل ميزة التطبيقات المزدوجة (Dual Apps) والواجهة الثانية في هواتف شاومي لمنع تجاوز الحجب عبر متصفح مستنسخ.</string>
     <string name="system_apps_badge_critical">حرج</string>
     <string name="system_apps_filter_show_critical">إظهار حزم النظام الحرجة</string>
+    <string name="system_apps_btn_save_draft">حفظ التغييرات (%1$d)</string>
+    <string name="system_apps_btn_discard">تراجع</string>
+    <string name="system_apps_pending_freeze">بانتظار الحفظ: تجميد</string>
+    <string name="system_apps_pending_unfreeze">بانتظار الحفظ: إلغاء التجميد</string>
+    <string name="system_apps_draft_saved_summary">تم حفظ وتطبيق %1$d تغيير بنجاح</string>
+    <string name="system_apps_draft_saved_partial">تم حفظ %1$d تغيير، وفشل %2$d</string>
     <string name="vault_tab_active">الأقفال النشطة (%1$d)</string>
     <string name="vault_tab_keys">مفاتيحي (%1$d)</string>
     <string name="vault_tab_emergency">الطوارئ</string>

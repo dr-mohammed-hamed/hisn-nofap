@@ -43,16 +43,37 @@
                 android:textColor="?attr/colorOnSurface"
                 tools:text="اسم التطبيق" />
 
-            <TextView
-                android:id="@+id/tvAppBadge"
+            <LinearLayout
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
-                android:paddingHorizontal="6dp"
-                android:paddingVertical="2dp"
-                android:textAppearance="@style/TextAppearance.Hisn.Overline"
-                android:textColor="?attr/colorPrimary"
-                tools:text="نظام" />
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/tvAppBadge"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:paddingHorizontal="6dp"
+                    android:paddingVertical="2dp"
+                    android:textAppearance="@style/TextAppearance.Hisn.Overline"
+                    android:textColor="?attr/colorPrimary"
+                    tools:text="نظام" />
+
+                <TextView
+                    android:id="@+id/tvCriticalBadge"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:background="@drawable/bg_badge_danger_container"
+                    android:paddingHorizontal="6dp"
+                    android:paddingVertical="2dp"
+                    android:text="@string/system_apps_badge_critical"
+                    android:textAppearance="@style/TextAppearance.Hisn.Overline"
+                    android:textColor="?attr/colorOnDangerContainer"
+                    android:visibility="gone"
+                    tools:visibility="visible" />
+            </LinearLayout>
 
             <TextView
                 android:id="@+id/tvAppPackage"

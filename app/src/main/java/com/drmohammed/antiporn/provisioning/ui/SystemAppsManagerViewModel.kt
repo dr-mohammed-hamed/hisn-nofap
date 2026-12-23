@@ -52,6 +52,9 @@ data class SystemAppsManagerUiState(
     val filteredApps: List<SystemAppItem> = emptyList(),
     val currentFilterMode: SystemAppsFilterMode = SystemAppsFilterMode.ALL,
     val currentSearchQuery: String = "",
+    val showCriticalPackages: Boolean = false,
+    val pendingChanges: Map<String, Boolean> = emptyMap(),
+    val isSavingDraft: Boolean = false,
     val inFlightPackages: Set<String> = emptySet(),
     val isLoading: Boolean = true,
     val totalCount: Int = 0,
@@ -62,6 +65,7 @@ data class SystemAppsManagerUiState(
 sealed class SystemAppsManagerEvent {
     data class FreezeSuccess(val appLabel: String, val isFrozen: Boolean) : SystemAppsManagerEvent()
     data class FreezeFailed(val packageName: String, val errorResId: Int) : SystemAppsManagerEvent()
+    data class DraftSaveCompleted(val succeededCount: Int, val failedCount: Int) : SystemAppsManagerEvent()
 }
 
 /**
@@ -269,6 +273,164 @@ class SystemAppsManagerViewModel(
         }
     }
 
+    fun setShowCriticalPackages(show: Boolean) {
+        _uiState.update { current ->
+            if (current.showCriticalPackages == show) {
+                current
+            } else {
+                buildUpdatedState(
+                    current = current.copy(showCriticalPackages = show),
+                    masterList = current.masterAppList
+                )
+            }
+        }
+    }
+
+    fun togglePendingChange(item: SystemAppItem, targetHidden: Boolean) {
+        if (item.isSelfApp || _uiState.value.isSavingDraft) return
+        _uiState.update { current ->
+            val updatedPending = current.pendingChanges.toMutableMap()
+            if (targetHidden == item.isHidden) {
+                updatedPending.remove(item.packageName)
+            } else {
+                updatedPending[item.packageName] = targetHidden
+            }
+            buildUpdatedState(
+                current = current.copy(pendingChanges = updatedPending),
+                masterList = current.masterAppList
+            )
+        }
+    }
+
+    fun discardPendingChanges() {
+        if (_uiState.value.isSavingDraft) return
+        _uiState.update { current ->
+            if (current.pendingChanges.isEmpty()) {
+                current
+            } else {
+                buildUpdatedState(
+                    current = current.copy(pendingChanges = emptyMap()),
+                    masterList = current.masterAppList
+                )
+            }
+        }
+    }
+
+    fun savePendingChanges() {
+        val snapshot = _uiState.value.pendingChanges.entries.toList()
+        if (snapshot.isEmpty() || _uiState.value.isSavingDraft) return
+        val appContext = getApplication<Application>()
+
+        _uiState.update { it.copy(isSavingDraft = true) }
+
+        viewModelScope.launch(ioDispatcher) {
+            var succeeded = 0
+            var failed = 0
+            try {
+                for ((pkg, targetHidden) in snapshot) {
+                    val item = _uiState.value.masterAppList.firstOrNull { it.packageName == pkg }
+                    if (item == null || item.isSelfApp) {
+                        _uiState.update { current ->
+                            buildUpdatedState(
+                                current = current.copy(pendingChanges = current.pendingChanges - pkg),
+                                masterList = current.masterAppList
+                            )
+                        }
+                        continue
+                    }
+                    if (item.isHidden == targetHidden) {
+                        _uiState.update { current ->
+                            buildUpdatedState(
+                                current = current.copy(pendingChanges = current.pendingChanges - pkg),
+                                masterList = current.masterAppList
+                            )
+                        }
+                        continue
+                    }
+                    _uiState.update { it.copy(inFlightPackages = it.inFlightPackages + pkg) }
+                    try {
+                        val appliedErrorRes = applySingleFreezeChange(appContext, item, targetHidden)
+                        if (appliedErrorRes == null) {
+                            succeeded++
+                            _uiState.update { current ->
+                                val updatedMaster = current.masterAppList.map { existing ->
+                                    if (existing.packageName == pkg) {
+                                        existing.copy(
+                                            isHidden = targetHidden,
+                                            freezeSource = if (targetHidden) SystemAppFreezeSource.DPM_HIDDEN else SystemAppFreezeSource.ACTIVE
+                                        )
+                                    } else {
+                                        existing
+                                    }
+                                }
+                                buildUpdatedState(
+                                    current = current.copy(pendingChanges = current.pendingChanges - pkg),
+                                    masterList = updatedMaster
+                                )
+                            }
+                        } else {
+                            failed++
+                            _uiState.update { current ->
+                                buildUpdatedState(
+                                    current = current.copy(pendingChanges = current.pendingChanges - pkg),
+                                    masterList = current.masterAppList
+                                )
+                            }
+                            _events.send(
+                                SystemAppsManagerEvent.FreezeFailed(
+                                    packageName = pkg,
+                                    errorResId = appliedErrorRes
+                                )
+                            )
+                        }
+                    } finally {
+                        _uiState.update { it.copy(inFlightPackages = it.inFlightPackages - pkg) }
+                    }
+                }
+                if (succeeded > 0 && failed == 0) {
+                    _events.send(SystemAppsManagerEvent.DraftSaveCompleted(succeeded, failed))
+                }
+            } finally {
+                _uiState.update { it.copy(isSavingDraft = false) }
+            }
+        }
+    }
+
+    private suspend fun applySingleFreezeChange(
+        appContext: Context,
+        item: SystemAppItem,
+        targetHidden: Boolean
+    ): Int? {
+        return try {
+            val (enableResult, setResult, verification) = withContext(NonCancellable) {
+                val enable = if (!targetHidden && item.isSystem) {
+                    enableSystemAppAction(appContext, item.packageName)
+                } else {
+                    null
+                }
+                val set = setApplicationHiddenAction(appContext, item.packageName, targetHidden)
+                val verify = isApplicationHiddenAction(appContext, item.packageName)
+                Triple(enable, set, verify)
+            }
+            val actuallyHidden = verification.getOrNull()
+            val enableSucceeded = enableResult == null || enableResult.isSuccess
+            if (enableSucceeded && setResult.isSuccess && verification.isSuccess && actuallyHidden == targetHidden) {
+                null
+            } else {
+                if (enableResult is DpmExecutionResult.Failure) {
+                    mapDpmFailureToErrorRes(targetHidden, enableResult, isVerificationRead = false)
+                } else {
+                    resolveOperationErrorResId(targetHidden, setResult, verification)
+                }
+            }
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Timber.tag(TAG).e(e, "Failed toggling freeze state for %s", item.packageName)
+            if (targetHidden) R.string.toast_freeze_failed_error
+            else R.string.toast_unfreeze_failed_error
+        }
+    }
+
     fun executeFreezeChange(item: SystemAppItem, targetHidden: Boolean) {
         if (_uiState.value.inFlightPackages.contains(item.packageName)) return
         val appContext = getApplication<Application>()
@@ -277,20 +439,8 @@ class SystemAppsManagerViewModel(
 
         viewModelScope.launch(ioDispatcher) {
             try {
-                val (enableResult, setResult, verification) = withContext(NonCancellable) {
-                    val enable = if (!targetHidden && item.isSystem) {
-                        enableSystemAppAction(appContext, item.packageName)
-                    } else {
-                        null
-                    }
-                    val set = setApplicationHiddenAction(appContext, item.packageName, targetHidden)
-                    val verify = isApplicationHiddenAction(appContext, item.packageName)
-                    Triple(enable, set, verify)
-                }
-                val actuallyHidden = verification.getOrNull()
-                val enableSucceeded = enableResult == null || enableResult.isSuccess
-
-                if (enableSucceeded && setResult.isSuccess && verification.isSuccess && actuallyHidden == targetHidden) {
+                val errorResId = applySingleFreezeChange(appContext, item, targetHidden)
+                if (errorResId == null) {
                     _uiState.update { current ->
                         val updatedMaster = current.masterAppList.map { existing ->
                             if (existing.packageName == item.packageName) {
@@ -306,11 +456,6 @@ class SystemAppsManagerViewModel(
                     }
                     _events.send(SystemAppsManagerEvent.FreezeSuccess(item.label, targetHidden))
                 } else {
-                    val errorResId = if (enableResult is DpmExecutionResult.Failure) {
-                        mapDpmFailureToErrorRes(targetHidden, enableResult, isVerificationRead = false)
-                    } else {
-                        resolveOperationErrorResId(targetHidden, setResult, verification)
-                    }
                     _events.send(
                         SystemAppsManagerEvent.FreezeFailed(
                             packageName = item.packageName,
@@ -318,16 +463,6 @@ class SystemAppsManagerViewModel(
                         )
                     )
                 }
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                Timber.tag(TAG).e(e, "Failed toggling freeze state for %s", item.packageName)
-                _events.send(
-                    SystemAppsManagerEvent.FreezeFailed(
-                        packageName = item.packageName,
-                        errorResId = if (targetHidden) R.string.toast_freeze_failed_error
-                        else R.string.toast_unfreeze_failed_error
-                    )
-                )
             } finally {
                 _uiState.update { it.copy(inFlightPackages = it.inFlightPackages - item.packageName) }
             }
@@ -384,7 +519,13 @@ class SystemAppsManagerViewModel(
         masterList: List<SystemAppItem>
     ): SystemAppsManagerUiState {
         val query = current.currentSearchQuery.lowercase(Locale.ROOT)
-        val filtered = masterList.filter { item ->
+        val visibleScope = masterList.filter { item ->
+            current.showCriticalPackages ||
+                !item.isCritical ||
+                item.isHidden ||
+                item.packageName in current.pendingChanges
+        }
+        val filtered = visibleScope.filter { item ->
             val matchesFilter = when (current.currentFilterMode) {
                 SystemAppsFilterMode.ALL -> true
                 SystemAppsFilterMode.SYSTEM -> item.isSystem
@@ -402,9 +543,9 @@ class SystemAppsManagerViewModel(
         return current.copy(
             masterAppList = masterList,
             filteredApps = filtered,
-            totalCount = masterList.size,
-            systemCount = masterList.count { it.isSystem },
-            frozenCount = masterList.count { it.isHidden }
+            totalCount = visibleScope.size,
+            systemCount = visibleScope.count { it.isSystem },
+            frozenCount = visibleScope.count { it.isHidden }
         )
     }
 

@@ -543,4 +543,28 @@ class PolicyWeakeningDiffEvaluatorTest {
         val draft = FortressesConfig.default().upsert(allowNonStrict)
         assertTrue(LockTargetIds.fortress("focus_block") in PolicyWeakeningDiffEvaluator.evaluateFortresses(initial, draft))
     }
+
+    @Test
+    fun otherSettingsUiPolarityInversion_preventOffMapsToAllowTrueAndTriggersWeakening() {
+        // Stored protected state: allow=false -> UI "Prevent" switch is ON (true)
+        assertTrue(com.drmohammed.antiporn.ui.control.other.OtherSettingsUiPolarity.toPreventSwitchChecked(false))
+        org.junit.Assert.assertFalse(com.drmohammed.antiporn.ui.control.other.OtherSettingsUiPolarity.toPreventSwitchChecked(true))
+
+        val protectedBase = DevicePolicyBundle(
+            isClearAppDataAllowed = com.drmohammed.antiporn.ui.control.other.OtherSettingsUiPolarity.toStoredAllowFlag(true),
+            isDualAppsAllowed = com.drmohammed.antiporn.ui.control.other.OtherSettingsUiPolarity.toStoredAllowFlag(true)
+        )
+        // Turning "Prevent" OFF (preventChecked=false) -> stored allowFlag=true -> weakening detected!
+        val weakenedDraft = protectedBase.copy(
+            isClearAppDataAllowed = com.drmohammed.antiporn.ui.control.other.OtherSettingsUiPolarity.toStoredAllowFlag(false),
+            isDualAppsAllowed = com.drmohammed.antiporn.ui.control.other.OtherSettingsUiPolarity.toStoredAllowFlag(false)
+        )
+        assertEquals(
+            setOf(LockTargetIds.OTHER_CLEAR_DATA, LockTargetIds.OTHER_DUAL_APPS),
+            PolicyWeakeningDiffEvaluator.evaluateOtherSettings(protectedBase, weakenedDraft)
+        )
+
+        // Turning "Prevent" ON (preventChecked=true) -> stored allowFlag=false -> strengthening (no weakening)
+        assertTrue(PolicyWeakeningDiffEvaluator.evaluateOtherSettings(weakenedDraft, protectedBase).isEmpty())
+    }
 }

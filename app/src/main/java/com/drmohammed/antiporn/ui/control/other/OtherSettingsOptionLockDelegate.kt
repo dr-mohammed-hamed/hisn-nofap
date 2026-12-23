@@ -19,7 +19,6 @@ import com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
 import com.drmohammed.antiporn.ui.control.gate.ui.LockTargetLabelResolver
 import com.drmohammed.antiporn.ui.control.gate.ui.SelfControlOptionLockHelper
 import com.google.android.material.appbar.MaterialToolbar
-import com.google.android.material.materialswitch.MaterialSwitch
 
 /**
  * Encapsulates Self-Control v3 per-option lock pills, weakening intercepts,
@@ -67,10 +66,17 @@ internal class OtherSettingsOptionLockDelegate(
 
     fun startObservingAndReattach(
         savedInstanceState: Bundle?,
+        onSingleTargetAllowed: (targetId: String) -> Unit,
         onSaveChainAllowed: () -> Unit
     ) {
         if (isRemote) return
         optionLockHelper.observeLockStoreUpdates()
+        SINGLE_UNLOCK_ROUTES.forEach { (reqKey, targetId) ->
+            optionLockHelper.registerSingleUnlockHandler(reqKey, targetId) {
+                authorizedInDraft += targetId
+                onSingleTargetAllowed(targetId)
+            }
+        }
         optionLockHelper.registerSaveChainHandler(
             REQ_UNLOCK_OTHER_SAVE,
             SelfControlSection.OTHER_SETTINGS,
@@ -146,54 +152,35 @@ internal class OtherSettingsOptionLockDelegate(
         authorizedTimeZoneId = null
     }
 
-    fun interceptSwitchWeakening(
-        sw: MaterialSwitch,
-        revertTo: Boolean,
+    fun interceptSingleWeakening(
+        initialPolicy: DevicePolicyBundle,
+        candidatePolicy: DevicePolicyBundle,
         targetId: String,
         reqKey: String,
-        setSwitchSilently: (MaterialSwitch, Boolean) -> Unit,
+        onRevertUi: () -> Unit,
         onAllowed: () -> Unit
     ) {
-        val currentPolicy = PolicyRepository.getInstance(activity.applicationContext).getCurrentPolicy()
-        if (isRemote || targetId in authorizedInDraft || !lockStore.isTargetEffectivelyLocked(targetId, currentPolicy)) {
+        if (isRemote) {
             onAllowed()
             return
         }
-        setSwitchSilently(sw, revertTo)
+        val weakened = PolicyWeakeningDiffEvaluator.evaluateOtherSettings(initialPolicy, candidatePolicy)
+        if (targetId !in weakened) {
+            onAllowed()
+            return
+        }
+        val currentPolicy = PolicyRepository.getInstance(activity.applicationContext).getCurrentPolicy()
+        if (targetId in authorizedInDraft || !lockStore.isTargetEffectivelyLocked(targetId, currentPolicy)) {
+            onAllowed()
+            return
+        }
+        onRevertUi()
         optionLockHelper.interceptWeakeningAction(
             targetId = targetId,
             section = SelfControlSection.OTHER_SETTINGS,
             requestKey = reqKey
         ) {
             authorizedInDraft += targetId
-            setSwitchSilently(sw, !revertTo)
-            onAllowed()
-        }
-    }
-
-    fun interceptTimezoneChange(
-        initialTimeZoneId: String,
-        newZoneId: String,
-        onKeepCurrentUi: () -> Unit,
-        onAllowed: () -> Unit
-    ) {
-        val currentPolicy = PolicyRepository.getInstance(activity.applicationContext).getCurrentPolicy()
-        if (isRemote ||
-            newZoneId == initialTimeZoneId ||
-            authorizedTimeZoneId == newZoneId ||
-            !lockStore.isTargetEffectivelyLocked(LockTargetIds.OTHER_TIMEZONE, currentPolicy)
-        ) {
-            if (newZoneId == initialTimeZoneId) authorizedTimeZoneId = null
-            onAllowed()
-            return
-        }
-        onKeepCurrentUi()
-        optionLockHelper.interceptWeakeningAction(
-            targetId = LockTargetIds.OTHER_TIMEZONE,
-            section = SelfControlSection.OTHER_SETTINGS,
-            requestKey = REQ_UNLOCK_OTHER_TIMEZONE
-        ) {
-            authorizedTimeZoneId = newZoneId
             onAllowed()
         }
     }
@@ -234,5 +221,15 @@ internal class OtherSettingsOptionLockDelegate(
         const val REQ_UNLOCK_OTHER_KEEP_ALIVE = "req_other_unlock_keep_alive"
         const val REQ_UNLOCK_OTHER_RECENTS_GUARD = "req_other_unlock_recents_guard"
         const val REQ_UNLOCK_OTHER_SAVE = "req_other_unlock_save"
+
+        private val SINGLE_UNLOCK_ROUTES: List<Pair<String, String>> = listOf(
+            REQ_UNLOCK_OTHER_DATETIME to LockTargetIds.OTHER_DATETIME,
+            REQ_UNLOCK_OTHER_TIMEZONE to LockTargetIds.OTHER_TIMEZONE,
+            REQ_UNLOCK_OTHER_CLEAR_DATA to LockTargetIds.OTHER_CLEAR_DATA,
+            REQ_UNLOCK_OTHER_DUAL_APPS to LockTargetIds.OTHER_DUAL_APPS,
+            REQ_UNLOCK_OTHER_TETHERING to LockTargetIds.OTHER_TETHERING,
+            REQ_UNLOCK_OTHER_KEEP_ALIVE to LockTargetIds.OTHER_KEEP_ALIVE,
+            REQ_UNLOCK_OTHER_RECENTS_GUARD to LockTargetIds.OTHER_RECENTS_GUARD
+        )
     }
 }

@@ -70,37 +70,54 @@
                     android:requiresFadingEdge="horizontal"
                     android:scrollbars="none">
 
-                    <com.google.android.material.chip.ChipGroup
-                        android:id="@+id/chipGroupFilterSystemApps"
+                    <LinearLayout
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        app:chipSpacingHorizontal="8dp"
-                        app:singleLine="true"
-                        app:singleSelection="true">
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <com.google.android.material.chip.ChipGroup
+                            android:id="@+id/chipGroupFilterSystemApps"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            app:chipSpacingHorizontal="8dp"
+                            app:singleLine="true"
+                            app:singleSelection="true">
+
+                            <com.google.android.material.chip.Chip
+                                android:id="@+id/chipFilterAll"
+                                style="@style/Widget.Hisn.Chip.Filter"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:checked="true"
+                                tools:text="@string/chip_filter_all" />
+
+                            <com.google.android.material.chip.Chip
+                                android:id="@+id/chipFilterSystem"
+                                style="@style/Widget.Hisn.Chip.Filter"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                tools:text="@string/chip_filter_system" />
+
+                            <com.google.android.material.chip.Chip
+                                android:id="@+id/chipFilterFrozen"
+                                style="@style/Widget.Hisn.Chip.Filter"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                tools:text="@string/chip_filter_frozen" />
+
+                        </com.google.android.material.chip.ChipGroup>
 
                         <com.google.android.material.chip.Chip
-                            android:id="@+id/chipFilterAll"
+                            android:id="@+id/chipShowCriticalSystemApps"
                             style="@style/Widget.Hisn.Chip.Filter"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:checked="true"
-                            tools:text="@string/chip_filter_all" />
-
-                        <com.google.android.material.chip.Chip
-                            android:id="@+id/chipFilterSystem"
-                            style="@style/Widget.Hisn.Chip.Filter"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            tools:text="@string/chip_filter_system" />
-
-                        <com.google.android.material.chip.Chip
-                            android:id="@+id/chipFilterFrozen"
-                            style="@style/Widget.Hisn.Chip.Filter"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            tools:text="@string/chip_filter_frozen" />
-
-                    </com.google.android.material.chip.ChipGroup>
+                            android:layout_marginStart="8dp"
+                            android:checkable="true"
+                            android:checked="false"
+                            android:text="@string/system_apps_filter_show_critical" />
+                    </LinearLayout>
                 </HorizontalScrollView>
 
             </LinearLayout>
@@ -141,5 +158,42 @@
         </FrameLayout>
 
     </androidx.coordinatorlayout.widget.CoordinatorLayout>
+
+    <com.google.android.material.card.MaterialCardView
+        android:id="@+id/cardBottomBarSystemApps"
+        style="@style/Widget.Hisn.Card.StickyBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:visibility="gone"
+        tools:visibility="visible">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="16dp"
+            android:paddingTop="12dp"
+            android:paddingBottom="14dp">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnDiscardSystemAppsChanges"
+                style="@style/Widget.Hisn.Button.Outlined"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="10dp"
+                android:minHeight="48dp"
+                android:text="@string/system_apps_btn_discard" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnSaveSystemAppsChanges"
+                style="@style/Widget.Hisn.Button.Primary"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:minHeight="48dp"
+                tools:text="حفظ التغييرات (2)" />
+        </LinearLayout>
+    </com.google.android.material.card.MaterialCardView>
 
 </LinearLayout>

@@ -46,7 +46,40 @@ sealed class PageShieldSettingsEvent {
     ) : PageShieldSettingsEvent()
 
     data object SaveFailed : PageShieldSettingsEvent()
+    data class ValidationFailed(val messageRes: Int) : PageShieldSettingsEvent()
     data object RemoteLoadFailed : PageShieldSettingsEvent()
+}
+
+internal object PageShieldFreezeValidation {
+    fun parseValidMinutes(rawText: String): Int? {
+        val trimmed = rawText.trim()
+        if (trimmed.isEmpty()) return null
+        val mins = trimmed.toIntOrNull() ?: return null
+        return mins.takeIf { it in AppPageShieldPolicy.MIN_FREEZE_MINUTES..AppPageShieldPolicy.MAX_FREEZE_MINUTES }
+    }
+
+    fun hasActiveValidationErrors(
+        config: PageShieldConfig,
+        invalidFreezeDurationInputs: Map<String, String>
+    ): Boolean = invalidFreezeDurationInputs.keys.any { pkg ->
+        config.appPolicies[pkg]?.reaction == PageShieldReaction.EXIT_AND_FREEZE
+    }
+
+    fun canSave(
+        config: PageShieldConfig,
+        invalidFreezeDurationInputs: Map<String, String>
+    ): Boolean = !hasActiveValidationErrors(config, invalidFreezeDurationInputs)
+
+    fun recordInvalidRawInput(
+        current: Map<String, String>,
+        packageName: String,
+        rawText: String
+    ): Map<String, String> = current + (packageName to rawText)
+
+    fun clearForPackage(
+        current: Map<String, String>,
+        packageName: String
+    ): Map<String, String> = current - packageName
 }
 
 data class PageShieldSettingsUiState(
@@ -57,6 +90,8 @@ data class PageShieldSettingsUiState(
     val isSaved: Boolean = false,
     val errorMessage: String? = null,
     val expandedPackages: Set<String> = emptySet(),
+    val invalidFreezeDurationInputs: Map<String, String> = emptyMap(),
+    val hasUnsavedChanges: Boolean = false,
     val isAccessibilityActive: Boolean = false,
     val canWriteSecureSettings: Boolean = false,
     val wardHasAccessibilityService: Boolean? = null,
@@ -64,7 +99,10 @@ data class PageShieldSettingsUiState(
     val lastReconcileResult: AccessibilityReconcileResult? = null,
     val hiddenBrowserConfig: HiddenBrowserShieldConfig = HiddenBrowserShieldConfig(),
     val guardianLockedTargets: Map<String, String> = emptyMap()
-)
+) {
+    val hasValidationErrors: Boolean
+        get() = PageShieldFreezeValidation.hasActiveValidationErrors(config, invalidFreezeDurationInputs)
+}
 
 class PageShieldSettingsViewModel(
     application: Application,
@@ -79,6 +117,7 @@ class PageShieldSettingsViewModel(
 
     private var initialPolicy: DevicePolicyBundle? = null
     private var initialPreparedConfig: PageShieldConfig? = null
+    private var initialGuardianLockedTargets: Map<String, String> = emptyMap()
     private var isInitialized = false
 
     fun initialize(isRemote: Boolean, wardId: String?, policyJson: String?) {
@@ -118,16 +157,22 @@ class PageShieldSettingsViewModel(
         }
         val preparedConfig = config.copy(appPolicies = mergedPolicies)
         initialPreparedConfig = preparedConfig
+        initialGuardianLockedTargets = policy.guardianLockedTargets
 
-        // Expand all registered apps by default so the user sees all available protections
-        val allPackages = PageShieldRegistry.registeredApps.map { it.packageName }.toSet()
+        // Expand only apps with active rules so inactive apps start cleanly collapsed
+        val initiallyExpanded = PageShieldRegistry.registeredApps
+            .map { it.packageName }
+            .filter { pkg -> preparedConfig.appPolicies[pkg]?.enabledPageIds?.isNotEmpty() == true }
+            .toSet()
 
         _uiState.update {
             it.copy(
                 config = preparedConfig,
                 isRemote = isRemote,
                 wardId = wardId,
-                expandedPackages = allPackages,
+                expandedPackages = initiallyExpanded,
+                invalidFreezeDurationInputs = emptyMap(),
+                hasUnsavedChanges = false,
                 wardHasAccessibilityService = policy.wardHasAccessibilityService,
                 wardCanWriteSecureSettings = policy.wardCanWriteSecureSettings,
                 hiddenBrowserConfig = policy.hiddenBrowserShieldConfig.normalized(),
@@ -149,16 +194,6 @@ class PageShieldSettingsViewModel(
 
     fun getPolicyForRemoteHandoff(): DevicePolicyBundle? = initialPolicy
 
-    fun syncRemoteHiddenBrowserPolicy(updatedPolicy: DevicePolicyBundle) {
-        val normalizedHb = updatedPolicy.hiddenBrowserShieldConfig.normalized()
-        initialPolicy = (initialPolicy ?: updatedPolicy).copy(
-            hiddenBrowserShieldConfig = normalizedHb,
-            version = updatedPolicy.version,
-            updatedAt = updatedPolicy.updatedAt
-        )
-        _uiState.update { it.copy(hiddenBrowserConfig = normalizedHb) }
-    }
-
     fun refreshEngineStatus() {
         if (_uiState.value.isRemote) return
         val app = getApplication<Application>()
@@ -173,17 +208,42 @@ class PageShieldSettingsViewModel(
         }
     }
 
+    private fun computeHasUnsavedChanges(
+        config: PageShieldConfig,
+        guardianLockedTargets: Map<String, String>,
+        invalidFreezeDurationInputs: Map<String, String>
+    ): Boolean {
+        val initCfg = initialPreparedConfig ?: return false
+        if (config != initCfg) return true
+        if (PageShieldFreezeValidation.hasActiveValidationErrors(config, invalidFreezeDurationInputs)) return true
+        return _uiState.value.isRemote && guardianLockedTargets != initialGuardianLockedTargets
+    }
+
     fun setMasterEnabled(enabled: Boolean) {
-        _uiState.update {
-            it.copy(config = it.config.copy(isEnabled = enabled))
+        _uiState.update { current ->
+            val updatedConfig = current.config.copy(isEnabled = enabled)
+            current.copy(
+                config = updatedConfig,
+                hasUnsavedChanges = computeHasUnsavedChanges(
+                    updatedConfig,
+                    current.guardianLockedTargets,
+                    current.invalidFreezeDurationInputs
+                )
+            )
         }
     }
 
     fun setGuardianTargetLockMode(targetId: String, mode: GuardianTargetLockMode?) {
         _uiState.update { current ->
             if (!current.isRemote) return@update current
+            val updatedLocks = current.guardianLockedTargets.withGuardianLockMode(targetId, mode)
             current.copy(
-                guardianLockedTargets = current.guardianLockedTargets.withGuardianLockMode(targetId, mode)
+                guardianLockedTargets = updatedLocks,
+                hasUnsavedChanges = computeHasUnsavedChanges(
+                    current.config,
+                    updatedLocks,
+                    current.invalidFreezeDurationInputs
+                )
             )
         }
     }
@@ -211,7 +271,15 @@ class PageShieldSettingsViewModel(
             }
 
             currentPolicies[packageName] = currentAppPolicy.copy(enabledPageIds = updatedPages)
-            current.copy(config = current.config.copy(appPolicies = currentPolicies))
+            val updatedConfig = current.config.copy(appPolicies = currentPolicies)
+            current.copy(
+                config = updatedConfig,
+                hasUnsavedChanges = computeHasUnsavedChanges(
+                    updatedConfig,
+                    current.guardianLockedTargets,
+                    current.invalidFreezeDurationInputs
+                )
+            )
         }
     }
 
@@ -220,7 +288,21 @@ class PageShieldSettingsViewModel(
             val currentPolicies = current.config.appPolicies.toMutableMap()
             val currentAppPolicy = currentPolicies[packageName] ?: AppPageShieldPolicy(packageName = packageName)
             currentPolicies[packageName] = currentAppPolicy.copy(reaction = reaction)
-            current.copy(config = current.config.copy(appPolicies = currentPolicies))
+            val updatedConfig = current.config.copy(appPolicies = currentPolicies)
+            val updatedInvalid = if (reaction == PageShieldReaction.EXIT_ONLY) {
+                PageShieldFreezeValidation.clearForPackage(current.invalidFreezeDurationInputs, packageName)
+            } else {
+                current.invalidFreezeDurationInputs
+            }
+            current.copy(
+                config = updatedConfig,
+                invalidFreezeDurationInputs = updatedInvalid,
+                hasUnsavedChanges = computeHasUnsavedChanges(
+                    updatedConfig,
+                    current.guardianLockedTargets,
+                    updatedInvalid
+                )
+            )
         }
     }
 
@@ -230,8 +312,42 @@ class PageShieldSettingsViewModel(
             val currentPolicies = current.config.appPolicies.toMutableMap()
             val currentAppPolicy = currentPolicies[packageName] ?: AppPageShieldPolicy(packageName = packageName)
             currentPolicies[packageName] = currentAppPolicy.copy(freezeDurationMinutes = coerced)
-            current.copy(config = current.config.copy(appPolicies = currentPolicies))
+            val updatedConfig = current.config.copy(appPolicies = currentPolicies)
+            val updatedInvalid = PageShieldFreezeValidation.clearForPackage(current.invalidFreezeDurationInputs, packageName)
+            current.copy(
+                config = updatedConfig,
+                invalidFreezeDurationInputs = updatedInvalid,
+                hasUnsavedChanges = computeHasUnsavedChanges(
+                    updatedConfig,
+                    current.guardianLockedTargets,
+                    updatedInvalid
+                )
+            )
         }
+    }
+
+    fun onFreezeDurationInputChanged(packageName: String, rawText: String): Boolean {
+        val parsed = PageShieldFreezeValidation.parseValidMinutes(rawText)
+        if (parsed == null) {
+            _uiState.update { current ->
+                val updatedInvalid = PageShieldFreezeValidation.recordInvalidRawInput(
+                    current.invalidFreezeDurationInputs,
+                    packageName,
+                    rawText
+                )
+                current.copy(
+                    invalidFreezeDurationInputs = updatedInvalid,
+                    hasUnsavedChanges = computeHasUnsavedChanges(
+                        current.config,
+                        current.guardianLockedTargets,
+                        updatedInvalid
+                    )
+                )
+            }
+            return false
+        }
+        setFreezeDurationMinutes(packageName, parsed)
+        return true
     }
 
     fun shouldPromptMasterActivation(): Boolean {
@@ -262,6 +378,11 @@ class PageShieldSettingsViewModel(
             return
         }
         val state = _uiState.value
+        if (!PageShieldFreezeValidation.canSave(state.config, state.invalidFreezeDurationInputs)) {
+            _events.trySend(PageShieldSettingsEvent.ValidationFailed(R.string.page_shield_freeze_range_error))
+            onComplete?.invoke(false, null, null)
+            return
+        }
         _uiState.update { it.copy(isLoading = true, errorMessage = null, lastReconcileResult = null) }
 
         viewModelScope.launch {
@@ -297,7 +418,19 @@ class PageShieldSettingsViewModel(
                     }
                     val success = pushed != null
                     val effectiveUpdated = pushed ?: fallbackUpdated
-                    _uiState.update { it.copy(isLoading = false, isSaved = success) }
+                    if (success) {
+                        initialPolicy = effectiveUpdated
+                        initialPreparedConfig = state.config
+                        initialGuardianLockedTargets = state.guardianLockedTargets
+                    }
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            isSaved = success,
+                            invalidFreezeDurationInputs = if (success) emptyMap() else it.invalidFreezeDurationInputs,
+                            hasUnsavedChanges = if (success) false else it.hasUnsavedChanges
+                        )
+                    }
                     if (success) {
                         _events.send(
                             PageShieldSettingsEvent.SaveSucceeded(
@@ -347,6 +480,8 @@ class PageShieldSettingsViewModel(
                             it.copy(
                                 isLoading = false,
                                 isSaved = true,
+                                invalidFreezeDurationInputs = emptyMap(),
+                                hasUnsavedChanges = false,
                                 lastReconcileResult = reconcileResult
                             )
                         }

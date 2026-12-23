@@ -10,13 +10,14 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.ProgressBar
 import android.widget.TextView
-import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.os.bundleOf
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.isVisible
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -26,9 +27,11 @@ import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
+import com.drmohammed.antiporn.ui.common.HisnFeedback
 import com.drmohammed.antiporn.ui.common.scrollChipIntoCenterIfInScrollView
 import com.drmohammed.antiporn.ui.common.showSafely
 import com.google.android.material.appbar.MaterialToolbar
+import com.google.android.material.button.MaterialButton
 import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipGroup
 import com.google.android.material.color.MaterialColors
@@ -49,19 +52,42 @@ class SystemAppsManagerActivity : AppCompatActivity() {
 
     private val viewModel: SystemAppsManagerViewModel by viewModel()
 
+    private lateinit var rootLayout: View
     private lateinit var toolbar: MaterialToolbar
     private lateinit var etSearch: TextInputEditText
     private lateinit var chipGroupFilter: ChipGroup
     private lateinit var chipFilterAll: Chip
     private lateinit var chipFilterSystem: Chip
     private lateinit var chipFilterFrozen: Chip
+    private lateinit var chipShowCritical: Chip
     private lateinit var progressBar: ProgressBar
     private lateinit var tvEmptyState: TextView
     private lateinit var rvAppsList: RecyclerView
+    private lateinit var cardBottomBar: View
+    private lateinit var btnDiscardChanges: MaterialButton
+    private lateinit var btnSaveChanges: MaterialButton
 
     private lateinit var adapter: SystemAppsAdapter
     private var isProgrammaticUiUpdate = false
     private var isReadOnlyMode = false
+
+    private val backPressedCallback = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() {
+            if (viewModel.uiState.value.pendingChanges.isNotEmpty()) {
+                supportFragmentManager.showSafely(TAG_DISCARD_CHANGES) {
+                    ConfirmActionDialogFragment.newInstance(
+                        requestKey = REQ_DISCARD_CHANGES,
+                        titleRes = R.string.dialog_unsaved_changes_title,
+                        messageRes = R.string.dialog_unsaved_changes_msg,
+                        positiveRes = R.string.btn_discard_changes,
+                        negativeRes = R.string.btn_keep_editing
+                    )
+                }
+            } else {
+                finish()
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -79,6 +105,7 @@ class SystemAppsManagerActivity : AppCompatActivity() {
             }
         }
 
+        onBackPressedDispatcher.addCallback(this, backPressedCallback)
         initViews()
         setupFragmentResultListeners()
         setupListeners()
@@ -98,37 +125,50 @@ class SystemAppsManagerActivity : AppCompatActivity() {
                 .orEmpty()
             if (pkg.isBlank()) return@setFragmentResultListener
             if (isReadOnlyMode) {
-                Toast.makeText(this, R.string.toast_system_apps_read_only, Toast.LENGTH_SHORT).show()
+                HisnFeedback.show(rootLayout, R.string.toast_system_apps_read_only, HisnFeedback.Severity.WARNING)
                 adapter.notifyItemChangedByPackage(pkg)
                 return@setFragmentResultListener
             }
             if (bundle.getString(ConfirmActionDialogFragment.RESULT_BUTTON) == ConfirmActionDialogFragment.BUTTON_POSITIVE) {
                 val targetItem = viewModel.uiState.value.masterAppList.firstOrNull { it.packageName == pkg }
                     ?: return@setFragmentResultListener
-                viewModel.executeFreezeChange(targetItem, targetHidden = true)
+                viewModel.togglePendingChange(targetItem, targetHidden = true)
             } else {
                 adapter.notifyItemChangedByPackage(pkg)
+            }
+        }
+
+        supportFragmentManager.setFragmentResultListener(REQ_DISCARD_CHANGES, this) { _, bundle ->
+            if (bundle.getString(ConfirmActionDialogFragment.RESULT_BUTTON) == ConfirmActionDialogFragment.BUTTON_POSITIVE) {
+                viewModel.discardPendingChanges()
+                backPressedCallback.isEnabled = false
+                finish()
             }
         }
     }
 
     private fun initViews() {
+        rootLayout = findViewById(R.id.layoutRootSystemAppsManager)
         toolbar = findViewById(R.id.toolbarSystemAppsManager)
         etSearch = findViewById(R.id.etSearchSystemApps)
         chipGroupFilter = findViewById(R.id.chipGroupFilterSystemApps)
         chipFilterAll = findViewById(R.id.chipFilterAll)
         chipFilterSystem = findViewById(R.id.chipFilterSystem)
         chipFilterFrozen = findViewById(R.id.chipFilterFrozen)
+        chipShowCritical = findViewById(R.id.chipShowCriticalSystemApps)
         progressBar = findViewById(R.id.pbLoadingSystemApps)
         tvEmptyState = findViewById(R.id.tvEmptySystemApps)
         rvAppsList = findViewById(R.id.rvSystemAppsList)
+        cardBottomBar = findViewById(R.id.cardBottomBarSystemApps)
+        btnDiscardChanges = findViewById(R.id.btnDiscardSystemAppsChanges)
+        btnSaveChanges = findViewById(R.id.btnSaveSystemAppsChanges)
 
         chipFilterAll.text = getString(R.string.chip_filter_all, 0)
         chipFilterSystem.text = getString(R.string.chip_filter_system, 0)
         chipFilterFrozen.text = getString(R.string.chip_filter_frozen, 0)
 
         toolbar.setNavigationOnClickListener {
-            finish()
+            onBackPressedDispatcher.onBackPressed()
         }
 
         adapter = SystemAppsAdapter(
@@ -167,6 +207,24 @@ class SystemAppsManagerActivity : AppCompatActivity() {
             }
             viewModel.setFilterMode(mode)
         }
+
+        chipShowCritical.setOnCheckedChangeListener { _, isChecked ->
+            if (!isProgrammaticUiUpdate) {
+                viewModel.setShowCriticalPackages(isChecked)
+            }
+        }
+
+        btnDiscardChanges.setOnClickListener {
+            viewModel.discardPendingChanges()
+        }
+
+        btnSaveChanges.setOnClickListener {
+            if (isReadOnlyMode) {
+                HisnFeedback.show(rootLayout, R.string.toast_system_apps_read_only, HisnFeedback.Severity.WARNING)
+                return@setOnClickListener
+            }
+            viewModel.savePendingChanges()
+        }
     }
 
     private fun observeViewModel() {
@@ -186,15 +244,28 @@ class SystemAppsManagerActivity : AppCompatActivity() {
                                 } else {
                                     getString(R.string.toast_unfreeze_success, event.appLabel)
                                 }
-                                Toast.makeText(this@SystemAppsManagerActivity, msg, Toast.LENGTH_SHORT).show()
+                                HisnFeedback.show(rootLayout, msg, HisnFeedback.Severity.SUCCESS)
                             }
                             is SystemAppsManagerEvent.FreezeFailed -> {
                                 adapter.notifyItemChangedByPackage(event.packageName)
-                                Toast.makeText(
-                                    this@SystemAppsManagerActivity,
-                                    event.errorResId,
-                                    Toast.LENGTH_LONG
-                                ).show()
+                                HisnFeedback.show(rootLayout, event.errorResId, HisnFeedback.Severity.ERROR)
+                            }
+                            is SystemAppsManagerEvent.DraftSaveCompleted -> {
+                                val msg = if (event.failedCount > 0) {
+                                    getString(
+                                        R.string.system_apps_draft_saved_partial,
+                                        event.succeededCount,
+                                        event.failedCount
+                                    )
+                                } else {
+                                    getString(R.string.system_apps_draft_saved_summary, event.succeededCount)
+                                }
+                                val severity = if (event.failedCount > 0) {
+                                    HisnFeedback.Severity.WARNING
+                                } else {
+                                    HisnFeedback.Severity.SUCCESS
+                                }
+                                HisnFeedback.show(rootLayout, msg, severity)
                             }
                         }
                     }
@@ -221,36 +292,52 @@ class SystemAppsManagerActivity : AppCompatActivity() {
         if (chipGroupFilter.checkedChipId != expectedChipId) {
             chipGroupFilter.check(expectedChipId)
         }
+        if (chipShowCritical.isChecked != state.showCriticalPackages) {
+            chipShowCritical.isChecked = state.showCriticalPackages
+        }
         if (etSearch.text?.toString()?.trim().orEmpty() != state.currentSearchQuery) {
             etSearch.setText(state.currentSearchQuery)
             etSearch.setSelection(state.currentSearchQuery.length)
         }
         isProgrammaticUiUpdate = false
 
-        adapter.setInFlightPackages(state.inFlightPackages)
+        val pendingCount = state.pendingChanges.size
+        cardBottomBar.isVisible = !isReadOnlyMode && pendingCount > 0
+        btnSaveChanges.text = getString(R.string.system_apps_btn_save_draft, pendingCount)
+        btnSaveChanges.isEnabled = !state.isSavingDraft && pendingCount > 0
+        btnDiscardChanges.isEnabled = !state.isSavingDraft
+        backPressedCallback.isEnabled = !isReadOnlyMode && pendingCount > 0
+
+        adapter.updateDraftState(
+            pending = state.pendingChanges,
+            inFlight = state.inFlightPackages,
+            savingDraft = state.isSavingDraft
+        )
         adapter.submitList(state.filteredApps)
     }
 
     private fun handleToggleFreeze(item: SystemAppItem) {
         if (isReadOnlyMode) {
-            Toast.makeText(this, R.string.toast_system_apps_read_only, Toast.LENGTH_SHORT).show()
+            HisnFeedback.show(rootLayout, R.string.toast_system_apps_read_only, HisnFeedback.Severity.WARNING)
             adapter.notifyItemChangedByPackage(item.packageName)
             return
         }
 
         if (item.isSelfApp) {
-            Toast.makeText(this, R.string.self_app_protected_hint, Toast.LENGTH_SHORT).show()
+            HisnFeedback.show(rootLayout, R.string.self_app_protected_hint, HisnFeedback.Severity.INFO)
             adapter.notifyItemChangedByPackage(item.packageName)
             return
         }
 
-        if (viewModel.uiState.value.inFlightPackages.contains(item.packageName)) {
+        val state = viewModel.uiState.value
+        if (state.isSavingDraft || state.inFlightPackages.contains(item.packageName)) {
             adapter.notifyItemChangedByPackage(item.packageName)
             return
         }
 
-        val targetHidden = !item.isHidden
-        if (targetHidden && item.isCritical) {
+        val currentEffective = state.pendingChanges[item.packageName] ?: item.isHidden
+        val targetHidden = !currentEffective
+        if (targetHidden && item.isCritical && !state.pendingChanges.containsKey(item.packageName)) {
             supportFragmentManager.showSafely(TAG_CRITICAL_FREEZE_CONFIRM) {
                 ConfirmActionDialogFragment.newInstance(
                     requestKey = REQ_CRITICAL_FREEZE_CONFIRM,
@@ -262,7 +349,7 @@ class SystemAppsManagerActivity : AppCompatActivity() {
                 )
             }
         } else {
-            viewModel.executeFreezeChange(item, targetHidden)
+            viewModel.togglePendingChange(item, targetHidden)
         }
     }
 
@@ -271,6 +358,8 @@ class SystemAppsManagerActivity : AppCompatActivity() {
         const val EXTRA_READ_ONLY = "extra_read_only"
         private const val REQ_CRITICAL_FREEZE_CONFIRM = "req_sys_apps_critical_freeze"
         private const val TAG_CRITICAL_FREEZE_CONFIRM = "tag_sys_apps_critical_freeze"
+        private const val REQ_DISCARD_CHANGES = "req_sys_apps_discard_changes"
+        private const val TAG_DISCARD_CHANGES = "tag_sys_apps_discard_changes"
         private const val KEY_CRITICAL_PKG = "key_critical_pkg"
     }
 
@@ -282,14 +371,40 @@ class SystemAppsManagerActivity : AppCompatActivity() {
 
         private val iconCache = ConcurrentHashMap<String, Drawable>()
         private var inFlightPackages: Set<String> = emptySet()
+        private var pendingChanges: Map<String, Boolean> = emptyMap()
+        private var isSavingDraft: Boolean = false
 
-        fun setInFlightPackages(packages: Set<String>) {
-            if (inFlightPackages == packages) return
-            val changed = (inFlightPackages - packages) + (packages - inFlightPackages)
-            inFlightPackages = packages
-            currentList.forEachIndexed { index, item ->
-                if (item.packageName in changed) {
-                    notifyItemChanged(index)
+        fun updateDraftState(
+            pending: Map<String, Boolean>,
+            inFlight: Set<String>,
+            savingDraft: Boolean
+        ) {
+            val pendingChanged = pendingChanges != pending
+            val inFlightChanged = inFlightPackages != inFlight
+            val savingChanged = isSavingDraft != savingDraft
+            if (!pendingChanged && !inFlightChanged && !savingChanged) return
+
+            val dirtyPackages = mutableSetOf<String>()
+            if (inFlightChanged) {
+                dirtyPackages += (inFlightPackages - inFlight) + (inFlight - inFlightPackages)
+            }
+            if (pendingChanged) {
+                val allKeys = pendingChanges.keys + pending.keys
+                allKeys.forEach { key ->
+                    if (pendingChanges[key] != pending[key]) dirtyPackages += key
+                }
+            }
+            pendingChanges = pending
+            inFlightPackages = inFlight
+            isSavingDraft = savingDraft
+
+            if (savingChanged) {
+                notifyDataSetChanged()
+            } else {
+                currentList.forEachIndexed { index, item ->
+                    if (item.packageName in dirtyPackages) {
+                        notifyItemChanged(index)
+                    }
                 }
             }
         }
@@ -315,12 +430,14 @@ class SystemAppsManagerActivity : AppCompatActivity() {
             private val tvName: TextView = itemView.findViewById(R.id.tvAppName)
             private val tvPackage: TextView = itemView.findViewById(R.id.tvAppPackage)
             private val tvBadge: TextView = itemView.findViewById(R.id.tvAppBadge)
+            private val tvCriticalBadge: TextView = itemView.findViewById(R.id.tvCriticalBadge)
             private val tvStatusSubtitle: TextView = itemView.findViewById(R.id.tvAppStatusSubtitle)
             private val switchFrozen: MaterialSwitch = itemView.findViewById(R.id.switchAppFrozen)
 
             fun bind(item: SystemAppItem) {
                 tvName.text = item.label
                 tvPackage.text = item.packageName
+                tvCriticalBadge.isVisible = item.isCritical
 
                 tvBadge.visibility = View.VISIBLE
                 if (item.isSelfApp) {
@@ -340,16 +457,24 @@ class SystemAppsManagerActivity : AppCompatActivity() {
                     )
                 }
 
-                tvStatusSubtitle.text = when (item.freezeSource) {
-                    SystemAppFreezeSource.DPM_HIDDEN -> context.getString(R.string.app_hidden_by_hisn_status)
-                    SystemAppFreezeSource.SYSTEM_DISABLED -> context.getString(R.string.app_disabled_by_system_status)
-                    SystemAppFreezeSource.ACTIVE -> context.getString(R.string.app_active_status)
+                val pendingTarget = pendingChanges[item.packageName]
+                val effectiveHidden = pendingTarget ?: item.isHidden
+                tvStatusSubtitle.text = when {
+                    pendingTarget == true -> context.getString(R.string.system_apps_pending_freeze)
+                    pendingTarget == false -> context.getString(R.string.system_apps_pending_unfreeze)
+                    item.freezeSource == SystemAppFreezeSource.DPM_HIDDEN -> context.getString(R.string.app_hidden_by_hisn_status)
+                    item.freezeSource == SystemAppFreezeSource.SYSTEM_DISABLED -> context.getString(R.string.app_disabled_by_system_status)
+                    else -> context.getString(R.string.app_active_status)
                 }
                 tvStatusSubtitle.setTextColor(
-                    if (item.isHidden) {
-                        ContextCompat.getColor(context, R.color.shield_amber_calm)
-                    } else {
-                        MaterialColors.getColor(
+                    when {
+                        pendingTarget != null -> MaterialColors.getColor(
+                            itemView,
+                            androidx.appcompat.R.attr.colorPrimary,
+                            ContextCompat.getColor(context, R.color.md_theme_light_primary)
+                        )
+                        item.isHidden -> ContextCompat.getColor(context, R.color.shield_amber_calm)
+                        else -> MaterialColors.getColor(
                             itemView,
                             com.google.android.material.R.attr.colorOnSurfaceVariant,
                             ContextCompat.getColor(context, R.color.md_theme_light_onSurfaceVariant)
@@ -358,8 +483,8 @@ class SystemAppsManagerActivity : AppCompatActivity() {
                 )
 
                 switchFrozen.setOnCheckedChangeListener(null)
-                switchFrozen.isChecked = item.isHidden
-                switchFrozen.isEnabled = !item.isSelfApp && !inFlightPackages.contains(item.packageName)
+                switchFrozen.isChecked = effectiveHidden
+                switchFrozen.isEnabled = !item.isSelfApp && !isSavingDraft && !inFlightPackages.contains(item.packageName)
                 switchFrozen.alpha = if (isReadOnly) 0.5f else 1.0f
                 switchFrozen.setOnClickListener {
                     onToggleFreeze(item)

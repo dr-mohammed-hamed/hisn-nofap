@@ -74,11 +74,17 @@ class SystemAppsManagerViewModelTest {
 
         assertEquals(1, queryCount)
         assertFalse(vm.uiState.value.isLoading)
-        assertEquals(3, vm.uiState.value.totalCount)
-        assertEquals(2, vm.uiState.value.systemCount)
+        // Non-frozen critical package (com.android.vending) is hidden by default and excluded from chip counts
+        assertEquals(2, vm.uiState.value.totalCount)
+        assertEquals(1, vm.uiState.value.systemCount)
         assertEquals(0, vm.uiState.value.frozenCount)
 
         vm.setFilterMode(SystemAppsFilterMode.SYSTEM)
+        assertEquals(1, vm.uiState.value.filteredApps.size)
+
+        vm.setShowCriticalPackages(true)
+        assertEquals(3, vm.uiState.value.totalCount)
+        assertEquals(2, vm.uiState.value.systemCount)
         assertEquals(2, vm.uiState.value.filteredApps.size)
 
         vm.setSearchQuery("  vending ")
@@ -396,5 +402,133 @@ class SystemAppsManagerViewModelTest {
         val item = vm.uiState.value.masterAppList.first { it.packageName == "com.oem.disabled" }
         assertTrue(item.isHidden)
         assertEquals(SystemAppFreezeSource.SYSTEM_DISABLED, item.freezeSource)
+    }
+
+    @Test
+    fun `defaultFilter_hidesCriticalNonFrozenPackages_keepsFrozenCriticalPackagesVisible`() {
+        val apps = listOf(
+            fakeAppInfo("com.example.user", "User App", isSystem = false),
+            fakeAppInfo("com.android.systemui", "System UI", isSystem = true),
+            fakeAppInfo("com.android.vending", "Play Store", isSystem = true)
+        )
+        val vm = SystemAppsManagerViewModel(FakeApplication()).apply {
+            ioDispatcher = Dispatchers.Unconfined
+            isDeviceOwnerCheck = { true }
+            queryInstalledAppsAction = { apps }
+            loadAppLabelAction = { _, info, pkg -> info.nonLocalizedLabel?.toString() ?: pkg }
+            isApplicationHiddenAction = { _, pkg ->
+                DpmExecutionResult.Success(pkg == "com.android.vending", 1L, "isApplicationHidden")
+            }
+        }
+
+        vm.loadInstalledApplicationsIfNeeded()
+
+        val defaultVisible = vm.uiState.value.filteredApps.map { it.packageName }.toSet()
+        assertFalse(vm.uiState.value.showCriticalPackages)
+        assertTrue("com.example.user" in defaultVisible)
+        assertTrue("com.android.vending" in defaultVisible)
+        assertFalse("com.android.systemui" in defaultVisible)
+
+        vm.setShowCriticalPackages(true)
+        val allVisible = vm.uiState.value.filteredApps.map { it.packageName }.toSet()
+        assertTrue("com.android.systemui" in allVisible)
+    }
+
+    @Test
+    fun `togglePackage_recordsDraftChangeWithoutImmediateExecution`() = runBlocking {
+        var setCalls = 0
+        val vm = createViewModel(
+            installedApps = listOf(fakeAppInfo("com.example.app", "Example", isSystem = false)),
+            setAction = { _, _, _ ->
+                setCalls++
+                DpmExecutionResult.Success(true, 1L, "setApplicationHidden")
+            },
+            isHiddenAction = { _, _ -> DpmExecutionResult.Success(true, 1L, "isApplicationHidden") }
+        )
+        vm.loadInstalledApplicationsIfNeeded()
+        val item = vm.uiState.value.masterAppList.first()
+
+        vm.togglePendingChange(item, targetHidden = true)
+        assertEquals(0, setCalls)
+        assertEquals(mapOf("com.example.app" to true), vm.uiState.value.pendingChanges)
+        assertFalse(vm.uiState.value.masterAppList.first().isHidden)
+
+        // Flipping back to original state removes it from pendingChanges
+        vm.togglePendingChange(item, targetHidden = false)
+        assertEquals(0, setCalls)
+        assertTrue(vm.uiState.value.pendingChanges.isEmpty())
+    }
+
+    @Test
+    fun `discardDraft_clearsPendingChanges`() {
+        val vm = createViewModel(
+            installedApps = listOf(
+                fakeAppInfo("com.example.a", "App A", isSystem = false),
+                fakeAppInfo("com.example.b", "App B", isSystem = false)
+            )
+        )
+        vm.loadInstalledApplicationsIfNeeded()
+        val (a, b) = vm.uiState.value.masterAppList
+
+        vm.togglePendingChange(a, targetHidden = true)
+        vm.togglePendingChange(b, targetHidden = true)
+        assertEquals(2, vm.uiState.value.pendingChanges.size)
+
+        vm.discardPendingChanges()
+        assertTrue(vm.uiState.value.pendingChanges.isEmpty())
+    }
+
+    @Test
+    fun `criticalNonFrozenPackageWithPendingChange_staysVisibleAndUpdatesChipCounts`() {
+        val apps = listOf(
+            fakeAppInfo("com.example.user", "User App", isSystem = false),
+            fakeAppInfo("com.android.systemui", "System UI", isSystem = true)
+        )
+        val vm = createViewModel(installedApps = apps)
+        vm.loadInstalledApplicationsIfNeeded()
+
+        // Default scope hides non-frozen critical System UI
+        assertFalse(vm.uiState.value.showCriticalPackages)
+        assertEquals(1, vm.uiState.value.totalCount)
+        assertEquals(0, vm.uiState.value.systemCount)
+        assertEquals(listOf("com.example.user"), vm.uiState.value.filteredApps.map { it.packageName })
+
+        // Recording a pending change on a critical package keeps it visible even with filter OFF
+        val systemUi = vm.uiState.value.masterAppList.first { it.packageName == "com.android.systemui" }
+        vm.togglePendingChange(systemUi, targetHidden = true)
+        assertEquals(2, vm.uiState.value.totalCount)
+        assertEquals(1, vm.uiState.value.systemCount)
+        assertTrue(vm.uiState.value.filteredApps.any { it.packageName == "com.android.systemui" })
+
+        // Discarding removes pending change and hides it again
+        vm.discardPendingChanges()
+        assertEquals(1, vm.uiState.value.totalCount)
+        assertEquals(0, vm.uiState.value.systemCount)
+        assertFalse(vm.uiState.value.filteredApps.any { it.packageName == "com.android.systemui" })
+    }
+
+    @Test
+    fun `savePendingChanges_withFailure_doesNotEmitDraftSaveCompletedToOverwriteError`() = runBlocking {
+        val vm = createViewModel(
+            installedApps = listOf(fakeAppInfo("com.example.fail", "Fail App", isSystem = false)),
+            setAction = { _, _, _ ->
+                DpmExecutionResult.Failure(DpmErrorType.SECURITY_EXCEPTION, "denied", 1L, "setApplicationHidden")
+            }
+        )
+        vm.loadInstalledApplicationsIfNeeded()
+        val item = vm.uiState.value.masterAppList.first()
+        vm.togglePendingChange(item, targetHidden = true)
+
+        vm.savePendingChanges()
+
+        val firstEvent = vm.events.first()
+        assertTrue(firstEvent is SystemAppsManagerEvent.FreezeFailed)
+        withTimeout(2_000L) {
+            vm.uiState.first { !it.isSavingDraft && it.pendingChanges.isEmpty() }
+        }
+        val secondEvent = kotlinx.coroutines.withTimeoutOrNull(150L) {
+            vm.events.first()
+        }
+        org.junit.Assert.assertNull(secondEvent)
     }
 }

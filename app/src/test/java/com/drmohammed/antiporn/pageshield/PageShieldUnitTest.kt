@@ -317,6 +317,90 @@ class PageShieldUnitTest {
         assertEquals(4, PageShieldRegistry.registeredApps.size)
     }
 
+    @Test
+    fun validateFreezeDuration_blankOrOutOfRange_blocksSave() {
+        val pkg = PageShieldRegistry.PACKAGE_YOUTUBE
+        val config = PageShieldConfig(
+            isEnabled = true,
+            appPolicies = mapOf(
+                pkg to AppPageShieldPolicy(
+                    packageName = pkg,
+                    enabledPageIds = setOf(PageShieldRegistry.PAGE_YOUTUBE_SHORTS),
+                    reaction = PageShieldReaction.EXIT_AND_FREEZE,
+                    freezeDurationMinutes = 15
+                )
+            )
+        )
+
+        // Blank, zero, negative, non-numeric, and >1440 inputs must be rejected
+        assertNull(com.drmohammed.antiporn.pageshield.ui.PageShieldFreezeValidation.parseValidMinutes(""))
+        assertNull(com.drmohammed.antiporn.pageshield.ui.PageShieldFreezeValidation.parseValidMinutes("   "))
+        assertNull(com.drmohammed.antiporn.pageshield.ui.PageShieldFreezeValidation.parseValidMinutes("0"))
+        assertNull(com.drmohammed.antiporn.pageshield.ui.PageShieldFreezeValidation.parseValidMinutes("-5"))
+        assertNull(com.drmohammed.antiporn.pageshield.ui.PageShieldFreezeValidation.parseValidMinutes("1441"))
+        assertNull(com.drmohammed.antiporn.pageshield.ui.PageShieldFreezeValidation.parseValidMinutes("abc"))
+
+        // Boundary valid values must be accepted
+        assertEquals(1, com.drmohammed.antiporn.pageshield.ui.PageShieldFreezeValidation.parseValidMinutes("1"))
+        assertEquals(1440, com.drmohammed.antiporn.pageshield.ui.PageShieldFreezeValidation.parseValidMinutes("1440"))
+
+        // Save must be blocked when EXIT_AND_FREEZE app has invalid freeze duration
+        val invalidMap = com.drmohammed.antiporn.pageshield.ui.PageShieldFreezeValidation
+            .recordInvalidRawInput(emptyMap(), pkg, "9999")
+        assertEquals(mapOf(pkg to "9999"), invalidMap)
+        assertFalse(
+            com.drmohammed.antiporn.pageshield.ui.PageShieldFreezeValidation.canSave(
+                config = config,
+                invalidFreezeDurationInputs = invalidMap
+            )
+        )
+        assertTrue(
+            com.drmohammed.antiporn.pageshield.ui.PageShieldSettingsUiState(
+                config = config,
+                invalidFreezeDurationInputs = invalidMap
+            ).hasValidationErrors
+        )
+
+        // Blank raw text is also preserved verbatim and blocks save
+        val blankMap = com.drmohammed.antiporn.pageshield.ui.PageShieldFreezeValidation
+            .recordInvalidRawInput(emptyMap(), pkg, "")
+        assertEquals(mapOf(pkg to ""), blankMap)
+        assertFalse(
+            com.drmohammed.antiporn.pageshield.ui.PageShieldFreezeValidation.canSave(
+                config = config,
+                invalidFreezeDurationInputs = blankMap
+            )
+        )
+
+        // Save is allowed again when error is cleared or reaction is EXIT_ONLY
+        val clearedMap = com.drmohammed.antiporn.pageshield.ui.PageShieldFreezeValidation
+            .clearForPackage(invalidMap, pkg)
+        assertTrue(clearedMap.isEmpty())
+        assertTrue(
+            com.drmohammed.antiporn.pageshield.ui.PageShieldFreezeValidation.canSave(
+                config = config,
+                invalidFreezeDurationInputs = clearedMap
+            )
+        )
+        val exitOnlyConfig = config.copy(
+            appPolicies = mapOf(
+                pkg to config.appPolicies.getValue(pkg).copy(reaction = PageShieldReaction.EXIT_ONLY)
+            )
+        )
+        assertTrue(
+            com.drmohammed.antiporn.pageshield.ui.PageShieldFreezeValidation.canSave(
+                config = exitOnlyConfig,
+                invalidFreezeDurationInputs = invalidMap
+            )
+        )
+        assertFalse(
+            com.drmohammed.antiporn.pageshield.ui.PageShieldSettingsUiState(
+                config = exitOnlyConfig,
+                invalidFreezeDurationInputs = invalidMap
+            ).hasValidationErrors
+        )
+    }
+
     private fun fakeService(): AccessibilityService {
         return object : AccessibilityService() {
             override fun onAccessibilityEvent(event: AccessibilityEvent?) {}

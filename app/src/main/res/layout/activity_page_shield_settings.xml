@@ -170,31 +170,31 @@
                 android:layout_height="wrap_content"
                 android:nestedScrollingEnabled="false"
                 android:overScrollMode="never" />
-
-            <!-- 4. Hidden Browser Shield Summary Card -->
-            <include
-                android:id="@+id/includeHiddenBrowserSummary"
-                layout="@layout/view_hidden_browser_summary_card"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="16dp" />
         </LinearLayout>
     </ScrollView>
 
-    <!-- Bottom Save Action Button -->
-    <LinearLayout
+    <!-- Bottom Sticky Save Bar (visible only when unsaved changes exist) -->
+    <com.google.android.material.card.MaterialCardView
+        android:id="@+id/cardBottomBarPageShield"
+        style="@style/Widget.Hisn.Card.StickyBar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="?attr/colorSurfaceContainer"
-        android:padding="16dp">
+        android:visibility="gone"
+        tools:visibility="visible">
 
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnSavePageShieldSettings"
-            style="@style/Widget.Hisn.Button.Primary"
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:minHeight="52dp"
-            android:text="@string/page_shield_save_btn"
-            android:textAppearance="@style/TextAppearance.Hisn.TitleSmall" />
-    </LinearLayout>
+            android:padding="16dp">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnSavePageShieldSettings"
+                style="@style/Widget.Hisn.Button.Primary"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="52dp"
+                android:text="@string/page_shield_save_btn"
+                android:textAppearance="@style/TextAppearance.Hisn.TitleSmall" />
+        </LinearLayout>
+    </com.google.android.material.card.MaterialCardView>
 </LinearLayout>

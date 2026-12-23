@@ -3530,9 +3530,17 @@
     <string name="hidden_browser_freeze_preset_custom">Custom</string>
     <string name="hidden_browser_freeze_caution_long">Long duration: the app will stay frozen for over 2 hours.</string>
     <string name="other_prevent_clear_data_title">Prevent clearing app data</string>
+    <string name="other_prevent_clear_data_desc">Prevents clearing data of other apps, while Hisn always remains protected.</string>
     <string name="other_prevent_dual_apps_title">Prevent dual apps (Xiaomi)</string>
+    <string name="other_prevent_dual_apps_desc">Disables Xiaomi Dual Apps and Second Space to prevent bypassing website blocks via cloned browsers.</string>
     <string name="system_apps_badge_critical">Critical</string>
     <string name="system_apps_filter_show_critical">Show critical system packages</string>
+    <string name="system_apps_btn_save_draft">Save changes (%1$d)</string>
+    <string name="system_apps_btn_discard">Discard</string>
+    <string name="system_apps_pending_freeze">Pending save: Freeze</string>
+    <string name="system_apps_pending_unfreeze">Pending save: Unfreeze</string>
+    <string name="system_apps_draft_saved_summary">Saved and applied %1$d change(s)</string>
+    <string name="system_apps_draft_saved_partial">Saved %1$d change(s), %2$d failed</string>
     <string name="vault_tab_active">Active locks (%1$d)</string>
     <string name="vault_tab_keys">My keys (%1$d)</string>
     <string name="vault_tab_emergency">Emergency</string>

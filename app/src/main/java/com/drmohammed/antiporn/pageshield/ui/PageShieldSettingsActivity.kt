@@ -5,12 +5,13 @@ import android.content.Intent
 import android.os.Bundle
 import android.view.View
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.isVisible
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -23,13 +24,15 @@ import com.drmohammed.antiporn.banking.BankingShortcutPromptHelper
 import com.drmohammed.antiporn.core.model.GuardianTargetLocksCodec
 import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.databinding.ActivityPageShieldSettingsBinding
-import com.drmohammed.antiporn.hiddenbrowser.ui.HiddenBrowserSummaryCardBinder
 import com.drmohammed.antiporn.pageshield.model.PageShieldConfig
 import com.drmohammed.antiporn.pageshield.model.PageShieldReaction
 import com.drmohammed.antiporn.pageshield.registry.PageShieldRegistry
 import com.drmohammed.antiporn.pageshield.ui.adapter.PageShieldAppsAdapter
 import com.drmohammed.antiporn.ui.accountability.GuardianOptionLockHelper
+import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
+import com.drmohammed.antiporn.ui.common.HisnFeedback
 import com.drmohammed.antiporn.ui.common.ShieldSaveActivationGuard
+import com.drmohammed.antiporn.ui.common.showSafely
 import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
 import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
 import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlGuard
@@ -64,13 +67,20 @@ class PageShieldSettingsActivity : AppCompatActivity() {
     private var awaitingA11yReturn = false
     private val a11yActivationUiHelper = AccessibilityActivationUiHelper()
 
-    private val hiddenBrowserLauncher = registerForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            val updatedPolicy = HiddenBrowserSummaryCardBinder.extractUpdatedPolicy(result.data)
-            if (updatedPolicy != null && viewModel.uiState.value.isRemote) {
-                viewModel.syncRemoteHiddenBrowserPolicy(updatedPolicy)
+    private val backPressedCallback = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() {
+            if (viewModel.uiState.value.hasUnsavedChanges) {
+                supportFragmentManager.showSafely(TAG_DISCARD_CHANGES) {
+                    ConfirmActionDialogFragment.newInstance(
+                        requestKey = REQ_DISCARD_CHANGES,
+                        titleRes = R.string.dialog_unsaved_changes_title,
+                        messageRes = R.string.dialog_unsaved_changes_msg,
+                        positiveRes = R.string.btn_discard_changes,
+                        negativeRes = R.string.btn_keep_editing
+                    )
+                }
+            } else {
+                finish()
             }
         }
     }
@@ -139,6 +149,14 @@ class PageShieldSettingsActivity : AppCompatActivity() {
             }
             optionLockHelper.reattachPendingUnlocks(savedInstanceState)
         }
+        onBackPressedDispatcher.addCallback(this, backPressedCallback)
+        supportFragmentManager.setFragmentResultListener(REQ_DISCARD_CHANGES, this) { _, bundle ->
+            if (bundle.getString(ConfirmActionDialogFragment.RESULT_BUTTON) == ConfirmActionDialogFragment.BUTTON_POSITIVE) {
+                backPressedCallback.isEnabled = false
+                finish()
+            }
+        }
+
         setupToolbar(isRemote)
         setupRecyclerView(isLocalMode = !isRemote)
         setupListeners()
@@ -227,7 +245,7 @@ class PageShieldSettingsActivity : AppCompatActivity() {
             )
         }
         binding.toolbar.setNavigationOnClickListener {
-            finish()
+            onBackPressedDispatcher.onBackPressed()
         }
     }
 
@@ -242,8 +260,8 @@ class PageShieldSettingsActivity : AppCompatActivity() {
             onReactionChanged = { packageName, reaction ->
                 viewModel.setReaction(packageName, reaction)
             },
-            onFreezeDurationChanged = { packageName, minutes ->
-                viewModel.setFreezeDurationMinutes(packageName, minutes)
+            onFreezeDurationInputChanged = { packageName, rawText ->
+                viewModel.onFreezeDurationInputChanged(packageName, rawText)
             },
             isLocalMode = isLocalMode
         )
@@ -261,7 +279,7 @@ class PageShieldSettingsActivity : AppCompatActivity() {
             val state = viewModel.uiState.value
             if (state.isRemote) return@setOnClickListener
             if (state.isAccessibilityActive) {
-                Toast.makeText(this, R.string.page_shield_engine_status_active_toast, Toast.LENGTH_SHORT).show()
+                HisnFeedback.show(binding.root, R.string.page_shield_engine_status_active_toast, HisnFeedback.Severity.INFO)
             } else {
                 a11yActivationUiHelper.requestActivationOrShowSheet(
                     activity = this,
@@ -274,7 +292,12 @@ class PageShieldSettingsActivity : AppCompatActivity() {
         }
 
         binding.btnSavePageShieldSettings.setOnClickListener {
-            if (!viewModel.uiState.value.isRemote &&
+            val state = viewModel.uiState.value
+            if (state.hasValidationErrors) {
+                HisnFeedback.show(binding.root, R.string.page_shield_freeze_range_error, HisnFeedback.Severity.WARNING)
+                return@setOnClickListener
+            }
+            if (!state.isRemote &&
                 !com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.requireDeviceOwnerOrPrompt(this)
             ) {
                 return@setOnClickListener
@@ -285,7 +308,7 @@ class PageShieldSettingsActivity : AppCompatActivity() {
                     requestKey = REQ_INACTIVE_SAVE_GUARD,
                     dialogTag = TAG_INACTIVE_SAVE_GUARD,
                     shieldNameRes = R.string.shield_name_page,
-                    isRemote = viewModel.uiState.value.isRemote
+                    isRemote = state.isRemote
                 )
                 return@setOnClickListener
             }
@@ -400,14 +423,20 @@ class PageShieldSettingsActivity : AppCompatActivity() {
                     viewModel.events.collect { event ->
                         when (event) {
                             is PageShieldSettingsEvent.SaveSucceeded -> handleSaveSucceeded(event)
+                            is PageShieldSettingsEvent.ValidationFailed -> {
+                                if (!isFinishing && !isDestroyed) {
+                                    binding.btnSavePageShieldSettings.isEnabled = !viewModel.uiState.value.isLoading
+                                    HisnFeedback.show(binding.root, event.messageRes, HisnFeedback.Severity.WARNING)
+                                }
+                            }
                             is PageShieldSettingsEvent.SaveFailed -> {
                                 if (!isFinishing && !isDestroyed) {
                                     binding.btnSavePageShieldSettings.isEnabled = true
-                                    Toast.makeText(
-                                        this@PageShieldSettingsActivity,
-                                        getString(R.string.page_shield_save_failed_toast),
-                                        Toast.LENGTH_SHORT
-                                    ).show()
+                                    HisnFeedback.show(
+                                        binding.root,
+                                        R.string.page_shield_save_failed_toast,
+                                        HisnFeedback.Severity.ERROR
+                                    )
                                 }
                             }
                             is PageShieldSettingsEvent.RemoteLoadFailed -> {
@@ -438,7 +467,6 @@ class PageShieldSettingsActivity : AppCompatActivity() {
 
             renderEngineStatus(state)
             renderRemoteWarning(state)
-            renderHiddenBrowserSummaryCard(state)
             if (state.isRemote && state.guardianLockedTargets != lastRenderedGuardianLocks) {
                 lastRenderedGuardianLocks = state.guardianLockedTargets
                 guardianOptionLockHelper.refreshAllAttachedPills()
@@ -447,32 +475,16 @@ class PageShieldSettingsActivity : AppCompatActivity() {
             appsAdapter.submitData(
                 newApps = PageShieldRegistry.registeredApps,
                 newExpanded = state.expandedPackages,
-                newConfig = config
+                newConfig = config,
+                newInvalidFreezeDurationInputs = state.invalidFreezeDurationInputs
             )
 
-            binding.btnSavePageShieldSettings.isEnabled = !state.isLoading
+            binding.cardBottomBarPageShield.isVisible = state.hasUnsavedChanges
+            binding.btnSavePageShieldSettings.isEnabled = !state.isLoading && state.hasUnsavedChanges
+            backPressedCallback.isEnabled = state.hasUnsavedChanges
         } finally {
             isBindingUi = false
         }
-    }
-
-    private fun renderHiddenBrowserSummaryCard(state: PageShieldSettingsUiState) {
-        val isLockedByGuardian = !state.isRemote &&
-            !SelfControlAccessGateRegistry.isSectionPermitted(this, SelfControlSection.HIDDEN_BROWSER_SHIELD)
-        HiddenBrowserSummaryCardBinder.bind(
-            binding = binding.includeHiddenBrowserSummary,
-            config = state.hiddenBrowserConfig,
-            isLockedByGuardian = isLockedByGuardian,
-            onOpenSettings = {
-                val intent = HiddenBrowserSummaryCardBinder.createLaunchIntent(
-                    context = this,
-                    isRemote = state.isRemote,
-                    wardId = state.wardId,
-                    policy = viewModel.getPolicyForRemoteHandoff()
-                )
-                hiddenBrowserLauncher.launch(intent)
-            }
-        )
     }
 
     private fun renderEngineStatus(state: PageShieldSettingsUiState) {
@@ -574,6 +586,8 @@ class PageShieldSettingsActivity : AppCompatActivity() {
         private const val KEY_DRAFT_GUARDIAN_LOCKS_JSON = "key_draft_guardian_locks_json"
         private const val REQ_INACTIVE_SAVE_GUARD = "req_page_shield_inactive_save_guard"
         private const val TAG_INACTIVE_SAVE_GUARD = "tag_page_shield_inactive_save_guard"
+        private const val REQ_DISCARD_CHANGES = "req_page_shield_discard_changes"
+        private const val TAG_DISCARD_CHANGES = "tag_page_shield_discard_changes"
         private const val REQ_UNLOCK_PAGE_SHIELD_SAVE = "req_page_shield_unlock_save"
     }
 }

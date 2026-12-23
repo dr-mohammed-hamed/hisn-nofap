@@ -18,26 +18,41 @@ class PageShieldAppsAdapter(
     private val onToggleExpand: (packageName: String) -> Unit,
     private val onPageToggled: (packageName: String, pageId: String, isChecked: Boolean) -> Unit,
     private val onReactionChanged: (packageName: String, reaction: PageShieldReaction) -> Unit,
-    private val onFreezeDurationChanged: (packageName: String, minutes: Int) -> Unit,
+    private val onFreezeDurationInputChanged: (packageName: String, rawText: String) -> Boolean,
     private val isLocalMode: Boolean = true
 ) : RecyclerView.Adapter<PageShieldAppsAdapter.AppViewHolder>() {
 
     private var apps: List<ProtectedAppDefinition> = emptyList()
     private var expandedPackages: Set<String> = emptySet()
+    private var invalidFreezeDurationInputs: Map<String, String> = emptyMap()
     private var config: PageShieldConfig = PageShieldConfig()
+    private var attachedRecyclerView: RecyclerView? = null
+
+    override fun onAttachedToRecyclerView(recyclerView: RecyclerView) {
+        super.onAttachedToRecyclerView(recyclerView)
+        attachedRecyclerView = recyclerView
+    }
+
+    override fun onDetachedFromRecyclerView(recyclerView: RecyclerView) {
+        super.onDetachedFromRecyclerView(recyclerView)
+        if (attachedRecyclerView === recyclerView) attachedRecyclerView = null
+    }
 
     fun submitData(
         newApps: List<ProtectedAppDefinition>,
         newExpanded: Set<String>,
-        newConfig: PageShieldConfig
+        newConfig: PageShieldConfig,
+        newInvalidFreezeDurationInputs: Map<String, String> = emptyMap()
     ) {
         val oldApps = this.apps
         val oldExpanded = this.expandedPackages
         val oldConfig = this.config
+        val oldInvalidInputs = this.invalidFreezeDurationInputs
 
         this.apps = newApps
         this.expandedPackages = newExpanded
         this.config = newConfig
+        this.invalidFreezeDurationInputs = newInvalidFreezeDurationInputs
 
         if (oldApps != newApps) {
             notifyDataSetChanged()
@@ -62,7 +77,11 @@ class PageShieldAppsAdapter(
                 oldPolicy != newPolicy
             }
 
-            if (expandChanged || policyChanged) {
+            val holder = attachedRecyclerView?.findViewHolderForAdapterPosition(i) as? AppViewHolder
+            val isEditingFreezeInput = holder?.binding?.etFreezeDuration?.isFocused == true
+            val invalidInputChanged = !isEditingFreezeInput && (oldInvalidInputs[pkg] != newInvalidFreezeDurationInputs[pkg])
+
+            if (expandChanged || policyChanged || invalidInputChanged) {
                 notifyItemChanged(i)
             }
         }
@@ -174,24 +193,30 @@ class PageShieldAppsAdapter(
             freezeDurationWatcher?.let { binding.etFreezeDuration.removeTextChangedListener(it) }
             freezeDurationWatcher = null
 
-            val durationText = policy.freezeDurationMinutes.toString()
-            if (!binding.etFreezeDuration.isFocused && binding.etFreezeDuration.text?.toString() != durationText) {
-                binding.etFreezeDuration.setText(durationText)
+            val invalidRaw = if (policy.reaction == PageShieldReaction.EXIT_AND_FREEZE) {
+                invalidFreezeDurationInputs[packageName]
+            } else {
+                null
+            }
+            val desiredText = invalidRaw ?: policy.freezeDurationMinutes.toString()
+            if (!binding.etFreezeDuration.isFocused &&
+                binding.etFreezeDuration.text?.toString() != desiredText
+            ) {
+                binding.etFreezeDuration.setText(desiredText)
+            }
+            binding.etFreezeDuration.error = if (invalidRaw != null) {
+                context.getString(R.string.page_shield_freeze_range_error)
+            } else {
+                null
             }
 
             freezeDurationWatcher = binding.etFreezeDuration.doAfterTextChanged { text ->
                 if (isBinding) return@doAfterTextChanged
-                val str = text?.toString()?.trim().orEmpty()
-                if (str.isEmpty()) {
-                    binding.etFreezeDuration.error = context.getString(R.string.page_shield_freeze_range_error)
-                    return@doAfterTextChanged
-                }
-                val mins = str.toIntOrNull()
-                if (mins == null || mins !in AppPageShieldPolicy.MIN_FREEZE_MINUTES..AppPageShieldPolicy.MAX_FREEZE_MINUTES) {
-                    binding.etFreezeDuration.error = context.getString(R.string.page_shield_freeze_range_error)
+                val valid = onFreezeDurationInputChanged(packageName, text?.toString().orEmpty())
+                binding.etFreezeDuration.error = if (valid) {
+                    null
                 } else {
-                    binding.etFreezeDuration.error = null
-                    onFreezeDurationChanged(packageName, mins)
+                    context.getString(R.string.page_shield_freeze_range_error)
                 }
             }
 
