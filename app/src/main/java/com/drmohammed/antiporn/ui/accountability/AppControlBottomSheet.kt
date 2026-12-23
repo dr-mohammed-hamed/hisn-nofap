@@ -131,6 +131,9 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
                     viewModel.commitLocalSessionCooldownMinutes(mins, ::showInstantSaveFeedback)
                 }
             }
+            optionLockHelper.registerSaveChainDeniedHandler("req_sheet_cooldown_$targetPackageName") {
+                pendingCooldownMinutes = null
+            }
             optionLockHelper.reattachPendingUnlocks(savedInstanceState)
         }
 

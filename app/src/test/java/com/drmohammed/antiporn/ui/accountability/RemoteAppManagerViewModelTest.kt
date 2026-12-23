@@ -606,12 +606,10 @@ class RemoteAppManagerViewModelTest {
         val env = createVmTestEnv(isLocalMode = true)
         try {
             env.policyRepo.isDeviceOwnerProvider = { false }
-            var outcome: LocalInstantSaveOutcome? = null
-            env.vm.commitLocalDailyLimitMinutes("com.yt", 20) { outcome = it }
-            withTimeout(5_000L) {
-                while (outcome == null) delay(5L)
-            }
-            assertEquals(LocalInstantSaveStatus.FAILED_PERSIST, outcome?.status)
+            val outcomeDeferred = CompletableDeferred<LocalInstantSaveOutcome>()
+            env.vm.commitLocalDailyLimitMinutes("com.yt", 20) { outcomeDeferred.complete(it) }
+            val outcome = withTimeout(5_000L) { outcomeDeferred.await() }
+            assertEquals(LocalInstantSaveStatus.FAILED_PERSIST, outcome.status)
             assertFalse(env.vm.uiState.value.hasUnsavedChanges)
             assertEquals(null, env.vm.uiState.value.appTimersMinutes["com.yt"])
             assertEquals(null, env.policyRepo.getCurrentPolicy().appTimerConfig.dailyLimitsMinutes["com.yt"])
@@ -627,19 +625,57 @@ class RemoteAppManagerViewModelTest {
         val env = createVmTestEnv(isLocalMode = true)
         try {
             env.vm.ioDispatcher = Dispatchers.Default
-            var dailyOutcome: LocalInstantSaveOutcome? = null
-            var cooldownOutcome: LocalInstantSaveOutcome? = null
-            env.vm.commitLocalDailyLimitMinutes("com.yt", 30) { dailyOutcome = it }
-            env.vm.commitLocalSessionCooldownMinutes(22) { cooldownOutcome = it }
+            val dailyDeferred = CompletableDeferred<LocalInstantSaveOutcome>()
+            val cooldownDeferred = CompletableDeferred<LocalInstantSaveOutcome>()
+            env.vm.commitLocalDailyLimitMinutes("com.yt", 30) { dailyDeferred.complete(it) }
+            env.vm.commitLocalSessionCooldownMinutes(22) { cooldownDeferred.complete(it) }
 
-            withTimeout(5_000L) {
-                while (dailyOutcome == null || cooldownOutcome == null) delay(10L)
-            }
-            assertEquals(LocalInstantSaveStatus.SAVED, dailyOutcome?.status)
-            assertEquals(LocalInstantSaveStatus.SAVED, cooldownOutcome?.status)
+            val dailyOutcome = withTimeout(5_000L) { dailyDeferred.await() }
+            val cooldownOutcome = withTimeout(5_000L) { cooldownDeferred.await() }
+            assertEquals(LocalInstantSaveStatus.SAVED, dailyOutcome.status)
+            assertEquals(LocalInstantSaveStatus.SAVED, cooldownOutcome.status)
             assertFalse(env.vm.uiState.value.hasUnsavedChanges)
             assertEquals(30, env.policyRepo.getCurrentPolicy().appTimerConfig.dailyLimitsMinutes["com.yt"])
             assertEquals(22, env.policyRepo.getCurrentPolicy().appTimerConfig.sessionCooldownMinutes)
+        } finally {
+            env.dispose()
+        }
+    }
+
+    @Test
+    fun `commitLocalMutation dispatches onResult on mainDispatcher rather than ioDispatcher`() = runBlocking {
+        val env = createVmTestEnv(isLocalMode = true)
+        try {
+            var mainDispatchCount = 0
+            val trackingMainDispatcher = object : kotlinx.coroutines.CoroutineDispatcher() {
+                override fun dispatch(context: kotlin.coroutines.CoroutineContext, block: Runnable) {
+                    mainDispatchCount++
+                    block.run()
+                }
+            }
+            env.vm.ioDispatcher = Dispatchers.Default
+            env.vm.mainDispatcher = trackingMainDispatcher
+            val deferred = CompletableDeferred<LocalInstantSaveOutcome>()
+            env.vm.commitLocalDailyLimitMinutes("com.yt", 25) { deferred.complete(it) }
+            val outcome = withTimeout(5_000L) { deferred.await() }
+            assertEquals(LocalInstantSaveStatus.SAVED, outcome.status)
+            assertEquals(1, mainDispatchCount)
+        } finally {
+            env.dispose()
+        }
+    }
+
+    @Test
+    fun `commitLocalDailyLimitMinutes with onResult suppresses duplicate toast event on rejection`() = runBlocking {
+        val env = createVmTestEnv(isLocalMode = true)
+        try {
+            val deferred = CompletableDeferred<LocalInstantSaveOutcome>()
+            env.vm.commitLocalSessionCooldownMinutes(0) { deferred.complete(it) }
+            val outcome = withTimeout(5_000L) { deferred.await() }
+            assertEquals(LocalInstantSaveStatus.REJECTED_WITH_MESSAGE, outcome.status)
+            assertEquals(com.drmohammed.antiporn.R.string.app_control_cooldown_invalid_range, outcome.errorResId)
+            val leakedEvent = kotlinx.coroutines.withTimeoutOrNull(100L) { env.vm.events.first() }
+            assertEquals(null, leakedEvent)
         } finally {
             env.dispose()
         }
@@ -693,6 +729,7 @@ class RemoteAppManagerViewModelTest {
             saveUseCase = saveUseCase
         ).apply {
             ioDispatcher = Dispatchers.Unconfined
+            mainDispatcher = Dispatchers.Unconfined
             coroutineScopeOverride = scope
         }
         // Seed state cleanly without firing real Android/Firebase loaders.

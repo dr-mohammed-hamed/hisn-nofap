@@ -462,7 +462,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="12dp"
-                        android:background="?attr/colorCautionContainer"
+                        android:background="@drawable/bg_callout_caution_rounded"
                         android:padding="12dp"
                         android:text="@string/word_shield_high_impact_caution"
                         android:textAppearance="@style/TextAppearance.Hisn.BodySmall"

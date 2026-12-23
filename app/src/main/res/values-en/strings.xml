@@ -2100,12 +2100,6 @@
     <string name="word_shield_save_btn">Save Changes</string>
     <string name="word_shield_saved_toast">Word Shield settings saved successfully</string>
     <string name="word_shield_save_failed_toast">Failed to save Word Shield settings</string>
-    <string name="word_shield_quick_add_cd">Quickly add a new blocked word</string>
-    <string name="word_shield_quick_add_title">Add a new word</string>
-    <string name="word_shield_quick_add_message">The word will be added directly to Word Shield without scanning a QR code.</string>
-    <string name="word_shield_quick_add_success_toast">Word added to Word Shield</string>
-    <string name="word_shield_quick_add_disabled_toast">Added — enable Word Shield in its settings for it to take effect</string>
-    <string name="word_shield_quick_add_failed_toast">Failed to add the word</string>
     <string name="word_shield_scope_header">Monitoring Scope (Target Apps)</string>
     <string name="word_shield_scope_smart_auto">Smart Scope (Recommended)</string>
     <string name="word_shield_scope_smart_auto_desc">Browsers + selected apps (keeps device fast and banking apps working)</string>
@@ -2122,8 +2116,6 @@
     <string name="curfew_picker_cb_block">Block</string>
     <string name="curfew_picker_btn_confirm_block_count">Confirm Block (%1$d)</string>
     <string name="app_mode_section_title">App Restriction Mode</string>
-    <string name="app_mode_block_list_label">Block Specific Apps Only</string>
-    <string name="app_mode_allow_list_label">Allow Specific Apps (Block All Others)</string>
     <string name="app_mode_internet_cut_disabled_note">Internet isolation is disabled in Block Specific Apps mode because the rest of the phone stays usable.</string>
     <string name="fortress_editor_blocked_apps_title">Blocked Apps During Fortress</string>
     <string name="fortress_editor_btn_select_blocked_apps">Select Blocked Apps</string>
@@ -2248,7 +2240,6 @@
     <string name="app_sheet_shield_page_inactive">Page Shield: No active rules</string>
     <string name="app_sheet_btn_open_waqfa">Configure Waqfa</string>
     <string name="app_sheet_btn_open_page_shield">Page Shield</string>
-    <string name="app_sheet_btn_done">Done</string>
 
     <string name="toast_quick_unsuspend_blocked_by_timer">Cannot manually unsuspend while today\'s daily quota is exhausted</string>
     <string name="toast_quick_unsuspend_blocked_by_lease">App is currently frozen by an active shield lease</string>
@@ -3486,8 +3477,6 @@
     <string name="kiosk_allowed_apps_header">Available apps</string>
     <string name="kiosk_btn_emergency_call">Emergency call</string>
     <string name="kiosk_btn_early_unlock">Unlock fortress</string>
-    <string name="fortress_app_mode_block_short">Block listed</string>
-    <string name="fortress_app_mode_allow_short">Allow listed</string>
     <string name="fortress_badge_internet_on">Internet on</string>
     <string name="fortress_unlock_global_scope_note">App locks apply to early unlock across all fortresses</string>
     <string name="fortress_kiosk_disabled_for_block_mode">Full Power turned off — it requires Allow-list mode</string>
@@ -3502,7 +3491,7 @@
     <string name="web_engine_status_vpn_badge">All apps</string>
     <string name="web_dns_adblock_included_badge">Blocks ads via DNS</string>
     <string name="web_advanced_vpn_section_title">Full-system filter (Local VPN)</string>
-    <string name="web_advanced_vpn_impact_note">DNS covers ~95%%; enable only to block domains inside apps • Uses extra battery.</string>
+    <string name="web_advanced_vpn_impact_note" formatted="false">DNS covers ~95%; enable only to block domains inside apps • Uses extra battery.</string>
     <string name="web_whitelist_switch_cta">Strict whitelist mode</string>
     <string name="web_whitelist_active_badge_short">Active</string>
     <string name="web_whitelist_switch_hint">Blocks all other websites except your allowed list.</string>

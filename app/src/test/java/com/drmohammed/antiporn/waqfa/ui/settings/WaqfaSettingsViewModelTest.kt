@@ -523,10 +523,20 @@ class WaqfaSettingsViewModelTest {
                 )
             )
         )
+        assertFalse(
+            WaqfaSettingsViewModel.shouldAutoExpandFlexibleOptions(
+                WaqfaConfig(
+                    allowOpenSession = false,
+                    pauseMode = com.drmohammed.antiporn.waqfa.model.WaqfaPauseMode.TIMED_BREATHING,
+                    dhikrRapidTapAction = WaqfaRapidTapAction.WARN_ONLY
+                )
+            )
+        )
         assertTrue(
             WaqfaSettingsViewModel.shouldAutoExpandFlexibleOptions(
                 WaqfaConfig(
                     allowOpenSession = false,
+                    pauseMode = com.drmohammed.antiporn.waqfa.model.WaqfaPauseMode.DHIKR_COUNTER,
                     dhikrRapidTapAction = WaqfaRapidTapAction.WARN_ONLY
                 )
             )

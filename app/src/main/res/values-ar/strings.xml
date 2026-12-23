@@ -2391,12 +2391,6 @@
     <string name="word_shield_save_btn">حفظ التغييرات</string>
     <string name="word_shield_saved_toast">تم حفظ إعدادات درع الكلمات بنجاح</string>
     <string name="word_shield_save_failed_toast">فشل حفظ إعدادات درع الكلمات</string>
-    <string name="word_shield_quick_add_cd">إضافة كلمة جديدة بسرعة</string>
-    <string name="word_shield_quick_add_title">إضافة كلمة جديدة</string>
-    <string name="word_shield_quick_add_message">ستُضاف الكلمة مباشرة إلى درع الكلمات دون مسح رمز QR.</string>
-    <string name="word_shield_quick_add_success_toast">تمت إضافة الكلمة إلى درع الكلمات</string>
-    <string name="word_shield_quick_add_disabled_toast">تمت الإضافة — فعّل درع الكلمات من إعداداته ليصبح سارياً</string>
-    <string name="word_shield_quick_add_failed_toast">فشل إضافة الكلمة</string>
     <string name="word_shield_scope_header">نطاق المراقبة (التطبيقات المستهدفة)</string>
     <string name="word_shield_scope_smart_auto">النطاق الذكي (موصى به)</string>
     <string name="word_shield_scope_smart_auto_desc">المتصفحات + التطبيقات المختارة (يحافظ على سرعة الهاتف وعمل تطبيقات البنوك تلقائياً)</string>
@@ -2413,8 +2407,6 @@
     <string name="curfew_picker_cb_block">حظر</string>
     <string name="curfew_picker_btn_confirm_block_count">تأكيد حظر (%1$d)</string>
     <string name="app_mode_section_title">نمط تقييد التطبيقات</string>
-    <string name="app_mode_block_list_label">حظر تطبيقات معينة فقط</string>
-    <string name="app_mode_allow_list_label">استثناء تطبيقات معينة (حظر الكل)</string>
     <string name="app_mode_internet_cut_disabled_note">عزل الإنترنت معطّل في نمط حظر التطبيقات المحددة لأن بقية الهاتف يعمل بشكل طبيعي.</string>
     <string name="fortress_editor_blocked_apps_title">التطبيقات المحظورة أثناء الحصن</string>
     <string name="fortress_editor_btn_select_blocked_apps">تحديد التطبيقات المحظورة</string>
@@ -2547,7 +2539,6 @@
     <string name="app_sheet_shield_page_inactive">درع الصفحات: لا توجد قواعد مفعّلة</string>
     <string name="app_sheet_btn_open_waqfa">ضبط وَقْفَة</string>
     <string name="app_sheet_btn_open_page_shield">درع الصفحات</string>
-    <string name="app_sheet_btn_done">تم</string>
 
     <string name="toast_quick_unsuspend_blocked_by_timer">لا يمكن فك التجميد يدوياً بعد نفاد الوقت المتاح اليوم</string>
     <string name="toast_quick_unsuspend_blocked_by_lease">التطبيق مجمّد مؤقتاً بواسطة درع نشط حالياً</string>
@@ -3801,8 +3792,6 @@
     <string name="kiosk_allowed_apps_header">التطبيقات المتاحة</string>
     <string name="kiosk_btn_emergency_call">مكالمة طوارئ</string>
     <string name="kiosk_btn_early_unlock">فك الحصن</string>
-    <string name="fortress_app_mode_block_short">حظر المحددة</string>
-    <string name="fortress_app_mode_allow_short">سماح المحددة</string>
     <string name="fortress_badge_internet_on">إنترنت متاح</string>
     <string name="fortress_unlock_global_scope_note">تُطبّق أقفال التطبيق على فك جميع الحصون مبكراً</string>
     <string name="fortress_kiosk_disabled_for_block_mode">تم إيقاف القوة الكاملة لأنها تعمل مع وضع السماح فقط</string>
@@ -3817,7 +3806,7 @@
     <string name="web_engine_status_vpn_badge">كل التطبيقات</string>
     <string name="web_dns_adblock_included_badge">يحجب الإعلانات عبر DNS</string>
     <string name="web_advanced_vpn_section_title">محرك الفلترة الشاملة (VPN محلي)</string>
-    <string name="web_advanced_vpn_impact_note">حماية DNS تكفي 95%%؛ فعّله فقط لحظر نطاقات داخل التطبيقات • يستهلك بطارية إضافية.</string>
+    <string name="web_advanced_vpn_impact_note" formatted="false">حماية DNS تكفي 95%؛ فعّله فقط لحظر نطاقات داخل التطبيقات • يستهلك بطارية إضافية.</string>
     <string name="web_whitelist_switch_cta">وضع القائمة البيضاء الصارم</string>
     <string name="web_whitelist_active_badge_short">نشط</string>
     <string name="web_whitelist_switch_hint">يقطع الإنترنت عن كل المواقع الأخرى عدا القائمة المسموحة.</string>

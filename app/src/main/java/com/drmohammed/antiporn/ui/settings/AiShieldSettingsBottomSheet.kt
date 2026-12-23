@@ -167,12 +167,26 @@ class AiShieldSettingsBottomSheet : BottomSheetDialogFragment() {
                 return@setOnCheckedStateChangeListener
             }
             if (selected != viewModel.uiState.value.aiSensitivity) {
-                viewModel.setAiSensitivity(selected)
-                HisnFeedback.show(
-                    binding.root,
-                    R.string.app_control_saved_instant,
-                    HisnFeedback.Severity.SUCCESS
-                )
+                viewModel.setAiSensitivity(selected) { result ->
+                    if (!isAdded || _binding == null) return@setAiSensitivity
+                    when (result) {
+                        SettingsViewModel.AiSensitivitySaveResult.SAVED -> HisnFeedback.show(
+                            binding.root,
+                            R.string.app_control_saved_instant,
+                            HisnFeedback.Severity.SUCCESS
+                        )
+                        SettingsViewModel.AiSensitivitySaveResult.LOCKED -> HisnFeedback.show(
+                            binding.root,
+                            R.string.self_control_section_locked_by_guardian,
+                            HisnFeedback.Severity.WARNING
+                        )
+                        SettingsViewModel.AiSensitivitySaveResult.FAILED -> HisnFeedback.show(
+                            binding.root,
+                            R.string.toast_self_policy_save_failed,
+                            HisnFeedback.Severity.ERROR
+                        )
+                    }
+                }
             }
         }
 

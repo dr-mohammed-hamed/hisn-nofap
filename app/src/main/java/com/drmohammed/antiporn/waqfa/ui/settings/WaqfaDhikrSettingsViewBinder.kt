@@ -209,6 +209,8 @@ internal class WaqfaDhikrSettingsViewBinder(
         }
         binding.rowProgressiveDelay.visibility = if (isDhikrMode) View.GONE else View.VISIBLE
         binding.layoutDhikrSettings.visibility = if (isDhikrMode) View.VISIBLE else View.GONE
+        binding.dividerRapidTapWarnOnly.visibility = if (isDhikrMode) View.VISIBLE else View.GONE
+        binding.rowRapidTapWarnOnly.visibility = if (isDhikrMode) View.VISIBLE else View.GONE
 
         val dhikrCount = config.dhikrTargetCount.coerceIn(
             WaqfaConfig.MIN_DHIKR_TARGET_COUNT,

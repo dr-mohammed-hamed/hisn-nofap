@@ -62,7 +62,13 @@ class SelfControlApprovalsViewBinder(
 ) {
     private var lastApproveClickElapsedMs = 0L
     private var pendingApproveKey: String? = null
+    private var rejectConfirmDialog: androidx.appcompat.app.AlertDialog? = null
     private val buttonsByPackage = mutableMapOf<String, Pair<MaterialButton, MaterialButton>>()
+
+    fun dismissDialogs() {
+        rejectConfirmDialog?.dismiss()
+        rejectConfirmDialog = null
+    }
 
     private fun feedbackAnchor(): View =
         layoutPendingApps.rootView?.findViewById<View>(R.id.layoutRootSelfControl)
@@ -301,11 +307,7 @@ class SelfControlApprovalsViewBinder(
                 }
                 setTextColor(MaterialColors.getColor(this, R.attr.colorCaution))
                 setOnClickListener {
-                    confirmAndReject(
-                        item = item,
-                        approveBtn = approveBtn,
-                        rejectBtn = rejectBtn
-                    )
+                    confirmAndReject(item = item)
                 }
             }
             btnRow.addView(rejectBtn)
@@ -338,11 +340,13 @@ class SelfControlApprovalsViewBinder(
         }
     }
 
-    private fun confirmAndReject(
-        item: PendingApprovalItem,
-        approveBtn: MaterialButton,
-        rejectBtn: MaterialButton
-    ) {
+    private fun confirmAndReject(item: PendingApprovalItem) {
+        if (activity.isFinishing || activity.isDestroyed ||
+            !lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) ||
+            rejectConfirmDialog?.isShowing == true
+        ) {
+            return
+        }
         val policy = try {
             com.drmohammed.antiporn.data.repository.PolicyRepository
                 .getInstance(activity.applicationContext)
@@ -361,13 +365,14 @@ class SelfControlApprovalsViewBinder(
             return
         }
 
-        MaterialAlertDialogBuilder(activity)
+        rejectConfirmDialog = MaterialAlertDialogBuilder(activity)
             .setTitle(R.string.self_control_approval_reject_confirm_title)
             .setMessage(activity.getString(R.string.self_control_approval_reject_confirm_msg, item.appName))
             .setNegativeButton(android.R.string.cancel, null)
             .setPositiveButton(R.string.btn_reject_app) { _, _ ->
                 deferRejectWithUndo(item)
             }
+            .setOnDismissListener { rejectConfirmDialog = null }
             .show()
     }
 
@@ -407,18 +412,20 @@ class SelfControlApprovalsViewBinder(
     }
 
     private fun commitDeferredReject(vm: SelfControlViewModel, packageName: String) {
+        val binderRef = java.lang.ref.WeakReference(this)
         vm.commitDeferredRejection(packageName) { ok ->
+            val binder = binderRef.get() ?: return@commitDeferredRejection
             if (!ok &&
-                !activity.isFinishing &&
-                !activity.isDestroyed &&
-                lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.CREATED)
+                !binder.activity.isFinishing &&
+                !binder.activity.isDestroyed &&
+                binder.lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.CREATED)
             ) {
                 HisnFeedback.show(
-                    feedbackAnchor(),
+                    binder.feedbackAnchor(),
                     R.string.toast_self_policy_save_failed,
                     HisnFeedback.Severity.ERROR
                 )
-                onReloadRequested()
+                binder.onReloadRequested()
             }
         }
     }

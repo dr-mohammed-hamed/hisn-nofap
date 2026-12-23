@@ -490,7 +490,16 @@ class SettingsViewModel(
     internal fun aiTickerObserverCountForTest(): Int =
         synchronized(aiTickerLock) { aiTickerObserverCount }
 
-    fun setAiSensitivity(sensitivity: String) {
+    enum class AiSensitivitySaveResult {
+        SAVED,
+        LOCKED,
+        FAILED
+    }
+
+    fun setAiSensitivity(
+        sensitivity: String,
+        onResult: ((AiSensitivitySaveResult) -> Unit)? = null
+    ) {
         val normalized = DevicePolicyBundle.normalizeScreenAiSensitivity(sensitivity)
         activeScope.launch(ioDispatcher) {
             val currentPolicy = currentPolicyProvider()
@@ -501,12 +510,17 @@ class SettingsViewModel(
                         aiSensitivity = DevicePolicyBundle.normalizeScreenAiSensitivity(currentPolicy.screenAiSensitivity)
                     )
                 }
+                if (onResult != null) {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+                        onResult(AiSensitivitySaveResult.LOCKED)
+                    }
+                }
                 return@launch
             }
             val saved = selfPolicyPatcher { latest ->
                 latest.copy(screenAiSensitivity = normalized)
             }
-            if (saved != null) {
+            val outcome = if (saved != null) {
                 val appliedSensitivity = DevicePolicyBundle.normalizeScreenAiSensitivity(saved.screenAiSensitivity)
                 activeCoordinatorProvider()?.applySensitivityProfile(appliedSensitivity)
                 _uiState.update {
@@ -515,8 +529,15 @@ class SettingsViewModel(
                         isAiEnabledInPolicy = saved.isScreenAiEnabledGlobally
                     )
                 }
+                AiSensitivitySaveResult.SAVED
             } else {
                 loadAiStateOnce()
+                AiSensitivitySaveResult.FAILED
+            }
+            if (onResult != null) {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+                    onResult(outcome)
+                }
             }
         }
     }

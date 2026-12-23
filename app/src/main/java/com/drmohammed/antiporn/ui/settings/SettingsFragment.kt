@@ -258,7 +258,7 @@ class SettingsFragment : Fragment() {
         childFragmentManager.setFragmentResultListener(AiShieldSettingsBottomSheet.REQUEST_KEY, viewLifecycleOwner) { _, bundle ->
             when (bundle.getString(AiShieldSettingsBottomSheet.RESULT_ACTION)) {
                 AiShieldSettingsBottomSheet.ACTION_MANAGE_TARGET_APPS -> openAiTargetAppsManager()
-                AiShieldSettingsBottomSheet.ACTION_REFRESH_AI_STATE -> settingsViewModel.refreshAiState()
+                AiShieldSettingsBottomSheet.ACTION_REFRESH_AI_STATE -> Unit
                 else -> actionListener?.onToggleAiRequested(
                     bundle.getBoolean(AiShieldSettingsBottomSheet.RESULT_ENABLE_AI, false)
                 )

@@ -74,10 +74,6 @@ class RemoteAppManagerActivity : AppCompatActivity() {
 
     fun isTargetAuthorizedInDraft(targetId: String): Boolean = targetId in authorizedTargetsInDraft
 
-    fun markTargetAuthorizedInDraft(targetId: String) {
-        authorizedTargetsInDraft += targetId
-    }
-
     fun clearTargetAuthorizedInDraft(targetId: String) {
         when {
             targetId.startsWith(PREFIX_APP_TARGET) && targetId.endsWith(SUFFIX_DAILY_TIMER) -> {
@@ -106,26 +102,10 @@ class RemoteAppManagerActivity : AppCompatActivity() {
         return authorized == null || (desiredMinutes != null && desiredMinutes <= authorized)
     }
 
-    fun markDailyLimitAuthorized(packageName: String, minutes: Int?) {
-        authorizedDailyLimits[packageName] = minutes
-    }
-
-    fun clearDailyLimitAuthorized(packageName: String) {
-        authorizedDailyLimits.remove(packageName)
-    }
-
     fun isSessionLimitAuthorized(packageName: String, desiredMinutes: Int?): Boolean {
         if (!authorizedSessionLimits.containsKey(packageName)) return false
         val authorized = authorizedSessionLimits[packageName]
         return authorized == null || (desiredMinutes != null && desiredMinutes <= authorized)
-    }
-
-    fun markSessionLimitAuthorized(packageName: String, minutes: Int?) {
-        authorizedSessionLimits[packageName] = minutes
-    }
-
-    fun clearSessionLimitAuthorized(packageName: String) {
-        authorizedSessionLimits.remove(packageName)
     }
 
     fun isScheduleAuthorized(
@@ -150,14 +130,6 @@ class RemoteAppManagerActivity : AppCompatActivity() {
             PolicyWeakeningDiffEvaluator.evaluateAppControls(authBundle, desiredBundle)
     }
 
-    fun markScheduleAuthorized(packageName: String, windows: List<AppScheduleWindow>) {
-        authorizedSchedules[packageName] = windows.toList()
-    }
-
-    fun clearScheduleAuthorized(packageName: String) {
-        authorizedSchedules.remove(packageName)
-    }
-
     fun isCurfewStateAuthorized(
         packageName: String,
         desiredWhitelist: Boolean,
@@ -169,14 +141,6 @@ class RemoteAppManagerActivity : AppCompatActivity() {
         return whitelistCovered && bypassCovered
     }
 
-    fun markCurfewStateAuthorized(
-        packageName: String,
-        isWhitelisted: Boolean,
-        isVpnBypassed: Boolean
-    ) {
-        authorizedCurfewStates[packageName] = isWhitelisted to isVpnBypassed
-    }
-
     private fun parseFreezeConfigJson(raw: String?, contextLabel: String): com.drmohammed.antiporn.core.model.NewInstallFreezeConfig? {
         if (raw.isNullOrBlank()) return null
         return runCatching {
@@ -184,10 +148,6 @@ class RemoteAppManagerActivity : AppCompatActivity() {
         }.onFailure {
             Timber.tag(TAG).w(it, "Failed parsing NewInstallFreezeConfig JSON (%s)", contextLabel)
         }.getOrNull()
-    }
-
-    private fun markNewInstallFreezeAuthorized(config: com.drmohammed.antiporn.core.model.NewInstallFreezeConfig) {
-        authorizedNewInstallFreezeConfigJson = config.normalized().toJson().toString()
     }
 
     private fun isNewInstallFreezeConfigAuthorized(

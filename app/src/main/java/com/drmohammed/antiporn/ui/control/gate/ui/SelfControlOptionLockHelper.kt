@@ -176,6 +176,7 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
     private val pendingChains = mutableMapOf<String, PendingChain>()
     private val durableSingleHandlers = mutableMapOf<String, Pair<String, () -> Unit>>()
     private val durableChainHandlers = mutableMapOf<String, Pair<SelfControlSection, () -> Unit>>()
+    private val durableChainDeniedHandlers = mutableMapOf<String, () -> Unit>()
     private val guardianApprovalEvaluator = GuardianApprovalEvaluator()
     private var lockStoreObserverJob: Job? = null
     private var guardianGrantObserverJob: Job? = null
@@ -212,8 +213,16 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
         durableSingleHandlers[requestKey] = targetId to onAllowed
     }
 
-    fun registerSaveChainHandler(requestKey: String, section: SelfControlSection, onAllAllowed: () -> Unit) {
+    fun registerSaveChainHandler(
+        requestKey: String,
+        section: SelfControlSection,
+        onAllAllowed: () -> Unit
+    ) {
         durableChainHandlers[requestKey] = section to onAllAllowed
+    }
+
+    fun registerSaveChainDeniedHandler(requestKey: String, onDenied: () -> Unit) {
+        durableChainDeniedHandlers[requestKey] = onDenied
     }
 
     fun attachTargetLockPill(
@@ -574,6 +583,7 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
                             remainingTargetIds = targets,
                             section = section,
                             onAllAllowed = durable.second,
+                            onDenied = durableChainDeniedHandlers[reqKey],
                             currentStepIndex = safeIdx
                         ).also { pendingChains[reqKey] = it }
                     }
@@ -585,6 +595,7 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
                         } else {
                             pendingChains.remove(chain.requestKey)
                             chain.remainingTargetIds.forEach { lockStore.consumeVerifiedTargetAccess(it) }
+                            chain.onDenied?.invoke()
                         }
                     }
                 }

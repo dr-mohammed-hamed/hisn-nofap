@@ -473,9 +473,14 @@ class WordShieldSettingsActivity : AppCompatActivity() {
                 binding.tilFreezeDuration.visibility = View.VISIBLE
             } else {
                 isCustomFreezeSelected = false
+                binding.etFreezeDuration.clearFocus()
                 binding.tilFreezeDuration.visibility = View.GONE
                 binding.tilFreezeDuration.error = null
-                preset.minutes?.let { viewModel.setFreezeDurationMinutes(it) }
+                preset.minutes?.let {
+                    binding.etFreezeDuration.setText(it.toString())
+                    viewModel.setFreezeDurationMinutes(it)
+                }
+                updateSaveButtonEnabled(viewModel.uiState.value)
             }
         }
 
@@ -488,6 +493,7 @@ class WordShieldSettingsActivity : AppCompatActivity() {
             } else {
                 binding.tilFreezeDuration.error = getString(R.string.word_shield_freeze_range_error)
             }
+            updateSaveButtonEnabled(viewModel.uiState.value)
         }
 
         binding.actvTargetFortress.setOnItemClickListener { _, _, position, _ ->
@@ -561,18 +567,26 @@ class WordShieldSettingsActivity : AppCompatActivity() {
     private fun validateAndCommitInputs(): Boolean {
         submitPendingWords()
         val state = viewModel.uiState.value
-        if (state.config.reaction == WordShieldReaction.EXIT_AND_FREEZE) {
+        val isCustomActive = isCustomFreezeSelected ||
+            resolveFreezeDurationPreset(state.config.freezeDurationMinutes) == FreezeDurationPreset.CUSTOM
+        if (state.config.reaction == WordShieldReaction.EXIT_AND_FREEZE && isCustomActive) {
             val rawMinutes = binding.etFreezeDuration.text?.toString()?.trim()?.toIntOrNull()
             if (rawMinutes == null ||
                 rawMinutes !in WordShieldConfig.MIN_FREEZE_MINUTES..WordShieldConfig.MAX_FREEZE_MINUTES
             ) {
                 binding.tilFreezeDuration.error = getString(R.string.word_shield_freeze_range_error)
+                updateSaveButtonEnabled(state)
                 return false
             }
             binding.tilFreezeDuration.error = null
             viewModel.setFreezeDurationMinutes(rawMinutes)
         }
         return true
+    }
+
+    private fun updateSaveButtonEnabled(state: WordShieldSettingsUiState) {
+        val hasValidationError = binding.tilFreezeDuration.isVisible && binding.tilFreezeDuration.error != null
+        binding.btnSaveWordShieldSettings.isEnabled = !state.isLoading && state.hasUnsavedChanges && !hasValidationError
     }
 
     private fun observeUiState() {
@@ -673,7 +687,7 @@ class WordShieldSettingsActivity : AppCompatActivity() {
             }
 
             binding.cardBottomBarWordShield.isVisible = state.hasUnsavedChanges
-            binding.btnSaveWordShieldSettings.isEnabled = !state.isLoading && state.hasUnsavedChanges
+            updateSaveButtonEnabled(state)
         } finally {
             isBindingUi = false
         }

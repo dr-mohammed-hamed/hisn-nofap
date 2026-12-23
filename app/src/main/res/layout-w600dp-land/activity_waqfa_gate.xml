@@ -352,7 +352,7 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:gravity="center"
-                                android:text="@string/waqfa_mindful_prompt"
+                                android:text="@string/waqfa_gate_neutral_prompt"
                                 android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
                                 android:textColor="?attr/colorOnSurface" />
 

@@ -55,7 +55,10 @@ class SelfControlViewModel(
     val uiState: StateFlow<SelfControlUiState> = _uiState.asStateFlow()
     private var hubSummariesJob: Job? = null
     private var activeModesJob: Job? = null
+    private var loadPolicyJob: Job? = null
+    private var pendingApprovalsJob: Job? = null
     private val deferredRejectionTracker = DeferredRejectionTracker()
+    private val committingPackages: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
     private val commitScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     init {
@@ -158,7 +161,8 @@ class SelfControlViewModel(
     }
 
     fun loadCurrentPolicy() {
-        viewModelScope.launch(Dispatchers.IO) {
+        loadPolicyJob?.cancel()
+        loadPolicyJob = viewModelScope.launch(Dispatchers.IO) {
             val policy = policyRepository.getCurrentPolicy()
             withContext(Dispatchers.Main) {
                 _uiState.update { current ->
@@ -350,24 +354,28 @@ class SelfControlViewModel(
     }
 
     fun loadPendingApprovals() {
-        viewModelScope.launch(Dispatchers.IO) {
+        pendingApprovalsJob?.cancel()
+        pendingApprovalsJob = viewModelScope.launch(Dispatchers.IO) {
             try {
-                val deferred = deferredRejectionTracker.snapshot()
-                val visibleCount = approvalRepository.getActualLocalPendingApprovals()
-                    .count { it.packageName !in deferred }
+                val allPending = approvalRepository.getActualLocalPendingApprovals()
                 withContext(Dispatchers.Main) {
                     _uiState.update {
+                        val liveHidden = deferredRejectionTracker.snapshot() + committingPackages
                         it.copy(
-                            pendingRejectedPackages = deferred,
-                            pendingApprovalsCount = visibleCount
+                            pendingRejectedPackages = liveHidden,
+                            pendingApprovalsCount = allPending.count { p -> p.packageName !in liveHidden }
                         )
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Timber.tag(TAG).e(e, "Error fetching pending approvals")
             }
         }
     }
+
+    fun hasPendingDeferredRejections(): Boolean = deferredRejectionTracker.snapshot().isNotEmpty()
 
     /**
      * Marks [packageName] as deferred-rejected locally while the Undo Snackbar is displayed.
@@ -375,10 +383,10 @@ class SelfControlViewModel(
      */
     fun deferAppRejection(packageName: String) {
         if (!deferredRejectionTracker.defer(packageName)) return
-        val deferred = deferredRejectionTracker.snapshot()
+        val hidden = deferredRejectionTracker.snapshot() + committingPackages
         _uiState.update { current ->
             current.copy(
-                pendingRejectedPackages = deferred,
+                pendingRejectedPackages = hidden,
                 pendingApprovalsCount = (current.pendingApprovalsCount - 1).coerceAtLeast(0)
             )
         }
@@ -389,8 +397,8 @@ class SelfControlViewModel(
      */
     fun undoAppRejection(packageName: String) {
         if (!deferredRejectionTracker.undo(packageName)) return
-        val deferred = deferredRejectionTracker.snapshot()
-        _uiState.update { it.copy(pendingRejectedPackages = deferred) }
+        val hidden = deferredRejectionTracker.snapshot() + committingPackages
+        _uiState.update { it.copy(pendingRejectedPackages = hidden) }
         loadPendingApprovals()
     }
 
@@ -403,8 +411,9 @@ class SelfControlViewModel(
         onResult: ((Boolean) -> Unit)? = null
     ) {
         if (!deferredRejectionTracker.consumeForCommit(packageName)) return
-        val remaining = deferredRejectionTracker.snapshot()
-        _uiState.update { it.copy(pendingRejectedPackages = remaining) }
+        committingPackages.add(packageName)
+        val hidden = deferredRejectionTracker.snapshot() + committingPackages
+        _uiState.update { it.copy(pendingRejectedPackages = hidden) }
         commitScope.launch {
             val ok = try {
                 withContext(NonCancellable) {
@@ -414,6 +423,8 @@ class SelfControlViewModel(
                 if (e is CancellationException) throw e
                 Timber.tag(TAG).e(e, "Deferred rejection commit failed for %s", packageName)
                 false
+            } finally {
+                committingPackages.remove(packageName)
             }
             loadPendingApprovals()
             if (onResult != null) {
@@ -430,7 +441,8 @@ class SelfControlViewModel(
     fun flushPendingRejections(onFailure: ((String) -> Unit)? = null) {
         val packages = deferredRejectionTracker.drainAllForCommit()
         if (packages.isEmpty()) return
-        _uiState.update { it.copy(pendingRejectedPackages = emptySet()) }
+        committingPackages.addAll(packages)
+        _uiState.update { it.copy(pendingRejectedPackages = committingPackages.toSet()) }
         packages.forEach { pkg ->
             commitScope.launch {
                 val ok = try {
@@ -441,6 +453,8 @@ class SelfControlViewModel(
                     if (e is CancellationException) throw e
                     Timber.tag(TAG).e(e, "Flushed rejection commit failed for %s", pkg)
                     false
+                } finally {
+                    committingPackages.remove(pkg)
                 }
                 loadPendingApprovals()
                 if (!ok && onFailure != null) {

@@ -42,6 +42,11 @@ object HisnFeedback {
 
     private var activeSnackbarRef: WeakReference<Snackbar>? = null
 
+    fun dismissActive() {
+        activeSnackbarRef?.get()?.dismiss()
+        activeSnackbarRef = null
+    }
+
     internal fun resolveSpec(severity: Severity, hasAction: Boolean): FeedbackSpec {
         val duration = when {
             hasAction -> Snackbar.LENGTH_LONG

@@ -100,6 +100,7 @@ class NewInstallFreezeConfigBottomSheet : BottomSheetDialogFragment() {
                     ?: PlayStoreAppMetadataFetcher.getCached(prefillPkg)?.appName
                     ?: prefillPkg
                 binding.root.post {
+                    if (!isAdded) return@post
                     _binding?.let { b ->
                         HisnFeedback.show(
                             anchorContainer = b.root,

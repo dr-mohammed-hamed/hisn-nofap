@@ -135,12 +135,19 @@ class SelfControlFragment : Fragment() {
             sweepExpiredTimeLocksAsync()
             updatePreviewBanner()
         } else {
-            selfControlViewModel.flushPendingRejections()
+            flushDeferredRejectionsAndDismissUndo()
         }
     }
 
     override fun onStop() {
         super.onStop()
+        flushDeferredRejectionsAndDismissUndo()
+    }
+
+    private fun flushDeferredRejectionsAndDismissUndo() {
+        if (selfControlViewModel.hasPendingDeferredRejections()) {
+            HisnFeedback.dismissActive()
+        }
         selfControlViewModel.flushPendingRejections()
     }
 
@@ -479,6 +486,9 @@ class SelfControlFragment : Fragment() {
                     val enable = bundle.getBoolean(AiShieldSettingsBottomSheet.RESULT_ENABLE_AI, false)
                     (activity as? SettingsFragment.SettingsActionListener)?.onToggleAiRequested(enable)
                 }
+                AiShieldSettingsBottomSheet.ACTION_REFRESH_AI_STATE -> {
+                    selfControlViewModel.refreshHubSummaries()
+                }
             }
         }
         allGateRequestKeys().forEach { key ->
@@ -606,22 +616,40 @@ class SelfControlFragment : Fragment() {
         subScreenLauncher.launch(intent)
     }
 
+    private var pendingApprovalsJob: kotlinx.coroutines.Job? = null
+
     private fun loadPendingApprovals() {
         val ctx = context?.applicationContext ?: return
-        val deferred = selfControlViewModel.uiState.value.pendingRejectedPackages
-        viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
+        pendingApprovalsJob?.cancel()
+        pendingApprovalsJob = viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
             val pendingList = ApprovalRepository.getInstance(ctx).getActualLocalPendingApprovals()
-                .filter { it.packageName !in deferred }
             val pm = ctx.packageManager
             val items = pendingList.map { entity ->
-                val appInfo = runCatching { pm.getApplicationInfo(entity.packageName, 0) }.getOrNull()
+                val appInfo = try {
+                    pm.getApplicationInfo(entity.packageName, 0)
+                } catch (_: android.content.pm.PackageManager.NameNotFoundException) {
+                    null
+                } catch (e: Exception) {
+                    timber.log.Timber.tag("SelfControlFragment").w(e, "Failed to inspect app info for %s", entity.packageName)
+                    null
+                }
                 val appName = appInfo?.let {
-                    runCatching { pm.getApplicationLabel(it).toString() }.getOrNull()
+                    try {
+                        pm.getApplicationLabel(it).toString()
+                    } catch (e: Exception) {
+                        timber.log.Timber.tag("SelfControlFragment").w(e, "Failed to resolve label for %s", entity.packageName)
+                        null
+                    }
                 }?.takeIf { it.isNotBlank() }
                     ?: entity.appName.takeIf { it.isNotBlank() && it != entity.packageName }
                     ?: ctx.getString(R.string.self_control_pending_apps_title)
                 val appIcon = appInfo?.let {
-                    runCatching { pm.getApplicationIcon(it) }.getOrNull()
+                    try {
+                        pm.getApplicationIcon(it)
+                    } catch (e: Exception) {
+                        timber.log.Timber.tag("SelfControlFragment").w(e, "Failed to load icon for %s", entity.packageName)
+                        null
+                    }
                 }
                 PendingApprovalItem(
                     packageName = entity.packageName,
@@ -639,7 +667,9 @@ class SelfControlFragment : Fragment() {
     }
 
     override fun onDestroyView() {
-        selfControlViewModel.flushPendingRejections()
+        pendingApprovalsJob?.cancel()
+        pendingApprovalsJob = null
+        flushDeferredRejectionsAndDismissUndo()
         super.onDestroyView()
         lastLockState = null
         lastRenderedApprovalsCount = null
@@ -648,6 +678,7 @@ class SelfControlFragment : Fragment() {
         optionLockHelper = null
         activeModesViewBinder?.dismiss()
         activeModesViewBinder = null
+        approvalsViewBinder?.dismissDialogs()
         approvalsViewBinder = null
         _binding = null
     }

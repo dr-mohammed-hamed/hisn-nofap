@@ -767,7 +767,11 @@ class WaqfaSettingsActivity : AppCompatActivity() {
         }
     }
 
+    private val originalEnabledState = java.util.WeakHashMap<View, Boolean>()
+
     private fun setSubtreeInteractive(view: View, enabled: Boolean) {
+        if (view is com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView) return
+        if (view.id == R.id.rowToggleWaqfaFlexibleOptions) return
         val isInteractive = view.isClickable ||
             view is CompoundButton ||
             view is EditText ||
@@ -775,11 +779,18 @@ class WaqfaSettingsActivity : AppCompatActivity() {
             view is Chip ||
             view is MaterialButton ||
             view is Spinner ||
-            originalClickableState.containsKey(view)
+            originalClickableState.containsKey(view) ||
+            originalEnabledState.containsKey(view)
         if (isInteractive) {
-            val wasClickable = originalClickableState.getOrPut(view) { view.isClickable }
-            view.isEnabled = enabled
-            view.isClickable = if (enabled) wasClickable else false
+            if (!enabled) {
+                originalEnabledState.getOrPut(view) { view.isEnabled }
+                originalClickableState.getOrPut(view) { view.isClickable }
+                view.isEnabled = false
+                view.isClickable = false
+            } else {
+                originalEnabledState.remove(view)?.let { view.isEnabled = it }
+                originalClickableState.remove(view)?.let { view.isClickable = it }
+            }
         }
         if (view is ViewGroup) {
             for (i in 0 until view.childCount) {
