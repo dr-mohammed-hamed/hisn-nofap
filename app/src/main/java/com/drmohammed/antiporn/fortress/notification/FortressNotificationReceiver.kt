@@ -12,6 +12,7 @@ import com.drmohammed.antiporn.curfew.CurfewEnforcer
 import com.drmohammed.antiporn.curfew.CurfewScheduler
 import com.drmohammed.antiporn.curfew.notification.ProtectionNotificationCoordinator
 import com.drmohammed.antiporn.data.repository.WardActiveModesTelemetrySyncer
+import com.drmohammed.antiporn.fortress.engine.FortressActivationCoordinator
 import com.drmohammed.antiporn.fortress.engine.FortressSessionController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -62,16 +63,14 @@ class FortressNotificationReceiver : BroadcastReceiver() {
                 }
 
                 Timber.tag(TAG).i("Received ACTION_EXTEND_FORTRESS from notification action button")
-                val newEnd = FortressSessionController.extendActiveFortress(appContext)
-                if (newEnd <= 0L) {
-                    Timber.tag(TAG).w("Fortress expired before extend could commit; syncing state")
+                val extended = FortressActivationCoordinator.extendActiveFortress(appContext)
+                if (!extended) {
+                    Timber.tag(TAG).w("Fortress expired or unavailable before extend could commit; syncing state")
                     CurfewEnforcer.syncBlockState(appContext)
                     ProtectionNotificationCoordinator.syncProtectionNotification(appContext)
                     WardActiveModesTelemetrySyncer.syncAsync(appContext)
                     return@launch
                 }
-                CurfewScheduler.scheduleFortressEndAlarm(appContext, FortressSessionController.getEndWall(appContext))
-                CurfewEnforcer.syncBlockState(appContext)
                 ProtectionNotificationCoordinator.syncProtectionNotification(appContext)
                 WardActiveModesTelemetrySyncer.syncAsync(appContext)
                 Handler(Looper.getMainLooper()).post {

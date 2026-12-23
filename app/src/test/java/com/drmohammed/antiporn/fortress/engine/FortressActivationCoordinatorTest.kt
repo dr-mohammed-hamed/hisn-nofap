@@ -286,4 +286,58 @@ class FortressActivationCoordinatorTest {
         FortressActivationCoordinator.isCurfewActiveOverride = { true }
         assertTrue(!FortressActivationCoordinator.extendActiveCurfew(context))
     }
+
+    @Test
+    fun isTargetStrictlyStricter_kioskEnabledBeatsNonKiosk() {
+        val nonKiosk = FortressProfile(
+            id = "study",
+            name = "Study",
+            durationMinutes = 30,
+            isEmergency = false,
+            isInternetCutEnabled = true,
+            allowedPackages = setOf("com.app.a"),
+            isKioskModeEnabled = false
+        )
+        val kiosk = nonKiosk.copy(id = "study_kiosk", isKioskModeEnabled = true)
+        val session = com.drmohammed.antiporn.fortress.model.ActiveFortressSession(
+            fortressId = nonKiosk.id,
+            fortressName = nonKiosk.name,
+            isEmergency = false,
+            durationMinutes = 30,
+            startElapsedMs = 0L,
+            endElapsedMs = 30 * 60_000L,
+            endWallMs = 30 * 60_000L,
+            remainingMs = 30 * 60_000L,
+            isKioskModeEnabled = false
+        )
+        assertTrue(FortressActivationCoordinator.isTargetStrictlyStricter(kiosk, session, nonKiosk))
+    }
+
+    @Test
+    fun isTargetStrictlyStricter_usesLiveSessionFlagsOverEditedPolicyProfile() {
+        val activeProfileEdited = FortressProfile(
+            id = "study",
+            name = "Study",
+            durationMinutes = 30,
+            isEmergency = false,
+            isInternetCutEnabled = true,
+            allowedPackages = setOf("com.app.a"),
+            isKioskModeEnabled = true,
+            isStrictNoEarlyUnlock = true
+        )
+        val liveSessionNonKiosk = com.drmohammed.antiporn.fortress.model.ActiveFortressSession(
+            fortressId = activeProfileEdited.id,
+            fortressName = activeProfileEdited.name,
+            isEmergency = false,
+            durationMinutes = 30,
+            startElapsedMs = 0L,
+            endElapsedMs = 30 * 60_000L,
+            endWallMs = 30 * 60_000L,
+            remainingMs = 30 * 60_000L,
+            isKioskModeEnabled = false,
+            isStrictNoEarlyUnlock = false
+        )
+        val targetKiosk = activeProfileEdited.copy(id = "target_kiosk", isKioskModeEnabled = true, isStrictNoEarlyUnlock = false)
+        assertTrue(FortressActivationCoordinator.isTargetStrictlyStricter(targetKiosk, liveSessionNonKiosk, activeProfileEdited))
+    }
 }

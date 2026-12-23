@@ -143,7 +143,7 @@ class FortressSessionControllerTest {
 
     @Test
     fun bootCountMismatchAndClockRollback_preservesUnexpiredAndExpiresElapsed() {
-        val emergency = FortressProfile.defaultEmergency()
+        val emergency = FortressProfile.defaultEmergency().copy(durationMinutes = 60)
         FortressSessionController.startFortress(context, emergency)
 
         // Wall-clock rollback while monotonic clock is still inside window -> stays active
@@ -302,7 +302,7 @@ class FortressSessionControllerTest {
     @Test
     fun offlineReboot_withUntrustedWallForwardTamper_preservesRemainingAndReconcilesOnNtp() {
         val startWall = fakeWallMs
-        val emergency = FortressProfile.defaultEmergency() // 60 minutes
+        val emergency = FortressProfile.defaultEmergency().copy(durationMinutes = 60) // 60 minutes
         FortressSessionController.isWallTrustedProvider = { true }
         FortressSessionController.startFortress(context, emergency)
 
@@ -337,7 +337,7 @@ class FortressSessionControllerTest {
     @Test
     fun offlineReboot_postNtpReconcile_expiresImmediatelyWhenTrueWallPastEndWall() {
         val startWall = fakeWallMs
-        val emergency = FortressProfile.defaultEmergency() // 60 minutes
+        val emergency = FortressProfile.defaultEmergency() // 30 minutes
         FortressSessionController.isWallTrustedProvider = { true }
         FortressSessionController.startFortress(context, emergency)
 
@@ -391,5 +391,123 @@ class FortressSessionControllerTest {
         FortressSessionController.startFortress(context, study)
         assertTrue(FortressSessionController.unlockActiveFortressDirectWhenAllowed(context))
         assertEquals(expectedEndWall, FortressSessionController.lastExpiredEndWallMs)
+    }
+
+    @Test
+    fun unlockActiveFortress_whenStrictNoEarlyUnlock_rejectsDirectGateAndQr() {
+        val strictFortress = FortressProfile(
+            id = "strict_focus",
+            name = "Strict Focus",
+            durationMinutes = 30,
+            isStrictNoEarlyUnlock = true
+        )
+        FortressSessionController.startFortress(context, strictFortress)
+        assertTrue(FortressSessionController.getActiveSession(context)?.isStrictNoEarlyUnlock == true)
+
+        assertFalse(FortressSessionController.unlockActiveFortressDirectWhenAllowed(context))
+        assertFalse(FortressSessionController.unlockActiveFortressViaVerifiedGate(context))
+        assertFalse(FortressSessionController.unlockActiveFortressWithQrToken(context, "any_token"))
+        assertNotNull(FortressSessionController.getActiveSession(context))
+    }
+
+    @Test
+    fun unlockActiveFortressByGuardian_whenStrictNoEarlyUnlock_stillSucceeds() {
+        val strictFortress = FortressProfile(
+            id = "strict_focus",
+            name = "Strict Focus",
+            durationMinutes = 30,
+            isStrictNoEarlyUnlock = true
+        )
+        FortressSessionController.startFortress(context, strictFortress)
+        assertTrue(FortressSessionController.unlockActiveFortressByGuardian(context))
+        assertNull(FortressSessionController.getActiveSession(context))
+    }
+
+    @Test
+    fun escalateToStricterFortress_preservesKioskAndStrictFlagsFromActiveSession() {
+        val initialKiosk = FortressProfile(
+            id = "kiosk_study",
+            name = "Kiosk Study",
+            durationMinutes = 30,
+            isEmergency = false,
+            isInternetCutEnabled = true,
+            allowedPackages = setOf("com.a", "com.b"),
+            isKioskModeEnabled = true,
+            isStrictNoEarlyUnlock = true
+        )
+        FortressSessionController.startFortress(context, initialKiosk)
+
+        val emergencyNonKiosk = FortressProfile.defaultEmergency().copy(
+            isKioskModeEnabled = false,
+            isStrictNoEarlyUnlock = false
+        )
+        FortressSessionController.escalateToStricterFortress(context, emergencyNonKiosk)
+
+        val active = FortressSessionController.getActiveSession(context)
+        assertNotNull(active)
+        assertTrue(active?.isEmergency == true)
+        assertTrue(active?.isKioskModeEnabled == true)
+        assertTrue(active?.isStrictNoEarlyUnlock == true)
+    }
+
+    @Test
+    fun getActiveSession_missingDurationKey_preservesLegacy60Minutes() {
+        val sessionPrefs = context.getSharedPreferences(FortressSessionPrefsStore.PREFS_NAME, Context.MODE_PRIVATE)
+        sessionPrefs.edit()
+            .putBoolean(FortressSessionPrefsStore.KEY_ACTIVE, true)
+            .putString(FortressSessionPrefsStore.KEY_FORTRESS_ID, FortressProfile.EMERGENCY_FORTRESS_ID)
+            .putBoolean(FortressSessionPrefsStore.KEY_IS_EMERGENCY, true)
+            .putLong(FortressSessionPrefsStore.KEY_START_ELAPSED, fakeElapsedMs)
+            .putLong(FortressSessionPrefsStore.KEY_END_ELAPSED, fakeElapsedMs + 10 * 60_000L)
+            .putLong(FortressSessionPrefsStore.KEY_END_WALL_MS, fakeWallMs + 10 * 60_000L)
+            .putInt(FortressSessionPrefsStore.KEY_BOOT_COUNT, fakeBootCount)
+            .remove(FortressSessionPrefsStore.KEY_DURATION_MINUTES)
+            .commit()
+
+        val active = FortressSessionController.getActiveSession(context)
+        assertNotNull(active)
+        assertEquals(FortressProfile.LEGACY_EMERGENCY_DURATION_MINUTES, active?.durationMinutes)
+    }
+
+    @Test
+    fun extendActiveFortress_syncsKioskControllerTiming() {
+        val kioskPrefs = context.getSharedPreferences(
+            com.drmohammed.antiporn.core.kiosk.HisnKioskController.PREFS_NAME,
+            Context.MODE_PRIVATE
+        )
+        kioskPrefs.edit().clear().commit()
+        com.drmohammed.antiporn.core.kiosk.HisnKioskController.resetForTest()
+        com.drmohammed.antiporn.core.kiosk.HisnKioskController.recordEventOverride = { _, _, _, _ -> }
+        com.drmohammed.antiporn.core.kiosk.HisnKioskController.gatewayApplyOverride = { _, _ -> true }
+        com.drmohammed.antiporn.core.kiosk.HisnKioskController.launchHostOverride = { _, _ -> true }
+        try {
+            val kioskProfile = FortressProfile(
+                id = "kiosk_focus",
+                name = "Kiosk Focus",
+                durationMinutes = 30,
+                isKioskModeEnabled = true
+            )
+            val startEndElapsed = FortressSessionController.startFortress(context, kioskProfile)
+            val session = FortressSessionController.getActiveSession(context)!!
+            com.drmohammed.antiporn.core.kiosk.HisnKioskController.enterKiosk(
+                context,
+                com.drmohammed.antiporn.core.kiosk.KioskConfig(
+                    ownerTag = com.drmohammed.antiporn.core.kiosk.KioskConfig.OWNER_FORTRESS,
+                    sessionId = session.fortressId,
+                    title = session.fortressName,
+                    endElapsedMs = session.endElapsedMs,
+                    endWallMs = session.endWallMs
+                )
+            )
+
+            val newEndElapsed = FortressSessionController.extendActiveFortress(context)
+            assertTrue(newEndElapsed > startEndElapsed)
+            val updatedKiosk = com.drmohammed.antiporn.core.kiosk.HisnKioskController.getActiveConfig(context)
+            assertEquals(newEndElapsed, updatedKiosk?.endElapsedMs)
+            assertEquals(FortressSessionController.getEndWall(context), updatedKiosk?.endWallMs)
+        } finally {
+            com.drmohammed.antiporn.core.kiosk.HisnKioskController.resetForTest()
+            kioskPrefs.edit().clear().commit()
+        }
     }
 }

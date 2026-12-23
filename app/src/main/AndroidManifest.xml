@@ -371,6 +371,14 @@
             android:launchMode="singleTop"
             android:windowSoftInputMode="adjustResize" />
         <activity
+            android:name=".core.kiosk.HisnKioskHostActivity"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:lockTaskMode="if_whitelisted"
+            android:resizeableActivity="false"
+            android:supportsPictureInPicture="false"
+            android:excludeFromRecents="false" />
+        <activity
             android:name=".ui.control.web.WebFilterSettingsActivity"
             android:exported="false"
             android:launchMode="singleTop"

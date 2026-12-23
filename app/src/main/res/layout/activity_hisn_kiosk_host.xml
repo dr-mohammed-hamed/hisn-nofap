@@ -1,0 +1,141 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/rootKioskHost"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:gravity="center_horizontal"
+    android:orientation="vertical"
+    android:paddingHorizontal="@dimen/hisn_space_lg"
+    android:paddingVertical="@dimen/hisn_space_xl">
+
+    <LinearLayout
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:background="@drawable/bg_shield_status_badge"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="@dimen/hisn_space_sm"
+        android:paddingVertical="@dimen/hisn_space_xxs">
+
+        <ImageView
+            android:layout_width="16dp"
+            android:layout_height="16dp"
+            android:contentDescription="@null"
+            android:src="@drawable/ic_fortress"
+            app:tint="?attr/colorSuccess" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="@dimen/hisn_space_xxs"
+            android:text="@string/kiosk_badge_full_power"
+            android:textAppearance="@style/TextAppearance.Hisn.Overline"
+            android:textColor="?attr/colorSuccess" />
+    </LinearLayout>
+
+    <com.google.android.material.card.MaterialCardView
+        style="@style/Widget.Hisn.Card.Hero"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/hisn_space_lg">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_horizontal"
+            android:orientation="vertical"
+            android:padding="@dimen/hisn_space_xl">
+
+            <TextView
+                android:id="@+id/tvKioskTitle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:textAppearance="@style/TextAppearance.Hisn.HeadlineSmall"
+                android:textColor="?attr/colorHeroOnSurface"
+                tools:text="حصن الطوارئ" />
+
+            <TextView
+                android:id="@+id/tvKioskCountdown"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/hisn_space_sm"
+                android:fontFeatureSettings="tnum"
+                android:textAppearance="@style/TextAppearance.Hisn.DisplayLarge"
+                android:textColor="?attr/colorHeroAccent"
+                tools:text="29:59" />
+
+            <TextView
+                android:id="@+id/tvKioskSubtitle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/hisn_space_xs"
+                android:gravity="center"
+                android:text="@string/kiosk_subtitle_calm"
+                android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+                android:textColor="?attr/colorHeroOnSurfaceVariant" />
+        </LinearLayout>
+    </com.google.android.material.card.MaterialCardView>
+
+    <LinearLayout
+        android:id="@+id/layoutKioskAllowedAppsSection"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginTop="@dimen/hisn_space_xl"
+        android:layout_weight="1"
+        android:orientation="vertical"
+        android:visibility="gone"
+        tools:visibility="visible">
+
+        <TextView
+            style="@style/Widget.Hisn.SectionHeader"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="@dimen/hisn_space_sm"
+            android:text="@string/kiosk_allowed_apps_header" />
+
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/rvKioskAllowedApps"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:clipToPadding="false"
+            android:paddingBottom="@dimen/hisn_space_md" />
+    </LinearLayout>
+
+    <View
+        android:id="@+id/spacerKioskWhenNoApps"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/hisn_space_md"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnKioskEmergencyCall"
+            style="@style/Widget.Hisn.Button.Outlined"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="@string/kiosk_btn_emergency_call"
+            app:icon="@drawable/ic_phone_dial"
+            app:iconGravity="textStart" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnKioskEarlyUnlock"
+            style="@style/Widget.Hisn.Button.Text"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="@dimen/hisn_space_sm"
+            android:text="@string/kiosk_btn_early_unlock"
+            android:visibility="gone"
+            tools:visibility="visible" />
+    </LinearLayout>
+
+</LinearLayout>

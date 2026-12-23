@@ -1972,11 +1972,9 @@
     <string name="curfew_picker_desc_run_only">Select apps allowed to open only (internet remains blocked)</string>
     <string name="fortresses_title">Fortresses</string>
     <string name="fortresses_subtitle">Emergency Fortress and custom focus isolation profiles</string>
-    <string name="fortresses_btn_add">Add New Fortress</string>
     <string name="fortress_badge_emergency">Mandatory • Emergency</string>
     <string name="fortress_badge_active">Active Now</string>
     <string name="fortress_duration_minutes_format">%1$d min</string>
-    <string name="fortress_internet_cut_on">Internet Cut: ON</string>
     <string name="fortress_internet_cut_off">Internet Cut: OFF</string>
     <string name="fortress_allowed_apps_summary_none">No allowed apps</string>
     <string name="fortress_allowed_apps_summary_run_only">%1$d allowed app(s)</string>
@@ -1985,7 +1983,6 @@
     <string name="fortress_delete_confirm_title">Delete Fortress</string>
     <string name="fortress_delete_confirm_msg">Are you sure you want to permanently delete \"%1$s\"?</string>
     <string name="fortress_btn_delete">Delete Fortress</string>
-    <string name="fortress_btn_edit">Edit</string>
     <string name="fortress_toast_deleted">Fortress deleted successfully</string>
     <string name="fortress_toast_saved">Fortress settings saved</string>
     <string name="fortress_editor_title_create">New Fortress</string>
@@ -2001,9 +1998,7 @@
     <string name="fortress_editor_custom_minutes_label">Duration in minutes (1 - 720)</string>
     <string name="fortress_editor_internet_cut_title">Cut Internet Access</string>
     <string name="fortress_editor_internet_cut_desc">Block internet access for other apps while the fortress is active.</string>
-    <string name="fortress_editor_emergency_internet_note">Internet isolation is mandatory and cannot be disabled in Emergency Fortress.</string>
     <string name="fortress_editor_allowed_apps_title">Allowed Apps During Fortress</string>
-    <string name="fortress_editor_emergency_apps_note">In Emergency Fortress, selected apps are allowed to run offline only.</string>
     <string name="fortress_editor_btn_select_apps">Select Apps</string>
     <string name="fortress_error_name_required">Please enter a fortress name</string>
     <string name="fortress_error_duration_range">Please enter a valid duration between 1 and 720 minutes</string>
@@ -3462,4 +3457,44 @@
     <string name="app_sheet_time_summary_daily">%1$d m / day</string>
     <string name="app_sheet_time_summary_session">%1$d m session</string>
     <string name="app_sheet_advanced_active_count">%1$d on</string>
+
+    <!-- Fortress Redesign & Reusable Kiosk Mode -->
+    <string name="fortresses_btn_add_custom">Add custom fortress</string>
+    <string name="fortress_badge_kiosk">Full Power</string>
+    <string name="fortress_badge_strict_timer">Timer-locked</string>
+    <string name="fortress_badge_internet_off">Offline</string>
+    <string name="fortress_badge_internet_partial">Net for %1$d</string>
+    <string name="fortress_badge_block_mode">Block %1$d</string>
+    <string name="fortress_chip_30m_short">30m</string>
+    <string name="fortress_chip_1h_short">1h</string>
+    <string name="fortress_chip_2h_short">2h</string>
+    <string name="fortress_editor_internet_mandatory_badge">Always on</string>
+    <string name="fortress_editor_offline_only_badge">Offline only</string>
+    <string name="fortress_editor_kiosk_title">Use Hisn Full Power</string>
+    <string name="fortress_editor_kiosk_desc">Kiosk mode: locks navigation &amp; notifications until timer ends</string>
+    <string name="fortress_kiosk_warning_title">Enable Full Power?</string>
+    <string name="fortress_kiosk_warning_msg">While active, your device stays locked to Hisn and your allowed apps, hiding navigation and notifications until the timer ends. Emergency calls remain available.</string>
+    <string name="fortress_kiosk_warning_switch_allowlist_note">This fortress will switch to Allow-list mode automatically.</string>
+    <string name="fortress_kiosk_warning_confirm">Enable Full Power</string>
+    <string name="fortress_editor_unlock_method_title">Fortress unlock method</string>
+    <string name="fortress_unlock_mode_locks">App locks</string>
+    <string name="fortress_unlock_mode_strict">Locked until end</string>
+    <string name="fortress_btn_configure_unlock_lock">Configure lock</string>
+    <string name="fortress_unlock_strict_caption">Cannot be unlocked early until the timer finishes.</string>
+    <string name="fortress_unlock_locks_none">No extra lock</string>
+    <string name="dialog_fortress_start_kiosk_note">Full Power (Kiosk) mode will engage for the full duration.</string>
+    <string name="kiosk_badge_full_power">Full Power Active</string>
+    <string name="kiosk_subtitle_calm">Stay steady until the timer completes</string>
+    <string name="kiosk_allowed_apps_header">Available apps</string>
+    <string name="kiosk_btn_emergency_call">Emergency call</string>
+    <string name="kiosk_btn_early_unlock">Unlock fortress</string>
+    <string name="fortress_app_mode_block_short">Block listed</string>
+    <string name="fortress_app_mode_allow_short">Allow listed</string>
+    <string name="fortress_badge_internet_on">Internet on</string>
+    <string name="fortress_unlock_global_scope_note">App locks apply to early unlock across all fortresses</string>
+    <string name="fortress_kiosk_disabled_for_block_mode">Full Power turned off — it requires Allow-list mode</string>
+    <string name="fortress_icons_overflow_format">+%1$d</string>
+    <string name="kiosk_toast_app_unavailable">This app is currently unavailable</string>
+    <string name="kiosk_toast_dialer_unavailable">Could not open the phone dialer</string>
+    <string name="kiosk_toast_lock_task_failed">Could not pin Full Power mode</string>
 </resources>

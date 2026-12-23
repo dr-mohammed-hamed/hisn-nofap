@@ -38,6 +38,7 @@ import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore
 import com.drmohammed.antiporn.ui.control.gate.model.GuardianTargetLockMode
 import com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds
 import com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
+import com.drmohammed.antiporn.ui.control.gate.ui.OptionLockConfigBottomSheet
 import com.drmohammed.antiporn.ui.control.gate.ui.SelfControlOptionLockHelper
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.CancellationException
@@ -189,17 +190,37 @@ class FortressEditorActivity : AppCompatActivity() {
             }
         }
 
+        supportFragmentManager.setFragmentResultListener(REQ_UNLOCK_LOCK_CONFIG, this) { _, _ ->
+            refreshUnlockLockSummary()
+        }
+        supportFragmentManager.setFragmentResultListener(REQ_REMOTE_UNLOCK_LOCK_CONFIG, this) { _, bundle ->
+            val targetId = LockTargetIds.FORTRESS_EARLY_UNLOCK
+            val modeWire = bundle.getString(
+                com.drmohammed.antiporn.ui.accountability.GuardianOptionLockPickerBottomSheet.RESULT_KEY_MODE_WIRE
+            )
+            val parsedMode = GuardianTargetLockMode.fromWireValue(modeWire)
+            draftGuardianLockedTargets = draftGuardianLockedTargets.withGuardianLockMode(targetId, parsedMode)
+            refreshUnlockLockSummary()
+        }
+
         onBackPressedDispatcher.addCallback(this, backPressedCallback)
         viewBinder = FortressEditorViewBinder(this, binding)
-        viewBinder.bindInitialProfile(existingProfile, initialPolicy.fortressesConfig, savedInstanceState)
+        viewBinder.bindInitialProfile(
+            existingProfile = existingProfile,
+            config = initialPolicy.fortressesConfig,
+            savedInstanceState = savedInstanceState,
+            isLocalMode = !isRemote
+        )
         setupToolbarLockPill(existingProfile)
+        refreshUnlockLockSummary()
         viewBinder.setupListeners(
             isRemote = isRemote,
             wardId = wardId,
             blacklistPackages = initialPolicy.customBlacklistPackages,
             canGoBack = { !isSaving },
             onSaveClicked = ::handleSave,
-            onDeleteClicked = { existingProfile?.let(::confirmDelete) }
+            onDeleteClicked = { existingProfile?.let(::confirmDelete) },
+            onConfigureUnlockLockClicked = ::openUnlockLockConfig
         )
         if (!isRemote) {
             optionLockHelper.observeLockStoreUpdates()
@@ -292,12 +313,67 @@ class FortressEditorActivity : AppCompatActivity() {
         } else if (isRemote && ::guardianOptionLockHelper.isInitialized) {
             guardianOptionLockHelper.refreshAllAttachedPills()
         }
+        refreshUnlockLockSummary()
     }
 
     override fun onDestroy() {
+        if (::viewBinder.isInitialized) {
+            viewBinder.dismissDialogs()
+            viewBinder.cancelIconLoads()
+        }
         deleteDialog?.dismiss()
         deleteDialog = null
         super.onDestroy()
+    }
+
+    private fun openUnlockLockConfig() {
+        if (isFinishing || isDestroyed || supportFragmentManager.isStateSaved) return
+        val targetId = LockTargetIds.FORTRESS_EARLY_UNLOCK
+        val title = getString(R.string.fortress_editor_unlock_method_title)
+        if (isRemote) {
+            val currentMode = GuardianTargetLockMode.fromWireValue(draftGuardianLockedTargets[targetId])
+            supportFragmentManager.showSafely(
+                "${com.drmohammed.antiporn.ui.accountability.GuardianOptionLockPickerBottomSheet.TAG}_$targetId"
+            ) {
+                com.drmohammed.antiporn.ui.accountability.GuardianOptionLockPickerBottomSheet.newInstance(
+                    targetId = targetId,
+                    title = title,
+                    currentModeWire = currentMode?.wireValue,
+                    requestKey = REQ_REMOTE_UNLOCK_LOCK_CONFIG
+                )
+            }
+        } else {
+            supportFragmentManager.showSafely(OptionLockConfigBottomSheet.TAG) {
+                OptionLockConfigBottomSheet.newInstance(
+                    targetId = targetId,
+                    title = title,
+                    requestKey = REQ_UNLOCK_LOCK_CONFIG
+                )
+            }
+        }
+    }
+
+    private fun refreshUnlockLockSummary() {
+        if (!::viewBinder.isInitialized) return
+        val targetId = LockTargetIds.FORTRESS_EARLY_UNLOCK
+        val summary = if (isRemote) {
+            when (GuardianTargetLockMode.fromWireValue(draftGuardianLockedTargets[targetId])) {
+                GuardianTargetLockMode.APPROVAL_REQUIRED -> getString(R.string.guardian_lock_picker_mode_approval)
+                GuardianTargetLockMode.HARD_LOCKED -> getString(R.string.guardian_lock_picker_mode_hard)
+                null -> getString(R.string.fortress_unlock_locks_none)
+            }
+        } else {
+            val rule = lockStore.getRuleFor(targetId)
+            if (rule.activeLocks.isEmpty()) {
+                getString(R.string.fortress_unlock_locks_none)
+            } else {
+                rule.activeLocks.joinToString(" · ") {
+                    com.drmohammed.antiporn.ui.control.gate.ui.LockTargetLabelResolver
+                        .resolveLockTypeName(this, it)
+                }
+            }
+        }
+        viewBinder.updateUnlockLockSummary(summary)
     }
 
     private fun applyWindowInsets() {
@@ -512,6 +588,8 @@ class FortressEditorActivity : AppCompatActivity() {
         private const val TAG_DISCARD_CHANGES = "tag_fortress_editor_discard_changes"
         private const val REQ_UNLOCK_FORTRESS_SAVE = "req_fortress_editor_unlock_save"
         private const val REQ_UNLOCK_FORTRESS_DELETE = "req_fortress_editor_unlock_delete"
+        private const val REQ_UNLOCK_LOCK_CONFIG = "req_fortress_editor_unlock_lock_cfg"
+        private const val REQ_REMOTE_UNLOCK_LOCK_CONFIG = "req_fortress_editor_remote_unlock_lock_cfg"
         private const val KEY_DRAFT_GUARDIAN_LOCKS_JSON = "key_fortress_editor_guardian_locks_json"
         const val EXTRA_FORTRESS_ID = "extra_fortress_id"
     }

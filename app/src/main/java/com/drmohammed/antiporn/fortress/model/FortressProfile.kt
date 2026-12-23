@@ -19,7 +19,9 @@ data class FortressProfile(
     val vpnBypassPackages: Set<String> = emptySet(),
     val sortOrder: Int = 0,
     val appMode: FortressAppMode = FortressAppMode.ALLOW_LIST,
-    val blockedPackages: Set<String> = emptySet()
+    val blockedPackages: Set<String> = emptySet(),
+    val isKioskModeEnabled: Boolean = false,
+    val isStrictNoEarlyUnlock: Boolean = false
 ) {
     /**
      * Returns a normalized copy enforcing all Fortress security invariants:
@@ -52,11 +54,19 @@ data class FortressProfile(
                 vpnBypassPackages = emptySet(),
                 sortOrder = 0,
                 appMode = FortressAppMode.ALLOW_LIST,
-                blockedPackages = emptySet()
+                blockedPackages = emptySet(),
+                isKioskModeEnabled = isKioskModeEnabled,
+                isStrictNoEarlyUnlock = isStrictNoEarlyUnlock
             )
         }
 
-        if (appMode == FortressAppMode.BLOCK_LIST) {
+        val effectiveMode = if (isKioskModeEnabled && appMode == FortressAppMode.BLOCK_LIST) {
+            FortressAppMode.ALLOW_LIST
+        } else {
+            appMode
+        }
+
+        if (effectiveMode == FortressAppMode.BLOCK_LIST) {
             val cleanBlocked = blockedPackages.asSequence()
                 .map { it.trim() }
                 .filter { it.isNotBlank() }
@@ -71,7 +81,9 @@ data class FortressProfile(
                 vpnBypassPackages = emptySet(),
                 sortOrder = sortOrder,
                 appMode = FortressAppMode.BLOCK_LIST,
-                blockedPackages = cleanBlocked
+                blockedPackages = cleanBlocked,
+                isKioskModeEnabled = false,
+                isStrictNoEarlyUnlock = isStrictNoEarlyUnlock
             )
         }
 
@@ -94,7 +106,9 @@ data class FortressProfile(
             vpnBypassPackages = cleanBypass,
             sortOrder = sortOrder,
             appMode = FortressAppMode.ALLOW_LIST,
-            blockedPackages = emptySet()
+            blockedPackages = emptySet(),
+            isKioskModeEnabled = isKioskModeEnabled,
+            isStrictNoEarlyUnlock = isStrictNoEarlyUnlock
         )
     }
 
@@ -123,7 +137,9 @@ data class FortressProfile(
             "vpnBypassPackages" to norm.vpnBypassPackages.toList(),
             "sortOrder" to norm.sortOrder,
             "appMode" to norm.appMode.wireValue,
-            "blockedPackages" to norm.blockedPackages.toList()
+            "blockedPackages" to norm.blockedPackages.toList(),
+            "isKioskModeEnabled" to norm.isKioskModeEnabled,
+            "isStrictNoEarlyUnlock" to norm.isStrictNoEarlyUnlock
         )
     }
 
@@ -140,12 +156,15 @@ data class FortressProfile(
             put("sortOrder", norm.sortOrder)
             put("appMode", norm.appMode.wireValue)
             put("blockedPackages", JSONArray().apply { norm.blockedPackages.forEach { put(it) } })
+            put("isKioskModeEnabled", norm.isKioskModeEnabled)
+            put("isStrictNoEarlyUnlock", norm.isStrictNoEarlyUnlock)
         }
     }
 
     companion object {
         const val EMERGENCY_FORTRESS_ID = "fortress_emergency"
-        const val DEFAULT_EMERGENCY_DURATION_MINUTES = 60
+        const val DEFAULT_EMERGENCY_DURATION_MINUTES = 30
+        const val LEGACY_EMERGENCY_DURATION_MINUTES = 60
         const val MIN_DURATION_MINUTES = 1
         const val MAX_DURATION_MINUTES = 720
         val PRESET_DURATIONS_MINUTES: List<Int> = listOf(30, 60, 120)
@@ -170,7 +189,7 @@ data class FortressProfile(
 
             val name = (typedMap["name"] as? String)?.trim().orEmpty()
             val durationMinutes = ((typedMap["durationMinutes"] as? Number)?.toInt()
-                ?: DEFAULT_EMERGENCY_DURATION_MINUTES).coerceIn(MIN_DURATION_MINUTES, MAX_DURATION_MINUTES)
+                ?: LEGACY_EMERGENCY_DURATION_MINUTES).coerceIn(MIN_DURATION_MINUTES, MAX_DURATION_MINUTES)
             val isInternetCut = (typedMap["isInternetCutEnabled"] as? Boolean) ?: true
             val allowed = (typedMap["allowedPackages"] as? List<*>)
                 ?.filterIsInstance<String>()
@@ -189,6 +208,8 @@ data class FortressProfile(
                 ?.map { it.trim() }
                 ?.filter { it.isNotBlank() }
                 ?.toSet() ?: emptySet()
+            val isKioskModeEnabled = (typedMap["isKioskModeEnabled"] as? Boolean) ?: false
+            val isStrictNoEarlyUnlock = (typedMap["isStrictNoEarlyUnlock"] as? Boolean) ?: false
 
             return FortressProfile(
                 id = id,
@@ -200,7 +221,9 @@ data class FortressProfile(
                 vpnBypassPackages = bypass,
                 sortOrder = sortOrder,
                 appMode = appMode,
-                blockedPackages = blocked
+                blockedPackages = blocked,
+                isKioskModeEnabled = isKioskModeEnabled,
+                isStrictNoEarlyUnlock = isStrictNoEarlyUnlock
             ).normalized()
         }
 
@@ -212,14 +235,19 @@ data class FortressProfile(
             if (id.isBlank()) return null
 
             val name = json.optCleanString("name")
-            val durationMinutes = json.optInt("durationMinutes", DEFAULT_EMERGENCY_DURATION_MINUTES)
-                .coerceIn(MIN_DURATION_MINUTES, MAX_DURATION_MINUTES)
+            val durationMinutes = (if (json.has("durationMinutes") && !json.isNull("durationMinutes")) {
+                json.optInt("durationMinutes", LEGACY_EMERGENCY_DURATION_MINUTES)
+            } else {
+                LEGACY_EMERGENCY_DURATION_MINUTES
+            }).coerceIn(MIN_DURATION_MINUTES, MAX_DURATION_MINUTES)
             val isInternetCut = json.optBoolean("isInternetCutEnabled", true)
             val allowed = json.optJSONArray("allowedPackages").toTrimmedStringSet()
             val bypass = json.optJSONArray("vpnBypassPackages").toTrimmedStringSet()
             val sortOrder = json.optInt("sortOrder", 0)
             val appMode = FortressAppMode.fromWire(json.optCleanString("appMode"))
             val blocked = json.optJSONArray("blockedPackages").toTrimmedStringSet()
+            val isKioskModeEnabled = json.optBoolean("isKioskModeEnabled", false)
+            val isStrictNoEarlyUnlock = json.optBoolean("isStrictNoEarlyUnlock", false)
 
             return FortressProfile(
                 id = id,
@@ -231,7 +259,9 @@ data class FortressProfile(
                 vpnBypassPackages = bypass,
                 sortOrder = sortOrder,
                 appMode = appMode,
-                blockedPackages = blocked
+                blockedPackages = blocked,
+                isKioskModeEnabled = isKioskModeEnabled,
+                isStrictNoEarlyUnlock = isStrictNoEarlyUnlock
             ).normalized()
         }
 

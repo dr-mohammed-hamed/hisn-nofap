@@ -97,6 +97,7 @@ internal object DeviceOwnerUnwindHelper {
             CurfewScheduler.cancelCurfewSnoozeAlarm(appContext)
             CurfewScheduler.cancelFortressEndAlarm(appContext)
             CurfewEnforcer.clearSnooze(appContext)
+            com.drmohammed.antiporn.core.kiosk.HisnKioskController.clearForTeardown(appContext)
             FortressSessionController.clearForTeardown(appContext)
             appContext.getSharedPreferences("antiporn_nap_prefs", Context.MODE_PRIVATE)
                 .edit().clear().commit()

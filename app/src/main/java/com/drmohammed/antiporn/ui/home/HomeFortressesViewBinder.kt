@@ -224,10 +224,15 @@ internal class HomeFortressesViewBinder(
         if (confirmDialog?.isShowing == true) return
 
         val displayName = profile.resolveDisplayName(ctx)
-        val msg = when {
+        val baseMsg = when {
             profile.isEmergency -> ctx.getString(R.string.dialog_fortress_start_msg_emergency, profile.durationMinutes)
             profile.isInternetCutEnabled -> ctx.getString(R.string.dialog_fortress_start_msg_custom_net_cut, profile.durationMinutes)
             else -> ctx.getString(R.string.dialog_fortress_start_msg_custom_no_net, profile.durationMinutes)
+        }
+        val msg = if (profile.isKioskModeEnabled) {
+            "$baseMsg\n${ctx.getString(R.string.dialog_fortress_start_kiosk_note)}"
+        } else {
+            baseMsg
         }
 
         confirmDialog = MaterialAlertDialogBuilder(ctx)

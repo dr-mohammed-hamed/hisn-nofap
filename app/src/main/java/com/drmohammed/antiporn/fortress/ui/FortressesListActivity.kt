@@ -7,7 +7,6 @@ import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -33,7 +32,6 @@ import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore
 import com.drmohammed.antiporn.ui.control.gate.model.GuardianTargetLockMode
 import com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds
 import com.drmohammed.antiporn.ui.control.gate.ui.SelfControlOptionLockHelper
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -44,7 +42,7 @@ import timber.log.Timber
 
 /**
  * Dual-mode (Local Self-Control / Remote Guardian) screen listing the mandatory
- * Emergency Fortress and all custom Fortresses with active-session edit/delete guards.
+ * Emergency Fortress, sorted custom Fortresses, and the inline add-custom card.
  */
 class FortressesListActivity : AppCompatActivity() {
 
@@ -62,8 +60,6 @@ class FortressesListActivity : AppCompatActivity() {
     private var cachedLocalActiveFortressId: String? = null
     private lateinit var currentPolicy: DevicePolicyBundle
     private var isMutating = false
-    private var deleteDialog: AlertDialog? = null
-    private var pendingDeleteFortressId: String? = null
 
     private val editorLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -143,19 +139,10 @@ class FortressesListActivity : AppCompatActivity() {
                 persistRemoteLockMode(targetId, mode)
             }
         )
-        pendingDeleteFortressId = savedInstanceState?.getString(KEY_PENDING_DELETE_FORTRESS_ID)
 
         setupUi()
         if (!isRemote) {
             optionLockHelper.observeLockStoreUpdates()
-            optionLockHelper.registerSaveChainHandler(
-                REQ_UNLOCK_FORTRESS_DELETE,
-                SelfControlSection.FORTRESSES
-            ) {
-                val targetId = pendingDeleteFortressId ?: return@registerSaveChainHandler
-                pendingDeleteFortressId = null
-                currentPolicy.fortressesConfig.findById(targetId)?.let { showDeleteConfirmDialog(it) }
-            }
             optionLockHelper.reattachPendingUnlocks(savedInstanceState)
         }
         observeLocalActiveSession()
@@ -164,7 +151,6 @@ class FortressesListActivity : AppCompatActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        pendingDeleteFortressId?.let { outState.putString(KEY_PENDING_DELETE_FORTRESS_ID, it) }
         if (::optionLockHelper.isInitialized && !isRemote) {
             optionLockHelper.exportPendingUnlocks(outState)
         }
@@ -189,12 +175,6 @@ class FortressesListActivity : AppCompatActivity() {
             }
             adapter.refreshActiveStates()
         }
-    }
-
-    override fun onDestroy() {
-        deleteDialog?.dismiss()
-        deleteDialog = null
-        super.onDestroy()
     }
 
     private fun applyWindowInsets() {
@@ -244,9 +224,12 @@ class FortressesListActivity : AppCompatActivity() {
         }
 
         adapter = FortressesListAdapter(
+            isLocalMode = !isRemote,
             isActiveChecker = { profile -> isProfileCurrentlyActive(profile.id) },
             onEditClicked = { profile -> handleEditClicked(profile) },
-            onDeleteClicked = { profile -> handleDeleteClicked(profile) },
+            onAddCustomClicked = {
+                if (!isMutating) launchEditor(fortressId = null)
+            },
             onBindLockPill = { pill, profile ->
                 val targetId = if (profile.isEmergency) {
                     LockTargetIds.FORTRESS_EMERGENCY
@@ -273,11 +256,6 @@ class FortressesListActivity : AppCompatActivity() {
         )
         binding.rvFortresses.layoutManager = LinearLayoutManager(this)
         binding.rvFortresses.adapter = adapter
-
-        binding.btnAddFortress.setOnClickListener {
-            if (isMutating) return@setOnClickListener
-            launchEditor(fortressId = null)
-        }
     }
 
     private fun observeLocalActiveSession() {
@@ -330,53 +308,13 @@ class FortressesListActivity : AppCompatActivity() {
         launchEditor(fortressId = profile.id)
     }
 
-    private fun handleDeleteClicked(profile: FortressProfile) {
-        if (!isRemote && !com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.requireDeviceOwnerOrPrompt(this)) {
-            return
-        }
-        if (isMutating || profile.isEmergency) return
-        if (isLocalProfileActiveLive(profile.id)) {
-            Toast.makeText(this, R.string.fortress_active_edit_blocked_toast, Toast.LENGTH_LONG).show()
-            return
-        }
-        if (isFinishing || isDestroyed || deleteDialog?.isShowing == true) return
-        val targetId = LockTargetIds.fortress(profile.id)
-        if (!isRemote && lockStore.isTargetEffectivelyLocked(targetId, currentPolicy)) {
-            pendingDeleteFortressId = profile.id
-            optionLockHelper.interceptSaveWithWeakeningDiff(
-                weakenedTargetIds = setOf(targetId),
-                section = SelfControlSection.FORTRESSES,
-                requestKey = REQ_UNLOCK_FORTRESS_DELETE
-            ) {
-                pendingDeleteFortressId = null
-                showDeleteConfirmDialog(profile)
-            }
-        } else {
-            showDeleteConfirmDialog(profile)
-        }
-    }
-
-    private fun showDeleteConfirmDialog(profile: FortressProfile) {
-        if (isFinishing || isDestroyed || deleteDialog?.isShowing == true) return
-        deleteDialog = MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.fortress_delete_confirm_title)
-            .setMessage(getString(R.string.fortress_delete_confirm_msg, profile.resolveDisplayName(this)))
-            .setPositiveButton(R.string.fortress_btn_delete) { dialog, _ ->
-                dialog.dismiss()
-                performDelete(profile)
-            }
-            .setNegativeButton(R.string.dialog_btn_cancel, null)
-            .setOnDismissListener { deleteDialog = null }
-            .show()
-    }
-
     private fun persistRemoteLockMode(targetId: String, mode: GuardianTargetLockMode?) {
         if (!isRemote || isMutating) return
         val baseSnapshot = currentPolicy
         val nextDraft = baseSnapshot.guardianLockedTargets.withGuardianLockMode(targetId, mode)
         if (nextDraft == baseSnapshot.guardianLockedTargets) return
         isMutating = true
-        binding.btnAddFortress.isEnabled = false
+        adapter.setAddEnabled(false)
         val app = applicationContext
         lifecycleScope.launch {
             try {
@@ -402,7 +340,7 @@ class FortressesListActivity : AppCompatActivity() {
                 }
                 if (isFinishing || isDestroyed) return@launch
                 isMutating = false
-                binding.btnAddFortress.isEnabled = true
+                adapter.setAddEnabled(true)
                 if (updated != null) {
                     currentPolicy = updated
                     guardianOptionLockHelper.refreshAllAttachedPills()
@@ -416,77 +354,10 @@ class FortressesListActivity : AppCompatActivity() {
                 Timber.tag(TAG).e(e, "Failed updating fortress guardian lock for %s", targetId)
                 if (!isFinishing && !isDestroyed) {
                     isMutating = false
-                    binding.btnAddFortress.isEnabled = true
+                    adapter.setAddEnabled(true)
                     guardianOptionLockHelper.refreshAllAttachedPills()
                     Toast.makeText(app, R.string.toast_guardian_policy_save_failed, Toast.LENGTH_LONG).show()
                 }
-            }
-        }
-    }
-
-    private fun performDelete(profile: FortressProfile) {
-        if (isMutating) return
-        isMutating = true
-        binding.btnAddFortress.isEnabled = false
-        val app = applicationContext
-
-        lifecycleScope.launch {
-            try {
-                val updatedPolicy = withContext(Dispatchers.IO + NonCancellable) {
-                    val repo = PolicyRepository.getInstance(app)
-                    if (isRemote) {
-                        val accRepo = AccountabilityRepository.getInstance(app)
-                        repo.mergeAndPushRemotePolicyPatch(
-                            wardUid = wardId,
-                            fallbackPolicy = currentPolicy,
-                            guardianUidFallback = accRepo.getCachedUid(),
-                            guardianNameFallback = accRepo.getMyDisplayName()
-                        ) { latest ->
-                            val now = TrustedTimeProvider.currentTimeMillis(app)
-                            val updatedLocks = if (profile.isEmergency) {
-                                latest.guardianLockedTargets
-                            } else {
-                                latest.guardianLockedTargets - LockTargetIds.fortress(profile.id)
-                            }
-                            latest.copy(
-                                fortressesConfig = latest.fortressesConfig.deleteCustom(profile.id),
-                                guardianLockedTargets = updatedLocks,
-                                version = latest.version + 1,
-                                updatedAt = now
-                            )
-                        }
-                    } else {
-                        repo.mergeAndSaveSelfPolicyPatch { latest ->
-                            latest.copy(
-                                fortressesConfig = latest.fortressesConfig.deleteCustom(profile.id)
-                            )
-                        }
-                    }
-                }
-                if (isFinishing || isDestroyed) return@launch
-                isMutating = false
-                binding.btnAddFortress.isEnabled = true
-
-                if (updatedPolicy != null) {
-                    currentPolicy = updatedPolicy
-                    renderList()
-                    setResult(
-                        Activity.RESULT_OK,
-                        Intent().putExtra(EXTRA_UPDATED_POLICY_JSON, updatedPolicy.toJson())
-                    )
-                    Toast.makeText(app, R.string.fortress_toast_deleted, Toast.LENGTH_SHORT).show()
-                } else {
-                    val failRes = if (isRemote) R.string.toast_guardian_policy_save_failed else R.string.toast_self_policy_save_failed
-                    Toast.makeText(app, failRes, Toast.LENGTH_LONG).show()
-                }
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                Timber.tag(TAG).e(e, "Failed deleting custom fortress %s", profile.id)
-                if (isFinishing || isDestroyed) return@launch
-                isMutating = false
-                binding.btnAddFortress.isEnabled = true
-                val failRes = if (isRemote) R.string.toast_guardian_policy_save_failed else R.string.toast_self_policy_save_failed
-                Toast.makeText(app, failRes, Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -505,10 +376,15 @@ class FortressesListActivity : AppCompatActivity() {
         editorLauncher.launch(intent)
     }
 
+    override fun onDestroy() {
+        if (::adapter.isInitialized) {
+            adapter.cancelAllIconLoads()
+        }
+        super.onDestroy()
+    }
+
     companion object {
         private const val TAG = "FortressesList"
-        private const val REQ_UNLOCK_FORTRESS_DELETE = "req_fortress_list_unlock_delete"
-        private const val KEY_PENDING_DELETE_FORTRESS_ID = "key_fortress_list_pending_delete_id"
         const val EXTRA_IS_REMOTE = "extra_is_remote"
         const val EXTRA_WARD_ID = "extra_ward_id"
         const val EXTRA_POLICY_JSON = "extra_policy_json"

@@ -20,6 +20,7 @@
         <attr name="colorHeroStroke" format="color|reference" />
         <attr name="colorHeroAccent" format="color|reference" />
         <attr name="colorHeroAccentContainer" format="color|reference" />
+        <attr name="colorHeroOnSurface" format="color|reference" />
         <attr name="colorHeroOnSurfaceVariant" format="color|reference" />
 
         <!-- Feedback / Snackbar Semantic Tokens -->

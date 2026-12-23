@@ -14,26 +14,33 @@
         android:orientation="vertical"
         android:padding="16dp">
 
-        <!-- Header Row: Name -->
+        <!-- Row 1: Icon + Name + Lock Pill + Chevron -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
-            <ImageView
-                android:id="@+id/ivFortressIcon"
-                android:layout_width="24dp"
-                android:layout_height="24dp"
-                android:contentDescription="@null"
-                android:src="@drawable/ic_fortress"
-                app:tint="?attr/colorPrimary" />
+            <FrameLayout
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="@drawable/bg_shield_icon_circle">
+
+                <ImageView
+                    android:id="@+id/ivFortressIcon"
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:layout_gravity="center"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_fortress"
+                    app:tint="?attr/colorPrimary" />
+            </FrameLayout>
 
             <TextView
                 android:id="@+id/tvFortressName"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="10dp"
+                android:layout_marginStart="12dp"
                 android:layout_weight="1"
                 android:ellipsize="end"
                 android:maxLines="2"
@@ -48,18 +55,26 @@
                 android:layout_height="wrap_content"
                 android:layout_marginStart="4dp"
                 android:visibility="gone" />
+
+            <ImageView
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:layout_marginStart="4dp"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_chevron_forward"
+                app:tint="?attr/colorOutline" />
         </LinearLayout>
 
-        <!-- Wrapping Badges Row -->
+        <!-- Row 2: Compact Metadata Pills via Flow -->
         <androidx.constraintlayout.widget.ConstraintLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp">
+            android:layout_marginTop="10dp">
 
             <androidx.constraintlayout.helper.widget.Flow
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                app:constraint_referenced_ids="tvBadgeEmergency,tvBadgeActive"
+                app:constraint_referenced_ids="tvBadgeEmergency,tvFortressDuration,tvBadgeInternet,tvBadgeKiosk,tvBadgeStrict,tvBadgeActive"
                 app:flow_horizontalBias="0"
                 app:flow_horizontalGap="6dp"
                 app:flow_horizontalStyle="packed"
@@ -75,8 +90,8 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:background="@drawable/bg_shield_status_badge"
-                android:paddingHorizontal="10dp"
-                android:paddingVertical="4dp"
+                android:paddingHorizontal="8dp"
+                android:paddingVertical="3dp"
                 android:text="@string/fortress_badge_emergency"
                 android:textAppearance="@style/TextAppearance.Hisn.Overline"
                 android:textColor="?attr/colorSuccess"
@@ -84,20 +99,66 @@
                 tools:visibility="visible" />
 
             <TextView
+                android:id="@+id/tvFortressDuration"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_app_badge_primary"
+                android:paddingHorizontal="8dp"
+                android:paddingVertical="3dp"
+                android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
+                android:textColor="?attr/colorPrimary"
+                tools:text="30 دقيقة" />
+
+            <TextView
+                android:id="@+id/tvBadgeInternet"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_app_badge_neutral"
+                android:paddingHorizontal="8dp"
+                android:paddingVertical="3dp"
+                android:textAppearance="@style/TextAppearance.Hisn.Overline"
+                android:textColor="?attr/colorOnSurfaceVariant"
+                tools:text="بدون إنترنت" />
+
+            <TextView
+                android:id="@+id/tvBadgeKiosk"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_shield_status_badge"
+                android:paddingHorizontal="8dp"
+                android:paddingVertical="3dp"
+                android:text="@string/fortress_badge_kiosk"
+                android:textAppearance="@style/TextAppearance.Hisn.Overline"
+                android:textColor="?attr/colorSuccess"
+                android:visibility="gone"
+                tools:visibility="visible" />
+
+            <TextView
+                android:id="@+id/tvBadgeStrict"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_app_badge_neutral"
+                android:paddingHorizontal="8dp"
+                android:paddingVertical="3dp"
+                android:text="@string/fortress_badge_strict_timer"
+                android:textAppearance="@style/TextAppearance.Hisn.Overline"
+                android:textColor="?attr/colorOnSurfaceVariant"
+                android:visibility="gone" />
+
+            <TextView
                 android:id="@+id/tvBadgeActive"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:background="@drawable/bg_shield_status_badge_amber"
-                android:paddingHorizontal="10dp"
-                android:paddingVertical="4dp"
+                android:paddingHorizontal="8dp"
+                android:paddingVertical="3dp"
                 android:text="@string/fortress_badge_active"
                 android:textAppearance="@style/TextAppearance.Hisn.Overline"
-                android:textColor="@color/shield_amber_calm"
-                android:visibility="gone"
-                tools:visibility="visible" />
+                android:textColor="?attr/colorCaution"
+                android:visibility="gone" />
         </androidx.constraintlayout.widget.ConstraintLayout>
 
-        <!-- Details Row: Duration + Internet Cut + Allowed Apps -->
+        <!-- Row 3: Visual App Icons Strip + Concise Caption -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -105,75 +166,27 @@
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
-            <TextView
-                android:id="@+id/tvFortressDuration"
+            <LinearLayout
+                android:id="@+id/layoutFortressAppIcons"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
-                android:textColor="?attr/colorPrimary"
-                tools:text="60 دقيقة" />
+                android:layout_marginEnd="8dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:visibility="gone"
+                tools:visibility="visible" />
 
             <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginHorizontal="8dp"
-                android:text="@string/fortress_meta_separator"
-                android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
-                android:textColor="?attr/colorOutline" />
-
-            <TextView
-                android:id="@+id/tvFortressInternetStatus"
+                android:id="@+id/tvFortressAllowedApps"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
                 android:textAlignment="viewStart"
-                android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+                android:textAppearance="@style/TextAppearance.Hisn.Caption"
                 android:textColor="?attr/colorOnSurfaceVariant"
-                tools:text="عزل الإنترنت: مفعّل" />
-        </LinearLayout>
-
-        <TextView
-            android:id="@+id/tvFortressAllowedApps"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:textAlignment="viewStart"
-            android:textAppearance="@style/TextAppearance.Hisn.Caption"
-            android:textColor="?attr/colorOnSurfaceVariant"
-            tools:text="3 تطبيقات مسموحة" />
-
-        <!-- Actions Row -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:gravity="end|center_vertical"
-            android:orientation="horizontal">
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnDeleteFortress"
-                style="@style/Widget.Material3.Button.TextButton"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:minHeight="48dp"
-                android:layout_marginEnd="8dp"
-                android:text="@string/fortress_btn_delete"
-                android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
-                android:textColor="?attr/colorError"
-                app:icon="@drawable/ic_delete"
-                app:iconTint="?attr/colorError" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnEditFortress"
-                style="@style/Widget.Material3.Button.TonalButton"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:minHeight="48dp"
-                android:text="@string/fortress_btn_edit"
-                android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
-                app:cornerRadius="10dp"
-                app:icon="@drawable/ic_edit"
-                app:iconSize="16dp" />
+                tools:text="3 تطبيقات مسموحة" />
         </LinearLayout>
 
     </LinearLayout>

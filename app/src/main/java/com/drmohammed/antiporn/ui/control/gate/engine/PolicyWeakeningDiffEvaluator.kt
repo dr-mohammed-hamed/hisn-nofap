@@ -224,9 +224,12 @@ object PolicyWeakeningDiffEvaluator {
             return true
         }
         if (initNorm.appMode == FortressAppMode.BLOCK_LIST && draftNorm.appMode == FortressAppMode.ALLOW_LIST) {
-            return initNorm.blockedPackages.any { it in draftNorm.allowedPackages }
+            if (initNorm.blockedPackages.any { it in draftNorm.allowedPackages }) return true
+            return initNorm.isStrictNoEarlyUnlock && !draftNorm.isStrictNoEarlyUnlock
         }
         if (initNorm.isInternetCutEnabled && !draftNorm.isInternetCutEnabled) return true
+        if (initNorm.isKioskModeEnabled && !draftNorm.isKioskModeEnabled) return true
+        if (initNorm.isStrictNoEarlyUnlock && !draftNorm.isStrictNoEarlyUnlock) return true
         if (draftNorm.allowedPackages.any { it !in initNorm.allowedPackages }) return true
         if (draftNorm.vpnBypassPackages.any { it !in initNorm.vpnBypassPackages }) return true
         if (initNorm.blockedPackages.any { it !in draftNorm.blockedPackages }) return true

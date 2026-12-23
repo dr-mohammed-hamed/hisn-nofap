@@ -499,4 +499,48 @@ class PolicyWeakeningDiffEvaluatorTest {
         org.junit.Assert.assertFalse(PolicyWeakeningDiffEvaluator.evaluateAppControls(initial, addedCat).contains(LockTargetIds.APP_NEW_INSTALLS))
         org.junit.Assert.assertFalse(PolicyWeakeningDiffEvaluator.evaluateAppControls(initial, switchedToAll).contains(LockTargetIds.APP_NEW_INSTALLS))
     }
+
+    @Test
+    fun evaluateFortresses_disablingKioskOrStrictNoEarlyUnlock_flaggedAsWeakening() {
+        val baseProfile = FortressProfile(
+            id = "deep_kiosk",
+            name = "Deep Kiosk",
+            durationMinutes = 60,
+            isEmergency = false,
+            isInternetCutEnabled = true,
+            allowedPackages = setOf("com.xodo.pdf.reader"),
+            isKioskModeEnabled = true,
+            isStrictNoEarlyUnlock = true
+        )
+        val initial = FortressesConfig.default().upsert(baseProfile)
+
+        val kioskDisabled = FortressesConfig.default().upsert(baseProfile.copy(isKioskModeEnabled = false))
+        assertTrue(LockTargetIds.fortress("deep_kiosk") in PolicyWeakeningDiffEvaluator.evaluateFortresses(initial, kioskDisabled))
+
+        val strictDisabled = FortressesConfig.default().upsert(baseProfile.copy(isStrictNoEarlyUnlock = false))
+        assertTrue(LockTargetIds.fortress("deep_kiosk") in PolicyWeakeningDiffEvaluator.evaluateFortresses(initial, strictDisabled))
+    }
+
+    @Test
+    fun evaluateFortresses_blockListToAllowListDisablingStrictTimer_flaggedAsWeakening() {
+        val blockStrict = FortressProfile(
+            id = "focus_block",
+            name = "Focus Block",
+            durationMinutes = 30,
+            isEmergency = false,
+            isInternetCutEnabled = false,
+            appMode = com.drmohammed.antiporn.fortress.model.FortressAppMode.BLOCK_LIST,
+            blockedPackages = setOf("com.social.bad"),
+            isStrictNoEarlyUnlock = true
+        )
+        val allowNonStrict = blockStrict.copy(
+            appMode = com.drmohammed.antiporn.fortress.model.FortressAppMode.ALLOW_LIST,
+            allowedPackages = setOf("com.reader.good"),
+            blockedPackages = emptySet(),
+            isStrictNoEarlyUnlock = false
+        )
+        val initial = FortressesConfig.default().upsert(blockStrict)
+        val draft = FortressesConfig.default().upsert(allowNonStrict)
+        assertTrue(LockTargetIds.fortress("focus_block") in PolicyWeakeningDiffEvaluator.evaluateFortresses(initial, draft))
+    }
 }

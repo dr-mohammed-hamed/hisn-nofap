@@ -110,6 +110,10 @@ class CurfewBootReceiver : BroadcastReceiver() {
                     }
                     FortressSessionController.migrateLegacyNapSessionIfNeeded(appContext)
                     rescheduleFortressIfNeeded(appContext)
+                    com.drmohammed.antiporn.fortress.engine.FortressKioskReconciler.reconcile(
+                        appContext,
+                        relaunchHost = true
+                    )
                     rescheduleSnoozeIfNeeded(appContext)
                     CurfewEnforcer.repairStuckSuspendedApps(appContext)
                     com.drmohammed.antiporn.wordshield.engine.WordShieldReactionExecutor

@@ -323,4 +323,79 @@ class FortressesConfigTest {
         assertTrue(fromJson?.blockedPackages?.isEmpty() == true)
         assertEquals(setOf("com.xodo.pdf.reader"), fromJson?.allowedPackages)
     }
+
+    @Test
+    fun defaultEmergency_newInstall_uses30Minutes() {
+        val emergency = FortressProfile.defaultEmergency()
+        assertEquals(30, emergency.durationMinutes)
+        assertFalse(emergency.isKioskModeEnabled)
+        assertFalse(emergency.isStrictNoEarlyUnlock)
+    }
+
+    @Test
+    fun fromJson_missingDurationMinutes_preservesLegacy60Minutes() {
+        val json = org.json.JSONObject().apply {
+            put("id", FortressProfile.EMERGENCY_FORTRESS_ID)
+            put("isEmergency", true)
+        }
+        val parsed = FortressProfile.fromJson(json)
+        assertNotNull(parsed)
+        assertEquals(60, parsed?.durationMinutes)
+
+        val fromMap = FortressProfile.fromMap(
+            mapOf(
+                "id" to FortressProfile.EMERGENCY_FORTRESS_ID,
+                "isEmergency" to true
+            )
+        )
+        assertNotNull(fromMap)
+        assertEquals(60, fromMap?.durationMinutes)
+    }
+
+    @Test
+    fun normalized_kioskModeOnBlockList_coercesToAllowList() {
+        val raw = FortressProfile(
+            id = "kiosk_custom",
+            name = "Kiosk Custom",
+            durationMinutes = 45,
+            isEmergency = false,
+            isInternetCutEnabled = true,
+            appMode = FortressAppMode.BLOCK_LIST,
+            blockedPackages = setOf("com.instagram.android"),
+            isKioskModeEnabled = true,
+            isStrictNoEarlyUnlock = true
+        )
+        val normalized = raw.normalized()
+        assertEquals(FortressAppMode.ALLOW_LIST, normalized.appMode)
+        assertTrue(normalized.blockedPackages.isEmpty())
+        assertTrue(normalized.isKioskModeEnabled)
+        assertTrue(normalized.isStrictNoEarlyUnlock)
+    }
+
+    @Test
+    fun roundTrip_toJsonAndToMap_preservesKioskAndStrictNoEarlyUnlock() {
+        val profile = FortressProfile(
+            id = "kiosk_study",
+            name = "Kiosk Study",
+            durationMinutes = 90,
+            isEmergency = false,
+            isInternetCutEnabled = true,
+            allowedPackages = setOf("com.xodo.pdf.reader"),
+            vpnBypassPackages = setOf("com.xodo.pdf.reader"),
+            sortOrder = 2,
+            appMode = FortressAppMode.ALLOW_LIST,
+            isKioskModeEnabled = true,
+            isStrictNoEarlyUnlock = true
+        )
+
+        val fromMap = FortressProfile.fromMap(profile.toMap())
+        assertEquals(profile.normalized(), fromMap)
+        assertTrue(fromMap?.isKioskModeEnabled == true)
+        assertTrue(fromMap?.isStrictNoEarlyUnlock == true)
+
+        val fromJson = FortressProfile.fromJson(profile.toJson())
+        assertEquals(profile.normalized(), fromJson)
+        assertTrue(fromJson?.isKioskModeEnabled == true)
+        assertTrue(fromJson?.isStrictNoEarlyUnlock == true)
+    }
 }

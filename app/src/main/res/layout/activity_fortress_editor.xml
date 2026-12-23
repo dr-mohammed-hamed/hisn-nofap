@@ -5,7 +5,6 @@
     android:id="@+id/layoutRootFortressEditor"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="?attr/colorSurface"
     android:orientation="vertical">
 
     <com.google.android.material.appbar.MaterialToolbar
@@ -29,10 +28,31 @@
             android:layout_height="wrap_content"
             android:orientation="vertical"
             android:paddingHorizontal="16dp"
-            android:paddingTop="8dp"
+            android:paddingTop="4dp"
             android:paddingBottom="24dp">
 
-            <!-- Card 1: Name -->
+            <!-- Live Impact Summary Pill -->
+            <com.google.android.material.card.MaterialCardView
+                style="@style/Widget.Hisn.Card.Subtle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="12dp">
+
+                <TextView
+                    android:id="@+id/tvEditorLiveSummary"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:paddingHorizontal="14dp"
+                    android:paddingVertical="10dp"
+                    android:textAlignment="viewStart"
+                    android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
+                    android:textColor="?attr/colorPrimary"
+                    tools:text="30 دقيقة · بدون إنترنت · القوة الكاملة · 4 تطبيقات" />
+            </com.google.android.material.card.MaterialCardView>
+
+            <!-- Section 1: Identity & Duration (Grouped Surface Card) -->
             <com.google.android.material.card.MaterialCardView
                 style="@style/Widget.Hisn.Card.Surface"
                 android:layout_width="match_parent"
@@ -47,14 +67,17 @@
 
                     <com.google.android.material.textfield.TextInputLayout
                         android:id="@+id/tilFortressName"
-                        style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
+                        style="@style/Widget.Material3.TextInputLayout.FilledBox"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:hint="@string/fortress_editor_name_label"
+                        app:boxBackgroundColor="?attr/colorSurfaceContainerHigh"
                         app:boxCornerRadiusBottomEnd="12dp"
                         app:boxCornerRadiusBottomStart="12dp"
                         app:boxCornerRadiusTopEnd="12dp"
-                        app:boxCornerRadiusTopStart="12dp">
+                        app:boxCornerRadiusTopStart="12dp"
+                        app:boxStrokeWidth="0dp"
+                        app:boxStrokeWidthFocused="1.5dp">
 
                         <com.google.android.material.textfield.TextInputEditText
                             android:id="@+id/etFortressName"
@@ -66,78 +89,87 @@
                             android:maxLines="1"
                             android:textAppearance="@style/TextAppearance.Hisn.BodyMedium" />
                     </com.google.android.material.textfield.TextInputLayout>
-                </LinearLayout>
-            </com.google.android.material.card.MaterialCardView>
 
-            <!-- Card 2: Duration -->
-            <com.google.android.material.card.MaterialCardView
-                style="@style/Widget.Hisn.Card.Surface"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginBottom="12dp">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:padding="@dimen/hisn_card_padding">
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:layout_marginVertical="14dp"
+                        android:background="?attr/colorOutlineVariant" />
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="@string/fortress_editor_duration_label"
                         android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
-                        android:textColor="?attr/colorPrimary" />
+                        android:textColor="?attr/colorOnSurface" />
 
-                    <com.google.android.material.chip.ChipGroup
-                        android:id="@+id/chipGroupDuration"
+                    <com.google.android.material.button.MaterialButtonToggleGroup
+                        android:id="@+id/toggleGroupDuration"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="10dp"
                         app:selectionRequired="true"
                         app:singleSelection="true">
 
-                        <com.google.android.material.chip.Chip
-                            android:id="@+id/chipDuration30m"
-                            style="@style/Widget.Hisn.Chip.Filter"
-                            android:layout_width="wrap_content"
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnDuration30m"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
                             android:layout_height="wrap_content"
-                            android:text="@string/fortress_chip_30m" />
+                            android:layout_weight="1"
+                            android:minHeight="48dp"
+                            android:paddingHorizontal="4dp"
+                            android:text="@string/fortress_chip_30m_short"
+                            android:textAppearance="@style/TextAppearance.Hisn.LabelMedium" />
 
-                        <com.google.android.material.chip.Chip
-                            android:id="@+id/chipDuration1h"
-                            style="@style/Widget.Hisn.Chip.Filter"
-                            android:layout_width="wrap_content"
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnDuration1h"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
                             android:layout_height="wrap_content"
-                            android:text="@string/fortress_chip_1h" />
+                            android:layout_weight="1"
+                            android:minHeight="48dp"
+                            android:paddingHorizontal="4dp"
+                            android:text="@string/fortress_chip_1h_short"
+                            android:textAppearance="@style/TextAppearance.Hisn.LabelMedium" />
 
-                        <com.google.android.material.chip.Chip
-                            android:id="@+id/chipDuration2h"
-                            style="@style/Widget.Hisn.Chip.Filter"
-                            android:layout_width="wrap_content"
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnDuration2h"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
                             android:layout_height="wrap_content"
-                            android:text="@string/fortress_chip_2h" />
+                            android:layout_weight="1"
+                            android:minHeight="48dp"
+                            android:paddingHorizontal="4dp"
+                            android:text="@string/fortress_chip_2h_short"
+                            android:textAppearance="@style/TextAppearance.Hisn.LabelMedium" />
 
-                        <com.google.android.material.chip.Chip
-                            android:id="@+id/chipDurationCustom"
-                            style="@style/Widget.Hisn.Chip.Filter"
-                            android:layout_width="wrap_content"
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnDurationCustom"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
                             android:layout_height="wrap_content"
-                            android:text="@string/fortress_chip_custom" />
-                    </com.google.android.material.chip.ChipGroup>
+                            android:layout_weight="1"
+                            android:minHeight="48dp"
+                            android:paddingHorizontal="4dp"
+                            android:text="@string/fortress_chip_custom"
+                            android:textAppearance="@style/TextAppearance.Hisn.LabelMedium" />
+                    </com.google.android.material.button.MaterialButtonToggleGroup>
 
                     <com.google.android.material.textfield.TextInputLayout
                         android:id="@+id/tilCustomMinutes"
-                        style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
+                        style="@style/Widget.Material3.TextInputLayout.FilledBox"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="10dp"
                         android:hint="@string/fortress_editor_custom_minutes_label"
                         android:visibility="gone"
+                        app:boxBackgroundColor="?attr/colorSurfaceContainerHigh"
                         app:boxCornerRadiusBottomEnd="12dp"
                         app:boxCornerRadiusBottomStart="12dp"
                         app:boxCornerRadiusTopEnd="12dp"
                         app:boxCornerRadiusTopStart="12dp"
+                        app:boxStrokeWidth="0dp"
                         tools:visibility="visible">
 
                         <com.google.android.material.textfield.TextInputEditText
@@ -151,54 +183,7 @@
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
-            <!-- Card 2.5: App Restriction Mode (Custom Fortresses Only) -->
-            <com.google.android.material.card.MaterialCardView
-                android:id="@+id/cardFortressAppMode"
-                style="@style/Widget.Hisn.Card.Surface"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginBottom="12dp">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:padding="@dimen/hisn_card_padding">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/app_mode_section_title"
-                        android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
-                        android:textColor="?attr/colorPrimary" />
-
-                    <RadioGroup
-                        android:id="@+id/rgFortressAppMode"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:orientation="vertical">
-
-                        <com.google.android.material.radiobutton.MaterialRadioButton
-                            android:id="@+id/rbFortressModeBlockList"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:text="@string/app_mode_block_list_label"
-                            android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
-                            android:textColor="?attr/colorOnSurface" />
-
-                        <com.google.android.material.radiobutton.MaterialRadioButton
-                            android:id="@+id/rbFortressModeAllowList"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:text="@string/app_mode_allow_list_label"
-                            android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
-                            android:textColor="?attr/colorOnSurface" />
-                    </RadioGroup>
-                </LinearLayout>
-            </com.google.android.material.card.MaterialCardView>
-
-            <!-- Card 3: Internet Cut -->
+            <!-- Section 2: App Mode & Internet Cut -->
             <com.google.android.material.card.MaterialCardView
                 style="@style/Widget.Hisn.Card.Surface"
                 android:layout_width="match_parent"
@@ -212,6 +197,96 @@
                     android:padding="@dimen/hisn_card_padding">
 
                     <LinearLayout
+                        android:id="@+id/layoutFortressAppModeSection"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/app_mode_section_title"
+                            android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
+                            android:textColor="?attr/colorOnSurface" />
+
+                        <com.google.android.material.button.MaterialButtonToggleGroup
+                            android:id="@+id/toggleGroupAppMode"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="10dp"
+                            app:selectionRequired="true"
+                            app:singleSelection="true">
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btnModeBlockList"
+                                style="@style/Widget.Material3.Button.OutlinedButton"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:minHeight="48dp"
+                                android:paddingHorizontal="8dp"
+                                android:text="@string/fortress_app_mode_block_short"
+                                android:textAppearance="@style/TextAppearance.Hisn.LabelMedium" />
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btnModeAllowList"
+                                style="@style/Widget.Material3.Button.OutlinedButton"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:minHeight="48dp"
+                                android:paddingHorizontal="8dp"
+                                android:text="@string/fortress_app_mode_allow_short"
+                                android:textAppearance="@style/TextAppearance.Hisn.LabelMedium" />
+                        </com.google.android.material.button.MaterialButtonToggleGroup>
+
+                        <View
+                            android:layout_width="match_parent"
+                            android:layout_height="1dp"
+                            android:layout_marginVertical="14dp"
+                            android:background="?attr/colorOutlineVariant" />
+                    </LinearLayout>
+
+                    <!-- Emergency Internet Status (Read-only, NO disabled switch) -->
+                    <LinearLayout
+                        android:id="@+id/layoutEmergencyInternetStatus"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:visibility="gone"
+                        tools:visibility="visible">
+
+                        <ImageView
+                            android:layout_width="20dp"
+                            android:layout_height="20dp"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_fortress"
+                            app:tint="?attr/colorSuccess" />
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="10dp"
+                            android:layout_weight="1"
+                            android:text="@string/fortress_editor_internet_cut_title"
+                            android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                            android:textColor="?attr/colorOnSurface" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/bg_shield_status_badge"
+                            android:paddingHorizontal="10dp"
+                            android:paddingVertical="4dp"
+                            android:text="@string/fortress_editor_internet_mandatory_badge"
+                            android:textAppearance="@style/TextAppearance.Hisn.Overline"
+                            android:textColor="?attr/colorSuccess" />
+                    </LinearLayout>
+
+                    <!-- Custom Internet Toggle -->
+                    <LinearLayout
+                        android:id="@+id/layoutCustomInternetToggle"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:gravity="center_vertical"
@@ -247,24 +322,10 @@
                     </LinearLayout>
 
                     <TextView
-                        android:id="@+id/tvEmergencyInternetNote"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
-                        android:background="@drawable/bg_shield_status_badge"
-                        android:paddingHorizontal="12dp"
-                        android:paddingVertical="8dp"
-                        android:text="@string/fortress_editor_emergency_internet_note"
-                        android:textAppearance="@style/TextAppearance.Hisn.Caption"
-                        android:textColor="?attr/colorSuccess"
-                        android:visibility="gone"
-                        tools:visibility="visible" />
-
-                    <TextView
                         android:id="@+id/tvBlockListInternetNote"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
+                        android:layout_marginTop="8dp"
                         android:text="@string/app_mode_internet_cut_disabled_note"
                         android:textAppearance="@style/TextAppearance.Hisn.Caption"
                         android:textColor="?attr/colorOnSurfaceVariant"
@@ -273,8 +334,161 @@
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
-            <!-- Card 4: Allowed Apps -->
+            <!-- Section 3: Full Power / Kiosk Mode Card -->
             <com.google.android.material.card.MaterialCardView
+                android:id="@+id/cardFortressKioskMode"
+                style="@style/Widget.Hisn.Card.Surface"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="12dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:padding="@dimen/hisn_card_padding">
+
+                    <ImageView
+                        android:layout_width="24dp"
+                        android:layout_height="24dp"
+                        android:contentDescription="@null"
+                        android:src="@drawable/ic_fortress"
+                        app:tint="?attr/colorPrimary" />
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginHorizontal="12dp"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/fortress_editor_kiosk_title"
+                            android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                            android:textColor="?attr/colorOnSurface" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:text="@string/fortress_editor_kiosk_desc"
+                            android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                            android:textColor="?attr/colorOnSurfaceVariant" />
+                    </LinearLayout>
+
+                    <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/switchFortressKioskMode"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <!-- Section 4: Unlock Method Card -->
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/cardFortressUnlockMethod"
+                style="@style/Widget.Hisn.Card.Surface"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="12dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="@dimen/hisn_card_padding">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/fortress_editor_unlock_method_title"
+                        android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                        android:textColor="?attr/colorOnSurface" />
+
+                    <com.google.android.material.button.MaterialButtonToggleGroup
+                        android:id="@+id/toggleGroupUnlockPolicy"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        app:selectionRequired="true"
+                        app:singleSelection="true">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnUnlockViaLocks"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:minHeight="48dp"
+                            android:text="@string/fortress_unlock_mode_locks"
+                            android:textAppearance="@style/TextAppearance.Hisn.LabelMedium" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnUnlockStrictTimer"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:minHeight="48dp"
+                            android:text="@string/fortress_unlock_mode_strict"
+                            android:textAppearance="@style/TextAppearance.Hisn.LabelMedium" />
+                    </com.google.android.material.button.MaterialButtonToggleGroup>
+
+                    <LinearLayout
+                        android:id="@+id/layoutUnlockLockConfigRow"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:id="@+id/tvUnlockLockSummary"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="10dp"
+                            android:layout_weight="1"
+                            android:ellipsize="end"
+                            android:maxLines="2"
+                            android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                            android:textColor="?attr/colorOnSurfaceVariant"
+                            tools:text="بدون قفل إضافي" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnConfigureUnlockLock"
+                            style="@style/Widget.Hisn.Button.Tonal"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/fortress_btn_configure_unlock_lock" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/tvUnlockGlobalScopeNote"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:text="@string/fortress_unlock_global_scope_note"
+                        android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                        android:textColor="?attr/colorOnSurfaceVariant" />
+
+                    <TextView
+                        android:id="@+id/tvUnlockStrictCaption"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:text="@string/fortress_unlock_strict_caption"
+                        android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                        android:textColor="?attr/colorOnSurfaceVariant"
+                        android:visibility="gone"
+                        tools:visibility="visible" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <!-- Section 5: Visual Selected Apps Card -->
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/cardFortressApps"
                 style="@style/Widget.Hisn.Card.Surface"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -289,47 +503,71 @@
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:orientation="vertical">
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
 
                         <TextView
                             android:id="@+id/tvFortressAppsTitle"
-                            android:layout_width="match_parent"
+                            android:layout_width="0dp"
                             android:layout_height="wrap_content"
+                            android:layout_weight="1"
                             android:text="@string/fortress_editor_allowed_apps_title"
                             android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
                             android:textColor="?attr/colorOnSurface" />
 
                         <TextView
-                            android:id="@+id/tvFortressAllowedAppsCount"
-                            android:layout_width="match_parent"
+                            android:id="@+id/tvEmergencyOfflineBadge"
+                            android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="4dp"
-                            android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+                            android:background="@drawable/bg_app_badge_neutral"
+                            android:paddingHorizontal="8dp"
+                            android:paddingVertical="3dp"
+                            android:text="@string/fortress_editor_offline_only_badge"
+                            android:textAppearance="@style/TextAppearance.Hisn.Overline"
                             android:textColor="?attr/colorOnSurfaceVariant"
-                            tools:text="لا توجد تطبيقات مستثناة" />
-
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btnSelectFortressApps"
-                            style="@style/Widget.Material3.Button.TonalButton"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="10dp"
-                            android:minHeight="48dp"
-                            android:text="@string/fortress_editor_btn_select_apps"
-                            android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
-                            app:cornerRadius="10dp" />
+                            android:visibility="gone" />
                     </LinearLayout>
 
                     <TextView
-                        android:id="@+id/tvEmergencyAppsNote"
+                        android:id="@+id/tvFortressAllowedAppsCount"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:text="@string/fortress_editor_emergency_apps_note"
+                        android:layout_marginTop="4dp"
                         android:textAppearance="@style/TextAppearance.Hisn.Caption"
                         android:textColor="?attr/colorOnSurfaceVariant"
-                        android:visibility="gone"
-                        tools:visibility="visible" />
+                        tools:text="لا توجد تطبيقات مستثناة" />
+
+                    <LinearLayout
+                        android:id="@+id/layoutFortressEditorAppsRow"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <HorizontalScrollView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="10dp"
+                            android:layout_weight="1"
+                            android:fillViewport="false"
+                            android:scrollbars="none">
+
+                            <LinearLayout
+                                android:id="@+id/layoutEditorAppIcons"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal" />
+                        </HorizontalScrollView>
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnSelectFortressApps"
+                            style="@style/Widget.Hisn.Button.Tonal"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/fortress_editor_btn_select_apps" />
+                    </LinearLayout>
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 

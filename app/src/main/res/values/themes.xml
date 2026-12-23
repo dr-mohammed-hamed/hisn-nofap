@@ -51,6 +51,7 @@
         <item name="colorHeroStroke">@color/shield_hero_stroke</item>
         <item name="colorHeroAccent">@color/shield_emerald_radiant</item>
         <item name="colorHeroAccentContainer">@color/shield_emerald_soft_bg</item>
+        <item name="colorHeroOnSurface">@color/hisn_palette_slate_100</item>
         <item name="colorHeroOnSurfaceVariant">@color/shield_hero_desc</item>
 
         <!-- Feedback / Snackbar Semantic Attributes -->

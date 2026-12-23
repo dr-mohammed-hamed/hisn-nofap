@@ -109,6 +109,10 @@ internal object ProtectionAuditEngine {
             reEnforceDesyncedProtection(appContext, desyncReasons)
         }
         inspectAndReconcileAccessibility(appContext)
+        com.drmohammed.antiporn.fortress.engine.FortressKioskReconciler.reconcile(
+            appContext,
+            relaunchHost = false
+        )
         ApprovalRepository.getInstance(appContext).syncZeroTrustBaselineAndReconcileAsync()
     }
 

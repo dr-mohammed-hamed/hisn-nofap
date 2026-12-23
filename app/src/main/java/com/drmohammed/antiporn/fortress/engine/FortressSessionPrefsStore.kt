@@ -26,6 +26,8 @@ internal object FortressSessionPrefsStore {
     const val KEY_BOOT_COUNT = "key_fortress_boot_count"
     const val KEY_REMAINING_MS = "key_fortress_remaining_ms"
     const val KEY_NEEDS_TRUSTED_RECONCILE = "key_fortress_needs_trusted_reconcile"
+    const val KEY_IS_KIOSK_MODE = "key_fortress_is_kiosk_mode"
+    const val KEY_IS_STRICT_NO_EARLY_UNLOCK = "key_fortress_is_strict_no_early_unlock"
 
     // Legacy Nap preferences constants preserved here so migration survives NapConfig removal.
     private const val LEGACY_NAP_PREFS_NAME = "antiporn_nap_prefs"
@@ -49,7 +51,9 @@ internal object FortressSessionPrefsStore {
         startWallMs: Long,
         endElapsed: Long,
         endWall: Long,
-        bootCount: Int
+        bootCount: Int,
+        isKioskModeEnabled: Boolean = false,
+        isStrictNoEarlyUnlock: Boolean = false
     ) {
         val initialRemainingMs = (endElapsed - startElapsed).coerceAtLeast(0L)
         prefs(context).edit()
@@ -65,6 +69,8 @@ internal object FortressSessionPrefsStore {
             .putLong(KEY_REMAINING_MS, initialRemainingMs)
             .putBoolean(KEY_NEEDS_TRUSTED_RECONCILE, false)
             .putInt(KEY_BOOT_COUNT, bootCount)
+            .putBoolean(KEY_IS_KIOSK_MODE, isKioskModeEnabled)
+            .putBoolean(KEY_IS_STRICT_NO_EARLY_UNLOCK, isStrictNoEarlyUnlock)
             .commit()
     }
 
@@ -121,6 +127,8 @@ internal object FortressSessionPrefsStore {
                 .putLong(KEY_END_WALL_MS, 0L)
                 .remove(KEY_REMAINING_MS)
                 .remove(KEY_NEEDS_TRUSTED_RECONCILE)
+                .remove(KEY_IS_KIOSK_MODE)
+                .remove(KEY_IS_STRICT_NO_EARLY_UNLOCK)
                 .putInt(KEY_BOOT_COUNT, -1)
                 .commit()
         } catch (e: Exception) {
@@ -145,7 +153,7 @@ internal object FortressSessionPrefsStore {
                         fortressId = FortressProfile.EMERGENCY_FORTRESS_ID,
                         fortressName = "",
                         isEmergency = true,
-                        durationMinutes = FortressProfile.DEFAULT_EMERGENCY_DURATION_MINUTES,
+                        durationMinutes = FortressProfile.LEGACY_EMERGENCY_DURATION_MINUTES,
                         startElapsed = napPrefs.getLong(LEGACY_NAP_KEY_START_ELAPSED, 0L),
                         startWallMs = 0L,
                         endElapsed = napPrefs.getLong(LEGACY_NAP_KEY_END_ELAPSED, 0L),

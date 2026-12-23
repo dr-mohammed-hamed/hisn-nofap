@@ -72,6 +72,10 @@ object MainStartupTasks {
             } else {
                 CurfewScheduler.cancelFortressEndAlarm(appContext)
             }
+            com.drmohammed.antiporn.fortress.engine.FortressKioskReconciler.reconcile(
+                appContext,
+                relaunchHost = false
+            )
             if (CurfewEnforcer.isSnoozeActive(appContext)) {
                 CurfewScheduler.scheduleCurfewSnoozeAlarm(
                     appContext,

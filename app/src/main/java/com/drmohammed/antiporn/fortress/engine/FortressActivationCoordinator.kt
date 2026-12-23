@@ -3,6 +3,8 @@ package com.drmohammed.antiporn.fortress.engine
 import android.content.Context
 import androidx.annotation.VisibleForTesting
 import com.drmohammed.antiporn.core.engine.ProtectionEngine
+import com.drmohammed.antiporn.core.kiosk.HisnKioskController
+import com.drmohammed.antiporn.core.kiosk.KioskConfig
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.curfew.CurfewEnforcer
 import com.drmohammed.antiporn.curfew.CurfewScheduler
@@ -77,6 +79,7 @@ object FortressActivationCoordinator {
                 return@withLock false
             }
             syncAfterMutation(appContext)
+            reconcileKioskForActiveSession(appContext, profile)
             true
         }
     }
@@ -144,6 +147,7 @@ object FortressActivationCoordinator {
                     return@withLock FortressActivationResult.Failed
                 }
                 syncAfterMutation(appContext)
+                reconcileKioskForActiveSession(appContext, targetProfile)
                 return@withLock FortressActivationResult.Started(targetProfile, endElapsed)
             }
 
@@ -154,6 +158,7 @@ object FortressActivationCoordinator {
                     return@withLock FortressActivationResult.Failed
                 }
                 syncAfterMutation(appContext)
+                reconcileKioskForActiveSession(appContext, targetProfile)
                 return@withLock FortressActivationResult.Escalated(targetProfile, endElapsed)
             }
 
@@ -198,7 +203,47 @@ object FortressActivationCoordinator {
             }
         }
 
+        if (normTarget.isKioskModeEnabled != activeSession.isKioskModeEnabled) {
+            return normTarget.isKioskModeEnabled
+        }
+
+        if (normTarget.isStrictNoEarlyUnlock != activeSession.isStrictNoEarlyUnlock) {
+            return normTarget.isStrictNoEarlyUnlock
+        }
+
         val targetDurationMs = normTarget.durationMinutes.toLong() * 60_000L
         return targetDurationMs > activeSession.remainingMs
+    }
+
+    private fun reconcileKioskForActiveSession(appContext: Context, profile: FortressProfile): Boolean {
+        val normalized = profile.normalized()
+        val session = FortressSessionController.getActiveSession(appContext) ?: return false
+        if (!session.isKioskModeEnabled) {
+            HisnKioskController.exitKiosk(
+                context = appContext,
+                reason = "fortress_switched_non_kiosk",
+                ownerTagFilter = KioskConfig.OWNER_FORTRESS,
+                clearIfOrphaned = true
+            )
+            return true
+        }
+        val entered = HisnKioskController.enterKiosk(
+            context = appContext,
+            config = KioskConfig(
+                ownerTag = KioskConfig.OWNER_FORTRESS,
+                sessionId = session.fortressId,
+                title = session.resolveDisplayName(appContext),
+                allowedPackages = normalized.allowedPackages,
+                allowEmergencyDialer = true,
+                canEarlyExit = !session.isStrictNoEarlyUnlock,
+                endElapsedMs = session.endElapsedMs,
+                endWallMs = session.endWallMs
+            )
+        )
+        if (!entered) {
+            timber.log.Timber.tag("AntiPorn_FortressCoord")
+                .w("Failed entering Kiosk mode for active Fortress session %s", session.fortressId)
+        }
+        return entered
     }
 }

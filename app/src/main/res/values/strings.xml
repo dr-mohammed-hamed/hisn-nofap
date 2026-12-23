@@ -2259,11 +2259,9 @@
     <string name="curfew_picker_desc_run_only">حدد التطبيقات التي يُسمح بفتحها فقط أثناء التقييد (بدون إنترنت)</string>
     <string name="fortresses_title">الحصون</string>
     <string name="fortresses_subtitle">حصن الطوارئ والحصون المخصصة للتركيز والعزل</string>
-    <string name="fortresses_btn_add">إضافة حصن جديد</string>
     <string name="fortress_badge_emergency">إلزامي • طوارئ</string>
     <string name="fortress_badge_active">نشط حالياً</string>
     <string name="fortress_duration_minutes_format">%1$d دقيقة</string>
-    <string name="fortress_internet_cut_on">عزل الإنترنت: مفعّل</string>
     <string name="fortress_internet_cut_off">عزل الإنترنت: معطّل</string>
     <string name="fortress_allowed_apps_summary_none">لا توجد تطبيقات مستثناة</string>
     <string name="fortress_allowed_apps_summary_run_only">%1$d تطبيق مسموح</string>
@@ -2272,7 +2270,6 @@
     <string name="fortress_delete_confirm_title">حذف الحصن</string>
     <string name="fortress_delete_confirm_msg">هل تريد حذف حصن «%1$s» نهائياً؟</string>
     <string name="fortress_btn_delete">حذف الحصن</string>
-    <string name="fortress_btn_edit">تعديل</string>
     <string name="fortress_toast_deleted">تم حذف الحصن بنجاح</string>
     <string name="fortress_toast_saved">تم حفظ إعدادات الحصن بنجاح</string>
     <string name="fortress_editor_title_create">إضافة حصن جديد</string>
@@ -2288,9 +2285,7 @@
     <string name="fortress_editor_custom_minutes_label">المدة بالدقائق (1 - 720)</string>
     <string name="fortress_editor_internet_cut_title">عزل الإنترنت بالكامل</string>
     <string name="fortress_editor_internet_cut_desc">قطع الإنترنت عن باقي التطبيقات أثناء تفعيل الحصن.</string>
-    <string name="fortress_editor_emergency_internet_note">عزل الإنترنت إلزامي ولا يمكن تعطيله في حصن الطوارئ لضمان الحماية القصوى.</string>
     <string name="fortress_editor_allowed_apps_title">التطبيقات المسموحة أثناء الحصن</string>
-    <string name="fortress_editor_emergency_apps_note">في حصن الطوارئ يُسمح بتشغيل التطبيقات المختارة دون إنترنت فقط.</string>
     <string name="fortress_editor_btn_select_apps">تحديد التطبيقات</string>
     <string name="fortress_error_name_required">يرجى إدخال اسم الحصن</string>
     <string name="fortress_error_duration_range">يرجى إدخال مدة صحيحة بين 1 و 720 دقيقة</string>
@@ -3776,4 +3771,44 @@
     <string name="app_sheet_time_summary_daily">%1$d د يومياً</string>
     <string name="app_sheet_time_summary_session">جلسة %1$d د</string>
     <string name="app_sheet_advanced_active_count">%1$d مفعّل</string>
+
+    <!-- Fortress Redesign & Reusable Kiosk Mode -->
+    <string name="fortresses_btn_add_custom">إضافة حصن مخصص</string>
+    <string name="fortress_badge_kiosk">القوة الكاملة</string>
+    <string name="fortress_badge_strict_timer">مقفل للمدة</string>
+    <string name="fortress_badge_internet_off">بدون إنترنت</string>
+    <string name="fortress_badge_internet_partial">إنترنت لـ %1$d</string>
+    <string name="fortress_badge_block_mode">حظر %1$d</string>
+    <string name="fortress_chip_30m_short">30 د</string>
+    <string name="fortress_chip_1h_short">1 س</string>
+    <string name="fortress_chip_2h_short">2 س</string>
+    <string name="fortress_editor_internet_mandatory_badge">مفعّل إجبارياً</string>
+    <string name="fortress_editor_offline_only_badge">بدون إنترنت</string>
+    <string name="fortress_editor_kiosk_title">استخدام القوة الكاملة لتطبيق حصن</string>
+    <string name="fortress_editor_kiosk_desc">وضع الكشك: يقفل أزرار التنقل والإشعارات طوال المدة</string>
+    <string name="fortress_kiosk_warning_title">تفعيل القوة الكاملة؟</string>
+    <string name="fortress_kiosk_warning_msg">عند تشغيل هذا الحصن سيُقفل الجهاز على شاشة حصن والتطبيقات المسموحة فقط، ولن تعمل أزرار التنقل أو الإشعارات حتى انتهاء المدة. تبقى مكالمات الطوارئ متاحة دائماً.</string>
+    <string name="fortress_kiosk_warning_switch_allowlist_note">سيتم تحويل الحصن تلقائياً إلى وضع السماح بتطبيقات محددة.</string>
+    <string name="fortress_kiosk_warning_confirm">تفعيل القوة الكاملة</string>
+    <string name="fortress_editor_unlock_method_title">طريقة فك الحصن</string>
+    <string name="fortress_unlock_mode_locks">أقفال التطبيق</string>
+    <string name="fortress_unlock_mode_strict">غير قابل للفك</string>
+    <string name="fortress_btn_configure_unlock_lock">تخصيص القفل</string>
+    <string name="fortress_unlock_strict_caption">لا يمكن فك الحصن مبكراً حتى انتهاء الوقت.</string>
+    <string name="fortress_unlock_locks_none">بدون قفل إضافي</string>
+    <string name="dialog_fortress_start_kiosk_note">سيتم تشغيل وضع القوة الكاملة (الكشك) طوال المدة.</string>
+    <string name="kiosk_badge_full_power">القوة الكاملة نشطة</string>
+    <string name="kiosk_subtitle_calm">حافظ على هدوئك حتى انتهاء المؤقت</string>
+    <string name="kiosk_allowed_apps_header">التطبيقات المتاحة</string>
+    <string name="kiosk_btn_emergency_call">مكالمة طوارئ</string>
+    <string name="kiosk_btn_early_unlock">فك الحصن</string>
+    <string name="fortress_app_mode_block_short">حظر المحددة</string>
+    <string name="fortress_app_mode_allow_short">سماح المحددة</string>
+    <string name="fortress_badge_internet_on">إنترنت متاح</string>
+    <string name="fortress_unlock_global_scope_note">تُطبّق أقفال التطبيق على فك جميع الحصون مبكراً</string>
+    <string name="fortress_kiosk_disabled_for_block_mode">تم إيقاف القوة الكاملة لأنها تعمل مع وضع السماح فقط</string>
+    <string name="fortress_icons_overflow_format">+%1$d</string>
+    <string name="kiosk_toast_app_unavailable">تعذّر فتح هذا التطبيق حالياً</string>
+    <string name="kiosk_toast_dialer_unavailable">تعذّر فتح شاشة الاتصال</string>
+    <string name="kiosk_toast_lock_task_failed">تعذّر تثبيت شاشة القوة الكاملة</string>
 </resources>

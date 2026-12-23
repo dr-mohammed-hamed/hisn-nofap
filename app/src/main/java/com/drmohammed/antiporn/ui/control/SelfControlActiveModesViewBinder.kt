@@ -199,7 +199,9 @@ internal class SelfControlActiveModesViewBinder(
         }
         val showCurfewRow = snapshot.isNightCurfewActive
         val activeFortress = snapshot.activeFortress
-        val showFortressRow = activeFortress != null && (!activeFortress.isEmergency || isFortressUnlockLocked)
+        val showFortressRow = activeFortress != null &&
+            !activeFortress.isStrictNoEarlyUnlock &&
+            (!activeFortress.isEmergency || isFortressUnlockLocked)
 
         if (!showCurfewRow && !showFortressRow) {
             b.cardActiveModesUnlock.visibility = View.GONE

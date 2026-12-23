@@ -14,7 +14,9 @@ data class ActiveFortressSession(
     val startElapsedMs: Long,
     val endElapsedMs: Long,
     val endWallMs: Long,
-    val remainingMs: Long
+    val remainingMs: Long,
+    val isKioskModeEnabled: Boolean = false,
+    val isStrictNoEarlyUnlock: Boolean = false
 ) {
     /**
      * Resolves a localized display name for notifications, UI banners, and telemetry.
