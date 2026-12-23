@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="?attr/colorSurface"
+    android:orientation="vertical"
+    android:paddingHorizontal="20dp"
+    android:paddingTop="12dp"
+    android:paddingBottom="20dp">
+
+    <View style="@style/Widget.Hisn.BottomSheet.Handle" />
+
+    <TextView
+        android:id="@+id/tvLockPickerTitle"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="4dp"
+        android:text="@string/guardian_lock_picker_title"
+        android:textAlignment="viewStart"
+        android:textAppearance="@style/TextAppearance.Hisn.TitleLarge"
+        android:textColor="?attr/colorOnSurface" />
+
+    <TextView
+        android:id="@+id/tvLockPickerSubtitle"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="16dp"
+        android:textAlignment="viewStart"
+        android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
+        android:textColor="?attr/colorOnSurfaceVariant"
+        tools:text="Web Filter Protection" />
+
+    <LinearLayout
+        android:id="@+id/layoutLockModeOptions"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical" />
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnApplyLockMode"
+        style="@style/Widget.Hisn.Button.Primary"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="18dp"
+        android:minHeight="@dimen/hisn_control_height"
+        android:text="@string/guardian_lock_picker_btn_apply" />
+</LinearLayout>

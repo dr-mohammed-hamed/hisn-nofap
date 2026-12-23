@@ -1,29 +1,23 @@
 package com.drmohammed.antiporn.ui.accountability
 
 import android.content.res.ColorStateList
-import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
-import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
-import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.RadioButton
-import android.widget.TextView
 import androidx.core.widget.ImageViewCompat
-import androidx.core.widget.TextViewCompat
 import androidx.fragment.app.setFragmentResult
 import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.databinding.BottomSheetGuardianOptionLockPickerBinding
+import com.drmohammed.antiporn.databinding.ItemGuardianLockModeOptionBinding
 import com.drmohammed.antiporn.ui.common.applyBottomSheetInsets
 import com.drmohammed.antiporn.ui.common.configureLandscapeFriendlySheet
 import com.drmohammed.antiporn.ui.control.gate.model.GuardianTargetLockMode
 import com.drmohammed.antiporn.ui.control.gate.ui.LockTargetLabelResolver
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
-import com.google.android.material.button.MaterialButton
-import com.google.android.material.card.MaterialCardView
 import com.google.android.material.color.MaterialColors
 
 /**
@@ -32,8 +26,11 @@ import com.google.android.material.color.MaterialColors
  */
 class GuardianOptionLockPickerBottomSheet : BottomSheetDialogFragment() {
 
+    private var _binding: BottomSheetGuardianOptionLockPickerBinding? = null
+    private val binding get() = _binding ?: throw IllegalStateException("Binding is only valid between onCreateView and onDestroyView")
+
     private var selectedMode: GuardianTargetLockMode? = null
-    private val optionCards = mutableListOf<Triple<GuardianTargetLockMode?, MaterialCardView, RadioButton>>()
+    private val optionBindings = mutableListOf<Pair<GuardianTargetLockMode?, ItemGuardianLockModeOptionBinding>>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -63,57 +60,11 @@ class GuardianOptionLockPickerBottomSheet : BottomSheetDialogFragment() {
             LockTargetLabelResolver.resolveTargetLabel(ctx, targetId)
         }
 
-        val root = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = ViewGroup.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
-            setBackgroundColor(
-                MaterialColors.getColor(this, com.google.android.material.R.attr.colorSurface)
-            )
-            setPadding((20 * dp).toInt(), (12 * dp).toInt(), (20 * dp).toInt(), (20 * dp).toInt())
-        }
+        _binding = BottomSheetGuardianOptionLockPickerBinding.inflate(inflater, container, false)
+        binding.tvLockPickerSubtitle.text = resolvedTargetTitle
 
-        val handleWidth = resources.getDimensionPixelSize(R.dimen.hisn_sheet_handle_width)
-        val handleHeight = resources.getDimensionPixelSize(R.dimen.hisn_sheet_handle_height)
-        val handle = View(ctx).apply {
-            layoutParams = LinearLayout.LayoutParams(handleWidth, handleHeight).apply {
-                gravity = Gravity.CENTER_HORIZONTAL
-                bottomMargin = (16 * dp).toInt()
-            }
-            val handleColor = MaterialColors.getColor(
-                this,
-                com.google.android.material.R.attr.colorOutlineVariant
-            )
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = handleHeight / 2f
-                setColor(handleColor)
-            }
-        }
-        root.addView(handle)
-
-        val tvTitle = TextView(ctx).apply {
-            setText(R.string.guardian_lock_picker_title)
-            TextViewCompat.setTextAppearance(this, R.style.TextAppearance_Hisn_TitleLarge)
-            setTextColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurface))
-            textAlignment = View.TEXT_ALIGNMENT_VIEW_START
-            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
-                bottomMargin = (4 * dp).toInt()
-            }
-        }
-        root.addView(tvTitle)
-
-        val tvSubtitle = TextView(ctx).apply {
-            text = resolvedTargetTitle
-            TextViewCompat.setTextAppearance(this, R.style.TextAppearance_Hisn_BodyMedium)
-            setTextColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurfaceVariant))
-            textAlignment = View.TEXT_ALIGNMENT_VIEW_START
-            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
-                bottomMargin = (16 * dp).toInt()
-            }
-        }
-        root.addView(tvSubtitle)
-
-        optionCards.clear()
+        optionBindings.clear()
+        binding.layoutLockModeOptions.removeAllViews()
         val options = listOf(
             OptionSpec(
                 mode = null,
@@ -136,36 +87,30 @@ class GuardianOptionLockPickerBottomSheet : BottomSheetDialogFragment() {
         )
 
         options.forEachIndexed { idx, spec ->
-            val cardAndRadio = buildOptionCard(spec, dp)
+            val itemBinding = bindOptionCard(inflater, binding.layoutLockModeOptions, spec)
             val params = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
                 if (idx < options.lastIndex) bottomMargin = (10 * dp).toInt()
             }
-            root.addView(cardAndRadio.first, params)
-            optionCards.add(Triple(spec.mode, cardAndRadio.first, cardAndRadio.second))
+            binding.layoutLockModeOptions.addView(itemBinding.root, params)
+            optionBindings.add(spec.mode to itemBinding)
         }
         updateOptionSelectionVisuals()
 
-        val btnApply = MaterialButton(ctx).apply {
-            setText(R.string.guardian_lock_picker_btn_apply)
-            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
-                topMargin = (18 * dp).toInt()
+        binding.btnApplyLockMode.setOnClickListener {
+            val requestKey = arguments?.getString(ARG_REQUEST_KEY).orEmpty()
+            if (requestKey.isNotBlank()) {
+                setFragmentResult(
+                    requestKey,
+                    Bundle().apply {
+                        putString(RESULT_KEY_TARGET_ID, targetId)
+                        putString(RESULT_KEY_MODE_WIRE, selectedMode?.wireValue.orEmpty())
+                    }
+                )
             }
-            setOnClickListener {
-                val requestKey = arguments?.getString(ARG_REQUEST_KEY).orEmpty()
-                if (requestKey.isNotBlank()) {
-                    setFragmentResult(
-                        requestKey,
-                        Bundle().apply {
-                            putString(RESULT_KEY_TARGET_ID, targetId)
-                            putString(RESULT_KEY_MODE_WIRE, selectedMode?.wireValue.orEmpty())
-                        }
-                    )
-                }
-                dismissAllowingStateLoss()
-            }
+            dismissAllowingStateLoss()
         }
-        root.addView(btnApply)
-        return root
+
+        return binding.root
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
@@ -175,89 +120,68 @@ class GuardianOptionLockPickerBottomSheet : BottomSheetDialogFragment() {
     }
 
     override fun onDestroyView() {
-        optionCards.clear()
+        optionBindings.clear()
+        _binding = null
         super.onDestroyView()
     }
 
-    private fun buildOptionCard(spec: OptionSpec, dp: Float): Pair<MaterialCardView, RadioButton> {
-        val ctx = requireContext()
-        val card = MaterialCardView(ctx).apply {
-            radius = 14 * dp
-            cardElevation = 0f
-            isClickable = true
-            isFocusable = true
-            setOnClickListener {
-                selectedMode = spec.mode
-                updateOptionSelectionVisuals()
-            }
+    private fun bindOptionCard(
+        inflater: LayoutInflater,
+        parent: ViewGroup,
+        spec: OptionSpec
+    ): ItemGuardianLockModeOptionBinding {
+        val itemBinding = ItemGuardianLockModeOptionBinding.inflate(inflater, parent, false)
+        itemBinding.ivLockOptionIcon.setImageResource(spec.iconRes)
+        val tintAttr = when (spec.mode) {
+            GuardianTargetLockMode.HARD_LOCKED -> androidx.appcompat.R.attr.colorError
+            GuardianTargetLockMode.APPROVAL_REQUIRED -> androidx.appcompat.R.attr.colorPrimary
+            null -> com.google.android.material.R.attr.colorOnSurfaceVariant
         }
-        val row = LinearLayout(ctx).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            val pad = (14 * dp).toInt()
-            setPadding(pad, pad, pad, pad)
+        ImageViewCompat.setImageTintList(
+            itemBinding.ivLockOptionIcon,
+            ColorStateList.valueOf(MaterialColors.getColor(itemBinding.ivLockOptionIcon, tintAttr))
+        )
+        itemBinding.tvLockOptionTitle.setText(spec.titleRes)
+        itemBinding.tvLockOptionDesc.setText(spec.descRes)
+        itemBinding.cardLockOption.setOnClickListener {
+            selectedMode = spec.mode
+            updateOptionSelectionVisuals()
         }
-        val icon = ImageView(ctx).apply {
-            layoutParams = LinearLayout.LayoutParams((24 * dp).toInt(), (24 * dp).toInt()).apply {
-                marginEnd = (12 * dp).toInt()
-            }
-            setImageResource(spec.iconRes)
-            val tintAttr = when (spec.mode) {
-                GuardianTargetLockMode.HARD_LOCKED -> androidx.appcompat.R.attr.colorError
-                GuardianTargetLockMode.APPROVAL_REQUIRED -> androidx.appcompat.R.attr.colorPrimary
-                null -> com.google.android.material.R.attr.colorOnSurfaceVariant
-            }
-            ImageViewCompat.setImageTintList(this, ColorStateList.valueOf(MaterialColors.getColor(this, tintAttr)))
-        }
-        val textCol = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f)
-        }
-        val tvTitle = TextView(ctx).apply {
-            setText(spec.titleRes)
-            TextViewCompat.setTextAppearance(this, R.style.TextAppearance_Hisn_TitleSmall)
-            setTextColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurface))
-            textAlignment = View.TEXT_ALIGNMENT_VIEW_START
-        }
-        val tvDesc = TextView(ctx).apply {
-            setText(spec.descRes)
-            TextViewCompat.setTextAppearance(this, R.style.TextAppearance_Hisn_BodySmall)
-            setTextColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurfaceVariant))
-            textAlignment = View.TEXT_ALIGNMENT_VIEW_START
-        }
-        textCol.addView(tvTitle)
-        textCol.addView(tvDesc)
-
-        val radio = RadioButton(ctx).apply {
-            isClickable = false
-            isFocusable = false
-        }
-        row.addView(icon)
-        row.addView(textCol)
-        row.addView(radio)
-        card.addView(row)
-        return card to radio
+        return itemBinding
     }
 
     private fun updateOptionSelectionVisuals() {
         val ctx = context ?: return
         val dp = ctx.resources.displayMetrics.density
-        optionCards.forEach { (mode, card, radio) ->
+        optionBindings.forEach { (mode, itemBinding) ->
             val isSelected = mode == selectedMode
-            radio.isChecked = isSelected
+            itemBinding.rbLockOption.isChecked = isSelected
+            val card = itemBinding.cardLockOption
             val bgAttr = if (isSelected) {
-                com.google.android.material.R.attr.colorSurfaceContainerHigh
+                com.google.android.material.R.attr.colorPrimaryContainer
             } else {
-                com.google.android.material.R.attr.colorSurfaceContainer
+                com.google.android.material.R.attr.colorSurfaceContainerLow
             }
             val strokeAttr = if (isSelected) {
                 androidx.appcompat.R.attr.colorPrimary
             } else {
                 com.google.android.material.R.attr.colorOutlineVariant
             }
+            val titleColorAttr = if (isSelected) {
+                com.google.android.material.R.attr.colorOnPrimaryContainer
+            } else {
+                com.google.android.material.R.attr.colorOnSurface
+            }
+            val descColorAttr = if (isSelected) {
+                com.google.android.material.R.attr.colorOnPrimaryContainer
+            } else {
+                com.google.android.material.R.attr.colorOnSurfaceVariant
+            }
             card.setCardBackgroundColor(MaterialColors.getColor(card, bgAttr))
             card.strokeColor = MaterialColors.getColor(card, strokeAttr)
             card.strokeWidth = ((if (isSelected) 2f else 1f) * dp).toInt()
+            itemBinding.tvLockOptionTitle.setTextColor(MaterialColors.getColor(itemBinding.tvLockOptionTitle, titleColorAttr))
+            itemBinding.tvLockOptionDesc.setTextColor(MaterialColors.getColor(itemBinding.tvLockOptionDesc, descColorAttr))
         }
     }
 
