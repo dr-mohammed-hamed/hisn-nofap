@@ -34,7 +34,7 @@ class PlayStoreShareReceiverActivity : AppCompatActivity() {
         }
 
         val targetIntent = Intent(this, RemoteAppManagerActivity::class.java).apply {
-            putExtra(RemoteAppManagerActivity.EXTRA_IS_LOCAL, true)
+            putExtra(RemoteAppManagerActivity.EXTRA_IS_REMOTE, false)
             putExtra(RemoteAppManagerActivity.EXTRA_PREFILL_FREEZE_PACKAGE, packageName)
             addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         }

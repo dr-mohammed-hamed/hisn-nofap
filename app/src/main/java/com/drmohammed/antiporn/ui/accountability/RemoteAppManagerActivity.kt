@@ -21,6 +21,7 @@ import com.drmohammed.antiporn.appmanager.domain.ManagedAppCounts
 import com.drmohammed.antiporn.appmanager.domain.ManagedAppFilter
 import com.drmohammed.antiporn.core.model.AppScheduleWindow
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
+import com.drmohammed.antiporn.data.repository.RemotePolicyHandoffCache
 import com.drmohammed.antiporn.databinding.ActivityRemoteAppManagerBinding
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
 import com.drmohammed.antiporn.ui.common.HisnChipBarMath
@@ -44,8 +45,8 @@ import org.koin.androidx.viewmodel.ext.android.viewModel
 import timber.log.Timber
 
 /**
- * Unified App Manager hub supporting both Self-Control local mode (`EXTRA_IS_LOCAL = true`)
- * and Remote Guardian management (`EXTRA_IS_LOCAL = false`).
+ * Unified App Manager hub supporting both Self-Control local mode (`EXTRA_IS_REMOTE = false`)
+ * and Remote Guardian management (`EXTRA_IS_REMOTE = true`).
  */
 class RemoteAppManagerActivity : AppCompatActivity() {
 
@@ -174,8 +175,10 @@ class RemoteAppManagerActivity : AppCompatActivity() {
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
         if (result.resultCode == RESULT_OK) {
-            val json = result.data?.getStringExtra(WaqfaSettingsActivity.EXTRA_POLICY_JSON)
-            val updatedPolicy = json?.let { DevicePolicyBundle.fromJsonOrNull(it) }
+            val updatedPolicy = RemotePolicyHandoffCache.resolveFromIntent(
+                result.data,
+                WaqfaSettingsActivity.EXTRA_POLICY_JSON
+            )
             if (updatedPolicy != null) {
                 viewModel.mergeSubScreenPolicyResult(updatedPolicy)
             }
@@ -204,7 +207,7 @@ class RemoteAppManagerActivity : AppCompatActivity() {
 
         applyWindowInsets()
 
-        isLocalMode = intent.getBooleanExtra(EXTRA_IS_LOCAL, false)
+        isLocalMode = resolveIsLocalMode(intent, defaultLocal = false)
         wardId = intent.getStringExtra(EXTRA_WARD_ID) ?: ""
         wardName = intent.getStringExtra(EXTRA_WARD_NAME) ?: getString(R.string.status_ward_badge)
 
@@ -278,7 +281,7 @@ class RemoteAppManagerActivity : AppCompatActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        val incomingIsLocal = intent.getBooleanExtra(EXTRA_IS_LOCAL, true)
+        val incomingIsLocal = resolveIsLocalMode(intent, defaultLocal = true)
         if (incomingIsLocal != isLocalMode) {
             val relaunch = Intent(intent).apply {
                 flags = intent.flags and Intent.FLAG_ACTIVITY_SINGLE_TOP.inv()
@@ -969,7 +972,21 @@ class RemoteAppManagerActivity : AppCompatActivity() {
     companion object {
         const val EXTRA_WARD_ID = "extra_ward_id"
         const val EXTRA_WARD_NAME = "extra_ward_name"
+        const val EXTRA_IS_REMOTE = "extra_is_remote"
+        @Deprecated("Use EXTRA_IS_REMOTE")
         const val EXTRA_IS_LOCAL = "extra_is_local"
+
+        internal fun resolveIsLocalMode(intent: Intent?, defaultLocal: Boolean = false): Boolean {
+            if (intent == null) return defaultLocal
+            if (intent.hasExtra(EXTRA_IS_REMOTE)) {
+                return !intent.getBooleanExtra(EXTRA_IS_REMOTE, !defaultLocal)
+            }
+            @Suppress("DEPRECATION")
+            if (intent.hasExtra(EXTRA_IS_LOCAL)) {
+                return intent.getBooleanExtra(EXTRA_IS_LOCAL, defaultLocal)
+            }
+            return defaultLocal
+        }
         const val EXTRA_FOCUS_PACKAGE = "extra_focus_package"
         const val EXTRA_PREFILL_FREEZE_PACKAGE = "extra_prefill_freeze_package"
         private const val REQ_DISCARD_CHANGES = "req_ram_discard_changes"

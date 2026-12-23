@@ -20,7 +20,6 @@ import com.google.android.material.color.MaterialColors
  */
 object HiddenBrowserSummaryCardBinder {
 
-    private const val MAX_BINDER_JSON_CHARS = 100_000
 
     fun bind(
         binding: ViewHiddenBrowserSummaryCardBinding,
@@ -87,25 +86,20 @@ object HiddenBrowserSummaryCardBinder {
                 putExtra(HiddenBrowserShieldSettingsActivity.EXTRA_WARD_ID, wardId)
             }
             if (isRemote && policy != null) {
-                putExtra(
-                    RemotePolicyHandoffCache.EXTRA_POLICY_HANDOFF_TOKEN,
-                    RemotePolicyHandoffCache.put(policy)
+                RemotePolicyHandoffCache.writeToIntent(
+                    this,
+                    policy,
+                    HiddenBrowserShieldSettingsActivity.EXTRA_POLICY_JSON
                 )
-                val json = policy.toJson()
-                if (json.length <= MAX_BINDER_JSON_CHARS) {
-                    putExtra(HiddenBrowserShieldSettingsActivity.EXTRA_POLICY_JSON, json)
-                }
             }
         }
     }
 
-    fun extractUpdatedPolicy(data: Intent?): DevicePolicyBundle? {
-        if (data == null) return null
-        val token = data.getStringExtra(RemotePolicyHandoffCache.EXTRA_POLICY_HANDOFF_TOKEN)
-        RemotePolicyHandoffCache.get(token)?.let { return it }
-        val json = data.getStringExtra(HiddenBrowserShieldSettingsActivity.EXTRA_UPDATED_POLICY_JSON)
-        return if (!json.isNullOrBlank()) DevicePolicyBundle.fromJsonOrNull(json) else null
-    }
+    fun extractUpdatedPolicy(data: Intent?): DevicePolicyBundle? =
+        RemotePolicyHandoffCache.resolveFromIntent(
+            data,
+            HiddenBrowserShieldSettingsActivity.EXTRA_UPDATED_POLICY_JSON
+        )
 
     fun bindEngineStatus(
         card: MaterialCardView,

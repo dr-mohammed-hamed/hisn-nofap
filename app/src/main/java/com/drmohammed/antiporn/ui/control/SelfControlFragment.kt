@@ -590,7 +590,7 @@ class SelfControlFragment : Fragment() {
             TAG_NAV_WEB -> launchSubScreen(WebFilterSettingsActivity::class.java)
             TAG_NAV_APPS -> subScreenLauncher.launch(
                 Intent(ctx, RemoteAppManagerActivity::class.java)
-                    .putExtra(RemoteAppManagerActivity.EXTRA_IS_LOCAL, true)
+                    .putExtra(RemoteAppManagerActivity.EXTRA_IS_REMOTE, false)
             )
             TAG_NAV_WAQFA -> launchSubScreen(WaqfaSettingsActivity::class.java)
             TAG_NAV_PAGE_SHIELD -> launchSubScreen(PageShieldSettingsActivity::class.java)
@@ -605,13 +605,12 @@ class SelfControlFragment : Fragment() {
         val policy = selfControlViewModel.uiState.value.policy
         val intent = Intent(ctx, targetClass).apply {
             putExtra(CurfewSettingsActivity.EXTRA_IS_REMOTE, false)
-            if (targetClass == WordShieldSettingsActivity::class.java) {
-                putExtra(RemotePolicyHandoffCache.EXTRA_POLICY_HANDOFF_TOKEN, RemotePolicyHandoffCache.put(policy))
-                val json = policy.toJson()
-                if (json.length <= 100_000) putExtra(WordShieldSettingsActivity.EXTRA_POLICY_JSON, json)
+            val jsonKey = if (targetClass == WordShieldSettingsActivity::class.java) {
+                WordShieldSettingsActivity.EXTRA_POLICY_JSON
             } else {
-                putExtra(CurfewSettingsActivity.EXTRA_POLICY_JSON, policy.toJson())
+                CurfewSettingsActivity.EXTRA_POLICY_JSON
             }
+            RemotePolicyHandoffCache.writeToIntent(this, policy, jsonKey)
         }
         subScreenLauncher.launch(intent)
     }

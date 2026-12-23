@@ -20,6 +20,7 @@ import com.drmohammed.antiporn.core.model.PolicyMergeUtils
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.data.repository.AccountabilityRepository
 import com.drmohammed.antiporn.data.repository.PolicyRepository
+import com.drmohammed.antiporn.data.repository.RemotePolicyHandoffCache
 import com.drmohammed.antiporn.databinding.ActivityFortressesListBinding
 import com.drmohammed.antiporn.fortress.engine.FortressSessionController
 import com.drmohammed.antiporn.fortress.model.FortressProfile
@@ -65,20 +66,19 @@ class FortressesListActivity : AppCompatActivity() {
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
-            val updatedJson = result.data?.getStringExtra(EXTRA_UPDATED_POLICY_JSON)
-            val parsed = updatedJson?.let { DevicePolicyBundle.fromJsonOrNull(it) }
+            val parsed = RemotePolicyHandoffCache.resolveFromIntent(result.data, EXTRA_UPDATED_POLICY_JSON)
             if (parsed != null) {
                 currentPolicy = parsed
-                setResult(
-                    Activity.RESULT_OK,
-                    Intent().putExtra(EXTRA_UPDATED_POLICY_JSON, parsed.toJson())
-                )
+                val resultIntent = Intent().apply {
+                    RemotePolicyHandoffCache.writeToIntent(this, parsed, EXTRA_UPDATED_POLICY_JSON)
+                }
+                setResult(Activity.RESULT_OK, resultIntent)
             } else if (!isRemote) {
                 currentPolicy = PolicyRepository.getInstance(applicationContext).getCurrentPolicy()
-                setResult(
-                    Activity.RESULT_OK,
-                    Intent().putExtra(EXTRA_UPDATED_POLICY_JSON, currentPolicy.toJson())
-                )
+                val resultIntent = Intent().apply {
+                    RemotePolicyHandoffCache.writeToIntent(this, currentPolicy, EXTRA_UPDATED_POLICY_JSON)
+                }
+                setResult(Activity.RESULT_OK, resultIntent)
             }
             renderList()
         }
@@ -93,7 +93,6 @@ class FortressesListActivity : AppCompatActivity() {
 
         isRemote = intent.getBooleanExtra(EXTRA_IS_REMOTE, false)
         wardId = intent.getStringExtra(EXTRA_WARD_ID).orEmpty()
-        val policyJson = intent.getStringExtra(EXTRA_POLICY_JSON)
 
         if (!isRemote && !ensureLocalFortressPermission()) {
             finish()
@@ -101,7 +100,7 @@ class FortressesListActivity : AppCompatActivity() {
         }
 
         if (isRemote) {
-            val parsed = policyJson?.let { DevicePolicyBundle.fromJsonOrNull(it) }
+            val parsed = RemotePolicyHandoffCache.resolveFromIntent(intent, EXTRA_POLICY_JSON)
             if (wardId.isBlank() || parsed == null) {
                 Timber.tag(TAG).e("Refusing remote FortressesList launch: missing wardId or policyJson")
                 Toast.makeText(applicationContext, R.string.toast_guardian_policy_save_failed, Toast.LENGTH_LONG).show()
@@ -344,7 +343,10 @@ class FortressesListActivity : AppCompatActivity() {
                 if (updated != null) {
                     currentPolicy = updated
                     guardianOptionLockHelper.refreshAllAttachedPills()
-                    setResult(Activity.RESULT_OK, Intent().putExtra(EXTRA_UPDATED_POLICY_JSON, updated.toJson()))
+                    val resultIntent = Intent().apply {
+                        RemotePolicyHandoffCache.writeToIntent(this, updated, EXTRA_UPDATED_POLICY_JSON)
+                    }
+                    setResult(Activity.RESULT_OK, resultIntent)
                 } else {
                     guardianOptionLockHelper.refreshAllAttachedPills()
                     Toast.makeText(app, R.string.toast_guardian_policy_save_failed, Toast.LENGTH_LONG).show()
@@ -366,7 +368,7 @@ class FortressesListActivity : AppCompatActivity() {
         val intent = Intent(this, FortressEditorActivity::class.java).apply {
             putExtra(EXTRA_IS_REMOTE, isRemote)
             putExtra(EXTRA_WARD_ID, wardId)
-            putExtra(EXTRA_POLICY_JSON, currentPolicy.toJson())
+            RemotePolicyHandoffCache.writeToIntent(this, currentPolicy, EXTRA_POLICY_JSON)
             putExtra(EXTRA_WARD_ACTIVE_FORTRESS_ID, wardActiveFortressId)
             putExtra(EXTRA_WARD_ACTIVE_FORTRESS_ENDS_AT_WALL, wardActiveFortressEndsAtWall)
             if (!fortressId.isNullOrBlank()) {

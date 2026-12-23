@@ -27,6 +27,7 @@ import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.accessibility.control.AccessibilityReconcileResult
 import com.drmohammed.antiporn.accessibility.ui.AccessibilityOnboardingBottomSheet
 import com.drmohammed.antiporn.banking.BankingShortcutPromptHelper
+import com.drmohammed.antiporn.data.repository.RemotePolicyHandoffCache
 import com.drmohammed.antiporn.databinding.ActivityWaqfaSettingsBinding
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
 import com.drmohammed.antiporn.ui.common.HisnFeedback
@@ -108,7 +109,11 @@ class WaqfaSettingsActivity : AppCompatActivity() {
 
         isRemote = intent.getBooleanExtra(EXTRA_IS_REMOTE, false)
         val wardId = intent.getStringExtra(EXTRA_WARD_ID)
-        val policyJson = intent.getStringExtra(EXTRA_POLICY_JSON)
+        val resolvedPolicy = if (isRemote) {
+            RemotePolicyHandoffCache.resolveFromIntent(intent, EXTRA_POLICY_JSON)
+        } else {
+            null
+        }
 
         lockDelegate = WaqfaOptionLockDelegate(
             activity = this,
@@ -178,7 +183,7 @@ class WaqfaSettingsActivity : AppCompatActivity() {
         )
 
         skipNextResumeStatsRefresh = true
-        viewModel.initialize(isRemote, wardId, policyJson)
+        viewModel.initialize(isRemote, wardId, policyJson = null, preResolvedPolicy = resolvedPolicy)
     }
 
     private fun setSwitchSilently(toggle: MaterialSwitch, checked: Boolean) {
@@ -536,10 +541,10 @@ class WaqfaSettingsActivity : AppCompatActivity() {
         if (isFinishing || isDestroyed) return
         lockDelegate.clearAllDraftAuthorizations()
         if (event.updatedPolicy != null) {
-            setResult(
-                Activity.RESULT_OK,
-                Intent().putExtra(EXTRA_POLICY_JSON, event.updatedPolicy.toJson())
-            )
+            val resultIntent = Intent().apply {
+                RemotePolicyHandoffCache.writeToIntent(this, event.updatedPolicy, EXTRA_POLICY_JSON)
+            }
+            setResult(Activity.RESULT_OK, resultIntent)
         }
         val hasPendingEdits = viewModel.uiState.value.hasUnsavedChanges
         val reconcileResult = event.reconcileResult

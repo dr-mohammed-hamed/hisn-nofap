@@ -197,7 +197,7 @@ object AiActionRegistry {
             SafeAiAction.OPEN_APP_MANAGER -> {
                 if (canOpenSelfControlSection(context, SelfControlSection.APP_MANAGER)) {
                     Intent(context, RemoteAppManagerActivity::class.java).apply {
-                        putExtra(RemoteAppManagerActivity.EXTRA_IS_LOCAL, true)
+                        putExtra(RemoteAppManagerActivity.EXTRA_IS_REMOTE, false)
                     }
                 } else {
                     selfControlTabIntent(context)

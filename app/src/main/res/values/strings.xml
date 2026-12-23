@@ -426,7 +426,7 @@
 
     <string name="guardian_incognito_desc">منع التصفح المتخفي وفرض البحث الآمن في Chrome و Brave</string>
 
-    <string name="guardian_zero_trust_title">تجميد أي تطبيق جديد فوراً (Strict Zero-Trust)</string>
+    <string name="guardian_zero_trust_title">تجميد أي تطبيق جديد فوراً</string>
 
     <string name="guardian_zero_trust_desc">أي تطبيق يتم تثبيته يُقفل فوراً حتى توافق عليه من هذه الشاشة</string>
 
@@ -1427,7 +1427,7 @@
     <string name="label_decision_source_self_rejected">تم الرفض ذاتياً</string>
     <string name="label_decision_source_guardian">تمت الموافقة بواسطة: %1$s</string>
     <string name="label_decision_source_rejected">تم الرفض بواسطة: %1$s</string>
-    <string name="title_approvals_hub">مركز مراجعة التطبيقات</string>
+    <string name="title_approvals_hub">مركز الطلبات والموافقات</string>
     <string name="tab_approvals_pending">معلقة للمراجعة</string>
     <string name="tab_approvals_approved">تمت الموافقة</string>
     <string name="tab_approvals_rejected">مرفوضة / ملغية</string>
@@ -3898,4 +3898,18 @@
     <string name="waqfa_flexible_options_header">خيارات مرنة</string>
     <string name="waqfa_flexible_options_hint">تقلّل صرامة الوقفة — استخدمها بحذر</string>
     <string name="waqfa_gate_neutral_prompt">توقّف لحظة قبل المتابعة — هل تحتاج فتح هذا التطبيق الآن؟</string>
+
+    <!-- UX V2 Phase 3: Guardian Hub Parity, Diff Summary & Unified Approvals -->
+    <string name="guardian_approvals_card_title">مركز الطلبات والموافقات</string>
+    <string name="guardian_approvals_card_empty">لا توجد طلبات معلّقة حالياً</string>
+    <string name="guardian_approvals_card_pending_count">%1$d طلبات بانتظار مراجعتك</string>
+    <string name="guardian_approvals_card_cta">فتح المركز</string>
+    <string name="guardian_self_control_diff_header">ملخص التعديلات الذاتية:</string>
+    <string name="guardian_self_control_diff_more">و%1$d تعديلات أخرى</string>
+    <string name="guardian_self_control_diff_fallback">عدّل المكفول بعض إعدادات الحماية المسموح بها.</string>
+    <string name="guardian_tile_self_control_perms_summary_all">التحكم الذاتي متاح</string>
+    <string name="guardian_tile_self_control_perms_summary_restricted">مقيّد (%1$d أقسام مسموحة)</string>
+    <string name="guardian_tile_self_control_perms_summary_off">التحكم الذاتي معطّل</string>
+    <string name="guardian_ai_sheet_saved_feedback">تم تحديث إعدادات الدرع الذكي وإرسالها للمكفول</string>
+    <string name="guardian_ward_status_subtitle">إشراف مفعّل</string>
 </resources>

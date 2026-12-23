@@ -12,6 +12,7 @@ import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.data.local.db.HisnRoomDatabase
 import com.drmohammed.antiporn.data.local.db.entity.PartnerEntity
 import com.drmohammed.antiporn.data.repository.AccountabilityRepository
+import com.drmohammed.antiporn.data.repository.RemotePolicyHandoffCache
 import com.drmohammed.antiporn.data.repository.GuardianTeardownAlreadyCompletedException
 import com.drmohammed.antiporn.data.repository.cancelGuardianImmediateTeardown
 import com.drmohammed.antiporn.data.repository.completeGuardianSideTeardownCleanup
@@ -120,7 +121,11 @@ class GuardianRemoteTeardownUiHelper {
                                 )
                                 onPolicyUpdated(updated)
                                 val resIntent = Intent().apply {
-                                    putExtra(OtherSettingsActivity.EXTRA_UPDATED_POLICY_JSON, updated.toJson())
+                                    RemotePolicyHandoffCache.writeToIntent(
+                                        this,
+                                        updated,
+                                        OtherSettingsActivity.EXTRA_UPDATED_POLICY_JSON
+                                    )
                                 }
                                 activity.setResult(Activity.RESULT_OK, resIntent)
                                 Toast.makeText(
@@ -178,7 +183,11 @@ class GuardianRemoteTeardownUiHelper {
                                 )
                                 onPolicyUpdated(updated)
                                 val resIntent = Intent().apply {
-                                    putExtra(OtherSettingsActivity.EXTRA_UPDATED_POLICY_JSON, updated.toJson())
+                                    RemotePolicyHandoffCache.writeToIntent(
+                                        this,
+                                        updated,
+                                        OtherSettingsActivity.EXTRA_UPDATED_POLICY_JSON
+                                    )
                                 }
                                 activity.setResult(Activity.RESULT_OK, resIntent)
                                 Toast.makeText(

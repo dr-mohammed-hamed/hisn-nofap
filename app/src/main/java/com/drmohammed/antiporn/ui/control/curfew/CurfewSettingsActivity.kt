@@ -23,6 +23,7 @@ import com.drmohammed.antiporn.curfew.CurfewEnforcer
 import com.drmohammed.antiporn.curfew.CurfewScheduler
 import com.drmohammed.antiporn.data.repository.AccountabilityRepository
 import com.drmohammed.antiporn.data.repository.PolicyRepository
+import com.drmohammed.antiporn.data.repository.RemotePolicyHandoffCache
 import com.drmohammed.antiporn.fortress.model.FortressAppMode
 import com.drmohammed.antiporn.ui.accountability.GuardianOptionLockHelper
 import com.drmohammed.antiporn.ui.accountability.withGuardianLockMode
@@ -95,7 +96,6 @@ class CurfewSettingsActivity : AppCompatActivity() {
 
         isRemote = intent.getBooleanExtra(EXTRA_IS_REMOTE, false)
         wardId = intent.getStringExtra(EXTRA_WARD_ID).orEmpty()
-        val policyJson = intent.getStringExtra(EXTRA_POLICY_JSON)
 
         if (!isRemote) {
             val accessResult = SelfControlAccessGateRegistry.checkLocalSectionAccess(
@@ -110,15 +110,9 @@ class CurfewSettingsActivity : AppCompatActivity() {
         }
 
         if (isRemote) {
-            if (wardId.isBlank() || policyJson.isNullOrBlank()) {
-                Timber.tag(TAG).e("Refusing remote curfew settings launch: missing EXTRA_WARD_ID or EXTRA_POLICY_JSON")
-                Toast.makeText(applicationContext, R.string.toast_guardian_policy_save_failed, Toast.LENGTH_LONG).show()
-                finish()
-                return
-            }
-            val parsed = DevicePolicyBundle.fromJsonOrNull(policyJson)
-            if (parsed == null) {
-                Timber.tag(TAG).e("Refusing remote curfew settings launch: invalid EXTRA_POLICY_JSON")
+            val parsed = RemotePolicyHandoffCache.resolveFromIntent(intent, EXTRA_POLICY_JSON)
+            if (wardId.isBlank() || parsed == null) {
+                Timber.tag(TAG).e("Refusing remote curfew settings launch: missing/invalid wardId or policy handoff")
                 Toast.makeText(applicationContext, R.string.toast_guardian_policy_save_failed, Toast.LENGTH_LONG).show()
                 finish()
                 return
@@ -738,7 +732,7 @@ class CurfewSettingsActivity : AppCompatActivity() {
                         Toast.makeText(applicationContext, successRes, Toast.LENGTH_SHORT).show()
                     }
                     val resultIntent = Intent().apply {
-                        putExtra(EXTRA_UPDATED_POLICY_JSON, savedPolicy.toJson())
+                        RemotePolicyHandoffCache.writeToIntent(this, savedPolicy, EXTRA_UPDATED_POLICY_JSON)
                     }
                     setResult(Activity.RESULT_OK, resultIntent)
                     backPressedCallback.isEnabled = false

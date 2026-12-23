@@ -122,7 +122,7 @@ object NotificationActionRouter {
                 val intent = if (canOpenDirect) {
                     Intent(context, RemoteAppManagerActivity::class.java).apply {
                         flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-                        putExtra(RemoteAppManagerActivity.EXTRA_IS_LOCAL, true)
+                        putExtra(RemoteAppManagerActivity.EXTRA_IS_REMOTE, false)
                     }
                 } else {
                     Intent(context, MainActivity::class.java).apply {

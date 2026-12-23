@@ -154,7 +154,7 @@ class ScreenTimeAnalyticsActivity : AppCompatActivity() {
             }
             TAG_QR_OPEN_APP_MGR -> startActivity(
                 Intent(this, RemoteAppManagerActivity::class.java)
-                    .putExtra(RemoteAppManagerActivity.EXTRA_IS_LOCAL, true)
+                    .putExtra(RemoteAppManagerActivity.EXTRA_IS_REMOTE, false)
                     .apply {
                         result.payload?.let { putExtra(RemoteAppManagerActivity.EXTRA_FOCUS_PACKAGE, it) }
                     }

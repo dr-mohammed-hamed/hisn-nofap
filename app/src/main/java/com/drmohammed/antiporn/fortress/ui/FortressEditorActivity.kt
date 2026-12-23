@@ -20,6 +20,7 @@ import com.drmohammed.antiporn.core.model.PolicyMergeUtils
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.data.repository.AccountabilityRepository
 import com.drmohammed.antiporn.data.repository.PolicyRepository
+import com.drmohammed.antiporn.data.repository.RemotePolicyHandoffCache
 import com.drmohammed.antiporn.databinding.ActivityFortressEditorBinding
 import com.drmohammed.antiporn.fortress.engine.FortressSessionController
 import com.drmohammed.antiporn.fortress.model.FortressAppMode
@@ -104,8 +105,7 @@ class FortressEditorActivity : AppCompatActivity() {
         }
 
         if (isRemote) {
-            val policyJson = intent.getStringExtra(FortressesListActivity.EXTRA_POLICY_JSON)
-            val parsed = policyJson?.let { DevicePolicyBundle.fromJsonOrNull(it) }
+            val parsed = RemotePolicyHandoffCache.resolveFromIntent(intent, FortressesListActivity.EXTRA_POLICY_JSON)
             if (wardId.isBlank() || parsed == null) {
                 Timber.tag(TAG).e("Refusing remote FortressEditor launch: missing wardId or policyJson")
                 Toast.makeText(applicationContext, R.string.toast_guardian_policy_save_failed, Toast.LENGTH_LONG).show()
@@ -593,10 +593,14 @@ class FortressEditorActivity : AppCompatActivity() {
 
                 if (updatedPolicy != null) {
                     Toast.makeText(applicationContext, successToastRes, Toast.LENGTH_SHORT).show()
-                    setResult(
-                        Activity.RESULT_OK,
-                        Intent().putExtra(FortressesListActivity.EXTRA_UPDATED_POLICY_JSON, updatedPolicy.toJson())
-                    )
+                    val resultIntent = Intent().apply {
+                        RemotePolicyHandoffCache.writeToIntent(
+                            this,
+                            updatedPolicy,
+                            FortressesListActivity.EXTRA_UPDATED_POLICY_JSON
+                        )
+                    }
+                    setResult(Activity.RESULT_OK, resultIntent)
                     backPressedCallback.isEnabled = false
                     finish()
                 } else {

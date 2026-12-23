@@ -37,7 +37,10 @@ import kotlinx.coroutines.withContext
 import timber.log.Timber
 
 sealed class WebFilterUiEvent {
-    data class SaveSuccess(val policyJson: String) : WebFilterUiEvent()
+    data class SaveSuccess(
+        val policyJson: String,
+        val updatedPolicy: DevicePolicyBundle? = null
+    ) : WebFilterUiEvent()
     data class SaveFailed(val isRemote: Boolean) : WebFilterUiEvent()
     data class ValidationErrorDns(val title: String?, val message: String) : WebFilterUiEvent()
     data object InvalidDnsHostFormat : WebFilterUiEvent()
@@ -419,7 +422,7 @@ class WebFilterViewModel(
                                 guardianLockedTargets = pushedPolicy.guardianLockedTargets
                             )
                         }
-                        _events.send(WebFilterUiEvent.SaveSuccess(pushedPolicy.toJson()))
+                        _events.send(WebFilterUiEvent.SaveSuccess(pushedPolicy.toJson(), pushedPolicy))
                     }
                 } else {
                     _uiState.update { it.copy(isSaving = false) }

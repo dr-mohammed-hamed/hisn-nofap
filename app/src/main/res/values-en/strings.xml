@@ -852,7 +852,7 @@
     <string name="guardian_mode_app_freeze_only">App Suspension Only (Calls &amp; SMS Unaffected)</string>
     <string name="guardian_incognito_title">Strict Incognito Lock</string>
     <string name="guardian_incognito_desc">Disable private browsing on all installed browsers.</string>
-    <string name="guardian_zero_trust_title">Zero-Trust App Interceptor</string>
+    <string name="guardian_zero_trust_title">Freeze New Apps Immediately</string>
     <string name="guardian_zero_trust_desc">Freeze newly installed apps until partner approval.</string>
     <string name="guardian_pending_apps_title">Apps Pending Approval</string>
     <string name="guardian_no_pending_apps">No pending approval requests.</string>
@@ -1108,7 +1108,7 @@
     <string name="label_decision_source_self_rejected">Self-rejected</string>
     <string name="label_decision_source_guardian">Approved by: %1$s</string>
     <string name="label_decision_source_rejected">Rejected by: %1$s</string>
-    <string name="title_approvals_hub">Application Approvals Center</string>
+    <string name="title_approvals_hub">Requests &amp; Approvals Center</string>
     <string name="tab_approvals_pending">Pending Review</string>
     <string name="tab_approvals_approved">Approved</string>
     <string name="tab_approvals_rejected">Rejected</string>
@@ -3584,4 +3584,18 @@
     <string name="waqfa_flexible_options_header">Flexible Options</string>
     <string name="waqfa_flexible_options_hint">Reduces pause strictness — use with caution</string>
     <string name="waqfa_gate_neutral_prompt">Take a brief pause — do you need to open this app right now?</string>
+
+    <!-- UX V2 Phase 3: Guardian Hub Parity, Diff Summary & Unified Approvals -->
+    <string name="guardian_approvals_card_title">Requests &amp; Approvals Center</string>
+    <string name="guardian_approvals_card_empty">No pending requests right now</string>
+    <string name="guardian_approvals_card_pending_count">%1$d pending requests awaiting review</string>
+    <string name="guardian_approvals_card_cta">Open Center</string>
+    <string name="guardian_self_control_diff_header">Summary of self-control changes:</string>
+    <string name="guardian_self_control_diff_more">and %1$d more changes</string>
+    <string name="guardian_self_control_diff_fallback">The ward modified allowed protection settings.</string>
+    <string name="guardian_tile_self_control_perms_summary_all">Self-control enabled</string>
+    <string name="guardian_tile_self_control_perms_summary_restricted">Restricted (%1$d sections allowed)</string>
+    <string name="guardian_tile_self_control_perms_summary_off">Self-control disabled</string>
+    <string name="guardian_ai_sheet_saved_feedback">AI Shield settings saved and sent to ward</string>
+    <string name="guardian_ward_status_subtitle">Supervision active</string>
 </resources>

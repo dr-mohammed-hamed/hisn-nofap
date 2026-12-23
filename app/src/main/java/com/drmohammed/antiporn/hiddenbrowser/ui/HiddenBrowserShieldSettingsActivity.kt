@@ -599,11 +599,7 @@ class HiddenBrowserShieldSettingsActivity : AppCompatActivity() {
         authorizedAppsSnapshot = null
         event.updatedPolicy?.let { updated ->
             val resultIntent = Intent().apply {
-                putExtra(RemotePolicyHandoffCache.EXTRA_POLICY_HANDOFF_TOKEN, RemotePolicyHandoffCache.put(updated))
-                val json = updated.toJson()
-                if (json.length <= MAX_BINDER_JSON_CHARS) {
-                    putExtra(EXTRA_UPDATED_POLICY_JSON, json)
-                }
+                RemotePolicyHandoffCache.writeToIntent(this, updated, EXTRA_UPDATED_POLICY_JSON)
             }
             setResult(Activity.RESULT_OK, resultIntent)
         }
@@ -851,7 +847,6 @@ class HiddenBrowserShieldSettingsActivity : AppCompatActivity() {
         private const val REQ_UNLOCK_HB_MASTER = "req_hb_unlock_master"
         private const val REQ_UNLOCK_HB_APPS_PICKER = "req_hb_unlock_apps_picker"
         private const val REQ_UNLOCK_HB_SAVE = "req_hb_unlock_save"
-        private const val MAX_BINDER_JSON_CHARS = 100_000
         private const val LONG_FREEZE_CAUTION_MINUTES = 120
         private val PRESET_FREEZE_MINUTES = setOf(5, 15, 30, 60)
     }

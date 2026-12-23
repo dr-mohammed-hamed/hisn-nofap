@@ -622,11 +622,7 @@ class WordShieldSettingsActivity : AppCompatActivity() {
         authorizedWordsSnapshot = null
         event.updatedPolicy?.let { updated ->
             val resultIntent = Intent().apply {
-                putExtra(RemotePolicyHandoffCache.EXTRA_POLICY_HANDOFF_TOKEN, RemotePolicyHandoffCache.put(updated))
-                val json = updated.toJson()
-                if (json.length <= MAX_BINDER_JSON_CHARS) {
-                    putExtra(EXTRA_POLICY_JSON, json)
-                }
+                RemotePolicyHandoffCache.writeToIntent(this, updated, EXTRA_POLICY_JSON)
             }
             setResult(Activity.RESULT_OK, resultIntent)
         }
@@ -867,7 +863,6 @@ class WordShieldSettingsActivity : AppCompatActivity() {
         private const val TAG_DISCARD_CHANGES = "tag_word_shield_discard_changes"
         private const val REQ_UNLOCK_WS_MASTER = "req_ws_unlock_master"
         private const val REQ_UNLOCK_WS_SAVE = "req_ws_unlock_save"
-        private const val MAX_BINDER_JSON_CHARS = 100_000
 
         internal enum class FreezeDurationPreset(val minutes: Int?) {
             M5(5),

@@ -132,13 +132,18 @@ class WaqfaSettingsViewModel(
     private val activeScope: CoroutineScope
         get() = coroutineScopeOverride ?: viewModelScope
 
-    fun initialize(isRemote: Boolean, wardId: String?, policyJson: String?) {
+    fun initialize(
+        isRemote: Boolean,
+        wardId: String?,
+        policyJson: String?,
+        preResolvedPolicy: DevicePolicyBundle? = null
+    ) {
         if (isInitialized) {
             refreshEngineStatus()
             return
         }
         isInitialized = true
-        val parsedJsonPolicy = if (!policyJson.isNullOrBlank()) {
+        val parsedJsonPolicy = preResolvedPolicy ?: if (!policyJson.isNullOrBlank()) {
             DevicePolicyBundle.fromJsonOrNull(policyJson).also {
                 if (it == null) {
                     Timber.tag(TAG).w("Failed parsing remote policyJson for Waqfa")

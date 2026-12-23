@@ -23,6 +23,7 @@ import com.drmohammed.antiporn.accessibility.ui.AccessibilityOnboardingBottomShe
 import com.drmohammed.antiporn.banking.BankingShortcutPromptHelper
 import com.drmohammed.antiporn.core.model.GuardianTargetLocksCodec
 import com.drmohammed.antiporn.data.repository.PolicyRepository
+import com.drmohammed.antiporn.data.repository.RemotePolicyHandoffCache
 import com.drmohammed.antiporn.databinding.ActivityPageShieldSettingsBinding
 import com.drmohammed.antiporn.pageshield.model.PageShieldConfig
 import com.drmohammed.antiporn.pageshield.model.PageShieldReaction
@@ -110,7 +111,11 @@ class PageShieldSettingsActivity : AppCompatActivity() {
 
         val isRemote = intent.getBooleanExtra(EXTRA_IS_REMOTE, false)
         val wardId = intent.getStringExtra(EXTRA_WARD_ID)
-        val policyJson = intent.getStringExtra(EXTRA_POLICY_JSON)
+        val resolvedPolicy = if (isRemote) {
+            RemotePolicyHandoffCache.resolveFromIntent(intent, EXTRA_POLICY_JSON)
+        } else {
+            null
+        }
 
         if (!isRemote) {
             val accessResult = SelfControlAccessGateRegistry.checkLocalSectionAccess(this, SelfControlSection.PAGE_SHIELD)
@@ -179,7 +184,7 @@ class PageShieldSettingsActivity : AppCompatActivity() {
             }
         )
 
-        viewModel.initialize(isRemote, wardId, policyJson)
+        viewModel.initialize(isRemote, wardId, policyJson = null, preResolvedPolicy = resolvedPolicy)
         if (isRemote && savedInstanceState != null) {
             restoreDraftGuardianLocks(savedInstanceState)
         }
@@ -370,10 +375,10 @@ class PageShieldSettingsActivity : AppCompatActivity() {
     private fun handleSaveSucceeded(event: PageShieldSettingsEvent.SaveSucceeded) {
         if (isFinishing || isDestroyed) return
         if (event.updatedPolicy != null) {
-            setResult(
-                Activity.RESULT_OK,
-                Intent().putExtra(EXTRA_POLICY_JSON, event.updatedPolicy.toJson())
-            )
+            val resultIntent = Intent().apply {
+                RemotePolicyHandoffCache.writeToIntent(this, event.updatedPolicy, EXTRA_POLICY_JSON)
+            }
+            setResult(Activity.RESULT_OK, resultIntent)
         }
         if (event.savedWhileDisabled) {
             ShieldSaveActivationGuard.showSavedWhileDisabledToast(

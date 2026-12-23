@@ -23,6 +23,7 @@ import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.curfew.CurfewVpnDnsBridge
 import com.drmohammed.antiporn.curfew.WebFilterCapabilityResult
 import com.drmohammed.antiporn.data.repository.PolicyRepository
+import com.drmohammed.antiporn.data.repository.RemotePolicyHandoffCache
 import com.drmohammed.antiporn.databinding.ActivityWebFilterSettingsBinding
 import com.drmohammed.antiporn.hiddenbrowser.model.HiddenBrowserShieldConfig
 import com.drmohammed.antiporn.hiddenbrowser.ui.HiddenBrowserSummaryCardBinder
@@ -156,12 +157,11 @@ class WebFilterSettingsActivity : AppCompatActivity() {
 
         val isRemote = intent.getBooleanExtra(EXTRA_IS_REMOTE, false)
         val wardId = intent.getStringExtra(EXTRA_WARD_ID).orEmpty()
-        val policyJson = intent.getStringExtra(EXTRA_POLICY_JSON)
         if (!isRemote && !ensureSelfControlAccess()) {
             finish()
             return
         }
-        val initialPolicy = resolveInitialPolicy(isRemote, wardId, policyJson) ?: return
+        val initialPolicy = resolveInitialPolicy(isRemote, wardId) ?: return
         val newlyInitialized = viewModel.initialize(isRemote, wardId, initialPolicy)
         lockDelegate = WebFilterOptionLockDelegate(
             activity = this,
@@ -187,11 +187,11 @@ class WebFilterSettingsActivity : AppCompatActivity() {
         observeViewModel()
     }
 
-    private fun resolveInitialPolicy(isRemote: Boolean, wardId: String, policyJson: String?): DevicePolicyBundle? {
+    private fun resolveInitialPolicy(isRemote: Boolean, wardId: String): DevicePolicyBundle? {
         if (!isRemote) return policyRepository.getCurrentPolicy()
-        val parsed = if (wardId.isNotBlank() && !policyJson.isNullOrBlank()) DevicePolicyBundle.fromJsonOrNull(policyJson) else null
+        val parsed = if (wardId.isNotBlank()) RemotePolicyHandoffCache.resolveFromIntent(intent, EXTRA_POLICY_JSON) else null
         if (parsed == null) {
-            Timber.e("Refusing remote launch: missing/invalid wardId or EXTRA_POLICY_JSON")
+            Timber.e("Refusing remote launch: missing/invalid wardId or policy handoff")
             Toast.makeText(applicationContext, R.string.toast_guardian_policy_save_failed, Toast.LENGTH_LONG).show()
             finish()
         }
@@ -774,7 +774,15 @@ class WebFilterSettingsActivity : AppCompatActivity() {
                 lockDelegate.clearAllDraftAuthorizations()
                 val res = if (viewModel.uiState.value.isRemote) R.string.toast_guardian_policy_saved else R.string.toast_self_policy_saved
                 Toast.makeText(applicationContext, res, Toast.LENGTH_SHORT).show()
-                setResult(Activity.RESULT_OK, Intent().putExtra(EXTRA_UPDATED_POLICY_JSON, event.policyJson))
+                val resultIntent = Intent().apply {
+                    val updated = event.updatedPolicy
+                    if (updated != null) {
+                        RemotePolicyHandoffCache.writeToIntent(this, updated, EXTRA_UPDATED_POLICY_JSON)
+                    } else {
+                        putExtra(EXTRA_UPDATED_POLICY_JSON, event.policyJson)
+                    }
+                }
+                setResult(Activity.RESULT_OK, resultIntent)
                 backPressedCallback.isEnabled = false
                 finish()
             }

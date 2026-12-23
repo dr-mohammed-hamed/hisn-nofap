@@ -74,7 +74,7 @@ class SelfControlSessionTracker(
                 if (intent?.getBooleanExtra(WebFilterSettingsActivity.EXTRA_IS_REMOTE, false) == true) null
                 else SelfControlSection.WEB_FILTER
             is RemoteAppManagerActivity ->
-                if (intent?.getBooleanExtra(RemoteAppManagerActivity.EXTRA_IS_LOCAL, false) == true) {
+                if (RemoteAppManagerActivity.resolveIsLocalMode(intent, defaultLocal = false)) {
                     SelfControlSection.APP_MANAGER
                 } else {
                     null

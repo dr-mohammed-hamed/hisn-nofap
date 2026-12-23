@@ -9,6 +9,7 @@ import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.appmanager.domain.ActiveFreezeReason
 import com.drmohammed.antiporn.appmanager.domain.ManagedAppOverview
 import com.drmohammed.antiporn.core.freeze.FreezeLeaseStore
+import com.drmohammed.antiporn.data.repository.RemotePolicyHandoffCache
 import com.drmohammed.antiporn.databinding.BottomSheetAppControlBinding
 import com.drmohammed.antiporn.pageshield.ui.PageShieldSettingsActivity
 import com.drmohammed.antiporn.ui.common.HisnHaptics
@@ -292,7 +293,7 @@ internal class AppControlSheetPolicyBinder(
                 val draftMerged = RemoteAppManagerViewModel.applyAppManagerDiffOntoLatest(state.currentPolicy, state)
                 putExtra(WaqfaSettingsActivity.EXTRA_IS_REMOTE, true)
                 putExtra(WaqfaSettingsActivity.EXTRA_WARD_ID, state.wardId)
-                putExtra(WaqfaSettingsActivity.EXTRA_POLICY_JSON, draftMerged.toJson())
+                RemotePolicyHandoffCache.writeToIntent(this, draftMerged, WaqfaSettingsActivity.EXTRA_POLICY_JSON)
             }
         }
         onLaunchSubScreen(intent)
@@ -305,7 +306,7 @@ internal class AppControlSheetPolicyBinder(
                 val draftMerged = RemoteAppManagerViewModel.applyAppManagerDiffOntoLatest(state.currentPolicy, state)
                 putExtra(PageShieldSettingsActivity.EXTRA_IS_REMOTE, true)
                 putExtra(PageShieldSettingsActivity.EXTRA_WARD_ID, state.wardId)
-                putExtra(PageShieldSettingsActivity.EXTRA_POLICY_JSON, draftMerged.toJson())
+                RemotePolicyHandoffCache.writeToIntent(this, draftMerged, PageShieldSettingsActivity.EXTRA_POLICY_JSON)
             }
         }
         onLaunchSubScreen(intent)

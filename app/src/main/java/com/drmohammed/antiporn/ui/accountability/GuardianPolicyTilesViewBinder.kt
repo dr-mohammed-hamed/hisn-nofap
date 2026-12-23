@@ -30,7 +30,7 @@ internal class GuardianPolicyTilesViewBinder(
                 Intent(activity, FortressesListActivity::class.java).apply {
                     putExtra(FortressesListActivity.EXTRA_IS_REMOTE, true)
                     putExtra(FortressesListActivity.EXTRA_WARD_ID, state.wardId)
-                    putExtra(FortressesListActivity.EXTRA_POLICY_JSON, state.currentPolicy.toJson())
+                    RemotePolicyHandoffCache.writeToIntent(this, state.currentPolicy, FortressesListActivity.EXTRA_POLICY_JSON)
                     putExtra(FortressesListActivity.EXTRA_WARD_ACTIVE_FORTRESS_ID, state.wardActiveFortressId)
                     putExtra(FortressesListActivity.EXTRA_WARD_ACTIVE_FORTRESS_ENDS_AT_WALL, state.wardActiveFortressEndsAtWall)
                 }
@@ -43,7 +43,7 @@ internal class GuardianPolicyTilesViewBinder(
                 Intent(activity, CurfewSettingsActivity::class.java).apply {
                     putExtra(CurfewSettingsActivity.EXTRA_IS_REMOTE, true)
                     putExtra(CurfewSettingsActivity.EXTRA_WARD_ID, state.wardId)
-                    putExtra(CurfewSettingsActivity.EXTRA_POLICY_JSON, state.currentPolicy.toJson())
+                    RemotePolicyHandoffCache.writeToIntent(this, state.currentPolicy, CurfewSettingsActivity.EXTRA_POLICY_JSON)
                 }
             }
         }
@@ -54,7 +54,7 @@ internal class GuardianPolicyTilesViewBinder(
                 Intent(activity, WebFilterSettingsActivity::class.java).apply {
                     putExtra(WebFilterSettingsActivity.EXTRA_IS_REMOTE, true)
                     putExtra(WebFilterSettingsActivity.EXTRA_WARD_ID, state.wardId)
-                    putExtra(WebFilterSettingsActivity.EXTRA_POLICY_JSON, state.currentPolicy.toJson())
+                    RemotePolicyHandoffCache.writeToIntent(this, state.currentPolicy, WebFilterSettingsActivity.EXTRA_POLICY_JSON)
                 }
             }
         }
@@ -63,7 +63,7 @@ internal class GuardianPolicyTilesViewBinder(
             onLaunchSubScreen {
                 val state = stateProvider()
                 Intent(activity, RemoteAppManagerActivity::class.java).apply {
-                    putExtra(RemoteAppManagerActivity.EXTRA_IS_LOCAL, false)
+                    putExtra(RemoteAppManagerActivity.EXTRA_IS_REMOTE, true)
                     putExtra(RemoteAppManagerActivity.EXTRA_WARD_ID, state.wardId)
                     putExtra(RemoteAppManagerActivity.EXTRA_WARD_NAME, state.wardName)
                 }
@@ -76,7 +76,7 @@ internal class GuardianPolicyTilesViewBinder(
                 Intent(activity, WaqfaSettingsActivity::class.java).apply {
                     putExtra(WaqfaSettingsActivity.EXTRA_IS_REMOTE, true)
                     putExtra(WaqfaSettingsActivity.EXTRA_WARD_ID, state.wardId)
-                    putExtra(WaqfaSettingsActivity.EXTRA_POLICY_JSON, state.currentPolicy.toJson())
+                    RemotePolicyHandoffCache.writeToIntent(this, state.currentPolicy, WaqfaSettingsActivity.EXTRA_POLICY_JSON)
                 }
             }
         }
@@ -87,7 +87,7 @@ internal class GuardianPolicyTilesViewBinder(
                 Intent(activity, PageShieldSettingsActivity::class.java).apply {
                     putExtra(PageShieldSettingsActivity.EXTRA_IS_REMOTE, true)
                     putExtra(PageShieldSettingsActivity.EXTRA_WARD_ID, state.wardId)
-                    putExtra(PageShieldSettingsActivity.EXTRA_POLICY_JSON, state.currentPolicy.toJson())
+                    RemotePolicyHandoffCache.writeToIntent(this, state.currentPolicy, PageShieldSettingsActivity.EXTRA_POLICY_JSON)
                 }
             }
         }
@@ -98,14 +98,7 @@ internal class GuardianPolicyTilesViewBinder(
                 Intent(activity, WordShieldSettingsActivity::class.java).apply {
                     putExtra(WordShieldSettingsActivity.EXTRA_IS_REMOTE, true)
                     putExtra(WordShieldSettingsActivity.EXTRA_WARD_ID, state.wardId)
-                    putExtra(
-                        RemotePolicyHandoffCache.EXTRA_POLICY_HANDOFF_TOKEN,
-                        RemotePolicyHandoffCache.put(state.currentPolicy)
-                    )
-                    val json = state.currentPolicy.toJson()
-                    if (json.length <= MAX_BINDER_JSON_CHARS) {
-                        putExtra(WordShieldSettingsActivity.EXTRA_POLICY_JSON, json)
-                    }
+                    RemotePolicyHandoffCache.writeToIntent(this, state.currentPolicy, WordShieldSettingsActivity.EXTRA_POLICY_JSON)
                 }
             }
         }
@@ -117,7 +110,7 @@ internal class GuardianPolicyTilesViewBinder(
                     putExtra(OtherSettingsActivity.EXTRA_IS_REMOTE, true)
                     putExtra(OtherSettingsActivity.EXTRA_WARD_ID, state.wardId)
                     putExtra(OtherSettingsActivity.EXTRA_WARD_NAME, state.wardName)
-                    putExtra(OtherSettingsActivity.EXTRA_POLICY_JSON, state.currentPolicy.toJson())
+                    RemotePolicyHandoffCache.writeToIntent(this, state.currentPolicy, OtherSettingsActivity.EXTRA_POLICY_JSON)
                 }
             }
         }
@@ -127,7 +120,11 @@ internal class GuardianPolicyTilesViewBinder(
                 val state = stateProvider()
                 Intent(activity, GuardianSelfControlSettingsActivity::class.java).apply {
                     putExtra(GuardianSelfControlSettingsActivity.EXTRA_WARD_ID, state.wardId)
-                    putExtra(GuardianSelfControlSettingsActivity.EXTRA_POLICY_JSON, state.currentPolicy.toJson())
+                    RemotePolicyHandoffCache.writeToIntent(
+                        this,
+                        state.currentPolicy,
+                        GuardianSelfControlSettingsActivity.EXTRA_POLICY_JSON
+                    )
                 }
             }
         }
@@ -144,7 +141,6 @@ internal class GuardianPolicyTilesViewBinder(
     }
 
     companion object {
-        private const val MAX_BINDER_JSON_CHARS = 100_000
         private val POLICY_TILE_IDS = intArrayOf(
             R.id.tileFortresses,
             R.id.tileCurfew,

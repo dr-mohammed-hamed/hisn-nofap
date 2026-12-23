@@ -14,6 +14,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
+import com.drmohammed.antiporn.data.repository.RemotePolicyHandoffCache
 import com.drmohammed.antiporn.databinding.ActivityGuardianSelfControlSettingsBinding
 import com.drmohammed.antiporn.fortress.ui.FortressesListActivity
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
@@ -51,18 +52,10 @@ class GuardianSelfControlSettingsActivity : AppCompatActivity() {
         applyWindowInsets()
 
         val wardId = intent.getStringExtra(EXTRA_WARD_ID).orEmpty()
-        val policyJson = intent.getStringExtra(EXTRA_POLICY_JSON)
+        val parsed = RemotePolicyHandoffCache.resolveFromIntent(intent, EXTRA_POLICY_JSON)
 
-        if (wardId.isBlank() || policyJson.isNullOrBlank()) {
-            Timber.tag(TAG).e("Refusing launch: missing EXTRA_WARD_ID or EXTRA_POLICY_JSON")
-            Toast.makeText(applicationContext, R.string.toast_guardian_policy_save_failed, Toast.LENGTH_LONG).show()
-            finish()
-            return
-        }
-
-        val parsed = DevicePolicyBundle.fromJsonOrNull(policyJson)
-        if (parsed == null) {
-            Timber.tag(TAG).e("Refusing launch: invalid EXTRA_POLICY_JSON")
+        if (wardId.isBlank() || parsed == null) {
+            Timber.tag(TAG).e("Refusing launch: missing/invalid EXTRA_WARD_ID or policy handoff")
             Toast.makeText(applicationContext, R.string.toast_guardian_policy_save_failed, Toast.LENGTH_LONG).show()
             finish()
             return
@@ -365,11 +358,13 @@ class GuardianSelfControlSettingsActivity : AppCompatActivity() {
     }
 
     private fun navigateBackWithResult() {
-        val json = viewModel.uiState.value.currentPolicy.toJson()
+        val currentPolicy = viewModel.uiState.value.currentPolicy
         val resultIntent = Intent().apply {
-            putExtra(EXTRA_POLICY_JSON, json)
+            RemotePolicyHandoffCache.writeToIntent(this, currentPolicy, EXTRA_POLICY_JSON)
             // main's Fortress-related key, carried alongside dev's ViewModel-backed policy.
-            putExtra(FortressesListActivity.EXTRA_UPDATED_POLICY_JSON, json)
+            getStringExtra(EXTRA_POLICY_JSON)?.let { safeJson ->
+                putExtra(FortressesListActivity.EXTRA_UPDATED_POLICY_JSON, safeJson)
+            }
         }
         setResult(Activity.RESULT_OK, resultIntent)
         finish()

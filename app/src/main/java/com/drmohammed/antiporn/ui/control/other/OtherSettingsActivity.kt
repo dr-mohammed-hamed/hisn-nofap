@@ -28,6 +28,7 @@ import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.curfew.CurfewConfig
 import com.drmohammed.antiporn.data.repository.AccountabilityRepository
 import com.drmohammed.antiporn.data.repository.PolicyRepository
+import com.drmohammed.antiporn.data.repository.RemotePolicyHandoffCache
 import com.drmohammed.antiporn.ui.accountability.GuardianRemoteTeardownUiHelper
 import com.drmohammed.antiporn.ui.accountability.withGuardianLockMode
 import com.drmohammed.antiporn.ui.accountability.RemoteTeardownDialogFragment
@@ -139,7 +140,6 @@ class OtherSettingsActivity : AppCompatActivity() {
         wardId = intent.getStringExtra(EXTRA_WARD_ID).orEmpty()
         wardName = intent.getStringExtra(EXTRA_WARD_NAME).orEmpty()
             .ifBlank { getString(R.string.status_ward_badge) }
-        val policyJson = intent.getStringExtra(EXTRA_POLICY_JSON)
 
         lockDelegate = OtherSettingsOptionLockDelegate(
             activity = this,
@@ -159,16 +159,13 @@ class OtherSettingsActivity : AppCompatActivity() {
         if (!lockDelegate.ensureLocalAccessPermitted()) return
 
         if (isRemote) {
-            if (wardId.isBlank() || policyJson.isNullOrBlank()) {
-                Timber.tag(TAG).e("Refusing remote launch: missing wardId or EXTRA_POLICY_JSON")
+            val parsed = if (wardId.isNotBlank()) RemotePolicyHandoffCache.resolveFromIntent(intent, EXTRA_POLICY_JSON) else null
+            if (parsed == null) {
+                Timber.tag(TAG).e("Refusing remote launch: missing/invalid wardId or policy handoff")
                 Toast.makeText(applicationContext, R.string.toast_guardian_policy_save_failed, Toast.LENGTH_LONG).show()
                 finish(); return
             }
-            initialPolicy = DevicePolicyBundle.fromJsonOrNull(policyJson) ?: run {
-                Timber.tag(TAG).e("Refusing remote launch: invalid EXTRA_POLICY_JSON")
-                Toast.makeText(applicationContext, R.string.toast_guardian_policy_save_failed, Toast.LENGTH_LONG).show()
-                finish(); return
-            }
+            initialPolicy = parsed
         } else {
             initialPolicy = PolicyRepository.getInstance(applicationContext).getCurrentPolicy()
         }
@@ -878,7 +875,10 @@ class OtherSettingsActivity : AppCompatActivity() {
                     if (finalSavedPolicy != null) {
                         lockDelegate.clearAllDraftAuthorizations()
                         val updatedJson = finalSavedPolicy.toJson()
-                        setResult(Activity.RESULT_OK, Intent().putExtra(EXTRA_UPDATED_POLICY_JSON, updatedJson))
+                        val resultIntent = Intent().apply {
+                            RemotePolicyHandoffCache.writeToIntent(this, finalSavedPolicy, EXTRA_UPDATED_POLICY_JSON)
+                        }
+                        setResult(Activity.RESULT_OK, resultIntent)
                         if (!isRemote) {
                             initialPolicy = finalSavedPolicy
                             hasPendingResultOk = true

@@ -1,5 +1,6 @@
 package com.drmohammed.antiporn.data.repository
 
+import android.content.Intent
 import androidx.annotation.VisibleForTesting
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import java.util.UUID
@@ -12,6 +13,8 @@ import java.util.UUID
 object RemotePolicyHandoffCache {
 
     const val EXTRA_POLICY_HANDOFF_TOKEN = "extra_policy_handoff_token"
+    @VisibleForTesting
+    internal const val SAFE_INLINE_JSON_MAX_CHARS = 96 * 1024
     private const val MAX_ENTRIES = 16
 
     private val lock = Any()
@@ -40,6 +43,39 @@ object RemotePolicyHandoffCache {
         synchronized(lock) {
             return cache[token]
         }
+    }
+
+    /**
+     * Stores [policy] in memory, attaches [EXTRA_POLICY_HANDOFF_TOKEN] to [intent], and only
+     * attaches inline JSON under [jsonExtraKey] when it fits safely below the Binder limit.
+     */
+    fun writeToIntent(
+        intent: Intent,
+        policy: DevicePolicyBundle,
+        jsonExtraKey: String
+    ): String {
+        val token = put(policy)
+        intent.putExtra(EXTRA_POLICY_HANDOFF_TOKEN, token)
+        val json = policy.toJson()
+        if (json.length <= SAFE_INLINE_JSON_MAX_CHARS) {
+            intent.putExtra(jsonExtraKey, json)
+        }
+        return token
+    }
+
+    /**
+     * Resolves a [DevicePolicyBundle] from [intent] by checking [EXTRA_POLICY_HANDOFF_TOKEN]
+     * first, falling back to inline JSON under [jsonExtraKey] if the token is missing or evicted.
+     */
+    fun resolveFromIntent(
+        intent: Intent?,
+        jsonExtraKey: String
+    ): DevicePolicyBundle? {
+        if (intent == null) return null
+        val token = intent.getStringExtra(EXTRA_POLICY_HANDOFF_TOKEN)
+        get(token)?.let { return it }
+        val rawJson = intent.getStringExtra(jsonExtraKey)
+        return rawJson?.takeIf { it.isNotBlank() }?.let { DevicePolicyBundle.fromJsonOrNull(it) }
     }
 
     /**

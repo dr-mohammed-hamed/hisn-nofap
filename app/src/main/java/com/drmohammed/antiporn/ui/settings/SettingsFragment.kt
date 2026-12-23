@@ -326,7 +326,7 @@ class SettingsFragment : Fragment() {
             val currentCtx = context ?: return@requireUnlockForTarget
             startActivity(
                 Intent(currentCtx, RemoteAppManagerActivity::class.java).apply {
-                    putExtra(RemoteAppManagerActivity.EXTRA_IS_LOCAL, true)
+                    putExtra(RemoteAppManagerActivity.EXTRA_IS_REMOTE, false)
                     flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
                 }
             )
