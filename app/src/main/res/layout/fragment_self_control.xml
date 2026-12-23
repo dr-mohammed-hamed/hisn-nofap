@@ -34,57 +34,57 @@
             android:paddingHorizontal="32dp"
             android:paddingVertical="24dp">
 
-        <com.google.android.material.card.MaterialCardView
-            style="@style/Widget.Hisn.Card.Surface"
-            android:layout_width="96dp"
-            android:layout_height="96dp"
-            app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
-            app:cardCornerRadius="48dp">
+            <com.google.android.material.card.MaterialCardView
+                style="@style/Widget.Hisn.Card.Surface"
+                android:layout_width="96dp"
+                android:layout_height="96dp"
+                app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
+                app:cardCornerRadius="48dp">
 
-            <ImageView
-                android:layout_width="48dp"
-                android:layout_height="48dp"
-                android:layout_gravity="center"
-                android:contentDescription="@string/self_control_locked_title"
-                android:src="@drawable/ic_nav_self_control"
-                app:tint="?attr/colorPrimary" />
-        </com.google.android.material.card.MaterialCardView>
+                <ImageView
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:layout_gravity="center"
+                    android:contentDescription="@string/self_control_locked_title"
+                    android:src="@drawable/ic_nav_self_control"
+                    app:tint="?attr/colorPrimary" />
+            </com.google.android.material.card.MaterialCardView>
 
-        <TextView
-            android:id="@+id/tvSelfControlLockedTitle"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="24dp"
-            android:gravity="center"
-            android:text="@string/self_control_locked_title"
-            android:textAppearance="@style/TextAppearance.Hisn.HeadlineSmall"
-            android:textColor="?attr/colorOnSurface" />
+            <TextView
+                android:id="@+id/tvSelfControlLockedTitle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="24dp"
+                android:gravity="center"
+                android:text="@string/self_control_locked_title"
+                android:textAppearance="@style/TextAppearance.Hisn.HeadlineSmall"
+                android:textColor="?attr/colorOnSurface" />
 
-        <TextView
-            android:id="@+id/tvSelfControlLockedDesc"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:gravity="center"
-            android:lineSpacingExtra="4dp"
-            android:text="@string/self_control_locked_desc"
-            android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
-            android:textColor="?attr/colorOnSurfaceVariant" />
+            <TextView
+                android:id="@+id/tvSelfControlLockedDesc"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:gravity="center"
+                android:lineSpacingExtra="4dp"
+                android:text="@string/self_control_locked_desc"
+                android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
+                android:textColor="?attr/colorOnSurfaceVariant" />
 
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnGoToAccountability"
-            style="@style/Widget.Material3.Button.TonalButton"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="28dp"
-            android:paddingHorizontal="24dp"
-            android:paddingVertical="12dp"
-            android:text="@string/btn_go_to_accountability"
-            android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
-            app:cornerRadius="16dp"
-            app:icon="@drawable/ic_nav_accountability"
-            app:iconGravity="textStart"
-            app:iconPadding="8dp" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnGoToAccountability"
+                style="@style/Widget.Material3.Button.TonalButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="28dp"
+                android:paddingHorizontal="24dp"
+                android:paddingVertical="12dp"
+                android:text="@string/btn_go_to_accountability"
+                android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
+                app:cornerRadius="16dp"
+                app:icon="@drawable/ic_nav_accountability"
+                app:iconGravity="textStart"
+                app:iconPadding="8dp" />
         </LinearLayout>
     </ScrollView>
 
@@ -151,7 +151,7 @@
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
-            <!-- 0. ACTIVE MODES UNLOCK CARD (Visible only when mode active & unlock allowed) -->
+            <!-- Active Modes Unlock Card (Visible only when mode active & unlock allowed) -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/cardActiveModesUnlock"
                 style="@style/Widget.Hisn.Card.Surface"
@@ -217,7 +217,7 @@
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
-            <!-- 0. PENDING APP APPROVALS (Appears at the very top only when items > 0) -->
+            <!-- Pending App Approvals (Appears at top only when items > 0) -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/cardPendingApps"
                 style="@style/Widget.Hisn.Card.Surface"
@@ -225,7 +225,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="12dp"
                 android:visibility="gone"
-                app:strokeColor="@color/status_orange"
+                app:strokeColor="?attr/colorCaution"
                 app:strokeWidth="@dimen/hisn_stroke_emphasis">
 
                 <LinearLayout
@@ -245,7 +245,7 @@
                             android:layout_height="22dp"
                             android:contentDescription="@null"
                             android:src="@drawable/ic_verified"
-                            app:tint="@color/status_orange" />
+                            app:tint="?attr/colorCaution" />
 
                         <TextView
                             android:layout_width="0dp"
@@ -253,6 +253,7 @@
                             android:layout_marginStart="10dp"
                             android:layout_weight="1"
                             android:text="@string/self_control_pending_apps_title"
+                            android:textAlignment="viewStart"
                             android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
                             android:textColor="?attr/colorOnSurface" />
                     </LinearLayout>
@@ -276,13 +277,13 @@
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
-            <!-- 1. KEY VAULT & ACTIVE LOCKS CARD (Replaces global master switch) -->
+            <!-- Key Vault & Active Locks Card -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/cardQrBarrier"
                 style="@style/Widget.Hisn.Card.InteractiveTile"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="14dp">
+                android:layout_marginBottom="8dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -319,6 +320,8 @@
                             android:id="@+id/tvSelfControlLockTitle"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
+                            android:ellipsize="end"
+                            android:maxLines="1"
                             android:text="@string/lock_vault_title"
                             android:textAlignment="viewStart"
                             android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
@@ -329,7 +332,9 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
+                            android:ellipsize="end"
                             android:fontFeatureSettings="tnum"
+                            android:maxLines="2"
                             android:text="@string/lock_vault_subtitle_empty"
                             android:textAlignment="viewStart"
                             android:textAppearance="@style/TextAppearance.Hisn.Caption"
@@ -346,441 +351,864 @@
             </com.google.android.material.card.MaterialCardView>
 
             <!-- ============================================================== -->
-            <!-- DISTRIBUTED NAVIGATION TILES                                   -->
+            <!-- GROUP 1: WEB & APPS                                            -->
             <!-- ============================================================== -->
-
-            <!-- Tile: Screen Time & Productivity (Always readable) -->
-            <com.google.android.material.card.MaterialCardView
-                android:id="@+id/tileScreenTimeProductivity"
-                style="@style/Widget.Hisn.Card.InteractiveTile"
+            <TextView
+                android:id="@+id/tvGroupWebAppsHeader"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:minHeight="@dimen/hisn_tile_height"
-                android:layout_marginBottom="10dp">
+                android:layout_marginTop="12dp"
+                android:layout_marginBottom="6dp"
+                android:paddingHorizontal="4dp"
+                android:text="@string/self_control_group_web_apps"
+                android:textAlignment="viewStart"
+                android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
+                android:textColor="?attr/colorOnSurfaceVariant" />
+
+            <com.google.android.material.card.MaterialCardView
+                style="@style/Widget.Hisn.Card.Surface"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="4dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:minHeight="@dimen/hisn_tile_height"
-                    android:paddingVertical="10dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:paddingHorizontal="@dimen/hisn_card_padding">
+                    android:orientation="vertical">
 
-                    <ImageView
-                        android:layout_width="28dp"
-                        android:layout_height="28dp"
-                        android:contentDescription="@null"
-                        android:src="@drawable/ic_shield_time"
-                        app:tint="?attr/colorPrimary" />
-
-                    <TextView
-                        android:layout_width="0dp"
+                    <!-- Row: Sites & Network -->
+                    <LinearLayout
+                        android:id="@+id/tileWebFilter"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="14dp"
-                        android:layout_weight="1"
-                        android:text="@string/analytics_title"
-                        android:textAlignment="viewStart"
-                        android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
-                        android:textColor="?attr/colorOnSurface" />
-
-                    <ImageView
-                        android:layout_width="20dp"
-                        android:layout_height="20dp"
-                        android:contentDescription="@null"
-                        android:src="@drawable/ic_chevron_forward"
-                        app:tint="?attr/colorOutline" />
-                </LinearLayout>
-            </com.google.android.material.card.MaterialCardView>
-
-            <!-- Tile: Fortresses -->
-            <com.google.android.material.card.MaterialCardView
-                android:id="@+id/tileFortresses"
-                style="@style/Widget.Hisn.Card.InteractiveTile"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:minHeight="@dimen/hisn_tile_height"
-                android:layout_marginBottom="10dp">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:minHeight="@dimen/hisn_tile_height"
-                    android:paddingVertical="10dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:paddingHorizontal="@dimen/hisn_card_padding">
-
-                    <ImageView
-                        android:layout_width="28dp"
-                        android:layout_height="28dp"
-                        android:contentDescription="@null"
-                        android:src="@drawable/ic_fortress"
-                        app:tint="?attr/colorPrimary" />
-
-                    <TextView
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="14dp"
-                        android:layout_weight="1"
-                        android:text="@string/hub_title_fortresses"
-                        android:textAlignment="viewStart"
-                        android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
-                        android:textColor="?attr/colorOnSurface" />
-
-                    <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
-                        android:id="@+id/pillLockFortresses"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content" />
-
-                    <ImageView
-                        android:layout_width="20dp"
-                        android:layout_height="20dp"
-                        android:contentDescription="@null"
-                        android:src="@drawable/ic_chevron_forward"
-                        app:tint="?attr/colorOutline" />
-                </LinearLayout>
-            </com.google.android.material.card.MaterialCardView>
-
-            <!-- Tile 1: Night Curfew -->
-            <com.google.android.material.card.MaterialCardView
-                android:id="@+id/tileCurfew"
-                style="@style/Widget.Hisn.Card.InteractiveTile"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:minHeight="@dimen/hisn_tile_height"
-                android:layout_marginBottom="10dp">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:minHeight="@dimen/hisn_tile_height"
-                    android:paddingVertical="10dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:paddingHorizontal="16dp">
-
-                    <ImageView
-                        android:layout_width="28dp"
-                        android:layout_height="28dp"
-                        android:contentDescription="@null"
-                        android:src="@drawable/ic_shield_curfew"
-                        app:tint="?attr/colorPrimary" />
-
-                    <TextView
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="14dp"
-                        android:layout_weight="1"
-                        android:text="@string/hub_title_curfew"
-                        android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
-                        android:textColor="?attr/colorOnSurface" />
-
-                    <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
-                        android:id="@+id/pillLockCurfew"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content" />
-
-                    <ImageView
-                        android:layout_width="20dp"
-                        android:layout_height="20dp"
-                        android:contentDescription="@null"
-                        android:src="@drawable/ic_chevron_forward"
-                        app:tint="?attr/colorOutline" />
-                </LinearLayout>
-            </com.google.android.material.card.MaterialCardView>
-
-            <!-- Tile 2: Sites & Network -->
-            <com.google.android.material.card.MaterialCardView
-                android:id="@+id/tileWebFilter"
-                style="@style/Widget.Hisn.Card.InteractiveTile"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:minHeight="@dimen/hisn_tile_height"
-                android:layout_marginBottom="10dp">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:minHeight="@dimen/hisn_tile_height"
-                    android:paddingVertical="10dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:paddingHorizontal="16dp">
-
-                    <ImageView
-                        android:layout_width="28dp"
-                        android:layout_height="28dp"
-                        android:contentDescription="@null"
-                        android:src="@drawable/ic_globe"
-                        app:tint="?attr/colorPrimary" />
-
-                    <TextView
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="14dp"
-                        android:layout_weight="1"
-                        android:text="@string/hub_title_web_filter"
-                        android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
-                        android:textColor="?attr/colorOnSurface" />
-
-                    <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
-                        android:id="@+id/pillLockWebFilter"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content" />
-
-                    <ImageView
-                        android:layout_width="20dp"
-                        android:layout_height="20dp"
-                        android:contentDescription="@null"
-                        android:src="@drawable/ic_chevron_forward"
-                        app:tint="?attr/colorOutline" />
-                </LinearLayout>
-            </com.google.android.material.card.MaterialCardView>
-
-            <!-- Tile 3: App Management -->
-            <com.google.android.material.card.MaterialCardView
-                android:id="@+id/tileAppManager"
-                style="@style/Widget.Hisn.Card.InteractiveTile"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:minHeight="@dimen/hisn_tile_height"
-                android:layout_marginBottom="10dp">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:minHeight="@dimen/hisn_tile_height"
-                    android:paddingVertical="10dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:paddingHorizontal="16dp">
-
-                    <ImageView
-                        android:layout_width="28dp"
-                        android:layout_height="28dp"
-                        android:contentDescription="@null"
-                        android:src="@drawable/ic_apps"
-                        app:tint="?attr/colorPrimary" />
-
-                    <TextView
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="14dp"
-                        android:layout_weight="1"
-                        android:text="@string/hub_title_app_manager"
-                        android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
-                        android:textColor="?attr/colorOnSurface" />
-
-                    <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
-                        android:id="@+id/pillLockAppManager"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content" />
-
-                    <ImageView
-                        android:layout_width="20dp"
-                        android:layout_height="20dp"
-                        android:contentDescription="@null"
-                        android:src="@drawable/ic_chevron_forward"
-                        app:tint="?attr/colorOutline" />
-                </LinearLayout>
-            </com.google.android.material.card.MaterialCardView>
-
-            <!-- Tile 4: Waqfa System -->
-            <com.google.android.material.card.MaterialCardView
-                android:id="@+id/tileWaqfa"
-                style="@style/Widget.Hisn.Card.InteractiveTile"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:minHeight="@dimen/hisn_tile_height"
-                android:layout_marginBottom="10dp">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:minHeight="@dimen/hisn_tile_height"
-                    android:paddingVertical="10dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:paddingHorizontal="16dp">
-
-                    <ImageView
-                        android:layout_width="28dp"
-                        android:layout_height="28dp"
-                        android:contentDescription="@null"
-                        android:src="@drawable/ic_shield_waqfa"
-                        app:tint="?attr/colorPrimary" />
-
-                    <TextView
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="14dp"
-                        android:layout_weight="1"
-                        android:text="@string/hub_title_waqfa"
-                        android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
-                        android:textColor="?attr/colorOnSurface" />
-
-                    <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
-                        android:id="@+id/pillLockWaqfa"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content" />
-
-                    <ImageView
-                        android:layout_width="20dp"
-                        android:layout_height="20dp"
-                        android:contentDescription="@null"
-                        android:src="@drawable/ic_chevron_forward"
-                        app:tint="?attr/colorOutline" />
-                </LinearLayout>
-            </com.google.android.material.card.MaterialCardView>
-
-            <!-- Tile: Page Shield -->
-            <com.google.android.material.card.MaterialCardView
-                android:id="@+id/tilePageShield"
-                style="@style/Widget.Hisn.Card.InteractiveTile"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:minHeight="@dimen/hisn_tile_height"
-                android:layout_marginBottom="10dp">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:minHeight="@dimen/hisn_tile_height"
-                    android:paddingVertical="10dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:paddingHorizontal="16dp">
-
-                    <ImageView
-                        android:layout_width="28dp"
-                        android:layout_height="28dp"
-                        android:contentDescription="@null"
-                        android:src="@drawable/ic_shield_page"
-                        app:tint="?attr/colorPrimary" />
-
-                    <TextView
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="14dp"
-                        android:layout_weight="1"
-                        android:text="@string/self_control_tile_page_shield_title"
-                        android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
-                        android:textColor="?attr/colorOnSurface" />
-
-                    <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
-                        android:id="@+id/pillLockPageShield"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content" />
-
-                    <ImageView
-                        android:layout_width="20dp"
-                        android:layout_height="20dp"
-                        android:contentDescription="@null"
-                        android:src="@drawable/ic_chevron_forward"
-                        app:tint="?attr/colorOutline" />
-                </LinearLayout>
-            </com.google.android.material.card.MaterialCardView>
-
-            <!-- Tile: Word Shield -->
-            <com.google.android.material.card.MaterialCardView
-                android:id="@+id/tileWordShield"
-                style="@style/Widget.Hisn.Card.InteractiveTile"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:minHeight="@dimen/hisn_tile_height"
-                android:layout_marginBottom="10dp">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:minHeight="@dimen/hisn_tile_height"
-                    android:paddingVertical="10dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:paddingHorizontal="16dp">
-
-                    <ImageView
-                        android:layout_width="28dp"
-                        android:layout_height="28dp"
-                        android:contentDescription="@null"
-                        android:src="@drawable/ic_shield_word"
-                        app:tint="?attr/colorPrimary" />
-
-                    <TextView
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="14dp"
-                        android:layout_weight="1"
-                        android:text="@string/self_control_tile_word_shield_title"
-                        android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
-                        android:textColor="?attr/colorOnSurface" />
-
-                    <ImageButton
-                        android:id="@+id/btnQuickAddWord"
-                        android:layout_width="48dp"
-                        android:layout_height="48dp"
-                        android:padding="12dp"
-                        android:scaleType="center"
-                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:background="?attr/selectableItemBackground"
                         android:clickable="true"
-                        android:contentDescription="@string/word_shield_quick_add_cd"
                         android:focusable="true"
-                        app:srcCompat="@drawable/ic_add_word"
-                        app:tint="?attr/colorPrimary" />
+                        android:gravity="center_vertical"
+                        android:minHeight="@dimen/hisn_tile_height"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="@dimen/hisn_card_padding"
+                        android:paddingVertical="10dp">
 
-                    <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
-                        android:id="@+id/pillLockWordShield"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content" />
+                        <ImageView
+                            android:layout_width="26dp"
+                            android:layout_height="26dp"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_globe"
+                            app:tint="?attr/colorPrimary" />
 
-                    <ImageView
-                        android:layout_width="20dp"
-                        android:layout_height="20dp"
-                        android:contentDescription="@null"
-                        android:src="@drawable/ic_chevron_forward"
-                        app:tint="?attr/colorOutline" />
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
+                            android:layout_marginEnd="6dp"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal">
+
+                                <TextView
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_weight="1"
+                                    android:ellipsize="end"
+                                    android:maxLines="1"
+                                    android:text="@string/hub_title_web_filter"
+                                    android:textAlignment="viewStart"
+                                    android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                                    android:textColor="?attr/colorOnSurface" />
+
+                                <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
+                                    android:id="@+id/pillLockWebFilter"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginStart="8dp" />
+                            </LinearLayout>
+
+                            <TextView
+                                android:id="@+id/tvWebFilterStatus"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:ellipsize="end"
+                                android:maxLines="2"
+                                android:text="@string/self_control_status_disabled"
+                                android:textAlignment="viewStart"
+                                android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                                android:textColor="?attr/colorOnSurfaceVariant" />
+                        </LinearLayout>
+
+                        <ImageView
+                            android:layout_width="20dp"
+                            android:layout_height="20dp"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_chevron_forward"
+                            app:tint="?attr/colorOutline" />
+                    </LinearLayout>
+
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:background="?attr/colorOutlineVariant" />
+
+                    <!-- Row: App Management -->
+                    <LinearLayout
+                        android:id="@+id/tileAppManager"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:background="?attr/selectableItemBackground"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:minHeight="@dimen/hisn_tile_height"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="@dimen/hisn_card_padding"
+                        android:paddingVertical="10dp">
+
+                        <ImageView
+                            android:layout_width="26dp"
+                            android:layout_height="26dp"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_apps"
+                            app:tint="?attr/colorPrimary" />
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
+                            android:layout_marginEnd="6dp"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal">
+
+                                <TextView
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_weight="1"
+                                    android:ellipsize="end"
+                                    android:maxLines="1"
+                                    android:text="@string/hub_title_app_manager"
+                                    android:textAlignment="viewStart"
+                                    android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                                    android:textColor="?attr/colorOnSurface" />
+
+                                <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
+                                    android:id="@+id/pillLockAppManager"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginStart="8dp" />
+                            </LinearLayout>
+
+                            <TextView
+                                android:id="@+id/tvAppManagerStatus"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:ellipsize="end"
+                                android:maxLines="2"
+                                android:text="@string/self_control_status_disabled"
+                                android:textAlignment="viewStart"
+                                android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                                android:textColor="?attr/colorOnSurfaceVariant" />
+                        </LinearLayout>
+
+                        <ImageView
+                            android:layout_width="20dp"
+                            android:layout_height="20dp"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_chevron_forward"
+                            app:tint="?attr/colorOutline" />
+                    </LinearLayout>
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
-            <!-- Tile 5: Other Settings -->
-            <com.google.android.material.card.MaterialCardView
-                android:id="@+id/tileOtherSettings"
-                style="@style/Widget.Hisn.Card.InteractiveTile"
+            <!-- ============================================================== -->
+            <!-- GROUP 2: TIME & FOCUS                                          -->
+            <!-- ============================================================== -->
+            <TextView
+                android:id="@+id/tvGroupTimeFocusHeader"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:minHeight="@dimen/hisn_tile_height"
-                android:layout_marginBottom="10dp">
+                android:layout_marginTop="12dp"
+                android:layout_marginBottom="6dp"
+                android:paddingHorizontal="4dp"
+                android:text="@string/self_control_group_time_focus"
+                android:textAlignment="viewStart"
+                android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
+                android:textColor="?attr/colorOnSurfaceVariant" />
+
+            <com.google.android.material.card.MaterialCardView
+                style="@style/Widget.Hisn.Card.Surface"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="4dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:minHeight="@dimen/hisn_tile_height"
-                    android:paddingVertical="10dp"
+                    android:orientation="vertical">
+
+                    <!-- Row: Screen Time & Productivity -->
+                    <LinearLayout
+                        android:id="@+id/tileScreenTimeProductivity"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:background="?attr/selectableItemBackground"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:minHeight="@dimen/hisn_tile_height"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="@dimen/hisn_card_padding"
+                        android:paddingVertical="10dp">
+
+                        <ImageView
+                            android:layout_width="26dp"
+                            android:layout_height="26dp"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_shield_time"
+                            app:tint="?attr/colorPrimary" />
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
+                            android:layout_marginEnd="6dp"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal">
+
+                                <TextView
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_weight="1"
+                                    android:ellipsize="end"
+                                    android:maxLines="1"
+                                    android:text="@string/analytics_title"
+                                    android:textAlignment="viewStart"
+                                    android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                                    android:textColor="?attr/colorOnSurface" />
+                            </LinearLayout>
+
+                            <TextView
+                                android:id="@+id/tvScreenTimeStatus"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:ellipsize="end"
+                                android:maxLines="2"
+                                android:text="@string/self_control_status_disabled"
+                                android:textAlignment="viewStart"
+                                android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                                android:textColor="?attr/colorOnSurfaceVariant" />
+                        </LinearLayout>
+
+                        <ImageView
+                            android:layout_width="20dp"
+                            android:layout_height="20dp"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_chevron_forward"
+                            app:tint="?attr/colorOutline" />
+                    </LinearLayout>
+
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:background="?attr/colorOutlineVariant" />
+
+                    <!-- Row: Fortresses -->
+                    <LinearLayout
+                        android:id="@+id/tileFortresses"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:background="?attr/selectableItemBackground"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:minHeight="@dimen/hisn_tile_height"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="@dimen/hisn_card_padding"
+                        android:paddingVertical="10dp">
+
+                        <ImageView
+                            android:layout_width="26dp"
+                            android:layout_height="26dp"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_fortress"
+                            app:tint="?attr/colorPrimary" />
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
+                            android:layout_marginEnd="6dp"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal">
+
+                                <TextView
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_weight="1"
+                                    android:ellipsize="end"
+                                    android:maxLines="1"
+                                    android:text="@string/hub_title_fortresses"
+                                    android:textAlignment="viewStart"
+                                    android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                                    android:textColor="?attr/colorOnSurface" />
+
+                                <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
+                                    android:id="@+id/pillLockFortresses"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginStart="8dp" />
+                            </LinearLayout>
+
+                            <TextView
+                                android:id="@+id/tvFortressesStatus"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:ellipsize="end"
+                                android:maxLines="2"
+                                android:text="@string/self_control_status_disabled"
+                                android:textAlignment="viewStart"
+                                android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                                android:textColor="?attr/colorOnSurfaceVariant" />
+                        </LinearLayout>
+
+                        <ImageView
+                            android:layout_width="20dp"
+                            android:layout_height="20dp"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_chevron_forward"
+                            app:tint="?attr/colorOutline" />
+                    </LinearLayout>
+
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:background="?attr/colorOutlineVariant" />
+
+                    <!-- Row: Night Curfew -->
+                    <LinearLayout
+                        android:id="@+id/tileCurfew"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:background="?attr/selectableItemBackground"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:minHeight="@dimen/hisn_tile_height"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="@dimen/hisn_card_padding"
+                        android:paddingVertical="10dp">
+
+                        <ImageView
+                            android:layout_width="26dp"
+                            android:layout_height="26dp"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_shield_curfew"
+                            app:tint="?attr/colorPrimary" />
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
+                            android:layout_marginEnd="6dp"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal">
+
+                                <TextView
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_weight="1"
+                                    android:ellipsize="end"
+                                    android:maxLines="1"
+                                    android:text="@string/hub_title_curfew"
+                                    android:textAlignment="viewStart"
+                                    android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                                    android:textColor="?attr/colorOnSurface" />
+
+                                <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
+                                    android:id="@+id/pillLockCurfew"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginStart="8dp" />
+                            </LinearLayout>
+
+                            <TextView
+                                android:id="@+id/tvCurfewStatus"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:ellipsize="end"
+                                android:maxLines="2"
+                                android:text="@string/self_control_status_disabled"
+                                android:textAlignment="viewStart"
+                                android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                                android:textColor="?attr/colorOnSurfaceVariant" />
+                        </LinearLayout>
+
+                        <ImageView
+                            android:layout_width="20dp"
+                            android:layout_height="20dp"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_chevron_forward"
+                            app:tint="?attr/colorOutline" />
+                    </LinearLayout>
+
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:background="?attr/colorOutlineVariant" />
+
+                    <!-- Row: Waqfa -->
+                    <LinearLayout
+                        android:id="@+id/tileWaqfa"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:background="?attr/selectableItemBackground"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:minHeight="@dimen/hisn_tile_height"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="@dimen/hisn_card_padding"
+                        android:paddingVertical="10dp">
+
+                        <ImageView
+                            android:layout_width="26dp"
+                            android:layout_height="26dp"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_shield_waqfa"
+                            app:tint="?attr/colorPrimary" />
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
+                            android:layout_marginEnd="6dp"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal">
+
+                                <TextView
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_weight="1"
+                                    android:ellipsize="end"
+                                    android:maxLines="1"
+                                    android:text="@string/hub_title_waqfa"
+                                    android:textAlignment="viewStart"
+                                    android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                                    android:textColor="?attr/colorOnSurface" />
+
+                                <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
+                                    android:id="@+id/pillLockWaqfa"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginStart="8dp" />
+                            </LinearLayout>
+
+                            <TextView
+                                android:id="@+id/tvWaqfaStatus"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:ellipsize="end"
+                                android:maxLines="2"
+                                android:text="@string/self_control_status_disabled"
+                                android:textAlignment="viewStart"
+                                android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                                android:textColor="?attr/colorOnSurfaceVariant" />
+                        </LinearLayout>
+
+                        <ImageView
+                            android:layout_width="20dp"
+                            android:layout_height="20dp"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_chevron_forward"
+                            app:tint="?attr/colorOutline" />
+                    </LinearLayout>
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <!-- ============================================================== -->
+            <!-- GROUP 3: SMART SHIELDS                                         -->
+            <!-- ============================================================== -->
+            <TextView
+                android:id="@+id/tvGroupSmartShieldsHeader"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:layout_marginBottom="6dp"
+                android:paddingHorizontal="4dp"
+                android:text="@string/self_control_group_smart_shields"
+                android:textAlignment="viewStart"
+                android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
+                android:textColor="?attr/colorOnSurfaceVariant" />
+
+            <com.google.android.material.card.MaterialCardView
+                style="@style/Widget.Hisn.Card.Surface"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="4dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
+
+                    <!-- Row: AI Visual Shield (NEW) -->
+                    <LinearLayout
+                        android:id="@+id/tileAiShield"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:background="?attr/selectableItemBackground"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:minHeight="@dimen/hisn_tile_height"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="@dimen/hisn_card_padding"
+                        android:paddingVertical="10dp">
+
+                        <ImageView
+                            android:layout_width="26dp"
+                            android:layout_height="26dp"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_ai_shield"
+                            app:tint="?attr/colorPrimary" />
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
+                            android:layout_marginEnd="6dp"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal">
+
+                                <TextView
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_weight="1"
+                                    android:ellipsize="end"
+                                    android:maxLines="1"
+                                    android:text="@string/self_control_tile_ai_shield_title"
+                                    android:textAlignment="viewStart"
+                                    android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                                    android:textColor="?attr/colorOnSurface" />
+
+                                <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
+                                    android:id="@+id/pillLockAiShield"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginStart="8dp" />
+                            </LinearLayout>
+
+                            <TextView
+                                android:id="@+id/tvAiShieldStatus"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:ellipsize="end"
+                                android:maxLines="2"
+                                android:text="@string/self_control_status_disabled"
+                                android:textAlignment="viewStart"
+                                android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                                android:textColor="?attr/colorOnSurfaceVariant" />
+                        </LinearLayout>
+
+                        <ImageView
+                            android:layout_width="20dp"
+                            android:layout_height="20dp"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_chevron_forward"
+                            app:tint="?attr/colorOutline" />
+                    </LinearLayout>
+
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:background="?attr/colorOutlineVariant" />
+
+                    <!-- Row: Page Shield -->
+                    <LinearLayout
+                        android:id="@+id/tilePageShield"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:background="?attr/selectableItemBackground"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:minHeight="@dimen/hisn_tile_height"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="@dimen/hisn_card_padding"
+                        android:paddingVertical="10dp">
+
+                        <ImageView
+                            android:layout_width="26dp"
+                            android:layout_height="26dp"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_shield_page"
+                            app:tint="?attr/colorPrimary" />
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
+                            android:layout_marginEnd="6dp"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal">
+
+                                <TextView
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_weight="1"
+                                    android:ellipsize="end"
+                                    android:maxLines="1"
+                                    android:text="@string/self_control_tile_page_shield_title"
+                                    android:textAlignment="viewStart"
+                                    android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                                    android:textColor="?attr/colorOnSurface" />
+
+                                <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
+                                    android:id="@+id/pillLockPageShield"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginStart="8dp" />
+                            </LinearLayout>
+
+                            <TextView
+                                android:id="@+id/tvPageShieldStatus"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:ellipsize="end"
+                                android:maxLines="2"
+                                android:text="@string/self_control_status_disabled"
+                                android:textAlignment="viewStart"
+                                android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                                android:textColor="?attr/colorOnSurfaceVariant" />
+                        </LinearLayout>
+
+                        <ImageView
+                            android:layout_width="20dp"
+                            android:layout_height="20dp"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_chevron_forward"
+                            app:tint="?attr/colorOutline" />
+                    </LinearLayout>
+
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:background="?attr/colorOutlineVariant" />
+
+                    <!-- Row: Word Shield -->
+                    <LinearLayout
+                        android:id="@+id/tileWordShield"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:background="?attr/selectableItemBackground"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:minHeight="@dimen/hisn_tile_height"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="@dimen/hisn_card_padding"
+                        android:paddingVertical="10dp">
+
+                        <ImageView
+                            android:layout_width="26dp"
+                            android:layout_height="26dp"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_shield_word"
+                            app:tint="?attr/colorPrimary" />
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
+                            android:layout_marginEnd="6dp"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal">
+
+                                <TextView
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_weight="1"
+                                    android:ellipsize="end"
+                                    android:maxLines="1"
+                                    android:text="@string/self_control_tile_word_shield_title"
+                                    android:textAlignment="viewStart"
+                                    android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                                    android:textColor="?attr/colorOnSurface" />
+
+                                <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
+                                    android:id="@+id/pillLockWordShield"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginStart="8dp" />
+                            </LinearLayout>
+
+                            <TextView
+                                android:id="@+id/tvWordShieldStatus"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:ellipsize="end"
+                                android:maxLines="2"
+                                android:text="@string/self_control_status_disabled"
+                                android:textAlignment="viewStart"
+                                android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                                android:textColor="?attr/colorOnSurfaceVariant" />
+                        </LinearLayout>
+
+                        <ImageView
+                            android:layout_width="20dp"
+                            android:layout_height="20dp"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_chevron_forward"
+                            app:tint="?attr/colorOutline" />
+                    </LinearLayout>
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <!-- ============================================================== -->
+            <!-- GROUP 4: SYSTEM SETTINGS                                       -->
+            <!-- ============================================================== -->
+            <TextView
+                android:id="@+id/tvGroupSystemHeader"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:layout_marginBottom="6dp"
+                android:paddingHorizontal="4dp"
+                android:text="@string/self_control_group_system"
+                android:textAlignment="viewStart"
+                android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
+                android:textColor="?attr/colorOnSurfaceVariant" />
+
+            <com.google.android.material.card.MaterialCardView
+                style="@style/Widget.Hisn.Card.Surface"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="10dp">
+
+                <LinearLayout
+                    android:id="@+id/tileOtherSettings"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="?attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:focusable="true"
                     android:gravity="center_vertical"
+                    android:minHeight="@dimen/hisn_tile_height"
                     android:orientation="horizontal"
-                    android:paddingHorizontal="16dp">
+                    android:paddingHorizontal="@dimen/hisn_card_padding"
+                    android:paddingVertical="10dp">
 
                     <ImageView
-                        android:layout_width="28dp"
-                        android:layout_height="28dp"
+                        android:layout_width="26dp"
+                        android:layout_height="26dp"
                         android:contentDescription="@null"
                         android:src="@drawable/ic_nav_settings"
                         app:tint="?attr/colorPrimary" />
 
-                    <TextView
+                    <LinearLayout
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="14dp"
+                        android:layout_marginStart="12dp"
+                        android:layout_marginEnd="6dp"
                         android:layout_weight="1"
-                        android:text="@string/hub_title_other_settings"
-                        android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
-                        android:textColor="?attr/colorOnSurface" />
+                        android:orientation="vertical">
 
-                    <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
-                        android:id="@+id/pillLockOtherSettings"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content" />
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:ellipsize="end"
+                                android:maxLines="1"
+                                android:text="@string/hub_title_other_settings"
+                                android:textAlignment="viewStart"
+                                android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                                android:textColor="?attr/colorOnSurface" />
+
+                            <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
+                                android:id="@+id/pillLockOtherSettings"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="8dp" />
+                        </LinearLayout>
+
+                        <TextView
+                            android:id="@+id/tvOtherSettingsStatus"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:ellipsize="end"
+                            android:maxLines="2"
+                            android:text="@string/self_control_status_disabled"
+                            android:textAlignment="viewStart"
+                            android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                            android:textColor="?attr/colorOnSurfaceVariant" />
+                    </LinearLayout>
 
                     <ImageView
                         android:layout_width="20dp"

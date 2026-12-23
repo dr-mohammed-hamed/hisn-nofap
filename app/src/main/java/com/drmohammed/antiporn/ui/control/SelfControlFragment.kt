@@ -4,11 +4,9 @@ import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
 import android.os.SystemClock
-import android.text.InputType
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.isVisible
@@ -27,13 +25,13 @@ import com.drmohammed.antiporn.fortress.ui.FortressesListActivity
 import com.drmohammed.antiporn.pageshield.ui.PageShieldSettingsActivity
 import com.drmohammed.antiporn.ui.accountability.RemoteAppManagerActivity
 import com.drmohammed.antiporn.ui.common.FloatingNavInsets
-import com.drmohammed.antiporn.ui.common.TextInputDialogFragment
-import com.drmohammed.antiporn.ui.common.showSafely
+import com.drmohammed.antiporn.ui.common.HisnFeedback
 import com.drmohammed.antiporn.ui.control.curfew.CurfewSettingsActivity
 import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
 import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
 import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlGuard
 import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore
+import com.drmohammed.antiporn.ui.control.gate.model.LockBadgeState
 import com.drmohammed.antiporn.ui.control.gate.model.LockScope
 import com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds
 import com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
@@ -56,7 +54,8 @@ import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.viewModel
 
 /**
- * Self-Control Hub Fragment providing granular per-page locks (`page:*`),
+ * Self-Control Hub Fragment organized into 4 semantic groups with off-main-thread
+ * live status summaries, anti-truncation tile layouts, hidden-when-unlocked lock pills,
  * Key Vault navigation, and active Fortress / Night Curfew unlock controls.
  */
 class SelfControlFragment : Fragment() {
@@ -75,7 +74,6 @@ class SelfControlFragment : Fragment() {
     private var lastPageLockPermissionsKey: String? = null
     private var lastRenderedInFlightApprovals: Set<String> = emptySet()
     private var lastTileClickTime = 0L
-    private var lastQuickAddClickTime = 0L
     private var lastLockFlowClickElapsedMs = 0L
 
     private val subScreenLauncher = registerForActivityResult(
@@ -133,7 +131,14 @@ class SelfControlFragment : Fragment() {
             syncLockCardUi()
             sweepExpiredTimeLocksAsync()
             updatePreviewBanner()
+        } else {
+            selfControlViewModel.flushPendingRejections()
         }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        selfControlViewModel.flushPendingRejections()
     }
 
     private fun sweepExpiredTimeLocksAsync() {
@@ -202,6 +207,19 @@ class SelfControlFragment : Fragment() {
         val isSupervised = policy.isSupervised || !policy.guardianUid.isNullOrBlank()
         activeModesViewBinder?.render(state)
 
+        // Bind pre-computed off-main-thread live summaries once ready (avoid empty-string flash)
+        val summaries = state.hubSummaries
+        if (summaries.webFilterSummary.isNotEmpty()) binding.tvWebFilterStatus.text = summaries.webFilterSummary
+        if (summaries.appManagerSummary.isNotEmpty()) binding.tvAppManagerStatus.text = summaries.appManagerSummary
+        if (summaries.screenTimeSummary.isNotEmpty()) binding.tvScreenTimeStatus.text = summaries.screenTimeSummary
+        if (summaries.fortressesSummary.isNotEmpty()) binding.tvFortressesStatus.text = summaries.fortressesSummary
+        if (summaries.curfewSummary.isNotEmpty()) binding.tvCurfewStatus.text = summaries.curfewSummary
+        if (summaries.waqfaSummary.isNotEmpty()) binding.tvWaqfaStatus.text = summaries.waqfaSummary
+        if (summaries.aiShieldSummary.isNotEmpty()) binding.tvAiShieldStatus.text = summaries.aiShieldSummary
+        if (summaries.pageShieldSummary.isNotEmpty()) binding.tvPageShieldStatus.text = summaries.pageShieldSummary
+        if (summaries.wordShieldSummary.isNotEmpty()) binding.tvWordShieldStatus.text = summaries.wordShieldSummary
+        if (summaries.otherSettingsSummary.isNotEmpty()) binding.tvOtherSettingsStatus.text = summaries.otherSettingsSummary
+
         if (state.pendingApprovalsCount == 0 || (isSupervised && !policy.selfControlNewAppsAllowed)) {
             lastRenderedApprovalsCount = 0
             binding.cardPendingApps.visibility = View.GONE
@@ -224,12 +242,9 @@ class SelfControlFragment : Fragment() {
         binding.tileWebFilter.alpha = if (isSupervised && !policy.selfControlWebAllowed) 0.45f else 1f
         binding.tileAppManager.alpha = if (isSupervised && !policy.selfControlAppsAllowed) 0.45f else 1f
         binding.tileWaqfa.alpha = if (isSupervised && !policy.selfControlWaqfaAllowed) 0.45f else 1f
+        binding.tileAiShield.alpha = if (isSupervised && !policy.isSelfControlAllowed) 0.45f else 1f
         binding.tilePageShield.alpha = if (isSupervised && !policy.selfControlPageShieldAllowed) 0.45f else 1f
         binding.tileWordShield.alpha = if (isSupervised && !policy.selfControlWordShieldAllowed) 0.45f else 1f
-        val quickAddPermitted = SelfControlAccessGateRegistry.isSectionPermitted(policy, SelfControlSection.WORD_SHIELD)
-        val parentTileDimmed = isSupervised && !policy.selfControlWordShieldAllowed
-        binding.btnQuickAddWord.isEnabled = quickAddPermitted
-        binding.btnQuickAddWord.alpha = if (quickAddPermitted || parentTileDimmed) 1f else 0.45f
         binding.tileOtherSettings.alpha = if (isSupervised && !policy.selfControlOtherSettingsAllowed) 0.45f else 1f
         binding.cardQrBarrier.alpha = if (isSupervised && !policy.selfControlLockSettingsAllowed) 0.45f else 1f
 
@@ -245,7 +260,7 @@ class SelfControlFragment : Fragment() {
         val guardianLocksKey = policy.guardianLockedTargets.entries
             .sortedBy { it.key }
             .joinToString(",") { "${it.key}=${it.value}" }
-        return "$isSupervised:${policy.selfControlLockSettingsAllowed}:${policy.selfControlFortressesAllowed}:" +
+        return "$isSupervised:${policy.isSelfControlAllowed}:${policy.selfControlLockSettingsAllowed}:${policy.selfControlFortressesAllowed}:" +
             "${policy.selfControlCurfewAllowed}:${policy.selfControlWebAllowed}:${policy.selfControlAppsAllowed}:" +
             "${policy.selfControlWaqfaAllowed}:${policy.selfControlPageShieldAllowed}:" +
             "${policy.selfControlWordShieldAllowed}:${policy.selfControlOtherSettingsAllowed}:$guardianLocksKey"
@@ -307,9 +322,18 @@ class SelfControlFragment : Fragment() {
                 title = LockTargetLabelResolver.resolveTargetLabel(ctx, targetId),
                 section = sectionAndGuardian.first,
                 isGuardianLocked = sectionAndGuardian.second,
+                hideWhenUnlocked = true,
                 onRuleChanged = { syncLockCardUi() }
             )
         }
+
+        // LockTargetIds currently has no AI Shield constant (matching SettingsViewModel.isAiControlLocked).
+        val isAiGuardianLocked = isSupervised && !policy.isSelfControlAllowed
+        binding.pillLockAiShield.bindState(
+            state = if (isAiGuardianLocked) LockBadgeState.GUARDIAN_LOCKED else LockBadgeState.UNLOCKED,
+            rule = null,
+            hideWhenUnlocked = true
+        )
     }
 
     private fun syncLockCardUi(refreshPills: Boolean = true) {
@@ -398,10 +422,30 @@ class SelfControlFragment : Fragment() {
         binding.tileWebFilter.setOnClickListener { executeWithGateProtection(TAG_NAV_WEB) }
         binding.tileAppManager.setOnClickListener { executeWithGateProtection(TAG_NAV_APPS) }
         binding.tileWaqfa.setOnClickListener { executeWithGateProtection(TAG_NAV_WAQFA) }
+        binding.tileAiShield.setOnClickListener { openAiShieldSettings() }
         binding.tilePageShield.setOnClickListener { executeWithGateProtection(TAG_NAV_PAGE_SHIELD) }
         binding.tileWordShield.setOnClickListener { executeWithGateProtection(TAG_NAV_WORD_SHIELD) }
-        binding.btnQuickAddWord.setOnClickListener { launchQuickAddWordDialog() }
         binding.tileOtherSettings.setOnClickListener { executeWithGateProtection(TAG_NAV_OTHER) }
+    }
+
+    private fun openAiShieldSettings() {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastTileClickTime < 600L) return
+        lastTileClickTime = now
+
+        val policy = selfControlViewModel.uiState.value.policy
+        val isSupervised = policy.isSupervised || !policy.guardianUid.isNullOrBlank()
+        if (isSupervised && !policy.isSelfControlAllowed) {
+            HisnFeedback.show(
+                binding.root,
+                R.string.self_control_section_locked_by_guardian,
+                HisnFeedback.Severity.WARNING
+            )
+            return
+        }
+        // AiShieldSettingsBottomSheet currently scopes SettingsViewModel to requireParentFragment()
+        // until Phase C Task 2.7 decouples it, so route to Settings tab where the sheet opens safely.
+        (activity as? MainActivity)?.navigateToTab(R.id.nav_settings)
     }
 
     private fun openKeyVault() {
@@ -409,7 +453,11 @@ class SelfControlFragment : Fragment() {
         if (now - lastLockFlowClickElapsedMs < 500L) return
         lastLockFlowClickElapsedMs = now
         if (!SelfControlAccessGateRegistry.isSectionPermitted(requireContext(), SelfControlSection.LOCK_SETTINGS)) {
-            Toast.makeText(requireContext(), R.string.self_control_section_locked_by_guardian, Toast.LENGTH_SHORT).show()
+            HisnFeedback.show(
+                binding.root,
+                R.string.self_control_section_locked_by_guardian,
+                HisnFeedback.Severity.WARNING
+            )
             return
         }
         startActivity(Intent(requireContext(), SelfControlLockSettingsActivity::class.java))
@@ -432,11 +480,6 @@ class SelfControlFragment : Fragment() {
                 }
             }
         }
-        childFragmentManager.setFragmentResultListener(REQ_QUICK_ADD_WORD, viewLifecycleOwner) { _, bundle ->
-            if (bundle.getBoolean(TextInputDialogFragment.RESULT_CONFIRMED)) {
-                bundle.getString(TextInputDialogFragment.RESULT_TEXT).orEmpty().let(::performQuickAddWord)
-            }
-        }
     }
 
     private fun allGateRequestKeys(): List<String> = listOf(
@@ -449,59 +492,6 @@ class SelfControlFragment : Fragment() {
         TAG_NAV_WORD_SHIELD,
         TAG_NAV_OTHER
     )
-
-    private fun launchQuickAddWordDialog() {
-        val hostActivity = activity ?: return
-        if (!com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.requireDeviceOwnerOrPrompt(
-                activity = hostActivity,
-                lifecycleOwner = viewLifecycleOwner
-            )
-        ) return
-        val policy = selfControlViewModel.uiState.value.policy
-        if (!SelfControlAccessGateRegistry.isSectionPermitted(policy, SelfControlSection.WORD_SHIELD)) {
-            Toast.makeText(requireContext(), R.string.self_control_section_locked_by_guardian, Toast.LENGTH_SHORT).show()
-            return
-        }
-        val now = SystemClock.elapsedRealtime()
-        if (now - lastQuickAddClickTime < 600L) return
-        lastQuickAddClickTime = now
-        childFragmentManager.showSafely(TAG_QUICK_ADD_WORD) {
-            TextInputDialogFragment.newInstance(
-                requestKey = REQ_QUICK_ADD_WORD,
-                titleRes = R.string.word_shield_quick_add_title,
-                messageRes = R.string.word_shield_quick_add_message,
-                hintRes = R.string.word_shield_add_word_hint,
-                positiveRes = R.string.word_shield_add_btn,
-                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE,
-                singleLine = false,
-                validationMode = TextInputDialogFragment.VALIDATION_NON_BLANK,
-                maxLength = MAX_QUICK_ADD_LENGTH
-            )
-        }
-    }
-
-    private fun performQuickAddWord(raw: String) {
-        val hostActivity = activity ?: return
-        if (!com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.requireDeviceOwnerOrPrompt(
-                activity = hostActivity,
-                lifecycleOwner = viewLifecycleOwner
-            )
-        ) return
-        val appCtx = context?.applicationContext ?: return
-        selfControlViewModel.quickAddWordShieldWords(raw) { result ->
-            if (!isAdded || _binding == null) return@quickAddWordShieldWords
-            when (result) {
-                is SelfControlViewModel.QuickAddWordResult.Success -> {
-                    Toast.makeText(appCtx, R.string.word_shield_quick_add_success_toast, Toast.LENGTH_SHORT).show()
-                    if (!result.isWordShieldEnabled) {
-                        Toast.makeText(appCtx, R.string.word_shield_quick_add_disabled_toast, Toast.LENGTH_SHORT).show()
-                    }
-                }
-                SelfControlViewModel.QuickAddWordResult.Failed ->
-                    Toast.makeText(appCtx, R.string.word_shield_quick_add_failed_toast, Toast.LENGTH_SHORT).show()
-            }
-        }
-    }
 
     private fun executeWithGateProtection(tag: String) {
         val now = SystemClock.elapsedRealtime()
@@ -521,7 +511,11 @@ class SelfControlFragment : Fragment() {
             else -> SelfControlSection.GENERAL
         }
         if (!SelfControlAccessGateRegistry.isSectionPermitted(policy, section)) {
-            Toast.makeText(requireContext(), R.string.self_control_section_locked_by_guardian, Toast.LENGTH_SHORT).show()
+            HisnFeedback.show(
+                binding.root,
+                R.string.self_control_section_locked_by_guardian,
+                HisnFeedback.Severity.WARNING
+            )
             return
         }
 
@@ -597,15 +591,28 @@ class SelfControlFragment : Fragment() {
 
     private fun loadPendingApprovals() {
         val ctx = context?.applicationContext ?: return
+        val deferred = selfControlViewModel.uiState.value.pendingRejectedPackages
         viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
-            val pendingList = ApprovalRepository.getInstance(ctx).getLocalPendingApprovals()
-                .filter { !it.isApproved && !it.isRejected }
+            val pendingList = ApprovalRepository.getInstance(ctx).getActualLocalPendingApprovals()
+                .filter { it.packageName !in deferred }
             val pm = ctx.packageManager
             val items = pendingList.map { entity ->
-                val appName = runCatching {
-                    pm.getApplicationLabel(pm.getApplicationInfo(entity.packageName, 0)).toString()
-                }.getOrDefault(entity.packageName)
-                entity.packageName to appName
+                val appInfo = runCatching { pm.getApplicationInfo(entity.packageName, 0) }.getOrNull()
+                val appName = appInfo?.let {
+                    runCatching { pm.getApplicationLabel(it).toString() }.getOrNull()
+                }?.takeIf { it.isNotBlank() }
+                    ?: entity.appName.takeIf { it.isNotBlank() && it != entity.packageName }
+                    ?: ctx.getString(R.string.self_control_pending_apps_title)
+                val appIcon = appInfo?.let {
+                    runCatching { pm.getApplicationIcon(it) }.getOrNull()
+                }
+                PendingApprovalItem(
+                    packageName = entity.packageName,
+                    appName = appName,
+                    appIcon = appIcon,
+                    requestedAt = entity.requestedAt,
+                    isFallbackHidden = entity.isFallbackHidden
+                )
             }
             withContext(Dispatchers.Main) {
                 if (!isAdded || _binding == null) return@withContext
@@ -615,6 +622,7 @@ class SelfControlFragment : Fragment() {
     }
 
     override fun onDestroyView() {
+        selfControlViewModel.flushPendingRejections()
         super.onDestroyView()
         lastLockState = null
         lastRenderedApprovalsCount = null
@@ -637,8 +645,5 @@ class SelfControlFragment : Fragment() {
         private const val TAG_NAV_PAGE_SHIELD = "qr_nav_page_shield"
         private const val TAG_NAV_WORD_SHIELD = "qr_nav_word_shield"
         private const val TAG_NAV_OTHER = "qr_nav_other"
-        private const val REQ_QUICK_ADD_WORD = "req_quick_add_word"
-        private const val TAG_QUICK_ADD_WORD = "tag_quick_add_word"
-        private const val MAX_QUICK_ADD_LENGTH = 2000
     }
 }

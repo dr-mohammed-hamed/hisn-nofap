@@ -1,9 +1,11 @@
 package com.drmohammed.antiporn.ui.control
 
 import android.app.Application
+import android.content.Context
 import androidx.annotation.VisibleForTesting
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.model.PolicyMergeUtils
 import com.drmohammed.antiporn.curfew.CurfewEnforcer
@@ -12,11 +14,14 @@ import com.drmohammed.antiporn.data.repository.ApprovalRepository
 import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.fortress.engine.EffectiveRestrictionResolver
 import com.drmohammed.antiporn.fortress.engine.FortressSessionController
+import com.drmohammed.antiporn.fortress.model.ActiveModesSnapshot
 import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
-import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
-import com.drmohammed.antiporn.wordshield.model.WordShieldConfig
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -24,6 +29,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
+import java.util.Locale
 
 /**
  * ViewModel for SelfControlFragment policy editor, gate access, and active-mode unlocking.
@@ -47,6 +53,10 @@ class SelfControlViewModel(
         )
     )
     val uiState: StateFlow<SelfControlUiState> = _uiState.asStateFlow()
+    private var hubSummariesJob: Job? = null
+    private var activeModesJob: Job? = null
+    private val deferredRejectionTracker = DeferredRejectionTracker()
+    private val commitScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     init {
         SelfControlAccessGateRegistry.setActiveGate(
@@ -78,7 +88,7 @@ class SelfControlViewModel(
                         hasUnsavedChanges = hasChanges
                     )
                 }
-                refreshActiveModesSnapshot()
+                refreshHubSummaries()
             }
         }
     }
@@ -86,20 +96,52 @@ class SelfControlViewModel(
     private fun observeActiveFortressFlow() {
         viewModelScope.launch {
             FortressSessionController.activeSessionFlow.collect {
-                refreshActiveModesSnapshot()
+                refreshHubSummaries()
             }
         }
     }
 
     fun refreshActiveModesSnapshot() {
         val app = getApplication<Application>()
-        viewModelScope.launch(Dispatchers.IO) {
+        activeModesJob?.cancel()
+        activeModesJob = viewModelScope.launch(Dispatchers.IO) {
             val policy = policyRepository.getCurrentPolicy()
             val snapshot = EffectiveRestrictionResolver.getActiveModesSnapshot(
                 context = app,
                 policy = policy
             )
             _uiState.update { it.copy(activeModesSnapshot = snapshot) }
+        }
+    }
+
+    /**
+     * Recomputes all hub tile live status summaries and active modes snapshot off the main thread.
+     * Cancels any previous in-flight aggregation to handle rapid `onResume()` or policy bursts.
+     */
+    fun refreshHubSummaries() {
+        val app = getApplication<Application>()
+        activeModesJob?.cancel()
+        hubSummariesJob?.cancel()
+        hubSummariesJob = viewModelScope.launch(Dispatchers.IO) {
+            val policy = policyRepository.getCurrentPolicy()
+            val snapshot = EffectiveRestrictionResolver.getActiveModesSnapshot(
+                context = app,
+                policy = policy
+            )
+            val strings = HubSummaryStrings.fromContext(app)
+            val summaries = withContext(Dispatchers.Default) {
+                buildHubSummaries(
+                    policy = policy,
+                    activeModesSnapshot = snapshot,
+                    strings = strings
+                )
+            }
+            _uiState.update {
+                it.copy(
+                    activeModesSnapshot = snapshot,
+                    hubSummaries = summaries
+                )
+            }
         }
     }
 
@@ -112,26 +154,21 @@ class SelfControlViewModel(
         if (!isLocked) {
             loadCurrentPolicy()
             loadPendingApprovals()
-            refreshActiveModesSnapshot()
         }
     }
 
     fun loadCurrentPolicy() {
         viewModelScope.launch(Dispatchers.IO) {
             val policy = policyRepository.getCurrentPolicy()
-            val snapshot = EffectiveRestrictionResolver.getActiveModesSnapshot(
-                context = getApplication(),
-                policy = policy
-            )
             withContext(Dispatchers.Main) {
                 _uiState.update { current ->
                     current.copy(
                         policy = policy,
                         initialSnapshot = policy,
-                        activeModesSnapshot = snapshot,
                         hasUnsavedChanges = false
                     )
                 }
+                refreshHubSummaries()
             }
         }
     }
@@ -315,9 +352,16 @@ class SelfControlViewModel(
     fun loadPendingApprovals() {
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                val pending = approvalRepository.getActualLocalPendingApprovals()
+                val deferred = deferredRejectionTracker.snapshot()
+                val visibleCount = approvalRepository.getActualLocalPendingApprovals()
+                    .count { it.packageName !in deferred }
                 withContext(Dispatchers.Main) {
-                    _uiState.update { it.copy(pendingApprovalsCount = pending.size) }
+                    _uiState.update {
+                        it.copy(
+                            pendingRejectedPackages = deferred,
+                            pendingApprovalsCount = visibleCount
+                        )
+                    }
                 }
             } catch (e: Exception) {
                 Timber.tag(TAG).e(e, "Error fetching pending approvals")
@@ -325,76 +369,316 @@ class SelfControlViewModel(
         }
     }
 
+    /**
+     * Marks [packageName] as deferred-rejected locally while the Undo Snackbar is displayed.
+     * No DB or Firestore write occurs until the Snackbar dismisses or the screen flushes.
+     */
+    fun deferAppRejection(packageName: String) {
+        if (!deferredRejectionTracker.defer(packageName)) return
+        val deferred = deferredRejectionTracker.snapshot()
+        _uiState.update { current ->
+            current.copy(
+                pendingRejectedPackages = deferred,
+                pendingApprovalsCount = (current.pendingApprovalsCount - 1).coerceAtLeast(0)
+            )
+        }
+    }
+
+    /**
+     * Cancels a deferred rejection when the user taps Undo — zero DB or Firestore churn.
+     */
+    fun undoAppRejection(packageName: String) {
+        if (!deferredRejectionTracker.undo(packageName)) return
+        val deferred = deferredRejectionTracker.snapshot()
+        _uiState.update { it.copy(pendingRejectedPackages = deferred) }
+        loadPendingApprovals()
+    }
+
+    /**
+     * Atomically commits a single deferred rejection to DB + Firestore on a non-cancelling scope.
+     * Safe to invoke from Snackbar dismissal or teardown; guarantees at-most-once execution.
+     */
+    fun commitDeferredRejection(
+        packageName: String,
+        onResult: ((Boolean) -> Unit)? = null
+    ) {
+        if (!deferredRejectionTracker.consumeForCommit(packageName)) return
+        val remaining = deferredRejectionTracker.snapshot()
+        _uiState.update { it.copy(pendingRejectedPackages = remaining) }
+        commitScope.launch {
+            val ok = try {
+                withContext(NonCancellable) {
+                    approvalRepository.recordRejection(packageName, "SELF", syncToCloud = true)
+                }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                Timber.tag(TAG).e(e, "Deferred rejection commit failed for %s", packageName)
+                false
+            }
+            loadPendingApprovals()
+            if (onResult != null) {
+                withContext(Dispatchers.Main) {
+                    onResult(ok)
+                }
+            }
+        }
+    }
+
+    /**
+     * Flushes all remaining deferred rejections immediately (e.g., on `onStop()` or `onCleared()`).
+     */
+    fun flushPendingRejections(onFailure: ((String) -> Unit)? = null) {
+        val packages = deferredRejectionTracker.drainAllForCommit()
+        if (packages.isEmpty()) return
+        _uiState.update { it.copy(pendingRejectedPackages = emptySet()) }
+        packages.forEach { pkg ->
+            commitScope.launch {
+                val ok = try {
+                    withContext(NonCancellable) {
+                        approvalRepository.recordRejection(pkg, "SELF", syncToCloud = true)
+                    }
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    Timber.tag(TAG).e(e, "Flushed rejection commit failed for %s", pkg)
+                    false
+                }
+                loadPendingApprovals()
+                if (!ok && onFailure != null) {
+                    withContext(Dispatchers.Main) {
+                        onFailure(pkg)
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onCleared() {
+        flushPendingRejections()
+        super.onCleared()
+    }
+
     fun setQrLoading(isLoading: Boolean) {
         _uiState.update { it.copy(isQrLoading = isLoading) }
     }
 
-    sealed interface QuickAddWordResult {
-        data class Success(val isWordShieldEnabled: Boolean) : QuickAddWordResult
-        data object Failed : QuickAddWordResult
+    /**
+     * Thread-safe tracker guaranteeing deferred rejections are committed at most once
+     * and never committed after an Undo.
+     */
+    internal class DeferredRejectionTracker {
+        private val lock = Any()
+        private val pending = linkedSetOf<String>()
+
+        fun defer(packageName: String): Boolean = synchronized(lock) {
+            pending.add(packageName)
+        }
+
+        fun undo(packageName: String): Boolean = synchronized(lock) {
+            pending.remove(packageName)
+        }
+
+        fun consumeForCommit(packageName: String): Boolean = synchronized(lock) {
+            pending.remove(packageName)
+        }
+
+        fun drainAllForCommit(): List<String> = synchronized(lock) {
+            if (pending.isEmpty()) return emptyList()
+            val drained = pending.toList()
+            pending.clear()
+            drained
+        }
+
+        fun snapshot(): Set<String> = synchronized(lock) {
+            pending.toSet()
+        }
     }
 
-    /**
-     * Parses and appends quick-add words to Word Shield under [policyRepository]'s state lock.
-     * Runs in [viewModelScope] so configuration changes do not abort an in-flight write.
-     */
-    fun quickAddWordShieldWords(
-        raw: String,
-        onResult: (QuickAddWordResult) -> Unit
+    internal data class HubSummaryStrings(
+        val enabled: String,
+        val disabled: String,
+        val sensitivityStrict: String,
+        val sensitivityBalanced: String,
+        val sensitivityQuiet: String,
+        val webActive: (dnsLabel: String, ruleCount: Int) -> String,
+        val appsCounts: (frozenCount: Int, timedCount: Int) -> String,
+        val fortressesCounts: (totalCount: Int, activeCount: Int) -> String,
+        val curfewActive: (startTime: String, endTime: String) -> String,
+        val waqfaActive: (appsCount: Int) -> String,
+        val pageShieldActive: (pagesCount: Int) -> String,
+        val wordShieldActive: (wordsCount: Int) -> String,
+        val aiShieldActive: (sensitivityLabel: String) -> String
     ) {
-        val parsed = WordShieldConfig.parseQuickAddWords(raw)
-        if (parsed.isEmpty()) return
-
-        viewModelScope.launch(Dispatchers.IO) {
-            try {
-                if (!SelfControlAccessGateRegistry.isSectionPermitted(
-                        policyRepository.getCurrentPolicy(),
-                        SelfControlSection.WORD_SHIELD
-                    )
-                ) {
-                    withContext(Dispatchers.Main) { onResult(QuickAddWordResult.Failed) }
-                    return@launch
-                }
-
-                var latestBeforeWords: List<String>? = null
-                var rejectedByGate = false
-                val saved = policyRepository.mergeAndSaveSelfPolicyPatch { latest ->
-                    latestBeforeWords = latest.wordShieldConfig.blockedWords
-                    if (!SelfControlAccessGateRegistry.isSectionPermitted(latest, SelfControlSection.WORD_SHIELD)) {
-                        rejectedByGate = true
-                        latest
-                    } else {
-                        latest.copy(
-                            wordShieldConfig = latest.wordShieldConfig.withQuickAddedWords(raw)
-                        )
+        companion object {
+            fun fromContext(context: Context): HubSummaryStrings {
+                val balancedShort = context.getString(R.string.ai_sensitivity_balanced)
+                    .substringBefore('(')
+                    .trim()
+                return HubSummaryStrings(
+                    enabled = context.getString(R.string.self_control_status_enabled),
+                    disabled = context.getString(R.string.self_control_status_disabled),
+                    sensitivityStrict = context.getString(R.string.ai_sensitivity_strict),
+                    sensitivityBalanced = balancedShort.ifEmpty { context.getString(R.string.ai_sensitivity_balanced) },
+                    sensitivityQuiet = context.getString(R.string.ai_sensitivity_quiet),
+                    webActive = { dns, count ->
+                        context.getString(R.string.self_control_summary_web_active, dns, count)
+                    },
+                    appsCounts = { frozen, timed ->
+                        context.getString(R.string.self_control_summary_apps_counts, frozen, timed)
+                    },
+                    fortressesCounts = { total, active ->
+                        context.getString(R.string.self_control_summary_fortresses_counts, total, active)
+                    },
+                    curfewActive = { start, end ->
+                        context.getString(R.string.self_control_summary_curfew_active, start, end)
+                    },
+                    waqfaActive = { count ->
+                        context.getString(R.string.self_control_summary_waqfa_active, count)
+                    },
+                    pageShieldActive = { count ->
+                        context.getString(R.string.self_control_summary_page_shield_active, count)
+                    },
+                    wordShieldActive = { count ->
+                        context.getString(R.string.self_control_summary_word_shield_active, count)
+                    },
+                    aiShieldActive = { sensitivity ->
+                        context.getString(R.string.self_control_summary_ai_shield_active, sensitivity)
                     }
-                }
-
-                val permitted = !rejectedByGate && saved != null &&
-                    SelfControlAccessGateRegistry.isSectionPermitted(saved, SelfControlSection.WORD_SHIELD)
-                val changed = saved != null && latestBeforeWords != null &&
-                    saved.wordShieldConfig.blockedWords != latestBeforeWords
-                val alreadyPresent = saved?.wordShieldConfig?.containsAllWordsIgnoreCase(parsed) == true
-                val ok = permitted && (changed || alreadyPresent)
-
-                val result = if (ok) {
-                    QuickAddWordResult.Success(isWordShieldEnabled = saved.wordShieldConfig.isEnabled)
-                } else {
-                    QuickAddWordResult.Failed
-                }
-
-                checkGateAndRefresh()
-                withContext(Dispatchers.Main) { onResult(result) }
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                Timber.tag(TAG).e(e, "Failed to quick-add WordShield words")
-                withContext(Dispatchers.Main) { onResult(QuickAddWordResult.Failed) }
+                )
             }
         }
     }
 
     companion object {
         private const val TAG = "AntiPorn_SelfCtrlVM"
+        private const val MAX_SUMMARY_LENGTH = 40
+
+        private fun capSummary(text: String): String =
+            if (text.length <= MAX_SUMMARY_LENGTH) text else text.take(MAX_SUMMARY_LENGTH - 1) + "…"
+
+        private fun resolveShortDnsLabel(dnsHost: String, fallbackDisabled: String): String {
+            val host = dnsHost.trim().lowercase(Locale.ROOT)
+            return when {
+                host.isEmpty() -> fallbackDisabled
+                host == DevicePolicyBundle.CONTROLD_FAMILY_DNS_HOST ||
+                    host == DevicePolicyBundle.CONTROLD_NO_ADS_PORN_DNS_HOST ||
+                    host.contains("controld") -> "ControlD"
+                host == DevicePolicyBundle.ADGUARD_FAMILY_DNS_HOST ||
+                    host.contains("adguard") -> "AdGuard"
+                host == DevicePolicyBundle.CLOUDFLARE_FAMILY_DNS_HOST ||
+                    host.contains("cloudflare") -> "Cloudflare"
+                host == DevicePolicyBundle.CLEANBROWSING_FAMILY_DNS_HOST ||
+                    host.contains("cleanbrowsing") -> "CleanBrowsing"
+                else -> host.take(14)
+            }
+        }
+
+        private fun formatHourMinute(hour: Int, minute: Int): String =
+            String.format(Locale.US, "%02d:%02d", hour.coerceIn(0, 23), minute.coerceIn(0, 59))
+
+        /**
+         * Pure, unit-testable builder for [SelfControlHubSummaries].
+         * All strings are concise (<= 40 chars) and safe for empty/default policies.
+         */
+        @VisibleForTesting
+        internal fun buildHubSummaries(
+            policy: DevicePolicyBundle,
+            activeModesSnapshot: ActiveModesSnapshot,
+            strings: HubSummaryStrings
+        ): SelfControlHubSummaries {
+            val webRuleCount = policy.customBlockedUrls.size + policy.customAllowedUrls.size
+            val isWebActive = policy.browserFilterMode != DevicePolicyBundle.BROWSER_FILTER_OFF ||
+                policy.isFullSystemFilteringEnabled ||
+                webRuleCount > 0 ||
+                policy.isYouTubeRestrictedModeEnabled ||
+                policy.isAdBlockingEnabled
+            val webSummary = if (isWebActive) {
+                strings.webActive(resolveShortDnsLabel(policy.dnsHost, strings.disabled), webRuleCount)
+            } else {
+                strings.disabled
+            }
+
+            val frozenCount = policy.customBlacklistPackages.size
+            val timedCount = policy.appTimerConfig.trackedPackages().size
+            val appSummary = if (frozenCount == 0 && timedCount == 0) {
+                strings.disabled
+            } else {
+                strings.appsCounts(frozenCount, timedCount)
+            }
+
+            val isScreenTimeActive = policy.appTimerConfig.isEffectivelyActive() ||
+                policy.appScheduleConfig.isEffectivelyActive()
+            val screenTimeSummary = if (isScreenTimeActive) strings.enabled else strings.disabled
+
+            val customFortressesCount = policy.fortressesConfig.getCustomFortresses().size
+            val totalFortressesCount = policy.fortressesConfig.getAllOrdered().size
+            val activeFortressesCount = if (activeModesSnapshot.activeFortress != null) 1 else 0
+            val fortressesSummary = if (customFortressesCount == 0 && activeFortressesCount == 0) {
+                strings.disabled
+            } else {
+                strings.fortressesCounts(totalFortressesCount, activeFortressesCount)
+            }
+
+            val curfewSummary = if (policy.isCurfewEnabled) {
+                val start = formatHourMinute(policy.curfewStartHour, policy.curfewStartMinute)
+                val end = formatHourMinute(policy.curfewEndHour, policy.curfewEndMinute)
+                strings.curfewActive(start, end)
+            } else {
+                strings.disabled
+            }
+
+            val waqfaAppsCount = policy.waqfaConfig.targetPackages.size
+            val waqfaSummary = if (policy.waqfaConfig.isEnabled && waqfaAppsCount > 0) {
+                strings.waqfaActive(waqfaAppsCount)
+            } else {
+                strings.disabled
+            }
+
+            val enabledPagesCount = policy.pageShieldConfig.appPolicies.values.sumOf { it.enabledPageIds.size }
+            val pageShieldSummary = if (policy.pageShieldConfig.isEnabled && enabledPagesCount > 0) {
+                strings.pageShieldActive(enabledPagesCount)
+            } else {
+                strings.disabled
+            }
+
+            val blockedWordsCount = policy.wordShieldConfig.blockedWords.count { it.isNotBlank() }
+            val wordShieldSummary = if (policy.wordShieldConfig.isEnabled && blockedWordsCount > 0) {
+                strings.wordShieldActive(blockedWordsCount)
+            } else {
+                strings.disabled
+            }
+
+            val aiShieldSummary = if (policy.isScreenAiEnabledGlobally) {
+                val sensLabel = when (DevicePolicyBundle.normalizeScreenAiSensitivity(policy.screenAiSensitivity)) {
+                    DevicePolicyBundle.SCREEN_AI_SENSITIVITY_STRICT -> strings.sensitivityStrict
+                    DevicePolicyBundle.SCREEN_AI_SENSITIVITY_QUIET -> strings.sensitivityQuiet
+                    else -> strings.sensitivityBalanced
+                }
+                strings.aiShieldActive(sensLabel)
+            } else {
+                strings.disabled
+            }
+
+            val hasOtherSettingsActive = policy.isDateTimeLocked ||
+                !policy.isClearAppDataAllowed ||
+                !policy.isDualAppsAllowed ||
+                policy.isTetheringBlocked ||
+                policy.isBackgroundKeepAliveEnabled ||
+                policy.isRecentsLockGuardEnabled
+            val otherSettingsSummary = if (hasOtherSettingsActive) strings.enabled else strings.disabled
+
+            return SelfControlHubSummaries(
+                webFilterSummary = capSummary(webSummary),
+                appManagerSummary = capSummary(appSummary),
+                screenTimeSummary = capSummary(screenTimeSummary),
+                fortressesSummary = capSummary(fortressesSummary),
+                curfewSummary = capSummary(curfewSummary),
+                waqfaSummary = capSummary(waqfaSummary),
+                pageShieldSummary = capSummary(pageShieldSummary),
+                wordShieldSummary = capSummary(wordShieldSummary),
+                aiShieldSummary = capSummary(aiShieldSummary),
+                otherSettingsSummary = capSummary(otherSettingsSummary)
+            )
+        }
 
         @VisibleForTesting
         internal fun applyDiffOntoLatest(

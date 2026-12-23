@@ -549,8 +549,8 @@ class ApprovalRepository(
         packageName: String,
         decidedBy: String? = null,
         syncToCloud: Boolean = true
-    ) {
-        try {
+    ): Boolean {
+        return try {
             synchronized(stateLock) {
                 if (isDeviceOwnerProvider() && isPackageInstalledProvider(packageName)) {
                     val suspendMessage = runCatching {
@@ -577,8 +577,10 @@ class ApprovalRepository(
             watcherSyncer()
             if (syncToCloud) cloudDecisionSyncer(packageName)
             notificationDispatcher(packageName, false, false, decidedBy)
+            true
         } catch (e: Exception) {
             Timber.tag(TAG).e(e, "Failed recording rejection for package $packageName")
+            false
         }
     }
 

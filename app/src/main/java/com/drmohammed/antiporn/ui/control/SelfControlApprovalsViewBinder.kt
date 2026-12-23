@@ -1,14 +1,16 @@
 package com.drmohammed.antiporn.ui.control
 
-import android.graphics.Typeface
+import android.graphics.drawable.Drawable
 import android.os.Bundle
 import android.os.SystemClock
+import android.text.format.DateUtils
+import android.view.Gravity
 import android.view.View
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.content.res.ResourcesCompat
+import androidx.core.widget.TextViewCompat
 import androidx.fragment.app.FragmentManager
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -16,12 +18,15 @@ import androidx.lifecycle.lifecycleScope
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.data.repository.ApprovalDecisionResult
 import com.drmohammed.antiporn.data.repository.ApprovalRepository
+import com.drmohammed.antiporn.ui.common.HisnFeedback
 import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
 import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlGuard
 import com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.color.MaterialColors
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.snackbar.Snackbar
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
@@ -29,8 +34,20 @@ import kotlinx.coroutines.withContext
 import timber.log.Timber
 
 /**
+ * Display model for a pending app installation request in Self-Control mode.
+ * [packageName] is retained internally for policy/DPM operations and never displayed raw.
+ */
+data class PendingApprovalItem(
+    val packageName: String,
+    val appName: String,
+    val appIcon: Drawable? = null,
+    val requestedAt: Long = 0L,
+    val isFallbackHidden: Boolean = false
+)
+
+/**
  * View binder responsible for rendering pending application installation requests
- * and handling approve/reject actions for self-control mode.
+ * and handling approve/reject (with confirm + undo) actions for self-control mode.
  */
 class SelfControlApprovalsViewBinder(
     private val activity: AppCompatActivity,
@@ -46,6 +63,11 @@ class SelfControlApprovalsViewBinder(
     private var lastApproveClickElapsedMs = 0L
     private var pendingApproveKey: String? = null
     private val buttonsByPackage = mutableMapOf<String, Pair<MaterialButton, MaterialButton>>()
+
+    private fun feedbackAnchor(): View =
+        layoutPendingApps.rootView?.findViewById<View>(R.id.layoutRootSelfControl)
+            ?: activity.findViewById(android.R.id.content)
+            ?: layoutPendingApps
 
     fun updateInFlightPackages(inFlightPackages: Set<String>) {
         buttonsByPackage.forEach { (pkg, pair) ->
@@ -77,101 +99,199 @@ class SelfControlApprovalsViewBinder(
             val targetPkg = result.payload
             if (result.granted && !targetPkg.isNullOrBlank()) {
                 selfControlGuard.revokeVerifiedAccess()
-                executeApprovalResolution(targetPkg, isApproved = true, approveBtn = null, rejectBtn = null)
+                executeApprovalResolution(
+                    packageName = targetPkg,
+                    isApproved = true,
+                    approveBtn = null,
+                    rejectBtn = null
+                )
             }
         }
     }
-    fun renderPendingApprovals(items: List<Pair<String, String>>) {
+
+    fun renderPendingApprovals(items: List<PendingApprovalItem>) {
         layoutPendingApps.removeAllViews()
         buttonsByPackage.clear()
-        if (items.isEmpty()) {
+        val deferredPackages = viewModel?.uiState?.value?.pendingRejectedPackages.orEmpty()
+        val visibleItems = items.filter { it.packageName !in deferredPackages }
+        if (visibleItems.isEmpty()) {
             tvNoPendingApps.visibility = View.VISIBLE
             cardPendingApps?.visibility = View.GONE
             return
         }
+        val density = activity.resources.displayMetrics.density
         val inFlightPackages = viewModel?.uiState?.value?.inFlightApprovalPackages.orEmpty()
         cardPendingApps?.visibility = View.VISIBLE
         tvNoPendingApps.visibility = View.GONE
-        for ((pkg, name) in items) {
+
+        for (item in visibleItems) {
+            val pkg = item.packageName
+            val displayName = item.appName
             val card = MaterialCardView(activity).apply {
-                radius = resources.displayMetrics.density * 10
-                cardElevation = resources.displayMetrics.density * 1
-                setCardBackgroundColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorSurfaceContainerHigh))
-                strokeWidth = (1 * resources.displayMetrics.density).toInt()
-                strokeColor = MaterialColors.getColor(this, com.google.android.material.R.attr.colorOutlineVariant)
+                radius = density * 12
+                cardElevation = 0f
+                setCardBackgroundColor(
+                    MaterialColors.getColor(
+                        this,
+                        com.google.android.material.R.attr.colorSurfaceContainerHigh
+                    )
+                )
+                strokeWidth = (1 * density).toInt()
+                strokeColor = MaterialColors.getColor(
+                    this,
+                    com.google.android.material.R.attr.colorOutlineVariant
+                )
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply {
-                    bottomMargin = (8 * resources.displayMetrics.density).toInt()
+                    bottomMargin = (8 * density).toInt()
                 }
             }
+
             val container = LinearLayout(activity).apply {
                 orientation = LinearLayout.VERTICAL
-                val pad = (12 * resources.displayMetrics.density).toInt()
-                setPadding(pad, pad, pad, pad)
+                val pad = (12 * density).toInt()
+                setPaddingRelative(pad, pad, pad, pad)
             }
+
+            // Header row: App Icon + Name & relative timestamp/status (no raw packageName)
+            val headerRow = LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+            }
+
+            val iconSize = (40 * density).toInt()
+            val iconView = ImageView(activity).apply {
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                contentDescription = displayName
+                if (item.appIcon != null) {
+                    setImageDrawable(item.appIcon)
+                } else {
+                    setImageResource(R.drawable.ic_apps)
+                    imageTintList = android.content.res.ColorStateList.valueOf(
+                        MaterialColors.getColor(this, androidx.appcompat.R.attr.colorPrimary)
+                    )
+                }
+                layoutParams = LinearLayout.LayoutParams(iconSize, iconSize)
+            }
+            headerRow.addView(iconView)
+
+            val metaColumn = LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(
+                    0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    1f
+                ).apply {
+                    marginStart = (12 * density).toInt()
+                }
+            }
+
             val titleView = TextView(activity).apply {
-                text = name
-                textSize = 14f
-                setTextColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurface))
-                setTypeface(ResourcesCompat.getFont(activity, R.font.tajawal), Typeface.BOLD)
+                text = displayName
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+                TextViewCompat.setTextAppearance(this, R.style.TextAppearance_Hisn_TitleSmall)
+                setTextColor(
+                    MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurface)
+                )
             }
-            container.addView(titleView)
-            val pkgView = TextView(activity).apply {
-                text = pkg
-                textSize = 11f
-                setTextColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurfaceVariant))
+            metaColumn.addView(titleView)
+
+            val statusSubtitle = buildStatusSubtitle(item)
+            if (statusSubtitle.isNotEmpty()) {
+                val metaView = TextView(activity).apply {
+                    text = statusSubtitle
+                    maxLines = 2
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                    textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+                    TextViewCompat.setTextAppearance(this, R.style.TextAppearance_Hisn_Caption)
+                    setTextColor(
+                        MaterialColors.getColor(
+                            this,
+                            com.google.android.material.R.attr.colorOnSurfaceVariant
+                        )
+                    )
+                }
+                metaColumn.addView(metaView)
             }
-            container.addView(pkgView)
+
+            headerRow.addView(metaColumn)
+            container.addView(headerRow)
 
             if (com.drmohammed.antiporn.core.policy.AppPolicyRegistry.isHighRisk(pkg)) {
                 val riskBadge = TextView(activity).apply {
                     text = activity.getString(R.string.badge_high_risk)
-                    textSize = 11f
-                    setTypeface(ResourcesCompat.getFont(activity, R.font.tajawal), Typeface.BOLD)
-                    setTextColor(activity.getColor(R.color.status_red))
+                    TextViewCompat.setTextAppearance(this, R.style.TextAppearance_Hisn_Overline)
+                    setTextColor(
+                        MaterialColors.getColor(this, R.attr.colorDanger)
+                    )
                     setBackgroundResource(R.drawable.bg_badge_high_risk)
-                    val hPad = (8 * resources.displayMetrics.density).toInt()
-                    val vPad = (3 * resources.displayMetrics.density).toInt()
-                    setPadding(hPad, vPad, hPad, vPad)
+                    val hPad = (8 * density).toInt()
+                    val vPad = (3 * density).toInt()
+                    setPaddingRelative(hPad, vPad, hPad, vPad)
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.WRAP_CONTENT,
                         LinearLayout.LayoutParams.WRAP_CONTENT
                     ).apply {
-                        topMargin = (4 * resources.displayMetrics.density).toInt()
+                        topMargin = (6 * density).toInt()
                     }
                 }
                 container.addView(riskBadge)
             }
-            val density = activity.resources.displayMetrics.density
+
             val stackButtons = activity.resources.configuration.fontScale >= 1.5f &&
                 activity.resources.configuration.screenWidthDp < 360
             val btnRow = LinearLayout(activity).apply {
                 orientation = if (stackButtons) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
-                setPadding(0, (8 * density).toInt(), 0, 0)
+                setPaddingRelative(0, (8 * density).toInt(), 0, 0)
             }
             lateinit var approveBtn: MaterialButton
             lateinit var rejectBtn: MaterialButton
-            approveBtn = MaterialButton(activity, null, com.google.android.material.R.attr.materialButtonTonalStyle).apply {
+            approveBtn = MaterialButton(
+                activity,
+                null,
+                com.google.android.material.R.attr.materialButtonTonalStyle
+            ).apply {
                 text = activity.getString(R.string.btn_approve_app)
-                textSize = 12f
+                TextViewCompat.setTextAppearance(this, R.style.TextAppearance_Hisn_LabelSmall)
                 minHeight = (48 * density).toInt()
-                cornerRadius = (8 * density).toInt()
-                if (stackButtons) {
-                    layoutParams = LinearLayout.LayoutParams(
+                cornerRadius = (12 * density).toInt()
+                layoutParams = if (stackButtons) {
+                    LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT,
                         LinearLayout.LayoutParams.WRAP_CONTENT
                     )
+                } else {
+                    LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { marginEnd = (8 * density).toInt() }
                 }
                 setOnClickListener {
-                    resolveApproval(pkg, isApproved = true, approveBtn = approveBtn, rejectBtn = rejectBtn)
+                    resolveApproval(
+                        item = item,
+                        isApproved = true,
+                        approveBtn = approveBtn,
+                        rejectBtn = rejectBtn
+                    )
                 }
             }
             btnRow.addView(approveBtn)
-            rejectBtn = MaterialButton(activity, null, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
+
+            rejectBtn = MaterialButton(
+                activity,
+                null,
+                androidx.appcompat.R.attr.borderlessButtonStyle
+            ).apply {
                 text = activity.getString(R.string.btn_reject_app)
-                textSize = 12f
+                TextViewCompat.setTextAppearance(this, R.style.TextAppearance_Hisn_LabelSmall)
                 minHeight = (48 * density).toInt()
                 if (stackButtons) {
                     layoutParams = LinearLayout.LayoutParams(
@@ -179,12 +299,17 @@ class SelfControlApprovalsViewBinder(
                         LinearLayout.LayoutParams.WRAP_CONTENT
                     ).apply { topMargin = (6 * density).toInt() }
                 }
-                setTextColor(activity.getColor(R.color.status_orange))
+                setTextColor(MaterialColors.getColor(this, R.attr.colorCaution))
                 setOnClickListener {
-                    resolveApproval(pkg, isApproved = false, approveBtn = approveBtn, rejectBtn = rejectBtn)
+                    confirmAndReject(
+                        item = item,
+                        approveBtn = approveBtn,
+                        rejectBtn = rejectBtn
+                    )
                 }
             }
             btnRow.addView(rejectBtn)
+
             val isPkgInFlight = pkg in inFlightPackages
             approveBtn.isEnabled = !isPkgInFlight
             rejectBtn.isEnabled = !isPkgInFlight
@@ -195,14 +320,119 @@ class SelfControlApprovalsViewBinder(
         }
     }
 
+    private fun buildStatusSubtitle(item: PendingApprovalItem): String {
+        val statusText = activity.getString(R.string.app_badge_pending_approval)
+        val timeText = if (item.requestedAt > 0L) {
+            DateUtils.getRelativeTimeSpanString(
+                item.requestedAt,
+                System.currentTimeMillis(),
+                DateUtils.MINUTE_IN_MILLIS
+            ).toString()
+        } else {
+            ""
+        }
+        return when {
+            statusText.isNotBlank() && timeText.isNotBlank() -> "$statusText • $timeText"
+            timeText.isNotBlank() -> timeText
+            else -> statusText
+        }
+    }
+
+    private fun confirmAndReject(
+        item: PendingApprovalItem,
+        approveBtn: MaterialButton,
+        rejectBtn: MaterialButton
+    ) {
+        val policy = try {
+            com.drmohammed.antiporn.data.repository.PolicyRepository
+                .getInstance(activity.applicationContext)
+                .getCurrentPolicy()
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Failed retrieving local policy in confirmAndReject")
+            null
+        }
+        val isSupervised = policy?.isSupervised == true || !policy?.guardianUid.isNullOrBlank()
+        if (isSupervised && !policy.selfControlNewAppsAllowed) {
+            HisnFeedback.show(
+                feedbackAnchor(),
+                R.string.self_control_section_locked_by_guardian,
+                HisnFeedback.Severity.WARNING
+            )
+            return
+        }
+
+        MaterialAlertDialogBuilder(activity)
+            .setTitle(R.string.self_control_approval_reject_confirm_title)
+            .setMessage(activity.getString(R.string.self_control_approval_reject_confirm_msg, item.appName))
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.btn_reject_app) { _, _ ->
+                deferRejectWithUndo(item)
+            }
+            .show()
+    }
+
+    private fun deferRejectWithUndo(item: PendingApprovalItem) {
+        val vm = viewModel
+        if (vm == null) {
+            executeApprovalResolution(
+                packageName = item.packageName,
+                isApproved = false,
+                approveBtn = null,
+                rejectBtn = null
+            )
+            return
+        }
+        vm.deferAppRejection(item.packageName)
+        onReloadRequested()
+
+        val message = activity.getString(R.string.self_control_approval_rejected_feedback, item.appName)
+        val shown = HisnFeedback.show(
+            anchorContainer = feedbackAnchor(),
+            message = message,
+            severity = HisnFeedback.Severity.INFO,
+            actionText = activity.getString(R.string.action_undo),
+            onDismissed = { event ->
+                if (event != Snackbar.Callback.DISMISS_EVENT_ACTION) {
+                    commitDeferredReject(vm, item.packageName)
+                }
+            },
+            onAction = {
+                vm.undoAppRejection(item.packageName)
+                onReloadRequested()
+            }
+        )
+        if (!shown) {
+            commitDeferredReject(vm, item.packageName)
+        }
+    }
+
+    private fun commitDeferredReject(vm: SelfControlViewModel, packageName: String) {
+        vm.commitDeferredRejection(packageName) { ok ->
+            if (!ok &&
+                !activity.isFinishing &&
+                !activity.isDestroyed &&
+                lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.CREATED)
+            ) {
+                HisnFeedback.show(
+                    feedbackAnchor(),
+                    R.string.toast_self_policy_save_failed,
+                    HisnFeedback.Severity.ERROR
+                )
+                onReloadRequested()
+            }
+        }
+    }
+
     private fun resolveApproval(
-        pkg: String,
+        item: PendingApprovalItem,
         isApproved: Boolean,
         approveBtn: MaterialButton?,
         rejectBtn: MaterialButton?
     ) {
         val policy = try {
-            com.drmohammed.antiporn.data.repository.PolicyRepository.getInstance(activity.applicationContext).getCurrentPolicy()
+            com.drmohammed.antiporn.data.repository.PolicyRepository
+                .getInstance(activity.applicationContext)
+                .getCurrentPolicy()
         } catch (e: Exception) {
             Timber.tag(TAG).w(e, "Failed retrieving local policy in resolveApproval")
             null
@@ -210,7 +440,11 @@ class SelfControlApprovalsViewBinder(
 
         val isSupervised = policy?.isSupervised == true || !policy?.guardianUid.isNullOrBlank()
         if (isSupervised && !policy.selfControlNewAppsAllowed) {
-            Toast.makeText(activity, R.string.self_control_section_locked_by_guardian, Toast.LENGTH_SHORT).show()
+            HisnFeedback.show(
+                feedbackAnchor(),
+                R.string.self_control_section_locked_by_guardian,
+                HisnFeedback.Severity.WARNING
+            )
             return
         }
 
@@ -218,7 +452,7 @@ class SelfControlApprovalsViewBinder(
             val now = SystemClock.elapsedRealtime()
             if (now - lastApproveClickElapsedMs < CLICK_DEBOUNCE_MS) return
             lastApproveClickElapsedMs = now
-            val reqKey = "${REQUEST_KEY_APPROVE_APP}_$pkg"
+            val reqKey = "${REQUEST_KEY_APPROVE_APP}_${item.packageName}"
             pendingApproveKey = reqKey
             selfControlGuard.requireUnlockForTarget(
                 activity = activity,
@@ -227,7 +461,7 @@ class SelfControlApprovalsViewBinder(
                 requestKey = reqKey,
                 targetId = LockTargetIds.APP_NEW_INSTALLS,
                 section = SelfControlSection.NEW_APPS,
-                payload = pkg
+                payload = item.packageName
             ) { result ->
                 if (!result.granted) {
                     pendingApproveKey = null
@@ -235,36 +469,40 @@ class SelfControlApprovalsViewBinder(
                 }
                 pendingApproveKey = null
                 selfControlGuard.revokeVerifiedAccess()
-                executeApprovalResolution(pkg, isApproved = true, approveBtn = approveBtn, rejectBtn = rejectBtn)
+                executeApprovalResolution(
+                    packageName = item.packageName,
+                    isApproved = true,
+                    approveBtn = approveBtn,
+                    rejectBtn = rejectBtn
+                )
             }
             return
         }
-        executeApprovalResolution(pkg, isApproved, approveBtn, rejectBtn)
+        deferRejectWithUndo(item)
     }
 
     private fun executeApprovalResolution(
-        pkg: String,
+        packageName: String,
         isApproved: Boolean,
         approveBtn: MaterialButton?,
         rejectBtn: MaterialButton?
     ) {
-        if (viewModel?.uiState?.value?.inFlightApprovalPackages?.contains(pkg) == true) return
+        if (viewModel?.uiState?.value?.inFlightApprovalPackages?.contains(packageName) == true) return
         approveBtn?.isEnabled = false
         rejectBtn?.isEnabled = false
-        viewModel?.setApprovalPackageInFlight(pkg, true)
+        viewModel?.setApprovalPackageInFlight(packageName, true)
         lifecycleOwner.lifecycleScope.launch {
             try {
-                val result = withContext(Dispatchers.IO + NonCancellable) {
+                val outcome = withContext(Dispatchers.IO + NonCancellable) {
                     try {
                         val repo = ApprovalRepository.getInstance(activity.applicationContext)
                         if (isApproved) {
-                            repo.unsuspendAndApprove(pkg, "SELF")
+                            repo.unsuspendAndApprove(packageName, "SELF") to true
                         } else {
-                            repo.recordRejection(pkg, "SELF")
-                            null
+                            null to repo.recordRejection(packageName, "SELF", syncToCloud = true)
                         }
                     } finally {
-                        viewModel?.setApprovalPackageInFlight(pkg, false)
+                        viewModel?.setApprovalPackageInFlight(packageName, false)
                     }
                 }
                 if (activity.isFinishing || activity.isDestroyed ||
@@ -272,8 +510,20 @@ class SelfControlApprovalsViewBinder(
                 ) {
                     return@launch
                 }
+                val result = outcome.first
+                val rejectedOk = outcome.second
+                viewModel?.loadPendingApprovals()
                 when (result) {
-                    null,
+                    null -> {
+                        if (!rejectedOk) {
+                            HisnFeedback.show(
+                                feedbackAnchor(),
+                                R.string.toast_self_policy_save_failed,
+                                HisnFeedback.Severity.ERROR
+                            )
+                        }
+                        onReloadRequested()
+                    }
                     ApprovalDecisionResult.APPROVED,
                     ApprovalDecisionResult.APPROVED_CURFEW_DEFERRED -> {
                         onReloadRequested()
@@ -281,36 +531,61 @@ class SelfControlApprovalsViewBinder(
                     ApprovalDecisionResult.BLOCKED_REJECTED -> {
                         approveBtn?.isEnabled = true
                         rejectBtn?.isEnabled = true
-                        Toast.makeText(activity, R.string.toast_quick_unsuspend_rejected, Toast.LENGTH_LONG).show()
+                        HisnFeedback.show(
+                            feedbackAnchor(),
+                            R.string.toast_quick_unsuspend_rejected,
+                            HisnFeedback.Severity.WARNING
+                        )
                         onReloadRequested()
                     }
                     ApprovalDecisionResult.BLOCKED_BLACKLISTED -> {
                         approveBtn?.isEnabled = true
                         rejectBtn?.isEnabled = true
-                        Toast.makeText(activity, R.string.toast_quick_unsuspend_blacklisted, Toast.LENGTH_LONG).show()
+                        HisnFeedback.show(
+                            feedbackAnchor(),
+                            R.string.toast_quick_unsuspend_blacklisted,
+                            HisnFeedback.Severity.WARNING
+                        )
                         onReloadRequested()
                     }
                     ApprovalDecisionResult.BLOCKED_SELF_CONTROL_FORBIDDEN -> {
                         approveBtn?.isEnabled = true
                         rejectBtn?.isEnabled = true
-                        Toast.makeText(activity, R.string.toast_quick_unsuspend_forbidden, Toast.LENGTH_LONG).show()
+                        HisnFeedback.show(
+                            feedbackAnchor(),
+                            R.string.toast_quick_unsuspend_forbidden,
+                            HisnFeedback.Severity.WARNING
+                        )
                     }
                     ApprovalDecisionResult.FAILED_NOT_DEVICE_OWNER,
                     ApprovalDecisionResult.FAILED_DPM_ERROR -> {
                         approveBtn?.isEnabled = true
                         rejectBtn?.isEnabled = true
-                        Toast.makeText(activity, R.string.toast_self_policy_save_failed, Toast.LENGTH_SHORT).show()
+                        HisnFeedback.show(
+                            feedbackAnchor(),
+                            R.string.toast_self_policy_save_failed,
+                            HisnFeedback.Severity.ERROR
+                        )
                     }
                 }
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
-                Timber.tag(TAG).e(e, "Failed resolving approval for package %s (isApproved=%s)", pkg, isApproved)
+                Timber.tag(TAG).e(
+                    e,
+                    "Failed resolving approval for package %s (isApproved=%s)",
+                    packageName,
+                    isApproved
+                )
                 if (!activity.isFinishing && !activity.isDestroyed &&
                     lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.CREATED)
                 ) {
                     approveBtn?.isEnabled = true
                     rejectBtn?.isEnabled = true
-                    Toast.makeText(activity, R.string.toast_self_policy_save_failed, Toast.LENGTH_SHORT).show()
+                    HisnFeedback.show(
+                        feedbackAnchor(),
+                        R.string.toast_self_policy_save_failed,
+                        HisnFeedback.Severity.ERROR
+                    )
                 }
             }
         }

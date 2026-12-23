@@ -86,6 +86,7 @@ object HisnFeedback {
         severity: Severity = Severity.INFO,
         @StringRes actionTextRes: Int? = null,
         anchorView: View? = null,
+        onDismissed: ((event: Int) -> Unit)? = null,
         onAction: (() -> Unit)? = null
     ): Boolean {
         val view = anchorContainer ?: return false
@@ -98,6 +99,7 @@ object HisnFeedback {
             severity = severity,
             actionText = actionText,
             anchorView = anchorView,
+            onDismissed = onDismissed,
             onAction = onAction
         )
     }
@@ -108,6 +110,7 @@ object HisnFeedback {
         severity: Severity = Severity.INFO,
         actionText: CharSequence? = null,
         anchorView: View? = null,
+        onDismissed: ((event: Int) -> Unit)? = null,
         onAction: (() -> Unit)? = null
     ): Boolean {
         val view = anchorContainer ?: return false
@@ -161,6 +164,7 @@ object HisnFeedback {
                 if (activeSnackbarRef?.get() === transientBottomBar) {
                     activeSnackbarRef = null
                 }
+                onDismissed?.invoke(event)
             }
         })
         snackbar.show()
