@@ -3582,11 +3582,11 @@
     <string name="notif_guardian_unlock_req_title">طلب تعديل إعداد محمي</string>
     <string name="notif_guardian_unlock_req_desc">طلب %1$s: %2$s</string>
     <string name="notif_ward_unlock_approved_title">تمت الموافقة على التعديل</string>
-    <string name="notif_ward_unlock_approved_desc">وافق المشرف على تعديل: %1$s (متاح لمدة ساعتين لمرة واحدة)</string>
+    <string name="notif_ward_unlock_approved_desc">تمت الموافقة على تعديل: %1$s (متاح لمدة ساعتين لمرة واحدة)</string>
     <string name="notif_ward_unlock_removed_title">تمت إزالة القفل</string>
-    <string name="notif_ward_unlock_removed_desc">أزال المشرف القفل عن: %1$s</string>
+    <string name="notif_ward_unlock_removed_desc">تمت إزالة القيد عن: %1$s</string>
     <string name="notif_ward_unlock_rejected_title">تم رفض طلب التعديل</string>
-    <string name="notif_ward_unlock_rejected_desc">رفض المشرف طلب تعديل: %1$s</string>
+    <string name="notif_ward_unlock_rejected_desc">تعذّرت الموافقة على طلب تعديل: %1$s</string>
     <string name="notif_ward_unlock_status_approved">تمت الموافقة</string>
     <string name="notif_ward_unlock_status_rejected">مرفوض</string>
     <string name="notif_ward_unlock_status_cancelled">ملغى</string>
@@ -3692,7 +3692,7 @@
     <string name="coach_notif_title">مساعد التفعيل العائم نشط</string>
     <string name="coach_notif_text">متاح بجانب الإعدادات لمساعدتك أثناء التفعيل</string>
     <string name="coach_notif_stop">إخفاء</string>
-    <string name="coach_notif_capture_title">التقاط الشاشة لمساعد التفعيل</string>
+    <string name="coach_notif_capture_title">مساعد التفعيل نشط</string>
     <string name="coach_notif_capture_text">يُلتقط إطار واحد فقط عند ضغطك على «اسأل الـ AI»</string>
     <string name="coach_notif_ask_action">اسأل المساعد</string>
     <string name="coach_notif_ask_hint">اكتب سؤالك عن الشاشة الحالية…</string>
@@ -3817,7 +3817,7 @@
     <string name="web_engine_status_vpn_badge">كل التطبيقات</string>
     <string name="web_dns_adblock_included_badge">يحجب الإعلانات عبر DNS</string>
     <string name="web_advanced_vpn_section_title">محرك الفلترة الشاملة (VPN محلي)</string>
-    <string name="web_advanced_vpn_impact_note">حماية DNS تكفي 95%؛ فعّله فقط لحظر نطاقات داخل التطبيقات • يستهلك بطارية إضافية.</string>
+    <string name="web_advanced_vpn_impact_note">حماية DNS تكفي 95%%؛ فعّله فقط لحظر نطاقات داخل التطبيقات • يستهلك بطارية إضافية.</string>
     <string name="web_whitelist_switch_cta">وضع القائمة البيضاء الصارم</string>
     <string name="web_whitelist_active_badge_short">نشط</string>
     <string name="web_whitelist_switch_hint">يقطع الإنترنت عن كل المواقع الأخرى عدا القائمة المسموحة.</string>

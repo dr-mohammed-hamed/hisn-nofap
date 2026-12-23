@@ -23,6 +23,7 @@ import com.drmohammed.antiporn.testing.FakeTestDevicePolicyDao
 import com.drmohammed.antiporn.testing.FakeTestPartnerDao
 import com.drmohammed.antiporn.testing.FakeTestPendingApprovalDao
 import com.drmohammed.antiporn.waqfa.model.WaqfaConfig
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -506,36 +507,32 @@ class RemoteAppManagerViewModelTest {
     fun `local instant-save persists daily limit and cooldown immediately with hasUnsavedChanges false`() = runBlocking {
         val env = createVmTestEnv(isLocalMode = true)
         try {
-            var dailyOutcome: LocalInstantSaveOutcome? = null
-            env.vm.commitLocalDailyLimitMinutes("com.yt", 30) { dailyOutcome = it }
-            withTimeout(5_000L) {
-                env.vm.uiState.first { !it.isSaving && it.initialAppTimersMinutes["com.yt"] == 30 }
-            }
-            assertEquals(LocalInstantSaveStatus.SAVED, dailyOutcome?.status)
+            val dailyOutcomeDeferred = CompletableDeferred<LocalInstantSaveOutcome>()
+            env.vm.commitLocalDailyLimitMinutes("com.yt", 30) { dailyOutcomeDeferred.complete(it) }
+            val dailyOutcome = withTimeout(5_000L) { dailyOutcomeDeferred.await() }
+            assertEquals(LocalInstantSaveStatus.SAVED, dailyOutcome.status)
             assertFalse(env.vm.uiState.value.hasUnsavedChanges)
             assertEquals(30, env.policyRepo.getCurrentPolicy().appTimerConfig.dailyLimitsMinutes["com.yt"])
             val firstEvent = withTimeout(2_000L) { env.vm.events.first() }
             assertTrue(firstEvent is RemoteAppManagerEvent.InstantSaveResult && firstEvent.success)
 
-            var noOpOutcome: LocalInstantSaveOutcome? = null
-            env.vm.commitLocalDailyLimitMinutes("com.yt", 30) { noOpOutcome = it }
-            assertEquals(LocalInstantSaveStatus.NO_OP, noOpOutcome?.status)
+            val noOpOutcomeDeferred = CompletableDeferred<LocalInstantSaveOutcome>()
+            env.vm.commitLocalDailyLimitMinutes("com.yt", 30) { noOpOutcomeDeferred.complete(it) }
+            assertEquals(LocalInstantSaveStatus.NO_OP, withTimeout(5_000L) { noOpOutcomeDeferred.await() }.status)
 
-            var cooldownOutcome: LocalInstantSaveOutcome? = null
-            env.vm.commitLocalSessionCooldownMinutes(25) { cooldownOutcome = it }
-            withTimeout(5_000L) {
-                env.vm.uiState.first { !it.isSaving && it.initialSessionCooldownMinutes == 25 }
-            }
-            assertEquals(LocalInstantSaveStatus.SAVED, cooldownOutcome?.status)
+            val cooldownOutcomeDeferred = CompletableDeferred<LocalInstantSaveOutcome>()
+            env.vm.commitLocalSessionCooldownMinutes(25) { cooldownOutcomeDeferred.complete(it) }
+            val cooldownOutcome = withTimeout(5_000L) { cooldownOutcomeDeferred.await() }
+            assertEquals(LocalInstantSaveStatus.SAVED, cooldownOutcome.status)
             assertFalse(env.vm.uiState.value.hasUnsavedChanges)
             assertEquals(25, env.policyRepo.getCurrentPolicy().appTimerConfig.sessionCooldownMinutes)
 
-            var invalidLowOutcome: LocalInstantSaveOutcome? = null
-            env.vm.commitLocalSessionCooldownMinutes(0) { invalidLowOutcome = it }
-            var invalidHighOutcome: LocalInstantSaveOutcome? = null
-            env.vm.commitLocalSessionCooldownMinutes(121) { invalidHighOutcome = it }
-            assertEquals(LocalInstantSaveStatus.REJECTED_WITH_MESSAGE, invalidLowOutcome?.status)
-            assertEquals(LocalInstantSaveStatus.REJECTED_WITH_MESSAGE, invalidHighOutcome?.status)
+            val invalidLowDeferred = CompletableDeferred<LocalInstantSaveOutcome>()
+            env.vm.commitLocalSessionCooldownMinutes(0) { invalidLowDeferred.complete(it) }
+            val invalidHighDeferred = CompletableDeferred<LocalInstantSaveOutcome>()
+            env.vm.commitLocalSessionCooldownMinutes(121) { invalidHighDeferred.complete(it) }
+            assertEquals(LocalInstantSaveStatus.REJECTED_WITH_MESSAGE, withTimeout(5_000L) { invalidLowDeferred.await() }.status)
+            assertEquals(LocalInstantSaveStatus.REJECTED_WITH_MESSAGE, withTimeout(5_000L) { invalidHighDeferred.await() }.status)
             assertEquals(25, env.policyRepo.getCurrentPolicy().appTimerConfig.sessionCooldownMinutes)
         } finally {
             env.dispose()

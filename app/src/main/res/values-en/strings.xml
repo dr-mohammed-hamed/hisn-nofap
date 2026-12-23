@@ -3267,11 +3267,11 @@
     <string name="notif_guardian_unlock_req_title">Protected Setting Unlock Request</string>
     <string name="notif_guardian_unlock_req_desc">%1$s requested: %2$s</string>
     <string name="notif_ward_unlock_approved_title">Change Request Approved</string>
-    <string name="notif_ward_unlock_approved_desc">Your guardian approved changing: %1$s (available once for 2 hours)</string>
+    <string name="notif_ward_unlock_approved_desc">Change approved for: %1$s (available once for 2 hours)</string>
     <string name="notif_ward_unlock_removed_title">Lock Removed</string>
-    <string name="notif_ward_unlock_removed_desc">Your guardian removed the lock on: %1$s</string>
+    <string name="notif_ward_unlock_removed_desc">Restriction removed for: %1$s</string>
     <string name="notif_ward_unlock_rejected_title">Change Request Declined</string>
-    <string name="notif_ward_unlock_rejected_desc">Your guardian declined changing: %1$s</string>
+    <string name="notif_ward_unlock_rejected_desc">Change request was not approved for: %1$s</string>
     <string name="notif_ward_unlock_status_approved">Approved</string>
     <string name="notif_ward_unlock_status_rejected">Declined</string>
     <string name="notif_ward_unlock_status_cancelled">Cancelled</string>
@@ -3377,7 +3377,7 @@
     <string name="coach_notif_title">Activation Coach is active</string>
     <string name="coach_notif_text">Available beside Settings to help you finish activation</string>
     <string name="coach_notif_stop">Hide</string>
-    <string name="coach_notif_capture_title">Screen capture for Activation Coach</string>
+    <string name="coach_notif_capture_title">Activation Coach active</string>
     <string name="coach_notif_capture_text">Captures a single frame only when you tap Ask AI</string>
     <string name="coach_notif_ask_action">Ask assistant</string>
     <string name="coach_notif_ask_hint">Type your question about this screen…</string>
@@ -3502,7 +3502,7 @@
     <string name="web_engine_status_vpn_badge">All apps</string>
     <string name="web_dns_adblock_included_badge">Blocks ads via DNS</string>
     <string name="web_advanced_vpn_section_title">Full-system filter (Local VPN)</string>
-    <string name="web_advanced_vpn_impact_note">DNS covers ~95%; enable only to block domains inside apps • Uses extra battery.</string>
+    <string name="web_advanced_vpn_impact_note">DNS covers ~95%%; enable only to block domains inside apps • Uses extra battery.</string>
     <string name="web_whitelist_switch_cta">Strict whitelist mode</string>
     <string name="web_whitelist_active_badge_short">Active</string>
     <string name="web_whitelist_switch_hint">Blocks all other websites except your allowed list.</string>
