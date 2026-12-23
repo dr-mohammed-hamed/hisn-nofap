@@ -3588,13 +3588,22 @@
     <!-- UX V2 Phase 3: Guardian Hub Parity, Diff Summary & Unified Approvals -->
     <string name="guardian_approvals_card_title">Requests &amp; Approvals Center</string>
     <string name="guardian_approvals_card_empty">No pending requests right now</string>
-    <string name="guardian_approvals_card_pending_count">%1$d pending requests awaiting review</string>
+    <plurals name="guardian_approvals_card_pending_count">
+        <item quantity="one">%1$d pending request awaiting review</item>
+        <item quantity="other">%1$d pending requests awaiting review</item>
+    </plurals>
     <string name="guardian_approvals_card_cta">Open Center</string>
     <string name="guardian_self_control_diff_header">Summary of self-control changes:</string>
-    <string name="guardian_self_control_diff_more">and %1$d more changes</string>
+    <plurals name="guardian_self_control_diff_more">
+        <item quantity="one">and %1$d more change</item>
+        <item quantity="other">and %1$d more changes</item>
+    </plurals>
     <string name="guardian_self_control_diff_fallback">The ward modified allowed protection settings.</string>
     <string name="guardian_tile_self_control_perms_summary_all">Self-control enabled</string>
-    <string name="guardian_tile_self_control_perms_summary_restricted">Restricted (%1$d sections allowed)</string>
+    <plurals name="guardian_tile_self_control_perms_summary_restricted">
+        <item quantity="one">Restricted (%1$d section allowed)</item>
+        <item quantity="other">Restricted (%1$d sections allowed)</item>
+    </plurals>
     <string name="guardian_tile_self_control_perms_summary_off">Self-control disabled</string>
     <string name="guardian_ai_sheet_saved_feedback">AI Shield settings saved and sent to ward</string>
     <string name="guardian_ward_status_subtitle">Supervision active</string>

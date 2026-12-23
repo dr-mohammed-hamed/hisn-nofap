@@ -589,7 +589,6 @@ class AccountabilityFragment : Fragment() {
             showEditWardNameDialog(partner)
         }
         itemBinding.layoutWardNameRow.setOnClickListener(openEditName)
-        itemBinding.btnEditWardCardName.setOnClickListener(openEditName)
         itemBinding.tvWardCardName.text = partner.displayName
 
         if (partner.pairingCode.isNotBlank() && partner.pairingCode != AccountabilityRepository.CODE_LOCKED) {
@@ -602,6 +601,7 @@ class AccountabilityFragment : Fragment() {
         itemBinding.tvWardCardStatusPill.visibility = View.GONE
         viewLifecycleOwner.lifecycleScope.launch {
             val wardPolicy = viewModel.fetchWardPolicy(partner.id)
+            val currentCtx = context ?: return@launch
             if (!isAdded || _binding == null || wardPolicy == null) return@launch
             itemBinding.tvWardCardStatusPill.visibility = View.VISIBLE
             if (wardPolicy.breakoutStatus == DevicePolicyBundle.BREAKOUT_STATUS_PENDING) {
@@ -610,18 +610,18 @@ class AccountabilityFragment : Fragment() {
                     MaterialColors.getColor(
                         itemBinding.tvWardCardStatusPill,
                         R.attr.colorCaution,
-                        ContextCompat.getColor(ctx, R.color.status_orange)
+                        ContextCompat.getColor(currentCtx, R.color.status_orange)
                     )
                 )
             } else if (wardPolicy.lastHeartbeat > 0L) {
-                val diff = TrustedTimeProvider.currentTimeMillis(ctx) - wardPolicy.lastHeartbeat
+                val diff = TrustedTimeProvider.currentTimeMillis(currentCtx) - wardPolicy.lastHeartbeat
                 if (diff < 24 * 3600 * 1000L) {
                     itemBinding.tvWardCardStatusPill.text = getString(R.string.status_online_recently)
                     itemBinding.tvWardCardStatusPill.setTextColor(
                         MaterialColors.getColor(
                             itemBinding.tvWardCardStatusPill,
                             R.attr.colorSuccess,
-                            ContextCompat.getColor(ctx, R.color.status_green)
+                            ContextCompat.getColor(currentCtx, R.color.status_green)
                         )
                     )
                 } else {
@@ -640,7 +640,7 @@ class AccountabilityFragment : Fragment() {
                     MaterialColors.getColor(
                         itemBinding.tvWardCardStatusPill,
                         R.attr.colorSuccess,
-                        ContextCompat.getColor(ctx, R.color.status_green)
+                        ContextCompat.getColor(currentCtx, R.color.status_green)
                     )
                 )
             }

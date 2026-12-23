@@ -885,7 +885,6 @@ class RemoteAppManagerViewModel(
             isStandaloneActive ||
             (policy.isScreenAiEnabledGlobally && (isStandbyHealthy || isStandbyOrWakePending))
 
-        @VisibleForTesting
         internal fun applyAppManagerDiffOntoLatest(
             latest: DevicePolicyBundle,
             state: RemoteAppManagerUiState

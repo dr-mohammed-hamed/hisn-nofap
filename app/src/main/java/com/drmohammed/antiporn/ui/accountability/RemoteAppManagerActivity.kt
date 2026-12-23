@@ -281,7 +281,7 @@ class RemoteAppManagerActivity : AppCompatActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        val incomingIsLocal = resolveIsLocalMode(intent, defaultLocal = true)
+        val incomingIsLocal = resolveIsLocalMode(intent, defaultLocal = false)
         if (incomingIsLocal != isLocalMode) {
             val relaunch = Intent(intent).apply {
                 flags = intent.flags and Intent.FLAG_ACTIVITY_SINGLE_TOP.inv()
@@ -970,25 +970,17 @@ class RemoteAppManagerActivity : AppCompatActivity() {
     }
 
     companion object {
-        const val EXTRA_WARD_ID = "extra_ward_id"
-        const val EXTRA_WARD_NAME = "extra_ward_name"
-        const val EXTRA_IS_REMOTE = "extra_is_remote"
+        const val EXTRA_WARD_ID = RemoteAppManagerIntentContract.EXTRA_WARD_ID
+        const val EXTRA_WARD_NAME = RemoteAppManagerIntentContract.EXTRA_WARD_NAME
+        const val EXTRA_IS_REMOTE = RemoteAppManagerIntentContract.EXTRA_IS_REMOTE
         @Deprecated("Use EXTRA_IS_REMOTE")
-        const val EXTRA_IS_LOCAL = "extra_is_local"
+        const val EXTRA_IS_LOCAL = RemoteAppManagerIntentContract.EXTRA_IS_LOCAL
 
-        internal fun resolveIsLocalMode(intent: Intent?, defaultLocal: Boolean = false): Boolean {
-            if (intent == null) return defaultLocal
-            if (intent.hasExtra(EXTRA_IS_REMOTE)) {
-                return !intent.getBooleanExtra(EXTRA_IS_REMOTE, !defaultLocal)
-            }
-            @Suppress("DEPRECATION")
-            if (intent.hasExtra(EXTRA_IS_LOCAL)) {
-                return intent.getBooleanExtra(EXTRA_IS_LOCAL, defaultLocal)
-            }
-            return defaultLocal
-        }
-        const val EXTRA_FOCUS_PACKAGE = "extra_focus_package"
-        const val EXTRA_PREFILL_FREEZE_PACKAGE = "extra_prefill_freeze_package"
+        internal fun resolveIsLocalMode(intent: Intent?, defaultLocal: Boolean = false): Boolean =
+            RemoteAppManagerIntentContract.resolveIsLocalMode(intent, defaultLocal)
+
+        const val EXTRA_FOCUS_PACKAGE = RemoteAppManagerIntentContract.EXTRA_FOCUS_PACKAGE
+        const val EXTRA_PREFILL_FREEZE_PACKAGE = RemoteAppManagerIntentContract.EXTRA_PREFILL_FREEZE_PACKAGE
         private const val REQ_DISCARD_CHANGES = "req_ram_discard_changes"
         private const val TAG_DISCARD_CHANGES = "tag_ram_discard_changes"
         private const val REQ_CONFIRM_FREEZE_ALL = "req_ram_confirm_freeze_all"

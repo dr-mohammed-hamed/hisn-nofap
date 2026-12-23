@@ -778,7 +778,7 @@ class WebFilterSettingsActivity : AppCompatActivity() {
                     val updated = event.updatedPolicy
                     if (updated != null) {
                         RemotePolicyHandoffCache.writeToIntent(this, updated, EXTRA_UPDATED_POLICY_JSON)
-                    } else {
+                    } else if (event.policyJson.length <= RemotePolicyHandoffCache.SAFE_INLINE_JSON_MAX_CHARS) {
                         putExtra(EXTRA_UPDATED_POLICY_JSON, event.policyJson)
                     }
                 }

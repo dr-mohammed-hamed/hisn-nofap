@@ -593,7 +593,6 @@ class SelfControlViewModel(
          * Pure, unit-testable builder for [SelfControlHubSummaries].
          * All strings are concise (<= 40 chars) and safe for empty/default policies.
          */
-        @VisibleForTesting
         internal fun buildHubSummaries(
             policy: DevicePolicyBundle,
             activeModesSnapshot: ActiveModesSnapshot,

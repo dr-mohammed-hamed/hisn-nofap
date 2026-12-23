@@ -182,7 +182,10 @@ class OtherSettingsActivity : AppCompatActivity() {
         pendingResultPolicyJson = savedInstanceState?.getString(STATE_PENDING_RESULT_POLICY_JSON)
         if (hasPendingResultOk) {
             val resIntent = Intent().apply {
-                pendingResultPolicyJson?.let { putExtra(EXTRA_UPDATED_POLICY_JSON, it) }
+                pendingResultPolicyJson
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { DevicePolicyBundle.fromJsonOrNull(it) }
+                    ?.let { RemotePolicyHandoffCache.writeToIntent(this, it, EXTRA_UPDATED_POLICY_JSON) }
             }
             setResult(Activity.RESULT_OK, resIntent)
         }
@@ -269,9 +272,14 @@ class OtherSettingsActivity : AppCompatActivity() {
         if (::lockDelegate.isInitialized) {
             lockDelegate.exportPendingUnlocks(outState)
         }
-        outState.putString(STATE_INITIAL_POLICY_JSON, initialPolicy.toJson())
+        val initialJson = initialPolicy.toJson()
+        if (initialJson.length <= RemotePolicyHandoffCache.SAFE_INLINE_JSON_MAX_CHARS) {
+            outState.putString(STATE_INITIAL_POLICY_JSON, initialJson)
+        }
         outState.putBoolean(STATE_HAS_PENDING_RESULT_OK, hasPendingResultOk)
-        pendingResultPolicyJson?.let { outState.putString(STATE_PENDING_RESULT_POLICY_JSON, it) }
+        pendingResultPolicyJson?.takeIf {
+            it.length <= RemotePolicyHandoffCache.SAFE_INLINE_JSON_MAX_CHARS
+        }?.let { outState.putString(STATE_PENDING_RESULT_POLICY_JSON, it) }
         outState.putBoolean(STATE_DATE_TIME_LOCKED, isDateTimeLocked)
         outState.putBoolean(STATE_CLEAR_APP_DATA_ALLOWED, isClearAppDataAllowed)
         outState.putBoolean(STATE_DUAL_APPS_ALLOWED, isDualAppsAllowed)

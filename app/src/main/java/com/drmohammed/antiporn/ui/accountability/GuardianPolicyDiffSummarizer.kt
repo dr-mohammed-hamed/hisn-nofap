@@ -43,7 +43,11 @@ internal object GuardianPolicyDiffSummarizer {
                 permsAll = context.getString(R.string.guardian_tile_self_control_perms_summary_all),
                 permsOff = context.getString(R.string.guardian_tile_self_control_perms_summary_off),
                 permsRestricted = { count ->
-                    context.getString(R.string.guardian_tile_self_control_perms_summary_restricted, count)
+                    context.resources.getQuantityString(
+                        R.plurals.guardian_tile_self_control_perms_summary_restricted,
+                        count,
+                        count
+                    )
                 }
             )
         }
@@ -71,7 +75,11 @@ internal object GuardianPolicyDiffSummarizer {
                     context.getString(resId)
                 },
                 moreChanges = { count ->
-                    context.getString(R.string.guardian_self_control_diff_more, count)
+                    context.resources.getQuantityString(
+                        R.plurals.guardian_self_control_diff_more,
+                        count,
+                        count
+                    )
                 },
                 fallback = context.getString(R.string.guardian_self_control_diff_fallback)
             )

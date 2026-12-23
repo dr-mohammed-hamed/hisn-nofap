@@ -130,6 +130,11 @@ class GuardianControlActivity : AppCompatActivity() {
             AiShieldSettingsBottomSheet.RESULT_KEY_REMOTE_AI_SAVED,
             this
         ) { _, bundle ->
+            val resultWardId = bundle.getString(AiShieldSettingsBottomSheet.RESULT_REMOTE_WARD_ID)
+            val activeWardId = viewModel.uiState.value.wardId.ifBlank { wardId }
+            if (!resultWardId.isNullOrBlank() && resultWardId != activeWardId) {
+                return@setFragmentResultListener
+            }
             val enabled = bundle.getBoolean(AiShieldSettingsBottomSheet.RESULT_REMOTE_AI_ENABLED, false)
             val sensitivity = bundle.getString(AiShieldSettingsBottomSheet.RESULT_REMOTE_AI_SENSITIVITY)
                 ?: DevicePolicyBundle.SCREEN_AI_SENSITIVITY_BALANCED
@@ -237,7 +242,6 @@ class GuardianControlActivity : AppCompatActivity() {
             startActivity(intent)
         }
         cardWardApprovalsSummary.setOnClickListener(openApprovalsHub)
-        btnOpenWardApprovalsHub.setOnClickListener(openApprovalsHub)
     }
 
     private fun openRemoteAiShieldSheet(state: GuardianControlUiState) {
@@ -255,6 +259,14 @@ class GuardianControlActivity : AppCompatActivity() {
                     HisnFeedback.Severity.WARNING
                 )
             }
+            return
+        }
+        if (state.isSaving) {
+            HisnFeedback.show(
+                rootView,
+                R.string.guardian_policy_save_in_progress,
+                HisnFeedback.Severity.WARNING
+            )
             return
         }
         val now = SystemClock.elapsedRealtime()
@@ -335,7 +347,7 @@ class GuardianControlActivity : AppCompatActivity() {
         policyTilesViewBinder.renderSummaries(state.hubSummaries)
         policyTilesViewBinder.renderLockPills(state)
 
-        renderApprovalsSummaryCard(state.pendingApprovalsCount)
+        renderApprovalsSummaryCard(state.pendingApprovalsCount, state.hasApprovalsCountError)
         activeModesViewBinder.render(state)
         alertsViewBinder.renderPolicyAlerts(state.currentPolicy)
         renderSelfControlDiffSummary(state.selfControlDiffLines)
@@ -349,17 +361,29 @@ class GuardianControlActivity : AppCompatActivity() {
         )
     }
 
-    private fun renderApprovalsSummaryCard(pendingCount: Int) {
-        if (pendingCount > 0) {
-            cardWardApprovalsBadge.isVisible = true
-            tvWardApprovalsBadge.text = pendingCount.toString()
-            tvWardApprovalsSummary.text = getString(
-                R.string.guardian_approvals_card_pending_count,
-                pendingCount
-            )
-        } else {
-            cardWardApprovalsBadge.isVisible = false
-            tvWardApprovalsSummary.setText(R.string.guardian_approvals_card_empty)
+    private fun renderApprovalsSummaryCard(pendingCount: Int, hasError: Boolean) {
+        when {
+            pendingCount > 0 -> {
+                cardWardApprovalsBadge.isVisible = true
+                tvWardApprovalsBadge.text = if (pendingCount > 99) {
+                    getString(R.string.badge_count_overflow)
+                } else {
+                    pendingCount.toString()
+                }
+                tvWardApprovalsSummary.text = resources.getQuantityString(
+                    R.plurals.guardian_approvals_card_pending_count,
+                    pendingCount,
+                    pendingCount
+                )
+            }
+            hasError -> {
+                cardWardApprovalsBadge.isVisible = false
+                tvWardApprovalsSummary.setText(R.string.error_loading_pending_apps)
+            }
+            else -> {
+                cardWardApprovalsBadge.isVisible = false
+                tvWardApprovalsSummary.setText(R.string.guardian_approvals_card_empty)
+            }
         }
     }
 

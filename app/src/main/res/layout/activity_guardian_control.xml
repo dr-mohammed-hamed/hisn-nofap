@@ -109,50 +109,54 @@
                         android:gravity="center_vertical"
                         android:orientation="horizontal">
 
-                        <TextView
-                            android:id="@+id/tvWardStatusSubtitle"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:ellipsize="end"
-                            android:maxLines="1"
-                            android:text="@string/guardian_ward_status_subtitle"
-                            android:textAlignment="viewStart"
-                            android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
-                            android:textColor="?attr/colorOnSurfaceVariant" />
-
                         <LinearLayout
-                            android:id="@+id/layoutLiveSyncBadge"
-                            android:layout_width="wrap_content"
+                            android:layout_width="0dp"
                             android:layout_height="wrap_content"
-                            android:layout_marginStart="8dp"
-                            android:background="@drawable/bg_shield_status_badge"
+                            android:layout_weight="1"
                             android:gravity="center_vertical"
-                            android:orientation="horizontal"
-                            android:paddingHorizontal="8dp"
-                            android:paddingVertical="4dp">
-
-                            <ImageView
-                                android:id="@+id/ivLiveSyncIcon"
-                                android:layout_width="12dp"
-                                android:layout_height="12dp"
-                                android:contentDescription="@null"
-                                android:src="@drawable/ic_check_small"
-                                app:tint="?attr/colorSuccess" />
+                            android:orientation="horizontal">
 
                             <TextView
-                                android:id="@+id/tvLiveSyncText"
+                                android:id="@+id/tvWardStatusSubtitle"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:ellipsize="end"
+                                android:maxLines="1"
+                                android:text="@string/guardian_ward_status_subtitle"
+                                android:textAlignment="viewStart"
+                                android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
+                                android:textColor="?attr/colorOnSurfaceVariant" />
+
+                            <LinearLayout
+                                android:id="@+id/layoutLiveSyncBadge"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:layout_marginStart="4dp"
-                                android:text="@string/guardian_sync_applied"
-                                android:textAppearance="@style/TextAppearance.Hisn.Overline"
-                                android:textColor="?attr/colorSuccess" />
-                        </LinearLayout>
+                                android:layout_marginStart="8dp"
+                                android:background="@drawable/bg_shield_status_badge"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal"
+                                android:paddingHorizontal="8dp"
+                                android:paddingVertical="4dp">
 
-                        <View
-                            android:layout_width="0dp"
-                            android:layout_height="0dp"
-                            android:layout_weight="1" />
+                                <ImageView
+                                    android:id="@+id/ivLiveSyncIcon"
+                                    android:layout_width="12dp"
+                                    android:layout_height="12dp"
+                                    android:contentDescription="@null"
+                                    android:src="@drawable/ic_check_small"
+                                    app:tint="?attr/colorSuccess" />
+
+                                <TextView
+                                    android:id="@+id/tvLiveSyncText"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginStart="4dp"
+                                    android:text="@string/guardian_sync_applied"
+                                    android:textAppearance="@style/TextAppearance.Hisn.Overline"
+                                    android:textColor="?attr/colorSuccess" />
+                            </LinearLayout>
+                        </LinearLayout>
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnEditWardName"
@@ -523,6 +527,9 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="8dp"
+                            android:clickable="false"
+                            android:focusable="false"
+                            android:importantForAccessibility="no"
                             android:text="@string/guardian_approvals_card_cta"
                             android:textAppearance="@style/TextAppearance.Hisn.LabelSmall" />
                     </LinearLayout>

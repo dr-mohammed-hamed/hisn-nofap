@@ -177,9 +177,21 @@ class GuardianOptionLockPickerBottomSheet : BottomSheetDialogFragment() {
             } else {
                 com.google.android.material.R.attr.colorOnSurfaceVariant
             }
+            card.isChecked = isSelected
             card.setCardBackgroundColor(MaterialColors.getColor(card, bgAttr))
             card.strokeColor = MaterialColors.getColor(card, strokeAttr)
             card.strokeWidth = ((if (isSelected) 2f else 1f) * dp).toInt()
+            val iconTintAttr = if (isSelected) {
+                com.google.android.material.R.attr.colorOnPrimaryContainer
+            } else when (mode) {
+                GuardianTargetLockMode.HARD_LOCKED -> androidx.appcompat.R.attr.colorError
+                GuardianTargetLockMode.APPROVAL_REQUIRED -> androidx.appcompat.R.attr.colorPrimary
+                null -> com.google.android.material.R.attr.colorOnSurfaceVariant
+            }
+            ImageViewCompat.setImageTintList(
+                itemBinding.ivLockOptionIcon,
+                ColorStateList.valueOf(MaterialColors.getColor(itemBinding.ivLockOptionIcon, iconTintAttr))
+            )
             itemBinding.tvLockOptionTitle.setTextColor(MaterialColors.getColor(itemBinding.tvLockOptionTitle, titleColorAttr))
             itemBinding.tvLockOptionDesc.setTextColor(MaterialColors.getColor(itemBinding.tvLockOptionDesc, descColorAttr))
         }

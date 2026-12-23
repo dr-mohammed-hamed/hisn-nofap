@@ -102,12 +102,50 @@ class RemotePolicyHandoffCacheTest {
         assertEquals(largeWords.first(), resolved?.wordShieldConfig?.blockedWords?.first())
     }
 
+    @Test
+    fun writeToIntent_removesStaleInlineJsonWhenReusingIntentForLargePayload() {
+        val smallPolicy = DevicePolicyBundle.defaultPolicy()
+        val largeWords = List(5_000) { idx -> "blocked_term_entry_${idx}_padding_value" }
+        val largePolicy = DevicePolicyBundle.defaultPolicy().copy(
+            wordShieldConfig = WordShieldConfig(isEnabled = true, blockedWords = largeWords)
+        )
+        val intent = FakeStringExtrasIntent()
+        RemotePolicyHandoffCache.writeToIntent(intent, smallPolicy, EXTRA_JSON_KEY)
+        assertTrue(intent.hasStringExtra(EXTRA_JSON_KEY))
+
+        RemotePolicyHandoffCache.writeToIntent(intent, largePolicy, EXTRA_JSON_KEY)
+        assertFalse(intent.hasStringExtra(EXTRA_JSON_KEY))
+    }
+
+    @Test
+    fun cache_evictsLeastRecentlyUsedAfterMaxEntries_andHandlesInvalidInputs() {
+        val firstPolicy = DevicePolicyBundle.defaultPolicy().copy(version = 1L)
+        val firstToken = RemotePolicyHandoffCache.put(firstPolicy)
+        repeat(16) { idx ->
+            RemotePolicyHandoffCache.put(DevicePolicyBundle.defaultPolicy().copy(version = (idx + 2).toLong()))
+        }
+        assertNull(RemotePolicyHandoffCache.get(firstToken))
+        assertNull(RemotePolicyHandoffCache.get(null))
+        assertNull(RemotePolicyHandoffCache.get("   "))
+        RemotePolicyHandoffCache.remove(null)
+        RemotePolicyHandoffCache.remove("   ")
+
+        val corruptIntent = FakeStringExtrasIntent().apply {
+            putExtra(EXTRA_JSON_KEY, "{not-valid-json")
+        }
+        assertNull(RemotePolicyHandoffCache.resolveFromIntent(corruptIntent, EXTRA_JSON_KEY))
+    }
+
     private class FakeStringExtrasIntent : Intent() {
         private val strings = mutableMapOf<String, String?>()
 
         override fun putExtra(name: String, value: String?): Intent {
             strings[name] = value
             return this
+        }
+
+        override fun removeExtra(name: String) {
+            strings.remove(name)
         }
 
         override fun getStringExtra(name: String): String? = strings[name]

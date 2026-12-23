@@ -75,6 +75,7 @@ data class GuardianControlUiState(
     val hubSummaries: GuardianHubSummaries = GuardianHubSummaries(),
     val selfControlDiffLines: List<String> = emptyList(),
     val pendingApprovalsCount: Int = 0,
+    val hasApprovalsCountError: Boolean = false,
     val errorMessage: String? = null
 ) {
     val hasUnsavedChanges: Boolean

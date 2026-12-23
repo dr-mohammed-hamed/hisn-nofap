@@ -302,17 +302,23 @@ class GuardianApprovalsHubViewModel(
                 val nextAvailableWards = resolvedWards.map { ward -> ward.id to ward.displayName }
                 val currentFilter = _uiState.value.selectedWardFilterId
                 val resolvedFilter = currentFilter?.let { filterId ->
-                    val canonical = resolvePartnerUidAction(filterId, null)
+                    val matchingCode = localWards.firstOrNull { it.id == filterId }?.pairingCode
+                    val canonical = resolvePartnerUidAction(filterId, matchingCode)
                     canonical.takeIf { it.isNotBlank() } ?: filterId
                 }
                 _uiState.update { current ->
+                    val candidate = if (current.selectedWardFilterId == currentFilter) {
+                        resolvedFilter
+                    } else {
+                        current.selectedWardFilterId
+                    }
                     val keepFilter = nextAvailableWards.size > 1 &&
-                        resolvedFilter != null &&
-                        nextAvailableWards.any { it.first == resolvedFilter }
+                        candidate != null &&
+                        nextAvailableWards.any { it.first == candidate }
                     current.copy(
                         canonicalTargetWardId = resolvedTarget,
                         availableWards = nextAvailableWards,
-                        selectedWardFilterId = if (keepFilter) resolvedFilter else null
+                        selectedWardFilterId = if (keepFilter) candidate else null
                     )
                 }
 

@@ -66,6 +66,8 @@ class RemoteAppManagerIntentContractTest {
         val empty = FakeContractIntent()
         assertFalse(RemoteAppManagerActivity.resolveIsLocalMode(empty, defaultLocal = false))
         assertTrue(RemoteAppManagerActivity.resolveIsLocalMode(empty, defaultLocal = true))
+        // Default overload must fail closed (remote mode)
+        assertFalse(RemoteAppManagerIntentContract.resolveIsLocalMode(empty))
     }
 
     private class FakeContractIntent : Intent() {

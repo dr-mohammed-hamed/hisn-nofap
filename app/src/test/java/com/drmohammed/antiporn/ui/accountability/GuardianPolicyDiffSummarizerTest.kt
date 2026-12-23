@@ -121,6 +121,36 @@ class GuardianPolicyDiffSummarizerTest {
     }
 
     @Test
+    fun summarizeDiffLines_exactThreeDomains_noRemainderLine() {
+        val base = DevicePolicyBundle.defaultPolicy()
+        val current = base.copy(
+            isScreenAiEnabledGlobally = true,
+            pageShieldConfig = PageShieldConfig(isEnabled = true),
+            wordShieldConfig = WordShieldConfig(isEnabled = true, blockedWords = listOf("blocked"))
+        )
+
+        val domains = GuardianPolicyDiffSummarizer.detectChangedDomains(base, current)
+        assertEquals(
+            listOf(DiffDomain.PAGE_SHIELD, DiffDomain.WORD_SHIELD, DiffDomain.AI_SHIELD),
+            domains
+        )
+        assertEquals(
+            listOf("• Page Shield", "• Word Shield", "• AI Visual Shield"),
+            GuardianPolicyDiffSummarizer.summarizeDiffLines(base, current, diffStrings)
+        )
+    }
+
+    @Test
+    fun detectChangedDomains_otherSettings_detected() {
+        val base = DevicePolicyBundle.defaultPolicy()
+        val current = base.copy(isDateTimeLocked = !base.isDateTimeLocked)
+        assertEquals(
+            listOf(DiffDomain.OTHER_SETTINGS),
+            GuardianPolicyDiffSummarizer.detectChangedDomains(base, current)
+        )
+    }
+
+    @Test
     fun buildGuardianHubSummaries_defaultPolicy_disabledWithAllPermissions() {
         val policy = DevicePolicyBundle.defaultPolicy()
         val snapshot = GuardianPolicyDiffSummarizer.activeModesSnapshotFromTelemetry(

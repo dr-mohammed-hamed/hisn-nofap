@@ -361,10 +361,6 @@ class GuardianSelfControlSettingsActivity : AppCompatActivity() {
         val currentPolicy = viewModel.uiState.value.currentPolicy
         val resultIntent = Intent().apply {
             RemotePolicyHandoffCache.writeToIntent(this, currentPolicy, EXTRA_POLICY_JSON)
-            // main's Fortress-related key, carried alongside dev's ViewModel-backed policy.
-            getStringExtra(EXTRA_POLICY_JSON)?.let { safeJson ->
-                putExtra(FortressesListActivity.EXTRA_UPDATED_POLICY_JSON, safeJson)
-            }
         }
         setResult(Activity.RESULT_OK, resultIntent)
         finish()

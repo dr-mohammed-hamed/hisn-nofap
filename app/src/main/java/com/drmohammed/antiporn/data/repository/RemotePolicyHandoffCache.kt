@@ -14,7 +14,7 @@ object RemotePolicyHandoffCache {
 
     const val EXTRA_POLICY_HANDOFF_TOKEN = "extra_policy_handoff_token"
     @VisibleForTesting
-    internal const val SAFE_INLINE_JSON_MAX_CHARS = 96 * 1024
+    internal const val SAFE_INLINE_JSON_MAX_CHARS = 48 * 1024 // ~96 KB UTF-16 in Android Parcel
     private const val MAX_ENTRIES = 16
 
     private val lock = Any()
@@ -59,6 +59,8 @@ object RemotePolicyHandoffCache {
         val json = policy.toJson()
         if (json.length <= SAFE_INLINE_JSON_MAX_CHARS) {
             intent.putExtra(jsonExtraKey, json)
+        } else {
+            intent.removeExtra(jsonExtraKey)
         }
         return token
     }

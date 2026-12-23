@@ -3902,13 +3902,34 @@
     <!-- UX V2 Phase 3: Guardian Hub Parity, Diff Summary & Unified Approvals -->
     <string name="guardian_approvals_card_title">مركز الطلبات والموافقات</string>
     <string name="guardian_approvals_card_empty">لا توجد طلبات معلّقة حالياً</string>
-    <string name="guardian_approvals_card_pending_count">%1$d طلبات بانتظار مراجعتك</string>
+    <plurals name="guardian_approvals_card_pending_count">
+        <item quantity="zero">لا توجد طلبات معلّقة حالياً</item>
+        <item quantity="one">طلب واحد بانتظار مراجعتك</item>
+        <item quantity="two">طلبان بانتظار مراجعتك</item>
+        <item quantity="few">%1$d طلبات بانتظار مراجعتك</item>
+        <item quantity="many">%1$d طلباً بانتظار مراجعتك</item>
+        <item quantity="other">%1$d طلب بانتظار مراجعتك</item>
+    </plurals>
     <string name="guardian_approvals_card_cta">فتح المركز</string>
     <string name="guardian_self_control_diff_header">ملخص التعديلات الذاتية:</string>
-    <string name="guardian_self_control_diff_more">و%1$d تعديلات أخرى</string>
+    <plurals name="guardian_self_control_diff_more">
+        <item quantity="zero">لا توجد تعديلات أخرى</item>
+        <item quantity="one">وتعديل آخر واحد</item>
+        <item quantity="two">وتعديلان آخران</item>
+        <item quantity="few">و%1$d تعديلات أخرى</item>
+        <item quantity="many">و%1$d تعديلاً آخراً</item>
+        <item quantity="other">و%1$d تعديل آخر</item>
+    </plurals>
     <string name="guardian_self_control_diff_fallback">عدّل المكفول بعض إعدادات الحماية المسموح بها.</string>
     <string name="guardian_tile_self_control_perms_summary_all">التحكم الذاتي متاح</string>
-    <string name="guardian_tile_self_control_perms_summary_restricted">مقيّد (%1$d أقسام مسموحة)</string>
+    <plurals name="guardian_tile_self_control_perms_summary_restricted">
+        <item quantity="zero">مقيّد (لا توجد أقسام مسموحة)</item>
+        <item quantity="one">مقيّد (قسم واحد مسموح)</item>
+        <item quantity="two">مقيّد (قسمان مسموحان)</item>
+        <item quantity="few">مقيّد (%1$d أقسام مسموحة)</item>
+        <item quantity="many">مقيّد (%1$d قسماً مسموحاً)</item>
+        <item quantity="other">مقيّد (%1$d قسم مسموح)</item>
+    </plurals>
     <string name="guardian_tile_self_control_perms_summary_off">التحكم الذاتي معطّل</string>
     <string name="guardian_ai_sheet_saved_feedback">تم تحديث إعدادات الدرع الذكي وإرسالها للمكفول</string>
     <string name="guardian_ward_status_subtitle">إشراف مفعّل</string>

@@ -74,7 +74,12 @@ class GuardianControlViewModel(
     @Volatile
     private var pendingLocksCount: Int = 0
     @Volatile
+    private var pendingAppsError: Boolean = false
+    @Volatile
+    private var pendingLocksError: Boolean = false
+    @Volatile
     private var isListenerDesired: Boolean = false
+    private var pendingRemoteAiPatch: Pair<Boolean, String>? = null
 
     private val _events = Channel<GuardianControlEvent>(Channel.BUFFERED)
     val events: Flow<GuardianControlEvent> = _events.receiveAsFlow()
@@ -197,10 +202,17 @@ class GuardianControlViewModel(
                 val telemetry = extractTelemetry(snapshot, policy)
 
                 lateinit var updatedState: GuardianControlUiState
+                var shouldRecomputeDerived = true
                 _uiState.update { current ->
-                    val initial = policy.copy(
-                        dnsHost = policy.dnsHost.trim(),
-                        timeZoneId = policy.timeZoneId.ifBlank { CurfewConfig.DEFAULT_TIMEZONE_ID }
+                    val keepExistingPolicy = !isLivePolicy && current.initialPolicySnapshot != null
+                    val effectivePolicy = if (keepExistingPolicy) current.currentPolicy else policy
+                    shouldRecomputeDerived = !keepExistingPolicy ||
+                        telemetry.wardActiveFortressId != current.wardActiveFortressId ||
+                        telemetry.wardActiveFortressEndsAtWall != current.wardActiveFortressEndsAtWall ||
+                        telemetry.wardIsCurfewActiveNow != current.wardIsCurfewActiveNow
+                    val initial = effectivePolicy.copy(
+                        dnsHost = effectivePolicy.dnsHost.trim(),
+                        timeZoneId = effectivePolicy.timeZoneId.ifBlank { CurfewConfig.DEFAULT_TIMEZONE_ID }
                     )
 
                     applyTelemetryToState(
@@ -209,35 +221,51 @@ class GuardianControlViewModel(
                             isLoading = false,
                             isOffline = isOffline,
                             isAccessDenied = isAccessDenied,
-                            currentPolicy = policy,
+                            currentPolicy = effectivePolicy,
                             initialPolicySnapshot = if (isLivePolicy) initial else current.initialPolicySnapshot,
-                            selectedStartHour = policy.curfewStartHour,
-                            selectedStartMinute = policy.curfewStartMinute,
-                            selectedEndHour = policy.curfewEndHour,
-                            selectedEndMinute = policy.curfewEndMinute,
-                            selectedWeekendStartHour = policy.weekendCurfewStartHour,
-                            selectedWeekendStartMinute = policy.weekendCurfewStartMinute,
-                            selectedWeekendEndHour = policy.weekendCurfewEndHour,
-                            selectedWeekendEndMinute = policy.weekendCurfewEndMinute,
-                            selectedTimeZoneId = policy.timeZoneId.ifBlank { CurfewConfig.DEFAULT_TIMEZONE_ID },
-                            isCurfewEnabled = policy.isCurfewEnabled,
-                            isWeekendCurfewEnabled = policy.isWeekendCurfewEnabled,
-                            isSelfControlAllowed = policy.isSelfControlAllowed,
-                            isVpnBlackholeEnabled = policy.isVpnBlackholeEnabled,
-                            isIncognitoBlocked = policy.isIncognitoBlocked,
-                            lockNewInstallsUntilApproved = policy.lockNewInstallsUntilApproved,
-                            newInstallFreezeConfig = policy.effectiveNewInstallFreezeConfig(),
-                            isDateTimeLocked = policy.isDateTimeLocked,
-                            isYouTubeRestrictedModeEnabled = policy.isYouTubeRestrictedModeEnabled,
-                            isForceGoogleSearchEnabled = policy.isForceGoogleSearchEnabled,
-                            isTelegramWebBlocked = policy.isTelegramWebBlocked,
-                            isScreenAiEnabledGlobally = policy.isScreenAiEnabledGlobally,
-                            dnsHost = policy.dnsHost.trim()
+                            selectedStartHour = effectivePolicy.curfewStartHour,
+                            selectedStartMinute = effectivePolicy.curfewStartMinute,
+                            selectedEndHour = effectivePolicy.curfewEndHour,
+                            selectedEndMinute = effectivePolicy.curfewEndMinute,
+                            selectedWeekendStartHour = effectivePolicy.weekendCurfewStartHour,
+                            selectedWeekendStartMinute = effectivePolicy.weekendCurfewStartMinute,
+                            selectedWeekendEndHour = effectivePolicy.weekendCurfewEndHour,
+                            selectedWeekendEndMinute = effectivePolicy.weekendCurfewEndMinute,
+                            selectedTimeZoneId = effectivePolicy.timeZoneId.ifBlank { CurfewConfig.DEFAULT_TIMEZONE_ID },
+                            isCurfewEnabled = effectivePolicy.isCurfewEnabled,
+                            isWeekendCurfewEnabled = effectivePolicy.isWeekendCurfewEnabled,
+                            isSelfControlAllowed = effectivePolicy.isSelfControlAllowed,
+                            isVpnBlackholeEnabled = effectivePolicy.isVpnBlackholeEnabled,
+                            isIncognitoBlocked = effectivePolicy.isIncognitoBlocked,
+                            lockNewInstallsUntilApproved = effectivePolicy.lockNewInstallsUntilApproved,
+                            newInstallFreezeConfig = effectivePolicy.effectiveNewInstallFreezeConfig(),
+                            isDateTimeLocked = effectivePolicy.isDateTimeLocked,
+                            isYouTubeRestrictedModeEnabled = effectivePolicy.isYouTubeRestrictedModeEnabled,
+                            isForceGoogleSearchEnabled = effectivePolicy.isForceGoogleSearchEnabled,
+                            isTelegramWebBlocked = effectivePolicy.isTelegramWebBlocked,
+                            isScreenAiEnabledGlobally = effectivePolicy.isScreenAiEnabledGlobally,
+                            dnsHost = effectivePolicy.dnsHost.trim()
                         ),
                         telemetry
                     ).also { updatedState = it }
                 }
-                scheduleDerivedComputation(updatedState)
+                if (shouldRecomputeDerived) {
+                    scheduleDerivedComputation(updatedState)
+                }
+                val queuedAiPatch = pendingRemoteAiPatch
+                if (queuedAiPatch != null) {
+                    pendingRemoteAiPatch = null
+                    if (updatedState.initialPolicySnapshot != null && !isAccessDenied) {
+                        updateScreenAiSettingsFromSheet(queuedAiPatch.first, queuedAiPatch.second)
+                    } else {
+                        _events.send(
+                            GuardianControlEvent.ShowFeedbackRes(
+                                R.string.toast_guardian_policy_save_failed,
+                                HisnFeedback.Severity.ERROR
+                            )
+                        )
+                    }
+                }
                 synchronized(listenerLock) {
                     if (isListenerDesired) {
                         attachPolicyListenerLocked()
@@ -247,43 +275,69 @@ class GuardianControlViewModel(
                 if (e is CancellationException) throw e
                 Timber.tag(TAG).e(e, "Error loading ward policy for %s", AiTelemetryReporter.maskIdentifier(state.wardId))
                 _uiState.update { it.copy(isLoading = false, isOffline = true) }
+                if (pendingRemoteAiPatch != null) {
+                    pendingRemoteAiPatch = null
+                    _events.send(
+                        GuardianControlEvent.ShowFeedbackRes(
+                            R.string.toast_guardian_policy_save_failed,
+                            HisnFeedback.Severity.ERROR
+                        )
+                    )
+                }
             }
         }
     }
 
     fun updateScreenAiSettingsFromSheet(enabled: Boolean, sensitivity: String) {
-        val state = _uiState.value
-        val baseline = state.initialPolicySnapshot
-        if (state.wardId.isBlank() || state.isLoading) return
-        if (state.isSaving) {
-            viewModelScope.launch {
-                _events.send(
-                    GuardianControlEvent.ShowFeedbackRes(
-                        R.string.guardian_policy_save_in_progress,
-                        HisnFeedback.Severity.WARNING
-                    )
-                )
-            }
-            return
-        }
-        if (baseline == null) {
-            viewModelScope.launch {
-                _events.send(
-                    GuardianControlEvent.ShowFeedbackRes(
-                        R.string.toast_guardian_policy_save_failed,
-                        HisnFeedback.Severity.ERROR
-                    )
-                )
-            }
-            return
-        }
         val normalizedSensitivity = DevicePolicyBundle.normalizeScreenAiSensitivity(sensitivity)
-        val previousEnabled = state.isScreenAiEnabledGlobally
-        _uiState.update {
-            it.copy(
-                isScreenAiEnabledGlobally = enabled,
-                isSaving = true
-            )
+        var acquired = false
+        var shouldQueue = false
+        var wasSaving = false
+        var baseline: DevicePolicyBundle? = null
+        var previousEnabled = false
+        var targetWardId = ""
+
+        _uiState.update { current ->
+            if (current.wardId.isBlank()) {
+                current
+            } else if (current.isLoading || (current.initialPolicySnapshot == null && !current.isAccessDenied && !current.isOffline)) {
+                shouldQueue = true
+                current
+            } else if (current.isSaving) {
+                wasSaving = true
+                current
+            } else if (current.initialPolicySnapshot == null) {
+                current
+            } else {
+                acquired = true
+                baseline = current.initialPolicySnapshot
+                previousEnabled = current.isScreenAiEnabledGlobally
+                targetWardId = current.wardId
+                current.copy(
+                    isScreenAiEnabledGlobally = enabled,
+                    isSaving = true
+                )
+            }
+        }
+
+        if (shouldQueue) {
+            pendingRemoteAiPatch = enabled to normalizedSensitivity
+            return
+        }
+        val safeBaseline = baseline
+        if (!acquired || safeBaseline == null) {
+            if (targetWardId.isNotBlank() || wasSaving || _uiState.value.wardId.isNotBlank()) {
+                val msgRes = if (wasSaving) {
+                    R.string.guardian_policy_save_in_progress
+                } else {
+                    R.string.toast_guardian_policy_save_failed
+                }
+                val severity = if (wasSaving) HisnFeedback.Severity.WARNING else HisnFeedback.Severity.ERROR
+                viewModelScope.launch {
+                    _events.send(GuardianControlEvent.ShowFeedbackRes(msgRes, severity))
+                }
+            }
+            return
         }
 
         viewModelScope.launch(Dispatchers.IO) {
@@ -292,8 +346,8 @@ class GuardianControlViewModel(
                 val myUid = accountabilityRepository.getCachedUid()
                 val myName = accountabilityRepository.getMyDisplayName()
                 val pushedPolicy = policyRepository.mergeAndPushRemotePolicyPatch(
-                    wardUid = state.wardId,
-                    fallbackPolicy = baseline,
+                    wardUid = targetWardId,
+                    fallbackPolicy = safeBaseline,
                     guardianUidFallback = myUid,
                     guardianNameFallback = myName
                 ) { latest ->
@@ -314,7 +368,8 @@ class GuardianControlViewModel(
                                 currentPolicy = pushedPolicy,
                                 initialPolicySnapshot = pushedPolicy.copy(),
                                 isScreenAiEnabledGlobally = pushedPolicy.isScreenAiEnabledGlobally,
-                                version = pushedPolicy.version
+                                version = pushedPolicy.version,
+                                isSaving = false
                             ).also { s -> nextState = s }
                         }
                         scheduleDerivedComputation(nextState)
@@ -326,7 +381,7 @@ class GuardianControlViewModel(
                         )
                     } else {
                         _uiState.update {
-                            it.copy(isScreenAiEnabledGlobally = previousEnabled)
+                            it.copy(isScreenAiEnabledGlobally = previousEnabled, isSaving = false)
                         }
                         _events.send(
                             GuardianControlEvent.ShowFeedbackRes(
@@ -339,7 +394,7 @@ class GuardianControlViewModel(
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 Log.e(TAG, "Error updating AI Shield settings from sheet", e)
-                _uiState.update { it.copy(isScreenAiEnabledGlobally = previousEnabled) }
+                _uiState.update { it.copy(isScreenAiEnabledGlobally = previousEnabled, isSaving = false) }
                 _events.send(
                     GuardianControlEvent.ShowFeedbackRes(
                         R.string.toast_guardian_policy_save_failed,
@@ -405,10 +460,27 @@ class GuardianControlViewModel(
     }
 
     fun unlockWardActiveMode(target: String) {
-        val state = _uiState.value
-        val baseline = state.initialPolicySnapshot
-        if (state.wardId.isBlank() || state.isSaving || state.isLoading || baseline == null) {
-            if (baseline == null && state.wardId.isNotBlank()) {
+        var acquired = false
+        var missingBaseline = false
+        var baseline: DevicePolicyBundle? = null
+        var targetWardId = ""
+
+        _uiState.update { current ->
+            if (current.wardId.isBlank() || current.isSaving || current.isLoading) {
+                current
+            } else if (current.initialPolicySnapshot == null) {
+                missingBaseline = true
+                current
+            } else {
+                acquired = true
+                baseline = current.initialPolicySnapshot
+                targetWardId = current.wardId
+                current.copy(isSaving = true)
+            }
+        }
+        val safeBaseline = baseline
+        if (!acquired || safeBaseline == null) {
+            if (missingBaseline) {
                 viewModelScope.launch {
                     _events.send(
                         GuardianControlEvent.ShowFeedbackRes(
@@ -421,15 +493,14 @@ class GuardianControlViewModel(
             return
         }
 
-        _uiState.update { it.copy(isSaving = true) }
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val context = getApplication<Application>()
                 val myUid = accountabilityRepository.getCachedUid()
                 val myName = accountabilityRepository.getMyDisplayName()
                 val pushedPolicy = policyRepository.mergeAndPushRemotePolicyPatch(
-                    wardUid = state.wardId,
-                    fallbackPolicy = baseline,
+                    wardUid = targetWardId,
+                    fallbackPolicy = safeBaseline,
                     guardianUidFallback = myUid,
                     guardianNameFallback = myName
                 ) { latest ->
@@ -447,7 +518,8 @@ class GuardianControlViewModel(
                             it.copy(
                                 currentPolicy = pushedPolicy,
                                 initialPolicySnapshot = pushedPolicy.copy(),
-                                version = pushedPolicy.version
+                                version = pushedPolicy.version,
+                                isSaving = false
                             )
                         }
                         _events.send(
@@ -457,6 +529,7 @@ class GuardianControlViewModel(
                             )
                         )
                     } else {
+                        _uiState.update { it.copy(isSaving = false) }
                         _events.send(
                             GuardianControlEvent.ShowFeedbackRes(
                                 R.string.toast_guardian_policy_save_failed,
@@ -468,6 +541,7 @@ class GuardianControlViewModel(
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 Timber.tag(TAG).e(e, "Error sending remote mode unlock target=%s", target)
+                _uiState.update { it.copy(isSaving = false) }
                 _events.send(
                     GuardianControlEvent.ShowFeedbackRes(
                         R.string.toast_guardian_policy_save_failed,
@@ -529,7 +603,9 @@ class GuardianControlViewModel(
             if (listeningWardId != targetWardId) {
                 pendingAppsCount = 0
                 pendingLocksCount = 0
-                _uiState.update { it.copy(pendingApprovalsCount = 0) }
+                pendingAppsError = false
+                pendingLocksError = false
+                _uiState.update { it.copy(pendingApprovalsCount = 0, hasApprovalsCountError = false) }
             }
             listeningWardId = targetWardId
             try {
@@ -538,6 +614,9 @@ class GuardianControlViewModel(
                     .document(targetWardId)
                 policyListenerRegistration = wardPolicyRef
                     .addSnapshotListener { snapshot, error ->
+                        synchronized(listenerLock) {
+                            if (!isListenerDesired || listeningWardId != targetWardId) return@addSnapshotListener
+                        }
                         if (error != null) {
                             if (error.code == FirebaseFirestoreException.Code.PERMISSION_DENIED &&
                                 FirebaseAuth.getInstance().currentUser != null
@@ -630,6 +709,12 @@ class GuardianControlViewModel(
                                     telemetry
                                 ).also { nextState = it }
                             } else {
+                                if (telemetry.wardActiveFortressId != current.wardActiveFortressId ||
+                                    telemetry.wardActiveFortressEndsAtWall != current.wardActiveFortressEndsAtWall ||
+                                    telemetry.wardIsCurfewActiveNow != current.wardIsCurfewActiveNow
+                                ) {
+                                    shouldRecomputeDerived = true
+                                }
                                 applyTelemetryToState(current.copy(isOffline = false, isAccessDenied = false), telemetry)
                                     .also { nextState = it }
                             }
@@ -647,14 +732,26 @@ class GuardianControlViewModel(
                     .addSnapshotListener { snapshot, error ->
                         if (error != null) {
                             Timber.tag(TAG).w(error, "Error in pending app approvals count listener for ward %s", maskedWardId)
+                            synchronized(listenerLock) {
+                                if (!isListenerDesired || listeningWardId != targetWardId) return@addSnapshotListener
+                                pendingAppsError = true
+                                if (error.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                                    pendingAppsCount = 0
+                                }
+                                val total = pendingAppsCount + pendingLocksCount
+                                val hasErr = pendingAppsError || pendingLocksError
+                                _uiState.update { it.copy(pendingApprovalsCount = total, hasApprovalsCountError = hasErr) }
+                            }
                             return@addSnapshotListener
                         }
                         if (snapshot == null) return@addSnapshotListener
                         synchronized(listenerLock) {
                             if (!isListenerDesired || listeningWardId != targetWardId) return@addSnapshotListener
+                            pendingAppsError = false
                             pendingAppsCount = snapshot.size()
                             val total = pendingAppsCount + pendingLocksCount
-                            _uiState.update { it.copy(pendingApprovalsCount = total) }
+                            val hasErr = pendingAppsError || pendingLocksError
+                            _uiState.update { it.copy(pendingApprovalsCount = total, hasApprovalsCountError = hasErr) }
                         }
                     }
 
@@ -666,14 +763,26 @@ class GuardianControlViewModel(
                     .addSnapshotListener { snapshot, error ->
                         if (error != null) {
                             Timber.tag(TAG).w(error, "Error in pending unlock requests count listener for ward %s", maskedWardId)
+                            synchronized(listenerLock) {
+                                if (!isListenerDesired || listeningWardId != targetWardId) return@addSnapshotListener
+                                pendingLocksError = true
+                                if (error.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                                    pendingLocksCount = 0
+                                }
+                                val total = pendingAppsCount + pendingLocksCount
+                                val hasErr = pendingAppsError || pendingLocksError
+                                _uiState.update { it.copy(pendingApprovalsCount = total, hasApprovalsCountError = hasErr) }
+                            }
                             return@addSnapshotListener
                         }
                         if (snapshot == null) return@addSnapshotListener
                         synchronized(listenerLock) {
                             if (!isListenerDesired || listeningWardId != targetWardId) return@addSnapshotListener
+                            pendingLocksError = false
                             pendingLocksCount = snapshot.size()
                             val total = pendingAppsCount + pendingLocksCount
-                            _uiState.update { it.copy(pendingApprovalsCount = total) }
+                            val hasErr = pendingAppsError || pendingLocksError
+                            _uiState.update { it.copy(pendingApprovalsCount = total, hasApprovalsCountError = hasErr) }
                         }
                     }
 
