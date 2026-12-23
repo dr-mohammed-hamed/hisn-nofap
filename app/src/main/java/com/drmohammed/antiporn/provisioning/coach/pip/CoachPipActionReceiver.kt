@@ -14,8 +14,10 @@ import com.drmohammed.antiporn.provisioning.coach.capture.CoachScreenCaptureServ
 import com.drmohammed.antiporn.provisioning.coach.data.ActivationCoachRepository
 import com.drmohammed.antiporn.provisioning.coach.data.ActivationCoachStateStore
 import com.drmohammed.antiporn.provisioning.coach.model.CoachAiState
+import com.drmohammed.antiporn.provisioning.engine.DeviceOwnerPromoter
 import com.drmohammed.antiporn.provisioning.service.AdbPairingNotificationFactory
 import com.drmohammed.antiporn.provisioning.service.AdbPairingNotificationService
+import com.drmohammed.antiporn.provisioning.service.AdbPairingOutcomeDispatcher
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -88,20 +90,19 @@ class CoachPipActionReceiver : BroadcastReceiver() {
     private fun handleReopenNotification(appContext: Context) {
         val koin = GlobalContext.getOrNull()
         val state = koin?.getOrNull<ActivationCoachStateStore>()?.state?.value
-        if (state != null && state.hasPairingPort && hasPostNotificationsPermission(appContext)) {
+        if (state != null && state.hasPairingPort && !DeviceOwnerPromoter.isPromotionActive &&
+            hasPostNotificationsPermission(appContext)
+        ) {
             runCatching {
                 AdbPairingNotificationFactory.createNotificationChannels(appContext)
-                val nm = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-                val notification = AdbPairingNotificationFactory.buildPairingPromptNotification(
+                AdbPairingOutcomeDispatcher.notifyPairingPrompt(
                     context = appContext,
-                    capturedPairingPort = state.pairingPort,
-                    capturedConnectPort = state.connectPort,
+                    pairingPort = state.pairingPort,
+                    connectPort = state.connectPort,
                     alertOnce = false,
                     flowMode = state.flowMode,
                     attemptToken = state.attemptToken
                 )
-                nm?.cancel(AdbPairingNotificationService.PAIRING_PROMPT_NOTIFICATION_ID)
-                nm?.notify(AdbPairingNotificationService.PAIRING_PROMPT_NOTIFICATION_ID, notification)
             }.onFailure {
                 Timber.tag(TAG).w(it, "Failed re-posting pairing prompt notification from PiP")
             }

@@ -10,6 +10,7 @@ import android.media.AudioAttributes
 import android.media.RingtoneManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
+import androidx.core.app.Person
 import androidx.core.app.RemoteInput
 import androidx.core.content.ContextCompat
 import com.drmohammed.antiporn.MainActivity
@@ -34,6 +35,48 @@ internal object AdbPairingNotificationFactory {
     const val GROUP_PAIRING_SILENT = "hisn_pairing_silent_group"
     const val GROUP_PAIRING_URGENT = "hisn_pairing_urgent_group"
     private const val TEST_HEADS_UP_TIMEOUT_MS = 8_000L
+    private const val LOCAL_USER_KEY = "hisn_local_user"
+    private val promptTimestampLock = Any()
+    private var lastPromptToken: String? = null
+    private var lastPromptTimestampMs: Long = 0L
+
+    internal data class PairingPromptNotificationSpec(
+        val senderKey: String,
+        val localUserKey: String,
+        val remoteInputKey: String,
+        val priority: Int,
+        val category: String,
+        val ongoing: Boolean,
+        val autoCancel: Boolean,
+        val groupConversation: Boolean,
+        val hasDeleteIntent: Boolean
+    )
+
+    internal fun pairingPromptNotificationSpec(): PairingPromptNotificationSpec =
+        PairingPromptNotificationSpec(
+            senderKey = "hisn_adb_pairing_prompt",
+            localUserKey = LOCAL_USER_KEY,
+            remoteInputKey = PairingCodeReceiver.EXTRA_PAIRING_CODE,
+            priority = NotificationCompat.PRIORITY_MAX,
+            category = NotificationCompat.CATEGORY_MESSAGE,
+            ongoing = false,
+            autoCancel = false,
+            groupConversation = false,
+            hasDeleteIntent = true
+        )
+
+    internal fun resolvePromptTimestampMs(
+        attemptToken: String,
+        alertOnce: Boolean,
+        nowMs: Long = System.currentTimeMillis()
+    ): Long = synchronized(promptTimestampLock) {
+        if (alertOnce && lastPromptTimestampMs > 0L && lastPromptToken == attemptToken) {
+            return@synchronized lastPromptTimestampMs
+        }
+        lastPromptToken = attemptToken
+        lastPromptTimestampMs = nowMs
+        nowMs
+    }
 
     fun createNotificationChannels(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -89,7 +132,8 @@ internal object AdbPairingNotificationFactory {
     fun buildGuideNotification(
         context: Context,
         isWirelessAdbOn: Boolean,
-        flowMode: WirelessAdbFlowMode = WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING
+        flowMode: WirelessAdbFlowMode = WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING,
+        showReopenPromptAction: Boolean = false
     ): Notification {
         val message = if (isWirelessAdbOn) {
             context.getString(R.string.provisioning_guide_notif_toggle_done)
@@ -135,7 +179,7 @@ internal object AdbPairingNotificationFactory {
             .setAllowGeneratedReplies(false)
             .build()
 
-        return NotificationCompat.Builder(context, AdbPairingNotificationService.CHANNEL_ID_GUIDE)
+        val builder = NotificationCompat.Builder(context, AdbPairingNotificationService.CHANNEL_ID_GUIDE)
             .setSmallIcon(R.drawable.ic_shield_device_owner)
             .setContentTitle(context.getString(titleRes))
             .setContentText(message)
@@ -144,7 +188,42 @@ internal object AdbPairingNotificationFactory {
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .addAction(askAction)
             .setOngoing(true)
-            .buildPrivate(context, AdbPairingNotificationService.CHANNEL_ID_GUIDE)
+        if (showReopenPromptAction) {
+            val reopenIntent = Intent(context, AdbPairingNotificationService::class.java).apply {
+                action = AdbPairingNotificationService.ACTION_REOPEN_PAIRING_PROMPT
+                putExtra(WirelessAdbFlowMode.EXTRA_FLOW_MODE, flowMode.name)
+            }
+            val reopenFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            } else {
+                PendingIntent.FLAG_UPDATE_CURRENT
+            }
+            val reopenPendingIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                PendingIntent.getForegroundService(
+                    context,
+                    NotificationRegistry.REQUEST_CODE_REOPEN_PAIRING_PROMPT,
+                    reopenIntent,
+                    reopenFlags
+                )
+            } else {
+                PendingIntent.getService(
+                    context,
+                    NotificationRegistry.REQUEST_CODE_REOPEN_PAIRING_PROMPT,
+                    reopenIntent,
+                    reopenFlags
+                )
+            }
+            builder.addAction(
+                NotificationCompat.Action.Builder(
+                    R.drawable.ic_shield_device_owner,
+                    context.getString(R.string.provisioning_guide_notif_reopen_prompt),
+                    reopenPendingIntent
+                )
+                    .setShowsUserInterface(false)
+                    .build()
+            )
+        }
+        return builder.buildPrivate(context, AdbPairingNotificationService.CHANNEL_ID_GUIDE)
     }
 
     fun buildTestHeadsUpNotification(context: Context): Notification {
@@ -581,7 +660,8 @@ internal object AdbPairingNotificationFactory {
                 .buildPrivate(context, AdbPairingNotificationService.CHANNEL_ID_HEADS_UP)
         }
 
-        val remoteInput = RemoteInput.Builder(PairingCodeReceiver.EXTRA_PAIRING_CODE)
+        val spec = pairingPromptNotificationSpec()
+        val remoteInput = RemoteInput.Builder(spec.remoteInputKey)
             .setLabel(context.getString(R.string.provisioning_input_label))
             .setAllowFreeFormInput(true)
             .build()
@@ -627,26 +707,73 @@ internal object AdbPairingNotificationFactory {
             .setAllowGeneratedReplies(false)
             .build()
 
+        val fallbackAppName = context.getString(R.string.app_name).ifBlank { "Hisn" }
+        val title = context.getString(titleRes).ifBlank { fallbackAppName }
         val baseDesc = context.getString(R.string.provisioning_prompt_desc, capturedPairingPort)
         val promptDesc = if (!errorHint.isNullOrBlank()) "$errorHint\n$baseDesc" else baseDesc
-        return NotificationCompat.Builder(context, AdbPairingNotificationService.CHANNEL_ID_HEADS_UP)
+        val messageTimeMs = resolvePromptTimestampMs(attemptToken, alertOnce)
+        val localUserName = context.getString(R.string.provisioning_notif_local_user).ifBlank { "You" }
+        val localUser = Person.Builder()
+            .setName(localUserName)
+            .setKey(spec.localUserKey)
+            .build()
+        val sender = Person.Builder()
+            .setName(fallbackAppName)
+            .setKey(spec.senderKey)
+            .build()
+        val messagingStyle = NotificationCompat.MessagingStyle(localUser)
+        messagingStyle.setGroupConversation(spec.groupConversation)
+        if (!errorHint.isNullOrBlank()) {
+            messagingStyle.addMessage(baseDesc, (messageTimeMs - 1L).coerceAtLeast(0L), sender)
+            messagingStyle.addMessage(errorHint, messageTimeMs, sender)
+        } else {
+            messagingStyle.addMessage(baseDesc, messageTimeMs, sender)
+        }
+
+        // IMPORTANT:
+        // 1. Do NOT set setContentIntent() here: launching any Activity (even translucent) triggers
+        //    AOSP WirelessDebuggingFragment.onPause(), which immediately dismisses the pairing dialog
+        //    and calls mAdbManager.disablePairing().
+        // 2. Keep setOngoing(false) and omit setGroup(...) so Samsung One UI / HyperOS render this
+        //    MessagingStyle + RemoteInput notification expanded with the inline reply button visible.
+        //    The foreground service's separate buildGuideNotification() remains ongoing and offers
+        //    a one-tap reopen action if this prompt is swiped away.
+        val builder = NotificationCompat.Builder(context, AdbPairingNotificationService.CHANNEL_ID_HEADS_UP)
             .setSmallIcon(R.drawable.ic_shield_device_owner)
-            .setContentTitle(context.getString(titleRes))
+            .setContentTitle(title)
             .setContentText(promptDesc)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(promptDesc))
-            .setGroup(GROUP_PAIRING_URGENT)
-            .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_ALL)
-            .setPriority(NotificationCompat.PRIORITY_MAX)
-            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
-            .setWhen(System.currentTimeMillis())
+            .setStyle(messagingStyle)
+            .setPriority(spec.priority)
+            .setCategory(spec.category)
+            .setWhen(messageTimeMs)
             .setShowWhen(true)
             .setVibrate(VIBRATION_PATTERN)
             .setOnlyAlertOnce(alertOnce)
             .setColor(ContextCompat.getColor(context, R.color.md_theme_light_primary))
             .addAction(submitAction)
-            .setOngoing(true)
-            .setAutoCancel(false)
-            .buildPrivate(context, AdbPairingNotificationService.CHANNEL_ID_HEADS_UP)
+            .setOngoing(spec.ongoing)
+            .setAutoCancel(spec.autoCancel)
+        if (spec.hasDeleteIntent) {
+            val dismissIntent = Intent(context, AdbPairingNotificationService::class.java).apply {
+                action = AdbPairingNotificationService.ACTION_PAIRING_PROMPT_DISMISSED
+                putExtra(AdbPairingNotificationService.EXTRA_PAIRING_PORT, capturedPairingPort)
+                putExtra(WirelessAdbFlowMode.EXTRA_FLOW_MODE, flowMode.name)
+            }
+            val dismissFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            } else {
+                PendingIntent.FLAG_UPDATE_CURRENT
+            }
+            builder.setDeleteIntent(
+                PendingIntent.getService(
+                    context,
+                    NotificationRegistry.REQUEST_CODE_PAIRING_PROMPT_DISMISSED,
+                    dismissIntent,
+                    dismissFlags
+                )
+            )
+        }
+        return builder.buildPrivate(context, AdbPairingNotificationService.CHANNEL_ID_HEADS_UP)
     }
 
     private fun NotificationCompat.Builder.buildPrivate(
@@ -654,8 +781,11 @@ internal object AdbPairingNotificationFactory {
         channelId: String,
         iconRes: Int = R.drawable.ic_shield_device_owner
     ): Notification {
-        runCatching {
+        try {
             NotificationPrivacyHelper.applyLockScreenPrivacy(context, this, channelId, iconRes)
+        } catch (e: Exception) {
+            Timber.tag("Hisn_PairingNotif").w(e, "Failed applying lock-screen privacy; forcing VISIBILITY_PRIVATE")
+            setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
         }
         return build()
     }

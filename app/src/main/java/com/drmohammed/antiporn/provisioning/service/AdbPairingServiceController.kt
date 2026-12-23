@@ -55,10 +55,14 @@ internal object AdbPairingServiceController {
         val svc = activeInstance?.get() ?: return
         svc.postToMain {
             if (svc.isLive() && activeInstance?.get() === svc && svc.isServicePromoting() && DeviceOwnerPromoter.isPromotionActive) {
-                (svc.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager)?.notify(
-                    AdbPairingNotificationService.PAIRING_PROMPT_NOTIFICATION_ID,
-                    AdbPairingNotificationFactory.buildInProgressNotification(svc, attempt, svc.activeFlowMode())
-                )
+                try {
+                    (svc.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager)?.notify(
+                        AdbPairingNotificationService.PAIRING_PROMPT_NOTIFICATION_ID,
+                        AdbPairingNotificationFactory.buildInProgressNotification(svc, attempt, svc.activeFlowMode())
+                    )
+                } catch (se: SecurityException) {
+                    Timber.tag(TAG).w(se, "Missing permission to update connect discovery notification")
+                }
             }
         }
     }

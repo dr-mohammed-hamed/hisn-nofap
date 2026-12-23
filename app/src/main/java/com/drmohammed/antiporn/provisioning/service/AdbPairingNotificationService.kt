@@ -241,6 +241,38 @@ class AdbPairingNotificationService : Service() {
                 handleClearStickyOutcome(refreshPrompt = !intent.getBooleanExtra(EXTRA_SUPPRESS_REPROMPT, false))
                 return START_NOT_STICKY
             }
+            ACTION_PAIRING_PROMPT_DISMISSED -> {
+                val dismissedPort = intent.getIntExtra(EXTRA_PAIRING_PORT, 0)
+                promptState.clearLastPromptedPairingPort(dismissedPort)
+                if (isForegroundPromoted) {
+                    AdbPairingOutcomeDispatcher.notifyGuideStatus(
+                        this,
+                        isWirelessAdbEnabled(),
+                        currentFlowMode,
+                        showReopenPromptAction = promptState.capturedPairingPort > 0 &&
+                            !promptState.isPromoting &&
+                            !DeviceOwnerPromoter.isPromotionActive
+                    )
+                }
+                return START_NOT_STICKY
+            }
+            ACTION_REOPEN_PAIRING_PROMPT -> {
+                if (!promptState.isPromoting && !DeviceOwnerPromoter.isPromotionActive) {
+                    val (pairPort, connPort) = promptState.currentPorts()
+                    if (pairPort > 0) {
+                        AdbPairingOutcomeDispatcher.notifyPairingPrompt(
+                            this,
+                            pairPort,
+                            connPort,
+                            alertOnce = false,
+                            flowMode = currentFlowMode,
+                            allowDirectEnable = currentAllowDirectEnable,
+                            attemptToken = ensureAttemptToken()
+                        )
+                    }
+                }
+                return START_NOT_STICKY
+            }
             ACTION_ASK_COACH_TEXT -> {
                 CoachNotificationReplyHandler.handle(this, intent) {
                     mainHandler.post {
@@ -433,10 +465,14 @@ class AdbPairingNotificationService : Service() {
             return
         }
         coachStateStore()?.updatePromotionState(true)
-        (getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager)?.notify(
-            PAIRING_PROMPT_NOTIFICATION_ID,
-            AdbPairingNotificationFactory.buildInProgressNotification(this, flowMode = flowMode)
-        )
+        try {
+            (getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager)?.notify(
+                PAIRING_PROMPT_NOTIFICATION_ID,
+                AdbPairingNotificationFactory.buildInProgressNotification(this, flowMode = flowMode)
+            )
+        } catch (se: SecurityException) {
+            Timber.tag(TAG).w(se, "Missing permission to post in-progress pairing notification")
+        }
 
         val dispatchCtx = OutcomeDispatchContext(
             context = this,
@@ -900,6 +936,8 @@ class AdbPairingNotificationService : Service() {
         const val ACTION_STOP_SERVICE = "com.drmohammed.antiporn.STOP_PAIRING_SERVICE"
         const val ACTION_REFRESH_ACK_STATE = "com.drmohammed.antiporn.ACTION_REFRESH_ACK_STATE"
         const val ACTION_CLEAR_STICKY_OUTCOME = "com.drmohammed.antiporn.ACTION_CLEAR_STICKY_OUTCOME"
+        const val ACTION_PAIRING_PROMPT_DISMISSED = "com.drmohammed.antiporn.ACTION_PAIRING_PROMPT_DISMISSED"
+        const val ACTION_REOPEN_PAIRING_PROMPT = "com.drmohammed.antiporn.ACTION_REOPEN_PAIRING_PROMPT"
         const val ACTION_SUBMIT_PAIRING_CODE = "com.drmohammed.antiporn.ACTION_SUBMIT_PAIRING_CODE"
         const val ACTION_SUBMIT_SILENT_UPGRADE_CODE = "com.drmohammed.antiporn.ACTION_SUBMIT_SILENT_UPGRADE_CODE"
         const val ACTION_ASK_COACH_TEXT = "com.drmohammed.antiporn.provisioning.action.ASK_COACH_TEXT"

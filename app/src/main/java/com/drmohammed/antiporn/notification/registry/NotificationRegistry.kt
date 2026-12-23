@@ -240,6 +240,8 @@ object NotificationRegistry {
     const val EVENT_COACH_AI_REPLY_ID = 9112
     const val REQUEST_CODE_COACH_ASK_TEXT = 9921
     const val REQUEST_CODE_TEST_HEADS_UP = 9922
+    const val REQUEST_CODE_REOPEN_PAIRING_PROMPT = 9923
+    const val REQUEST_CODE_PAIRING_PROMPT_DISMISSED = 9924
 
     /** Base ID for Guardian alerts on pending per-option unlock requests (10000..10499). */
     const val EVENT_GUARDIAN_LOCK_UNLOCK_REQ_ID = 10000

@@ -201,7 +201,8 @@ object DeviceOwnerPromoter {
                 }
             }
             pairingSucceeded.set(true)
-            if (!AdbPairingKeyStore.markPairingKeyVerified(appContext)) {
+            val keyVerified = AdbPairingKeyStore.markPairingKeyVerified(appContext)
+            if (!keyVerified) {
                 Timber.tag(TAG).e("Pairing succeeded but could not clear unverified key marker")
             }
 
@@ -221,7 +222,9 @@ object DeviceOwnerPromoter {
                         keyProvider,
                         trackRecovery = true,
                         excludedPairingPort = pairingPort,
-                        remainingBudgetProvider = remainingBudgetProvider
+                        remainingBudgetProvider = remainingBudgetProvider,
+                        justPairedInCurrentRun = true,
+                        keyVerifiedForRetry = keyVerified
                     ) { client, reconnectProvider ->
                         AdbPromotionExecutor.executeZeroAccountPromotion(
                             appContext, client, adminComponent, 0, reconnectProvider, remainingBudgetProvider
@@ -314,7 +317,8 @@ object DeviceOwnerPromoter {
                 }
             }
             pairingSucceeded.set(true)
-            if (!AdbPairingKeyStore.markPairingKeyVerified(appContext)) {
+            val keyVerified = AdbPairingKeyStore.markPairingKeyVerified(appContext)
+            if (!keyVerified) {
                 Timber.tag(TAG).e("Silent upgrade pairing succeeded but could not clear unverified key marker")
             }
 
@@ -334,7 +338,9 @@ object DeviceOwnerPromoter {
                         trackRecovery = true,
                         flowMode = WirelessAdbFlowMode.SILENT_PERMISSION_UPGRADE,
                         excludedPairingPort = pairingPort,
-                        remainingBudgetProvider = remainingBudgetProvider
+                        remainingBudgetProvider = remainingBudgetProvider,
+                        justPairedInCurrentRun = true,
+                        keyVerifiedForRetry = keyVerified
                     ) { client, reconnectProvider ->
                         AdbSilentUpgradeExecutor.executeSilentPermissionUpgrade(appContext, client, reconnectProvider)
                     }
@@ -415,12 +421,16 @@ object DeviceOwnerPromoter {
         appContext: Context,
         lastException: Throwable?,
         usedLoopbackFallbackOnly: Boolean,
-        preserveRecoveryOnTransientError: Boolean
+        preserveRecoveryOnTransientError: Boolean,
+        justPairedInCurrentRun: Boolean = false,
+        keyVerifiedForRetry: Boolean = justPairedInCurrentRun
     ): PromotionResult.Failure? = AdbConnectSessionController.classifyConnectFailure(
         appContext = appContext,
         lastException = lastException,
         usedLoopbackFallbackOnly = usedLoopbackFallbackOnly,
-        preserveRecoveryOnTransientError = preserveRecoveryOnTransientError
+        preserveRecoveryOnTransientError = preserveRecoveryOnTransientError,
+        justPairedInCurrentRun = justPairedInCurrentRun,
+        keyVerifiedForRetry = keyVerifiedForRetry
     )
 
     @VisibleForTesting
@@ -950,6 +960,8 @@ object DeviceOwnerPromoter {
         excludedPairingPort: Int = 0,
         remainingBudgetProvider: () -> Long = { Long.MAX_VALUE },
         candidateReserveBudgetMs: Long = MIN_PROMOTION_CONNECT_RESERVE_MS,
+        justPairedInCurrentRun: Boolean = false,
+        keyVerifiedForRetry: Boolean = justPairedInCurrentRun,
         block: suspend (AdbClient, suspend () -> AdbClient?) -> PromotionResult
     ): PromotionResult = AdbConnectSessionController.connectWithRetry(
         appContext = appContext,
@@ -962,6 +974,8 @@ object DeviceOwnerPromoter {
         remainingBudgetProvider = remainingBudgetProvider,
         candidateReserveBudgetMs = candidateReserveBudgetMs,
         preserveRecoveryOnTransientError = pairingSucceeded.get(),
+        justPairedInCurrentRun = justPairedInCurrentRun,
+        keyVerifiedForRetry = keyVerifiedForRetry,
         onConnected = { promotionConnected.set(true) },
         block = block
     )

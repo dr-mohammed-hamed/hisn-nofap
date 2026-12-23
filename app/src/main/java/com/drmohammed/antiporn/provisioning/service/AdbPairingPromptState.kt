@@ -207,6 +207,12 @@ internal class AdbPairingPromptState {
         unsubmittedPortCaptureCount = 0
     }
 
+    fun clearLastPromptedPairingPort(pairingPort: Int) = synchronized(lock) {
+        if (pairingPort <= 0 || lastPromptedPairingPort == pairingPort) {
+            lastPromptedPairingPort = 0
+        }
+    }
+
     fun reset() = synchronized(lock) {
         capturedPairingPort = 0
         capturedConnectPort = 0

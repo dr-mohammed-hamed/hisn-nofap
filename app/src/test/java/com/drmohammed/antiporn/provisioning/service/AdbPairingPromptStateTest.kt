@@ -188,4 +188,18 @@ class AdbPairingPromptStateTest {
         assertTrue(lostWhilePromoting.shouldBroadcast)
         assertFalse(lostWhilePromoting.shouldCancelPrompt)
     }
+
+    @Test
+    fun clearLastPromptedPairingPort_allowsRepromptForSamePortOnlyWhenMatched() {
+        val state = AdbPairingPromptState()
+        val first = state.onPairingPortDiscovered(37123)
+        assertTrue(first.shouldPrompt)
+        assertFalse(state.onPairingPortDiscovered(37123).shouldPrompt)
+
+        state.clearLastPromptedPairingPort(99999)
+        assertFalse(state.onPairingPortDiscovered(37123).shouldPrompt)
+
+        state.clearLastPromptedPairingPort(37123)
+        assertTrue(state.onPairingPortDiscovered(37123).shouldPrompt)
+    }
 }

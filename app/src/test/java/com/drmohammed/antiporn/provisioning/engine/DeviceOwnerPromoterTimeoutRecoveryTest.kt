@@ -1,5 +1,6 @@
 package com.drmohammed.antiporn.provisioning.engine
 
+import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
 import io.github.rhythmcache.adb.AdbException
 import kotlinx.coroutines.TimeoutCancellationException
@@ -9,6 +10,7 @@ import java.net.SocketTimeoutException
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -187,6 +189,252 @@ class DeviceOwnerPromoterTimeoutRecoveryTest {
             preserveRecoveryOnTransientError = true
         )
         assertEquals(PromotionFailureReason.CONNECT_PORT_TIMEOUT, adbIo?.reason)
+    }
+
+    @Test
+    fun nextPostPairingNotPairedDelayMs_appliesBoundedBackoffOnlyWhenJustPaired() {
+        assertNull(
+            AdbConnectSessionController.nextPostPairingNotPairedDelayMs(
+                justPairedInCurrentRun = false,
+                isFallbackPort = false,
+                retryIndex = 0,
+                remainingBudgetMs = 30_000L,
+                reserveBudgetMs = 5_000L
+            )
+        )
+        assertNull(
+            AdbConnectSessionController.nextPostPairingNotPairedDelayMs(
+                justPairedInCurrentRun = true,
+                isFallbackPort = true,
+                retryIndex = 0,
+                remainingBudgetMs = 30_000L,
+                reserveBudgetMs = 5_000L
+            )
+        )
+        val expectedDelays = listOf(800L, 1_200L, 1_800L, 2_500L)
+        expectedDelays.forEachIndexed { index, expected ->
+            assertEquals(
+                expected,
+                AdbConnectSessionController.nextPostPairingNotPairedDelayMs(
+                    justPairedInCurrentRun = true,
+                    isFallbackPort = false,
+                    retryIndex = index,
+                    remainingBudgetMs = 30_000L,
+                    reserveBudgetMs = 5_000L
+                )
+            )
+        }
+        assertNull(
+            AdbConnectSessionController.nextPostPairingNotPairedDelayMs(
+                justPairedInCurrentRun = true,
+                isFallbackPort = false,
+                retryIndex = 4,
+                remainingBudgetMs = 30_000L,
+                reserveBudgetMs = 5_000L
+            )
+        )
+        assertNull(
+            AdbConnectSessionController.nextPostPairingNotPairedDelayMs(
+                justPairedInCurrentRun = true,
+                isFallbackPort = false,
+                retryIndex = 0,
+                remainingBudgetMs = 5_800L,
+                reserveBudgetMs = 5_000L
+            )
+        )
+        assertNull(
+            AdbConnectSessionController.nextPostPairingNotPairedDelayMs(
+                justPairedInCurrentRun = true,
+                isFallbackPort = false,
+                retryIndex = -1,
+                remainingBudgetMs = 30_000L,
+                reserveBudgetMs = 5_000L
+            )
+        )
+        assertNull(
+            AdbConnectSessionController.nextPostPairingNotPairedDelayMs(
+                justPairedInCurrentRun = true,
+                isFallbackPort = false,
+                retryIndex = 0,
+                remainingBudgetMs = Long.MIN_VALUE,
+                reserveBudgetMs = 5_000L
+            )
+        )
+        assertEquals(
+            800L,
+            AdbConnectSessionController.nextPostPairingNotPairedDelayMs(
+                justPairedInCurrentRun = true,
+                isFallbackPort = false,
+                retryIndex = 0,
+                remainingBudgetMs = Long.MAX_VALUE,
+                reserveBudgetMs = 5_000L
+            )
+        )
+        assertEquals(
+            800L,
+            AdbConnectSessionController.nextPostPairingNotPairedDelayMs(
+                justPairedInCurrentRun = true,
+                isFallbackPort = false,
+                retryIndex = 0,
+                remainingBudgetMs = 5_801L,
+                reserveBudgetMs = 5_000L
+            )
+        )
+        assertNull(
+            AdbConnectSessionController.nextPostPairingNotPairedDelayMs(
+                justPairedInCurrentRun = true,
+                isFallbackPort = false,
+                retryIndex = 0,
+                remainingBudgetMs = 30_000L,
+                reserveBudgetMs = 5_000L,
+                backoffScheduleMs = longArrayOf(0L)
+            )
+        )
+    }
+
+    @Test
+    fun classifyConnectFailure_usesDelayedKeySyncMessageWhenJustPaired() {
+        val justPairedFailure = DeviceOwnerPromoter.classifyConnectFailure(
+            appContext = context,
+            lastException = AdbException.NotPaired("rejected", null),
+            usedLoopbackFallbackOnly = false,
+            preserveRecoveryOnTransientError = true,
+            justPairedInCurrentRun = true
+        )
+        assertEquals(PromotionFailureReason.NOT_PAIRED, justPairedFailure?.reason)
+        assertEquals(
+            context.resources.getString(R.string.provisioning_error_adb_key_sync_delayed),
+            justPairedFailure?.message
+        )
+
+        val unverifiedKeyFailure = DeviceOwnerPromoter.classifyConnectFailure(
+            appContext = context,
+            lastException = AdbException.NotPaired("rejected", null),
+            usedLoopbackFallbackOnly = false,
+            preserveRecoveryOnTransientError = true,
+            justPairedInCurrentRun = true,
+            keyVerifiedForRetry = false
+        )
+        assertEquals(PromotionFailureReason.NOT_PAIRED, unverifiedKeyFailure?.reason)
+        assertEquals(
+            context.resources.getString(R.string.provisioning_error_adb_not_paired),
+            unverifiedKeyFailure?.message
+        )
+
+        val fallbackNotPairedFailure = AdbConnectSessionController.classifyConnectFailure(
+            appContext = context,
+            lastException = AdbException.NotPaired("rejected", null),
+            usedLoopbackFallbackOnly = false,
+            preserveRecoveryOnTransientError = true,
+            lastExceptionIsFallback = true,
+            justPairedInCurrentRun = true
+        )
+        assertEquals(PromotionFailureReason.CONNECT_PORT_TIMEOUT, fallbackNotPairedFailure?.reason)
+
+        val staleKeyFailure = DeviceOwnerPromoter.classifyConnectFailure(
+            appContext = context,
+            lastException = AdbException.NotPaired("rejected", null),
+            usedLoopbackFallbackOnly = false,
+            preserveRecoveryOnTransientError = true,
+            justPairedInCurrentRun = false
+        )
+        assertEquals(PromotionFailureReason.NOT_PAIRED, staleKeyFailure?.reason)
+        assertEquals(
+            context.resources.getString(R.string.provisioning_error_adb_not_paired),
+            staleKeyFailure?.message
+        )
+    }
+
+    @Test
+    fun executeConnectAttempts_stopsAfterFourBackoffRetriesAndPreservesPrimaryNotPaired() = runBlocking {
+        val sleeps = mutableListOf<Long>()
+        val calls = mutableListOf<Triple<String, Int, Long?>>()
+
+        val outcome = AdbConnectSessionController.executeConnectAttempts<String>(
+            endpoints = listOf("127.0.0.1" to 40001, "127.0.0.1" to 40002),
+            initialPort = 40001,
+            hasExplicitPort = false,
+            excludedPort = null,
+            additionalPorts = emptySet(),
+            singleAttemptPorts = setOf(40002),
+            justPairedInCurrentRun = true,
+            remainingBudgetProvider = { 40_000L },
+            candidateReserveBudgetMs = 5_000L,
+            sleeper = { sleeps.add(it) },
+            connector = { host, port, isFallback, timeoutMs, _ ->
+                calls.add(Triple(host, port, timeoutMs))
+                if (isFallback) throw java.net.ConnectException("fallback down")
+                throw AdbException.NotPaired("still syncing", null)
+            }
+        )
+
+        assertNull(outcome.client)
+        assertEquals(listOf(800L, 1_200L, 1_800L, 2_500L), sleeps)
+        assertEquals(5, calls.count { it.second == 40001 })
+        assertEquals(30_000L, calls.first().third)
+        assertTrue(outcome.lastException is AdbException.NotPaired)
+        assertFalse(outcome.lastExceptionIsFallback)
+    }
+
+    @Test
+    fun executeConnectAttempts_budgetCutoffSkipsTrailingSleepAndCapsNonFallbackTimeout() = runBlocking {
+        val sleeps = mutableListOf<Long>()
+        val observedTimeouts = mutableListOf<Long?>()
+        var attempts = 0
+
+        val outcome = AdbConnectSessionController.executeConnectAttempts<String>(
+            endpoints = listOf("127.0.0.1" to 40001),
+            initialPort = 40001,
+            hasExplicitPort = false,
+            excludedPort = null,
+            additionalPorts = emptySet(),
+            singleAttemptPorts = emptySet(),
+            justPairedInCurrentRun = true,
+            remainingBudgetProvider = { if (attempts == 0) 12_000L else 5_500L },
+            candidateReserveBudgetMs = 5_000L,
+            sleeper = { sleeps.add(it) },
+            connector = { _, _, _, timeoutMs, _ ->
+                observedTimeouts.add(timeoutMs)
+                attempts++
+                throw AdbException.NotPaired("rejected", null)
+            }
+        )
+
+        assertNull(outcome.client)
+        assertEquals(1, attempts)
+        assertEquals(listOf(7_000L), observedTimeouts)
+        assertTrue(sleeps.isEmpty())
+    }
+
+    @Test
+    fun executeConnectAttempts_appliesSingleBackoffBudgetWhenSecondEndpointFirstGetsNotPaired() = runBlocking {
+        val sleeps = mutableListOf<Long>()
+        val calls = mutableListOf<String>()
+
+        val outcome = AdbConnectSessionController.executeConnectAttempts<String>(
+            endpoints = listOf("127.0.0.1" to 40001, "192.168.1.5" to 40001),
+            initialPort = 40001,
+            hasExplicitPort = false,
+            excludedPort = null,
+            additionalPorts = emptySet(),
+            singleAttemptPorts = emptySet(),
+            justPairedInCurrentRun = true,
+            remainingBudgetProvider = { 40_000L },
+            candidateReserveBudgetMs = 5_000L,
+            sleeper = { sleeps.add(it) },
+            connector = { host, _, _, _, _ ->
+                calls.add(host)
+                if (host == "127.0.0.1") throw java.net.ConnectException("loopback refused")
+                if (calls.count { it == "192.168.1.5" } >= 3) {
+                    "ok"
+                } else {
+                    throw AdbException.NotPaired("syncing", null)
+                }
+            }
+        )
+
+        assertEquals("ok", outcome.client)
+        assertEquals(listOf(500L, 800L, 1_200L), sleeps)
     }
 
     @Test

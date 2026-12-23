@@ -2116,6 +2116,9 @@
     <string name="provisioning_blocking_users_notif_desc">تم إيقاف التفعيل مؤقتاً لحماية بياناتك. اضغط هنا لمراجعة التطبيقات والمساحات المتأثرة قبل الحذف.</string>
     <string name="provisioning_cleaning_and_activating">جاري التنظيف وتفعيل الحماية...</string>
     <string name="provisioning_error_adb_not_paired">انتهت جلسة الاقتران اللاسلكي. يرجى إدخال رمز اقتران جديد من خيارات المطور.</string>
+    <string name="provisioning_error_adb_key_sync_delayed">تم الاقتران بنجاح لكن النظام تأخر في اعتماد المفتاح. اضغط إعادة المحاولة مباشرة دون رمز جديد، وإذا استمر الخطأ أطفئ التصحيح اللاسلكي وأعد تشغيله مرة واحدة.</string>
+    <string name="provisioning_notif_local_user">أنت</string>
+    <string name="provisioning_guide_notif_reopen_prompt">إظهار إدخال الرمز</string>
     <string name="provisioning_error_wrong_pairing_code">رمز الاقتران غير صحيح. تأكد من إدخال الأرقام الستة المعروضة في نافذة الاقتران وحاول مجدداً.</string>
     <string name="provisioning_error_remove_secondary_user_failed">تعذر حذف المستخدم/المساحة (%1$s) عبر التصحيح اللاسلكي. يرجى فتح الإعدادات وحذفها يدوياً ثم إعادة المحاولة.</string>
     <string name="provisioning_error_remove_secondary_user_partial">تم حذف: (%1$s) لكن تعذر إكمال البقية: (%2$s). راجع الإعدادات قبل إعادة المحاولة.</string>

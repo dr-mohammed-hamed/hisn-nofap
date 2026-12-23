@@ -1828,6 +1828,9 @@
     <string name="provisioning_blocking_users_notif_desc">Activation paused to protect your data. Tap here to review affected apps and profiles before deletion.</string>
     <string name="provisioning_cleaning_and_activating">Cleaning up and activating protection...</string>
     <string name="provisioning_error_adb_not_paired">Wireless pairing session expired. Please enter a new pairing code from Developer Options.</string>
+    <string name="provisioning_error_adb_key_sync_delayed">Pairing succeeded, but the system delayed activating the key. Tap retry directly without a new code, or toggle Wireless debugging off and on once.</string>
+    <string name="provisioning_notif_local_user">You</string>
+    <string name="provisioning_guide_notif_reopen_prompt">Show code prompt</string>
     <string name="provisioning_error_wrong_pairing_code">Wrong pairing code. Check the 6-digit code shown in the pairing dialog and try again.</string>
     <string name="provisioning_error_remove_secondary_user_failed">Could not remove user/profile (%1$s) via Wireless ADB. Please open Settings and remove it manually, then retry.</string>
     <string name="provisioning_error_remove_secondary_user_partial">Removed: (%1$s), but could not finish remaining: (%2$s). Review Settings before retrying.</string>

@@ -30,10 +30,16 @@ internal object AdbConnectSessionController {
     private const val TAG = "AntiPorn_AdbConnect"
     internal const val LOCALHOST = "127.0.0.1"
     internal const val LOOPBACK_CONNECT_TIMEOUT_MS = 2_500L
+    internal val POST_PAIRING_NOT_PAIRED_BACKOFF_MS = longArrayOf(800L, 1_200L, 1_800L, 2_500L)
+    internal const val DEFAULT_TLS_CONNECT_TIMEOUT_MS = 30_000L
 
-    private fun localizedString(context: Context, resId: Int, vararg args: Any): String? = runCatching {
-        if (args.isEmpty()) context.getString(resId) else context.getString(resId, *args)
-    }.getOrNull()?.takeIf { it.isNotBlank() }
+    private fun localizedString(context: Context, resId: Int, vararg args: Any): String? = try {
+        val value = if (args.isEmpty()) context.resources.getString(resId) else context.resources.getString(resId, *args)
+        value.takeIf { it.isNotBlank() }
+    } catch (e: Exception) {
+        Timber.tag(TAG).w(e, "Failed resolving string resource id=$resId")
+        null
+    }
 
     fun isNotPairedException(t: Throwable): Boolean {
         var cur: Throwable? = t
@@ -42,6 +48,152 @@ internal object AdbConnectSessionController {
             cur = cur.cause
         }
         return false
+    }
+
+    internal fun nextPostPairingNotPairedDelayMs(
+        justPairedInCurrentRun: Boolean,
+        isFallbackPort: Boolean,
+        retryIndex: Int,
+        remainingBudgetMs: Long,
+        reserveBudgetMs: Long,
+        backoffScheduleMs: LongArray = POST_PAIRING_NOT_PAIRED_BACKOFF_MS
+    ): Long? {
+        if (!justPairedInCurrentRun || isFallbackPort) return null
+        if (retryIndex !in backoffScheduleMs.indices) return null
+        val plannedDelay = backoffScheduleMs[retryIndex]
+        if (plannedDelay <= 0L) return null
+        if (remainingBudgetMs != Long.MAX_VALUE) {
+            val safeReserve = reserveBudgetMs.coerceAtLeast(0L)
+            if (remainingBudgetMs <= 0L || remainingBudgetMs <= safeReserve) return null
+            if (plannedDelay >= remainingBudgetMs - safeReserve) return null
+        }
+        return plannedDelay
+    }
+
+    internal data class ConnectLoopOutcome<T>(
+        val client: T?,
+        val connectedPort: Int,
+        val lastException: Exception?,
+        val lastExceptionIsFallback: Boolean
+    )
+
+    internal suspend fun <T : Any> executeConnectAttempts(
+        endpoints: List<Pair<String, Int>>,
+        initialPort: Int,
+        hasExplicitPort: Boolean,
+        excludedPort: Int?,
+        additionalPorts: Set<Int>,
+        singleAttemptPorts: Set<Int>,
+        justPairedInCurrentRun: Boolean,
+        remainingBudgetProvider: () -> Long,
+        candidateReserveBudgetMs: Long,
+        capturedConnectPortProvider: () -> Int = { 0 },
+        sleeper: suspend (Long) -> Unit = { delay(it) },
+        connector: suspend (host: String, port: Int, isFallbackPort: Boolean, timeoutMs: Long?, candidateIndex: Int) -> T,
+        onConnected: (Int) -> Unit = {}
+    ): ConnectLoopOutcome<T> {
+        var lastException: Exception? = null
+        var lastExceptionIsFallback = false
+        var primaryNotPairedException: Exception? = null
+        var connectedClient: T? = null
+        var connectedPort = initialPort
+        var isRetry = false
+        var postPairNotPairedRetries = 0
+        var postPairBackoffEndpointIndex: Int? = null
+
+        hostLoop@ for ((index, endpoint) in endpoints.withIndex()) {
+            val (host, candidatePort) = endpoint
+            val remainingBudgetMs = remainingBudgetProvider()
+            if (index > 0 && remainingBudgetMs <= candidateReserveBudgetMs) {
+                Timber.tag(TAG).w("Stopping connect candidate attempts due to low remaining budget")
+                break@hostLoop
+            }
+            var effectiveConnectPort = candidatePort
+            val isFallbackPort = candidatePort in singleAttemptPorts
+            val maxAttempts = if (isFallbackPort) 1 else 2
+            var attempt = 1
+            while (attempt <= maxAttempts) {
+                if (isRetry && !hasExplicitPort && candidatePort !in additionalPorts && !isFallbackPort) {
+                    effectiveConnectPort = capturedConnectPortProvider()
+                        .takeIf { it in 1..65535 && it != excludedPort }
+                        ?: effectiveConnectPort
+                }
+                val timeoutMs: Long? = if (isFallbackPort) {
+                    computeLoopbackCandidateTimeoutMs(
+                        candidateIndex = index,
+                        remainingBudgetMs = remainingBudgetProvider(),
+                        reserveBudgetMs = candidateReserveBudgetMs
+                    ) ?: break@hostLoop
+                } else {
+                    val remaining = remainingBudgetProvider()
+                    if (remaining != Long.MAX_VALUE) {
+                        val safeReserve = candidateReserveBudgetMs.coerceAtLeast(0L)
+                        val bounded = (remaining - safeReserve).coerceAtMost(DEFAULT_TLS_CONNECT_TIMEOUT_MS)
+                        if (bounded <= 0L) break@hostLoop
+                        bounded
+                    } else {
+                        null
+                    }
+                }
+                try {
+                    Timber.tag(TAG).i("Connecting to ADB service (attempt $attempt, postPairRetry=$postPairNotPairedRetries)")
+                    connectedClient = connector(host, effectiveConnectPort, isFallbackPort, timeoutMs, index)
+                    connectedPort = effectiveConnectPort
+                    onConnected(connectedPort)
+                    break@hostLoop
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    if (!isFallbackPort && isNotPairedException(e) && primaryNotPairedException == null) {
+                        primaryNotPairedException = e
+                    }
+                    lastException = e
+                    lastExceptionIsFallback = isFallbackPort
+                    isRetry = true
+                    Timber.tag(TAG).w("Connect attempt $attempt failed: ${e.javaClass.simpleName}")
+                    val isNotPaired = isNotPairedException(e)
+                    if (isNotPaired && justPairedInCurrentRun && !isFallbackPort) {
+                        if (postPairBackoffEndpointIndex == null) {
+                            postPairBackoffEndpointIndex = index
+                        }
+                        if (index == postPairBackoffEndpointIndex) {
+                            val postPairDelay = nextPostPairingNotPairedDelayMs(
+                                justPairedInCurrentRun = true,
+                                isFallbackPort = false,
+                                retryIndex = postPairNotPairedRetries,
+                                remainingBudgetMs = remainingBudgetProvider(),
+                                reserveBudgetMs = candidateReserveBudgetMs
+                            )
+                            if (postPairDelay != null) {
+                                postPairNotPairedRetries++
+                                Timber.tag(TAG).i("adbd returned NotPaired right after pairing; waiting ${postPairDelay}ms (retry #$postPairNotPairedRetries)")
+                                sleeper(postPairDelay)
+                                continue
+                            }
+                            break
+                        }
+                    }
+                    if (attempt < maxAttempts) sleeper(500L)
+                    attempt++
+                }
+            }
+        }
+        val effectiveException = if (connectedClient == null && primaryNotPairedException != null) {
+            primaryNotPairedException
+        } else {
+            lastException
+        }
+        val effectiveIsFallback = if (connectedClient == null && primaryNotPairedException != null) {
+            false
+        } else {
+            lastExceptionIsFallback
+        }
+        return ConnectLoopOutcome(
+            client = connectedClient,
+            connectedPort = connectedPort,
+            lastException = effectiveException,
+            lastExceptionIsFallback = effectiveIsFallback
+        )
     }
 
     fun isRecoverableWrongPairingCode(t: Throwable): Boolean {
@@ -85,11 +237,18 @@ internal object AdbConnectSessionController {
         lastException: Throwable?,
         usedLoopbackFallbackOnly: Boolean,
         preserveRecoveryOnTransientError: Boolean,
-        lastExceptionIsFallback: Boolean = false
+        lastExceptionIsFallback: Boolean = false,
+        justPairedInCurrentRun: Boolean = false,
+        keyVerifiedForRetry: Boolean = justPairedInCurrentRun
     ): PromotionResult.Failure? {
         if (lastException != null && isNotPairedException(lastException) && !lastExceptionIsFallback) {
-            val notPairedMsg = localizedString(appContext, R.string.provisioning_error_adb_not_paired)
-                ?: "Wireless pairing session expired. Please enter a new pairing code."
+            val notPairedMsg = if (justPairedInCurrentRun && keyVerifiedForRetry) {
+                localizedString(appContext, R.string.provisioning_error_adb_key_sync_delayed)
+                    ?: "Pairing succeeded, but the system delayed activating the key. Retry without a new code or toggle Wireless debugging."
+            } else {
+                localizedString(appContext, R.string.provisioning_error_adb_not_paired)
+                    ?: "Wireless pairing session expired. Please enter a new pairing code."
+            }
             return PromotionResult.Failure(
                 message = notPairedMsg,
                 cause = lastException,
@@ -260,6 +419,8 @@ internal object AdbConnectSessionController {
         remainingBudgetProvider: () -> Long = { Long.MAX_VALUE },
         candidateReserveBudgetMs: Long = DeviceOwnerPromoter.MIN_PROMOTION_CONNECT_RESERVE_MS,
         preserveRecoveryOnTransientError: Boolean,
+        justPairedInCurrentRun: Boolean = false,
+        keyVerifiedForRetry: Boolean = justPairedInCurrentRun,
         onConnected: () -> Unit,
         block: suspend (AdbClient, suspend () -> AdbClient?) -> PromotionResult
     ): PromotionResult {
@@ -285,12 +446,6 @@ internal object AdbConnectSessionController {
             return PromotionResult.Failure(timeoutErr, reason = PromotionFailureReason.CONNECT_PORT_TIMEOUT)
         }
         Timber.tag(TAG).i("Connecting to discovered ADB service")
-        var lastException: Exception? = null
-        var lastExceptionIsFallback = false
-        var connectedClient: AdbClient? = null
-        var connectedPort = effectiveConnectPort
-        var isRetry = false
-
         val localAddresses = LocalAdbEndpointPolicy.queryLocalInterfaceAddresses()
         val targetHosts = connectCandidateHosts(localAddressesProvider = { localAddresses })
         val hostsForPrimary = if (effectiveConnectPort in probedLoopbackPorts) listOf(LOCALHOST) else targetHosts
@@ -321,56 +476,42 @@ internal object AdbConnectSessionController {
             additionalPorts.map { LOCALHOST to it } +
             fallbackLoopbackPorts.map { LOCALHOST to it }).distinct()
         val singleAttemptPorts = probedLoopbackPorts + fallbackLoopbackPorts
-        hostLoop@ for ((index, endpoint) in endpoints.withIndex()) {
-            val (host, candidatePort) = endpoint
-            val remainingBudgetMs = remainingBudgetProvider()
-            if (index > 0 && remainingBudgetMs <= candidateReserveBudgetMs) {
-                Timber.tag(TAG).w("Stopping connect candidate attempts due to low remaining budget")
-                break@hostLoop
-            }
-            effectiveConnectPort = candidatePort
-            val maxAttempts = if (candidatePort in singleAttemptPorts) 1 else 2
-            for (attempt in 1..maxAttempts) {
-                if (isRetry && !hasExplicitPort && candidatePort !in additionalPorts && candidatePort !in singleAttemptPorts) {
-                    effectiveConnectPort = AdbPairingNotificationService.capturedConnectPort
-                        .takeIf { it in 1..65535 && it != excludedPort }
-                        ?: effectiveConnectPort
+        val outcome = executeConnectAttempts(
+            endpoints = endpoints,
+            initialPort = effectiveConnectPort,
+            hasExplicitPort = hasExplicitPort,
+            excludedPort = excludedPort,
+            additionalPorts = additionalPorts.toSet(),
+            singleAttemptPorts = singleAttemptPorts,
+            justPairedInCurrentRun = justPairedInCurrentRun,
+            remainingBudgetProvider = remainingBudgetProvider,
+            candidateReserveBudgetMs = candidateReserveBudgetMs,
+            capturedConnectPortProvider = { AdbPairingNotificationService.capturedConnectPort },
+            connector = { host, port, _, timeoutMs, _ ->
+                if (timeoutMs != null) {
+                    AdbClient.connectTls(host, port, keyProvider, null, timeoutMs)
+                } else {
+                    AdbClient.connectTls(host, port, keyProvider)
                 }
-                try {
-                    Timber.tag(TAG).i("Connecting to ADB service (attempt $attempt)")
-                    connectedClient = if (candidatePort in singleAttemptPorts) {
-                        val candidateTimeoutMs = computeLoopbackCandidateTimeoutMs(
-                            candidateIndex = index,
-                            remainingBudgetMs = remainingBudgetMs,
-                            reserveBudgetMs = candidateReserveBudgetMs
-                        ) ?: break@hostLoop
-                        AdbClient.connectTls(host, effectiveConnectPort, keyProvider, null, candidateTimeoutMs)
-                    } else {
-                        AdbClient.connectTls(host, effectiveConnectPort, keyProvider)
-                    }
-                    connectedPort = effectiveConnectPort
-                    onConnected()
-                    AdbLoopbackPortProber.saveLastConnectPort(appContext, connectedPort)
-                    break@hostLoop
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    lastException = e
-                    lastExceptionIsFallback = candidatePort in singleAttemptPorts
-                    isRetry = true
-                    Timber.tag(TAG).w("Connect attempt $attempt failed: ${e.javaClass.simpleName}")
-                    if (attempt < maxAttempts) delay(500)
-                }
+            },
+            onConnected = { connectedPort ->
+                onConnected()
+                AdbLoopbackPortProber.saveLastConnectPort(appContext, connectedPort)
             }
-        }
-        val client = connectedClient
+        )
+        val client = outcome.client
+        val connectedPort = outcome.connectedPort
+        val lastException = outcome.lastException
+        val lastExceptionIsFallback = outcome.lastExceptionIsFallback
         if (client == null) {
             val classified = classifyConnectFailure(
                 appContext = appContext,
                 lastException = lastException,
                 usedLoopbackFallbackOnly = usedLoopbackFallbackOnly,
                 preserveRecoveryOnTransientError = preserveRecoveryOnTransientError,
-                lastExceptionIsFallback = lastExceptionIsFallback
+                lastExceptionIsFallback = lastExceptionIsFallback,
+                justPairedInCurrentRun = justPairedInCurrentRun,
+                keyVerifiedForRetry = keyVerifiedForRetry
             )
             if (classified != null) {
                 val event = if (classified.reason == PromotionFailureReason.NOT_PAIRED) "CONNECT_NOT_PAIRED" else "CONNECT_PORT_TIMEOUT"
@@ -379,7 +520,7 @@ internal object AdbConnectSessionController {
                     appContext,
                     event,
                     isSuccess = false,
-                    details = "loopbackFallbackCandidates=${probedLoopbackPorts.size}, hasExplicitPort=$hasExplicitPort",
+                    details = "loopbackFallbackCandidates=${probedLoopbackPorts.size}, hasExplicitPort=$hasExplicitPort, justPaired=$justPairedInCurrentRun",
                     error = lastException?.let { "${it.javaClass.simpleName}: ${it.message ?: classified.message}" } ?: classified.message
                 )
                 return classified
