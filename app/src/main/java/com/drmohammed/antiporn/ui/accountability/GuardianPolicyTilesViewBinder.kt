@@ -2,25 +2,31 @@ package com.drmohammed.antiporn.ui.accountability
 
 import android.content.Intent
 import android.view.View
+import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.data.repository.RemotePolicyHandoffCache
 import com.drmohammed.antiporn.fortress.ui.FortressesListActivity
 import com.drmohammed.antiporn.pageshield.ui.PageShieldSettingsActivity
 import com.drmohammed.antiporn.ui.control.curfew.CurfewSettingsActivity
+import com.drmohammed.antiporn.ui.control.gate.model.GuardianTargetLockMode
+import com.drmohammed.antiporn.ui.control.gate.model.LockBadgeState
+import com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds
+import com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
 import com.drmohammed.antiporn.ui.control.other.OtherSettingsActivity
 import com.drmohammed.antiporn.ui.control.web.WebFilterSettingsActivity
 import com.drmohammed.antiporn.waqfa.ui.settings.WaqfaSettingsActivity
 import com.drmohammed.antiporn.wordshield.ui.WordShieldSettingsActivity
 
 /**
- * View binder responsible for binding the Guardian Control Hub's distributed
- * policy navigation tiles and toggling their enabled/alpha readiness state.
+ * View binder responsible for binding the Guardian Control Hub's 4-group policy tiles,
+ * live status summaries, read-only lock pills (hidden when unlocked), and Remote AI Shield trigger.
  */
 internal class GuardianPolicyTilesViewBinder(
     private val activity: AppCompatActivity,
     private val stateProvider: () -> GuardianControlUiState,
-    private val onLaunchSubScreen: (() -> Intent) -> Unit
+    private val onLaunchSubScreen: (() -> Intent) -> Unit,
+    private val onOpenAiShieldSheet: (GuardianControlUiState) -> Unit
 ) {
 
     fun setupListeners() {
@@ -81,6 +87,10 @@ internal class GuardianPolicyTilesViewBinder(
             }
         }
 
+        activity.findViewById<View>(R.id.tileAiShield)?.setOnClickListener {
+            onOpenAiShieldSheet(stateProvider())
+        }
+
         activity.findViewById<View>(R.id.tilePageShield)?.setOnClickListener {
             onLaunchSubScreen {
                 val state = stateProvider()
@@ -130,6 +140,60 @@ internal class GuardianPolicyTilesViewBinder(
         }
     }
 
+    fun renderSummaries(summaries: GuardianHubSummaries) {
+        bindSummary(R.id.tvWebFilterStatus, summaries.webFilterSummary)
+        bindSummary(R.id.tvAppManagerStatus, summaries.appManagerSummary)
+        bindSummary(R.id.tvFortressesStatus, summaries.fortressesSummary)
+        bindSummary(R.id.tvCurfewStatus, summaries.curfewSummary)
+        bindSummary(R.id.tvWaqfaStatus, summaries.waqfaSummary)
+        bindSummary(R.id.tvAiShieldStatus, summaries.aiShieldSummary)
+        bindSummary(R.id.tvPageShieldStatus, summaries.pageShieldSummary)
+        bindSummary(R.id.tvWordShieldStatus, summaries.wordShieldSummary)
+        bindSummary(R.id.tvOtherSettingsStatus, summaries.otherSettingsSummary)
+        bindSummary(R.id.tvSelfControlPermissionsStatus, summaries.selfControlPermissionsSummary)
+    }
+
+    fun renderLockPills(state: GuardianControlUiState) {
+        val policy = state.currentPolicy
+        val lockAll = !policy.isSelfControlAllowed
+        bindLockPill(R.id.pillLockWebFilter, lockAll || !policy.selfControlWebAllowed, policy.guardianLockModeFor(LockTargetIds.PAGE_WEB_FILTER))
+        bindLockPill(R.id.pillLockAppManager, lockAll || !policy.selfControlAppsAllowed, policy.guardianLockModeFor(LockTargetIds.PAGE_APP_MANAGER))
+        bindLockPill(R.id.pillLockFortresses, lockAll || !policy.selfControlFortressesAllowed, policy.guardianLockModeFor(LockTargetIds.PAGE_FORTRESSES))
+        bindLockPill(R.id.pillLockCurfew, lockAll || !policy.selfControlCurfewAllowed, policy.guardianLockModeFor(LockTargetIds.PAGE_CURFEW))
+        bindLockPill(R.id.pillLockWaqfa, lockAll || !policy.selfControlWaqfaAllowed, policy.guardianLockModeFor(LockTargetIds.PAGE_WAQFA))
+        bindLockPill(R.id.pillLockAiShield, lockAll, null)
+        bindLockPill(R.id.pillLockPageShield, lockAll || !policy.selfControlPageShieldAllowed, policy.guardianLockModeFor(LockTargetIds.PAGE_PAGE_SHIELD))
+        bindLockPill(R.id.pillLockWordShield, lockAll || !policy.selfControlWordShieldAllowed, policy.guardianLockModeFor(LockTargetIds.PAGE_WORD_SHIELD))
+        bindLockPill(R.id.pillLockOtherSettings, lockAll || !policy.selfControlOtherSettingsAllowed, policy.guardianLockModeFor(LockTargetIds.PAGE_OTHER_SETTINGS))
+    }
+
+    private fun bindSummary(textViewId: Int, text: String) {
+        if (text.isEmpty()) return
+        activity.findViewById<TextView>(textViewId)?.text = text
+    }
+
+    private fun bindLockPill(
+        pillId: Int,
+        isSectionRestricted: Boolean,
+        remoteLockMode: GuardianTargetLockMode?
+    ) {
+        val pill = activity.findViewById<HisnLockPillView>(pillId) ?: return
+        pill.isClickable = false
+        pill.isFocusable = false
+        val badgeState = when {
+            remoteLockMode == GuardianTargetLockMode.HARD_LOCKED -> LockBadgeState.GUARDIAN_HARD_LOCKED
+            remoteLockMode == GuardianTargetLockMode.APPROVAL_REQUIRED -> LockBadgeState.GUARDIAN_APPROVAL_IDLE
+            isSectionRestricted -> LockBadgeState.GUARDIAN_LOCKED
+            else -> LockBadgeState.UNLOCKED
+        }
+        pill.bindState(
+            state = badgeState,
+            rule = null,
+            animate = false,
+            hideWhenUnlocked = true
+        )
+    }
+
     fun renderPolicyReadyState(policyReady: Boolean) {
         val tileAlpha = if (policyReady) 1.0f else 0.55f
         for (tileId in POLICY_TILE_IDS) {
@@ -147,6 +211,7 @@ internal class GuardianPolicyTilesViewBinder(
             R.id.tileWebFilter,
             R.id.tileAppManager,
             R.id.tileWaqfa,
+            R.id.tileAiShield,
             R.id.tilePageShield,
             R.id.tileWordShield,
             R.id.tileOtherSettings,

@@ -193,7 +193,8 @@ class GuardianApprovalsHubViewModel(
         targetWardId: String?,
         targetPackage: String?,
         forceReset: Boolean = false,
-        targetLockId: String? = null
+        targetLockId: String? = null,
+        initialWardFilterId: String? = null
     ) {
         if (isInitialized && !forceReset) return
         isInitialized = true
@@ -208,6 +209,7 @@ class GuardianApprovalsHubViewModel(
             wardHistoryItems.clear()
         }
         detachFirestoreListeners()
+        val normalizedInitialFilter = initialWardFilterId?.trim()?.takeIf { it.isNotEmpty() }
         val initialTypeFilter = when {
             !targetLockId.isNullOrBlank() -> ApprovalsHubTypeFilter.LOCKS
             forceReset -> ApprovalsHubTypeFilter.ALL
@@ -228,7 +230,8 @@ class GuardianApprovalsHubViewModel(
                     targetLockId = targetLockId,
                     canonicalTargetWardId = null,
                     availableWards = if (forceReset) emptyList() else current.availableWards,
-                    selectedWardFilterId = if (forceReset) null else current.selectedWardFilterId
+                    selectedWardFilterId = normalizedInitialFilter
+                        ?: if (forceReset) null else current.selectedWardFilterId
                 )
             }
         }
@@ -297,13 +300,19 @@ class GuardianApprovalsHubViewModel(
                 }.distinctBy { it.id }
 
                 val nextAvailableWards = resolvedWards.map { ward -> ward.id to ward.displayName }
+                val currentFilter = _uiState.value.selectedWardFilterId
+                val resolvedFilter = currentFilter?.let { filterId ->
+                    val canonical = resolvePartnerUidAction(filterId, null)
+                    canonical.takeIf { it.isNotBlank() } ?: filterId
+                }
                 _uiState.update { current ->
                     val keepFilter = nextAvailableWards.size > 1 &&
-                        nextAvailableWards.any { it.first == current.selectedWardFilterId }
+                        resolvedFilter != null &&
+                        nextAvailableWards.any { it.first == resolvedFilter }
                     current.copy(
                         canonicalTargetWardId = resolvedTarget,
                         availableWards = nextAvailableWards,
-                        selectedWardFilterId = if (keepFilter) current.selectedWardFilterId else null
+                        selectedWardFilterId = if (keepFilter) resolvedFilter else null
                     )
                 }
 

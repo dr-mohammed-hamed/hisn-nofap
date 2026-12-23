@@ -695,6 +695,91 @@ class GuardianApprovalsHubViewModelTest {
         }
     }
 
+    @Test
+    fun `initialize with initialWardFilterId pre-selects ward filter and resets to All when null or blank`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val wards = listOf(
+                PartnerEntity("ward-1", "", "Ward 1", PartnerEntity.ROLE_WARD, PartnerEntity.STATUS_ACTIVE, 1L),
+                PartnerEntity("ward-2", "", "Ward 2", PartnerEntity.ROLE_WARD, PartnerEntity.STATUS_ACTIVE, 2L)
+            )
+            val vm = createViewModel(scope = scope, wards = wards).apply {
+                resolvePartnerUidAction = { uid, _ -> uid }
+            }
+
+            vm.initialize(
+                targetWardId = null,
+                targetPackage = null,
+                forceReset = true,
+                initialWardFilterId = "ward-2"
+            )
+            assertEquals("ward-2", vm.uiState.value.selectedWardFilterId)
+
+            vm.processWardApprovals(
+                "ward-1",
+                listOf(WardApprovalModel("com.w1.app", "W1 App", "ward-1", "Ward 1", "PENDING", 100L))
+            )
+            vm.processWardApprovals(
+                "ward-2",
+                listOf(WardApprovalModel("com.w2.app", "W2 App", "ward-2", "Ward 2", "PENDING", 200L))
+            )
+            assertEquals(1, vm.uiState.value.countForStatus("PENDING"))
+            assertEquals(listOf("com.w2.app"), vm.uiState.value.filteredApprovalsForSelectedTab().map { it.packageName })
+
+            // Blank initialWardFilterId resets cleanly to All
+            vm.initialize(
+                targetWardId = null,
+                targetPackage = null,
+                forceReset = true,
+                initialWardFilterId = "   "
+            )
+            assertEquals(null, vm.uiState.value.selectedWardFilterId)
+
+            // Null initialWardFilterId keeps All
+            vm.initialize(
+                targetWardId = null,
+                targetPackage = null,
+                forceReset = true,
+                initialWardFilterId = null
+            )
+            assertEquals(null, vm.uiState.value.selectedWardFilterId)
+
+            // Unknown initialWardFilterId falls back to All
+            vm.initialize(
+                targetWardId = null,
+                targetPackage = null,
+                forceReset = true,
+                initialWardFilterId = "ward-unknown"
+            )
+            assertEquals(null, vm.uiState.value.selectedWardFilterId)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `initialize with initialWardFilterId falls back to All when only one ward exists`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val wards = listOf(
+                PartnerEntity("ward-only", "", "Ward Only", PartnerEntity.ROLE_WARD, PartnerEntity.STATUS_ACTIVE, 1L)
+            )
+            val vm = createViewModel(scope = scope, wards = wards).apply {
+                resolvePartnerUidAction = { uid, _ -> uid }
+            }
+
+            vm.initialize(
+                targetWardId = null,
+                targetPackage = null,
+                forceReset = true,
+                initialWardFilterId = "ward-only"
+            )
+            assertEquals(null, vm.uiState.value.selectedWardFilterId)
+        } finally {
+            scope.cancel()
+        }
+    }
+
     private fun lockItem(
         targetId: String,
         wardId: String,

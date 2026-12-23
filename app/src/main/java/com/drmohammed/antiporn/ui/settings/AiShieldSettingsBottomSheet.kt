@@ -62,13 +62,22 @@ class AiShieldSettingsBottomSheet : BottomSheetDialogFragment() {
         isDiagnosticsExpanded = savedInstanceState?.getBoolean(KEY_DIAGNOSTICS_EXPANDED, false) ?: false
 
         if (isRemote) {
-            val parsed = arguments?.getString(ARG_INITIAL_POLICY_JSON)
-                ?.takeIf { it.isNotBlank() }
-                ?.let { DevicePolicyBundle.fromJsonOrNull(it) }
-            initialRemoteEnabled = parsed?.isScreenAiEnabledGlobally ?: false
-            initialRemoteSensitivity = DevicePolicyBundle.normalizeScreenAiSensitivity(
-                parsed?.screenAiSensitivity ?: DevicePolicyBundle.SCREEN_AI_SENSITIVITY_BALANCED
-            )
+            val args = arguments
+            if (args != null && args.containsKey(ARG_INITIAL_ENABLED)) {
+                initialRemoteEnabled = args.getBoolean(ARG_INITIAL_ENABLED, false)
+                initialRemoteSensitivity = DevicePolicyBundle.normalizeScreenAiSensitivity(
+                    args.getString(ARG_INITIAL_SENSITIVITY)
+                        ?: DevicePolicyBundle.SCREEN_AI_SENSITIVITY_BALANCED
+                )
+            } else {
+                val parsed = args?.getString(ARG_INITIAL_POLICY_JSON)
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { DevicePolicyBundle.fromJsonOrNull(it) }
+                initialRemoteEnabled = parsed?.isScreenAiEnabledGlobally ?: false
+                initialRemoteSensitivity = DevicePolicyBundle.normalizeScreenAiSensitivity(
+                    parsed?.screenAiSensitivity ?: DevicePolicyBundle.SCREEN_AI_SENSITIVITY_BALANCED
+                )
+            }
             draftEnabled = savedInstanceState?.getBoolean(KEY_DRAFT_ENABLED, initialRemoteEnabled)
                 ?: initialRemoteEnabled
             draftSensitivity = savedInstanceState?.getString(KEY_DRAFT_SENSITIVITY)
@@ -97,6 +106,7 @@ class AiShieldSettingsBottomSheet : BottomSheetDialogFragment() {
         if (isRemote) {
             binding.cardAiDiagnostics.isVisible = false
             binding.cardAiSheetMetrics.isVisible = false
+            binding.cardManageAiTargetApps.isVisible = false
             renderRemoteDraftState(requireContext())
         } else {
             binding.btnSaveRemoteAiShield.isVisible = false
@@ -598,6 +608,8 @@ class AiShieldSettingsBottomSheet : BottomSheetDialogFragment() {
         private const val ARG_IS_REMOTE = "arg_is_remote"
         private const val ARG_WARD_ID = "arg_ward_id"
         private const val ARG_INITIAL_POLICY_JSON = "arg_initial_policy_json"
+        private const val ARG_INITIAL_ENABLED = "arg_initial_enabled"
+        private const val ARG_INITIAL_SENSITIVITY = "arg_initial_sensitivity"
 
         private const val KEY_DIAGNOSTICS_EXPANDED = "key_diagnostics_expanded"
         private const val KEY_DRAFT_ENABLED = "key_draft_enabled"
@@ -612,6 +624,26 @@ class AiShieldSettingsBottomSheet : BottomSheetDialogFragment() {
                 putBoolean(ARG_IS_REMOTE, isRemote)
                 putString(ARG_WARD_ID, wardId)
                 putString(ARG_INITIAL_POLICY_JSON, initialPolicyJson)
+            }
+        }
+
+        /**
+         * Binder-safe factory for remote guardian editing that passes only scalar values,
+         * preventing `TransactionTooLargeException` on large policies.
+         */
+        fun newRemoteInstance(
+            wardId: String,
+            initialEnabled: Boolean,
+            initialSensitivity: String
+        ): AiShieldSettingsBottomSheet = AiShieldSettingsBottomSheet().apply {
+            arguments = Bundle().apply {
+                putBoolean(ARG_IS_REMOTE, true)
+                putString(ARG_WARD_ID, wardId)
+                putBoolean(ARG_INITIAL_ENABLED, initialEnabled)
+                putString(
+                    ARG_INITIAL_SENSITIVITY,
+                    DevicePolicyBundle.normalizeScreenAiSensitivity(initialSensitivity)
+                )
             }
         }
     }

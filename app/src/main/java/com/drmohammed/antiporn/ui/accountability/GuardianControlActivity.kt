@@ -14,29 +14,30 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.isVisible
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.drmohammed.antiporn.R
-import com.drmohammed.antiporn.accessibility.control.AccessibilityPolicyCoordinator
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
+import com.drmohammed.antiporn.data.repository.RemotePolicyHandoffCache
 import com.drmohammed.antiporn.fortress.ui.FortressesListActivity
+import com.drmohammed.antiporn.ui.common.HisnFeedback
 import com.drmohammed.antiporn.ui.common.TextInputDialogFragment
 import com.drmohammed.antiporn.ui.common.showSafely
+import com.drmohammed.antiporn.ui.settings.AiShieldSettingsBottomSheet
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
-import com.google.android.material.color.MaterialColors
-import com.google.android.material.materialswitch.MaterialSwitch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.koin.androidx.viewmodel.ext.android.viewModel
 
 /**
- * Modern, Minimalist Guardian Control Hub Activity.
- * Mirrors the clean 5-tile architecture of SelfControlFragment, providing supervisors
- * with live sync monitoring and instant access to specialized ward configuration screens.
+ * Guardian Control Hub Activity providing 1:1 4-group parity with SelfControlFragment,
+ * deduplicated ward header, self-control diff banner, Binder-safe Remote AI Shield sheet,
+ * and unified Requests & Approvals Center summary card.
  */
 class GuardianControlActivity : AppCompatActivity() {
 
@@ -45,8 +46,8 @@ class GuardianControlActivity : AppCompatActivity() {
     private lateinit var wardId: String
     private lateinit var wardName: String
 
+    private lateinit var rootView: View
     private lateinit var toolbar: MaterialToolbar
-    private lateinit var tvWardName: TextView
     private lateinit var btnEditWardName: MaterialButton
     private lateinit var layoutLiveSyncBadge: LinearLayout
     private lateinit var ivLiveSyncIcon: ImageView
@@ -54,14 +55,15 @@ class GuardianControlActivity : AppCompatActivity() {
     private lateinit var cardOfflineBanner: MaterialCardView
     private lateinit var tvOfflineStatus: TextView
     private lateinit var btnRetryLoadPolicy: MaterialButton
-    private lateinit var switchGuardianVisionAi: MaterialSwitch
+    private lateinit var tvSelfControlDiffSummary: TextView
+
+    private lateinit var cardWardApprovalsSummary: MaterialCardView
+    private lateinit var cardWardApprovalsBadge: MaterialCardView
+    private lateinit var tvWardApprovalsBadge: TextView
+    private lateinit var tvWardApprovalsSummary: TextView
+    private lateinit var btnOpenWardApprovalsHub: MaterialButton
+
     private lateinit var alertsViewBinder: GuardianAlertsViewBinder
-
-    private lateinit var layoutWardApprovalsSection: LinearLayout
-    private lateinit var layoutPendingApps: LinearLayout
-    private lateinit var tvNoPendingApps: TextView
-
-    private lateinit var approvalsViewBinder: GuardianApprovalsViewBinder
     private lateinit var liveSyncViewBinder: GuardianLiveSyncViewBinder
     private lateinit var policyTilesViewBinder: GuardianPolicyTilesViewBinder
     private lateinit var activeModesViewBinder: GuardianActiveModesViewBinder
@@ -73,10 +75,10 @@ class GuardianControlActivity : AppCompatActivity() {
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
-            val resolvedPolicy = com.drmohammed.antiporn.data.repository.RemotePolicyHandoffCache.resolveFromIntent(
+            val resolvedPolicy = RemotePolicyHandoffCache.resolveFromIntent(
                 result.data,
                 FortressesListActivity.EXTRA_UPDATED_POLICY_JSON
-            ) ?: com.drmohammed.antiporn.data.repository.RemotePolicyHandoffCache.resolveFromIntent(
+            ) ?: RemotePolicyHandoffCache.resolveFromIntent(
                 result.data,
                 GuardianSelfControlSettingsActivity.EXTRA_POLICY_JSON
             )
@@ -123,11 +125,21 @@ class GuardianControlActivity : AppCompatActivity() {
                 RemoteTeardownDialogFragment.ACTION_CANCEL_PENDING_TEARDOWN -> alertsViewBinder.executeCancelPendingTeardown()
             }
         }
+
+        supportFragmentManager.setFragmentResultListener(
+            AiShieldSettingsBottomSheet.RESULT_KEY_REMOTE_AI_SAVED,
+            this
+        ) { _, bundle ->
+            val enabled = bundle.getBoolean(AiShieldSettingsBottomSheet.RESULT_REMOTE_AI_ENABLED, false)
+            val sensitivity = bundle.getString(AiShieldSettingsBottomSheet.RESULT_REMOTE_AI_SENSITIVITY)
+                ?: DevicePolicyBundle.SCREEN_AI_SENSITIVITY_BALANCED
+            viewModel.updateScreenAiSettingsFromSheet(enabled, sensitivity)
+        }
     }
 
     private fun applyWindowInsets() {
-        findViewById<View>(R.id.layoutRootGuardianControl)?.let { rootView ->
-            ViewCompat.setOnApplyWindowInsetsListener(rootView) { view, windowInsets ->
+        findViewById<View>(R.id.layoutRootGuardianControl)?.let { root ->
+            ViewCompat.setOnApplyWindowInsetsListener(root) { view, windowInsets ->
                 val insets = windowInsets.getInsets(
                     WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
                 )
@@ -138,12 +150,12 @@ class GuardianControlActivity : AppCompatActivity() {
     }
 
     private fun initViews() {
+        rootView = findViewById(R.id.layoutRootGuardianControl)
         toolbar = findViewById(R.id.toolbarGuardianControl)
         toolbar.setNavigationOnClickListener {
             onBackPressedDispatcher.onBackPressed()
         }
 
-        tvWardName = findViewById(R.id.tvWardName)
         btnEditWardName = findViewById(R.id.btnEditWardName)
         updateWardTitle(wardName)
 
@@ -160,7 +172,13 @@ class GuardianControlActivity : AppCompatActivity() {
         cardOfflineBanner = findViewById(R.id.cardOfflineBanner)
         tvOfflineStatus = findViewById(R.id.tvOfflineStatus)
         btnRetryLoadPolicy = findViewById(R.id.btnRetryLoadPolicy)
-        switchGuardianVisionAi = findViewById(R.id.switchGuardianVisionAi)
+        tvSelfControlDiffSummary = findViewById(R.id.tvSelfControlDiffSummary)
+
+        cardWardApprovalsSummary = findViewById(R.id.cardWardApprovalsSummary)
+        cardWardApprovalsBadge = findViewById(R.id.cardWardApprovalsBadge)
+        tvWardApprovalsBadge = findViewById(R.id.tvWardApprovalsBadge)
+        tvWardApprovalsSummary = findViewById(R.id.tvWardApprovalsSummary)
+        btnOpenWardApprovalsHub = findViewById(R.id.btnOpenWardApprovalsHub)
 
         alertsViewBinder = GuardianAlertsViewBinder(
             activity = this,
@@ -180,27 +198,11 @@ class GuardianControlActivity : AppCompatActivity() {
             onTeardownAlreadyCompleted = { handleEvent(GuardianControlEvent.SupervisionEnded) }
         )
 
-        layoutWardApprovalsSection = findViewById(R.id.layoutWardApprovalsSection)
-        layoutPendingApps = findViewById(R.id.layoutPendingApps)
-        tvNoPendingApps = findViewById(R.id.tvNoPendingApps)
-
-        approvalsViewBinder = GuardianApprovalsViewBinder(
-            activity = this,
-            layoutApprovalsContainer = layoutWardApprovalsSection,
-            layoutPendingApps = layoutPendingApps,
-            tvNoPendingApps = tvNoPendingApps,
-            wardIdProvider = { viewModel.uiState.value.wardId },
-            onReloadRequested = {
-                if (!approvalsViewBinder.isListening()) {
-                    approvalsViewBinder.loadPendingApprovals()
-                }
-            }
-        )
-
         policyTilesViewBinder = GuardianPolicyTilesViewBinder(
             activity = this,
             stateProvider = { viewModel.uiState.value },
-            onLaunchSubScreen = { intentProvider -> launchSubScreen(intentProvider) }
+            onLaunchSubScreen = { intentProvider -> launchSubScreen(intentProvider) },
+            onOpenAiShieldSheet = { state -> openRemoteAiShieldSheet(state) }
         )
         activeModesViewBinder = GuardianActiveModesViewBinder(
             activity = this,
@@ -222,7 +224,50 @@ class GuardianControlActivity : AppCompatActivity() {
         btnRetryLoadPolicy.setOnClickListener {
             btnRetryLoadPolicy.isEnabled = false
             viewModel.loadWardPolicy()
-            approvalsViewBinder.loadPendingApprovals()
+        }
+
+        val openApprovalsHub = View.OnClickListener {
+            val now = SystemClock.elapsedRealtime()
+            if (now - lastTileClickTime < 600L) return@OnClickListener
+            lastTileClickTime = now
+            val currentWardId = viewModel.uiState.value.wardId.ifBlank { wardId }
+            val intent = Intent(this, GuardianApprovalsHubActivity::class.java).apply {
+                putExtra(GuardianApprovalsHubActivity.EXTRA_INITIAL_WARD_ID, currentWardId)
+            }
+            startActivity(intent)
+        }
+        cardWardApprovalsSummary.setOnClickListener(openApprovalsHub)
+        btnOpenWardApprovalsHub.setOnClickListener(openApprovalsHub)
+    }
+
+    private fun openRemoteAiShieldSheet(state: GuardianControlUiState) {
+        if (state.isLoading || state.initialPolicySnapshot == null) {
+            if (!state.isLoading && state.isAccessDenied) {
+                HisnFeedback.show(
+                    rootView,
+                    R.string.guardian_access_denied_banner_desc,
+                    HisnFeedback.Severity.WARNING
+                )
+            } else if (!state.isLoading && state.isOffline) {
+                HisnFeedback.show(
+                    rootView,
+                    R.string.toast_offline_policy_edit_note,
+                    HisnFeedback.Severity.WARNING
+                )
+            }
+            return
+        }
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastTileClickTime < 600L) return
+        lastTileClickTime = now
+
+        val currentPolicy = state.currentPolicy
+        supportFragmentManager.showSafely(AiShieldSettingsBottomSheet.TAG) {
+            AiShieldSettingsBottomSheet.newRemoteInstance(
+                wardId = state.wardId,
+                initialEnabled = currentPolicy.isScreenAiEnabledGlobally,
+                initialSensitivity = currentPolicy.screenAiSensitivity
+            )
         }
     }
 
@@ -230,9 +275,17 @@ class GuardianControlActivity : AppCompatActivity() {
         val state = viewModel.uiState.value
         if (state.isLoading || state.initialPolicySnapshot == null) {
             if (!state.isLoading && state.isAccessDenied) {
-                Toast.makeText(this, R.string.guardian_access_denied_banner_desc, Toast.LENGTH_SHORT).show()
+                HisnFeedback.show(
+                    rootView,
+                    R.string.guardian_access_denied_banner_desc,
+                    HisnFeedback.Severity.WARNING
+                )
             } else if (!state.isLoading && state.isOffline) {
-                Toast.makeText(this, R.string.toast_offline_policy_edit_note, Toast.LENGTH_SHORT).show()
+                HisnFeedback.show(
+                    rootView,
+                    R.string.toast_offline_policy_edit_note,
+                    HisnFeedback.Severity.WARNING
+                )
             }
             return
         }
@@ -279,17 +332,14 @@ class GuardianControlActivity : AppCompatActivity() {
 
         val policyReady = !state.isLoading && state.initialPolicySnapshot != null
         policyTilesViewBinder.renderPolicyReadyState(policyReady)
+        policyTilesViewBinder.renderSummaries(state.hubSummaries)
+        policyTilesViewBinder.renderLockPills(state)
 
+        renderApprovalsSummaryCard(state.pendingApprovalsCount)
         activeModesViewBinder.render(state)
         alertsViewBinder.renderPolicyAlerts(state.currentPolicy)
+        renderSelfControlDiffSummary(state.selfControlDiffLines)
         activeModesViewBinder.renderWardCapabilityAlert(state)
-
-        switchGuardianVisionAi.setOnCheckedChangeListener(null)
-        switchGuardianVisionAi.isChecked = state.isScreenAiEnabledGlobally
-        switchGuardianVisionAi.isEnabled = !state.isLoading && !state.isSaving
-        switchGuardianVisionAi.setOnCheckedChangeListener { _, isChecked ->
-            viewModel.updateScreenAiEnabledImmediately(isChecked)
-        }
 
         liveSyncViewBinder.updateLiveSyncBadge(
             version = state.version,
@@ -299,33 +349,68 @@ class GuardianControlActivity : AppCompatActivity() {
         )
     }
 
+    private fun renderApprovalsSummaryCard(pendingCount: Int) {
+        if (pendingCount > 0) {
+            cardWardApprovalsBadge.isVisible = true
+            tvWardApprovalsBadge.text = pendingCount.toString()
+            tvWardApprovalsSummary.text = getString(
+                R.string.guardian_approvals_card_pending_count,
+                pendingCount
+            )
+        } else {
+            cardWardApprovalsBadge.isVisible = false
+            tvWardApprovalsSummary.setText(R.string.guardian_approvals_card_empty)
+        }
+    }
+
+    private fun renderSelfControlDiffSummary(diffLines: List<String>) {
+        if (diffLines.isEmpty()) {
+            tvSelfControlDiffSummary.isVisible = false
+            tvSelfControlDiffSummary.text = ""
+        } else {
+            tvSelfControlDiffSummary.isVisible = true
+            val header = getString(R.string.guardian_self_control_diff_header)
+            tvSelfControlDiffSummary.text = buildString {
+                append(header)
+                for (line in diffLines) {
+                    append('\n')
+                    append(line)
+                }
+            }
+        }
+    }
+
     private fun updateWardTitle(name: String) {
         val displayName = name.trim()
-        val title = if (displayName.isNotBlank()) {
+        toolbar.title = if (displayName.isNotBlank()) {
             getString(R.string.guardian_control_ward_name, displayName)
         } else {
             getString(R.string.title_guardian_control)
         }
-        toolbar.title = title
-        tvWardName.text = title
     }
 
     private fun handleEvent(event: GuardianControlEvent) {
         when (event) {
-            is GuardianControlEvent.ShowToastRes -> {
-                val length = if (event.isLong) Toast.LENGTH_LONG else Toast.LENGTH_SHORT
-                Toast.makeText(this, event.resId, length).show()
+            is GuardianControlEvent.ShowFeedbackRes -> {
+                HisnFeedback.show(rootView, event.resId, event.severity)
             }
-            is GuardianControlEvent.ShowToastString -> {
-                val length = if (event.isLong) Toast.LENGTH_LONG else Toast.LENGTH_SHORT
-                Toast.makeText(this, event.message, length).show()
+            is GuardianControlEvent.ShowFeedbackString -> {
+                HisnFeedback.show(rootView, event.message, event.severity)
             }
             is GuardianControlEvent.WardTeardownCompleted -> {
-                Toast.makeText(this, R.string.toast_guardian_remote_teardown_completed, Toast.LENGTH_LONG).show()
+                Toast.makeText(
+                    applicationContext,
+                    R.string.toast_guardian_remote_teardown_completed,
+                    Toast.LENGTH_LONG
+                ).show()
                 finish()
             }
             is GuardianControlEvent.SupervisionEnded -> {
-                Toast.makeText(this, R.string.toast_guardian_supervision_ended, Toast.LENGTH_LONG).show()
+                Toast.makeText(
+                    applicationContext,
+                    R.string.toast_guardian_supervision_ended,
+                    Toast.LENGTH_LONG
+                ).show()
                 finish()
             }
         }
@@ -351,12 +436,10 @@ class GuardianControlActivity : AppCompatActivity() {
         super.onResume()
         if (isFinishing || isDestroyed) return
         viewModel.startPolicyListener()
-        approvalsViewBinder.listenForPendingApprovals()
     }
 
     override fun onPause() {
         viewModel.stopPolicyListener()
-        approvalsViewBinder.stopListening()
         super.onPause()
     }
 
@@ -364,7 +447,6 @@ class GuardianControlActivity : AppCompatActivity() {
         activeModesViewBinder.onDestroy()
         alertsViewBinder.onDestroy()
         viewModel.stopPolicyListener()
-        approvalsViewBinder.stopListening()
         super.onDestroy()
     }
 

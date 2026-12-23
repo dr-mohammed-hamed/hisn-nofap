@@ -3598,4 +3598,7 @@
     <string name="guardian_tile_self_control_perms_summary_off">Self-control disabled</string>
     <string name="guardian_ai_sheet_saved_feedback">AI Shield settings saved and sent to ward</string>
     <string name="guardian_ward_status_subtitle">Supervision active</string>
+    <string name="dialog_confirm_reject_lock_title">Reject unlock request?</string>
+    <string name="dialog_confirm_reject_lock_msg">The lock on \"%1$s\" will remain active on %2$s\'s device.</string>
+    <string name="guardian_policy_save_in_progress">Another update is currently saving. Please try again in a moment.</string>
 </resources>

@@ -14,8 +14,12 @@ import com.drmohammed.antiporn.data.local.db.dao.PartnerDao
 import com.drmohammed.antiporn.data.local.db.entity.PartnerEntity
 import com.drmohammed.antiporn.data.repository.AccountabilityRepository
 import com.drmohammed.antiporn.data.repository.PolicyRepository
+import com.drmohammed.antiporn.data.repository.UnlockRequestRepository
 import com.drmohammed.antiporn.data.repository.completeGuardianSideTeardownCleanup
 import com.drmohammed.antiporn.data.repository.isPendingGuardianTeardown
+import com.drmohammed.antiporn.ui.common.HisnFeedback
+import com.drmohammed.antiporn.ui.control.gate.model.GuardianUnlockRequest
+import com.drmohammed.antiporn.ui.control.gate.model.UnlockRequestStatus
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -25,6 +29,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -35,6 +41,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import timber.log.Timber
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Clean MVVM ViewModel for GuardianControlActivity.
@@ -51,9 +58,21 @@ class GuardianControlViewModel(
     private val _uiState = MutableStateFlow(GuardianControlUiState())
     val uiState: StateFlow<GuardianControlUiState> = _uiState.asStateFlow()
     private var loadWardJob: Job? = null
+    private var derivedComputeJob: Job? = null
+    private val derivedGeneration = AtomicLong(0L)
     private val listenerLock = Any()
     @Volatile
     private var policyListenerRegistration: ListenerRegistration? = null
+    @Volatile
+    private var pendingAppsListenerRegistration: ListenerRegistration? = null
+    @Volatile
+    private var pendingLocksListenerRegistration: ListenerRegistration? = null
+    @Volatile
+    private var listeningWardId: String? = null
+    @Volatile
+    private var pendingAppsCount: Int = 0
+    @Volatile
+    private var pendingLocksCount: Int = 0
     @Volatile
     private var isListenerDesired: Boolean = false
 
@@ -177,6 +196,7 @@ class GuardianControlViewModel(
 
                 val telemetry = extractTelemetry(snapshot, policy)
 
+                lateinit var updatedState: GuardianControlUiState
                 _uiState.update { current ->
                     val initial = policy.copy(
                         dnsHost = policy.dnsHost.trim(),
@@ -215,8 +235,9 @@ class GuardianControlViewModel(
                             dnsHost = policy.dnsHost.trim()
                         ),
                         telemetry
-                    )
+                    ).also { updatedState = it }
                 }
+                scheduleDerivedComputation(updatedState)
                 synchronized(listenerLock) {
                     if (isListenerDesired) {
                         attachPolicyListenerLocked()
@@ -230,16 +251,33 @@ class GuardianControlViewModel(
         }
     }
 
-    fun updateScreenAiEnabledImmediately(enabled: Boolean) {
+    fun updateScreenAiSettingsFromSheet(enabled: Boolean, sensitivity: String) {
         val state = _uiState.value
         val baseline = state.initialPolicySnapshot
-        if (state.wardId.isBlank() || state.isSaving || state.isLoading) return
-        if (baseline == null) {
+        if (state.wardId.isBlank() || state.isLoading) return
+        if (state.isSaving) {
             viewModelScope.launch {
-                _events.send(GuardianControlEvent.ShowToastRes(R.string.toast_guardian_policy_save_failed))
+                _events.send(
+                    GuardianControlEvent.ShowFeedbackRes(
+                        R.string.guardian_policy_save_in_progress,
+                        HisnFeedback.Severity.WARNING
+                    )
+                )
             }
             return
         }
+        if (baseline == null) {
+            viewModelScope.launch {
+                _events.send(
+                    GuardianControlEvent.ShowFeedbackRes(
+                        R.string.toast_guardian_policy_save_failed,
+                        HisnFeedback.Severity.ERROR
+                    )
+                )
+            }
+            return
+        }
+        val normalizedSensitivity = DevicePolicyBundle.normalizeScreenAiSensitivity(sensitivity)
         val previousEnabled = state.isScreenAiEnabledGlobally
         _uiState.update {
             it.copy(
@@ -262,6 +300,7 @@ class GuardianControlViewModel(
                     val now = TrustedTimeProvider.currentTimeMillis(context)
                     latest.copy(
                         isScreenAiEnabledGlobally = enabled,
+                        screenAiSensitivity = normalizedSensitivity,
                         screenAiSchemaVersion = DevicePolicyBundle.CURRENT_SCREEN_AI_SCHEMA_VERSION,
                         version = latest.version + 1,
                         updatedAt = now
@@ -269,27 +308,44 @@ class GuardianControlViewModel(
                 }
                 withContext(Dispatchers.Main) {
                     if (pushedPolicy != null) {
+                        lateinit var nextState: GuardianControlUiState
                         _uiState.update {
                             it.copy(
                                 currentPolicy = pushedPolicy,
                                 initialPolicySnapshot = pushedPolicy.copy(),
                                 isScreenAiEnabledGlobally = pushedPolicy.isScreenAiEnabledGlobally,
                                 version = pushedPolicy.version
-                            )
+                            ).also { s -> nextState = s }
                         }
-                        _events.send(GuardianControlEvent.ShowToastRes(R.string.toast_guardian_policy_saved))
+                        scheduleDerivedComputation(nextState)
+                        _events.send(
+                            GuardianControlEvent.ShowFeedbackRes(
+                                R.string.guardian_ai_sheet_saved_feedback,
+                                HisnFeedback.Severity.SUCCESS
+                            )
+                        )
                     } else {
                         _uiState.update {
                             it.copy(isScreenAiEnabledGlobally = previousEnabled)
                         }
-                        _events.send(GuardianControlEvent.ShowToastRes(R.string.toast_guardian_policy_save_failed))
+                        _events.send(
+                            GuardianControlEvent.ShowFeedbackRes(
+                                R.string.toast_guardian_policy_save_failed,
+                                HisnFeedback.Severity.ERROR
+                            )
+                        )
                     }
                 }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                Log.e(TAG, "Error updating Vision Guard AI state immediately", e)
+                Log.e(TAG, "Error updating AI Shield settings from sheet", e)
                 _uiState.update { it.copy(isScreenAiEnabledGlobally = previousEnabled) }
-                _events.send(GuardianControlEvent.ShowToastRes(R.string.toast_guardian_policy_save_failed))
+                _events.send(
+                    GuardianControlEvent.ShowFeedbackRes(
+                        R.string.toast_guardian_policy_save_failed,
+                        HisnFeedback.Severity.ERROR
+                    )
+                )
             } finally {
                 _uiState.update { it.copy(isSaving = false) }
             }
@@ -297,6 +353,7 @@ class GuardianControlViewModel(
     }
 
     fun onPolicyReverted(reverted: DevicePolicyBundle) {
+        lateinit var nextState: GuardianControlUiState
         _uiState.update {
             it.copy(
                 currentPolicy = reverted,
@@ -323,11 +380,13 @@ class GuardianControlViewModel(
                 isTelegramWebBlocked = reverted.isTelegramWebBlocked,
                 isScreenAiEnabledGlobally = reverted.isScreenAiEnabledGlobally,
                 dnsHost = reverted.dnsHost.trim()
-            )
+            ).also { s -> nextState = s }
         }
+        scheduleDerivedComputation(nextState)
     }
 
     fun onPolicyAcknowledged(acknowledged: DevicePolicyBundle) {
+        lateinit var nextState: GuardianControlUiState
         _uiState.update {
             it.copy(
                 currentPolicy = acknowledged,
@@ -335,8 +394,9 @@ class GuardianControlViewModel(
                 isSelfControlAllowed = acknowledged.isSelfControlAllowed,
                 isScreenAiEnabledGlobally = acknowledged.isScreenAiEnabledGlobally,
                 version = acknowledged.version
-            )
+            ).also { s -> nextState = s }
         }
+        scheduleDerivedComputation(nextState)
     }
 
     fun applyUpdatedPolicyFromSubScreen(updated: DevicePolicyBundle) {
@@ -350,7 +410,12 @@ class GuardianControlViewModel(
         if (state.wardId.isBlank() || state.isSaving || state.isLoading || baseline == null) {
             if (baseline == null && state.wardId.isNotBlank()) {
                 viewModelScope.launch {
-                    _events.send(GuardianControlEvent.ShowToastRes(R.string.toast_guardian_policy_save_failed))
+                    _events.send(
+                        GuardianControlEvent.ShowFeedbackRes(
+                            R.string.toast_guardian_policy_save_failed,
+                            HisnFeedback.Severity.ERROR
+                        )
+                    )
                 }
             }
             return
@@ -385,15 +450,30 @@ class GuardianControlViewModel(
                                 version = pushedPolicy.version
                             )
                         }
-                        _events.send(GuardianControlEvent.ShowToastRes(R.string.toast_guardian_remote_unlock_sent))
+                        _events.send(
+                            GuardianControlEvent.ShowFeedbackRes(
+                                R.string.toast_guardian_remote_unlock_sent,
+                                HisnFeedback.Severity.SUCCESS
+                            )
+                        )
                     } else {
-                        _events.send(GuardianControlEvent.ShowToastRes(R.string.toast_guardian_policy_save_failed))
+                        _events.send(
+                            GuardianControlEvent.ShowFeedbackRes(
+                                R.string.toast_guardian_policy_save_failed,
+                                HisnFeedback.Severity.ERROR
+                            )
+                        )
                     }
                 }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 Timber.tag(TAG).e(e, "Error sending remote mode unlock target=%s", target)
-                _events.send(GuardianControlEvent.ShowToastRes(R.string.toast_guardian_policy_save_failed))
+                _events.send(
+                    GuardianControlEvent.ShowFeedbackRes(
+                        R.string.toast_guardian_policy_save_failed,
+                        HisnFeedback.Severity.ERROR
+                    )
+                )
             } finally {
                 _uiState.update { it.copy(isSaving = false) }
             }
@@ -408,14 +488,24 @@ class GuardianControlViewModel(
             val result = accountabilityRepository.renamePartner(state.wardId, newName, PartnerEntity.ROLE_WARD)
             result.onSuccess {
                 _uiState.update { it.copy(wardName = newName) }
-                _events.send(GuardianControlEvent.ShowToastRes(R.string.toast_name_saved))
+                _events.send(
+                    GuardianControlEvent.ShowFeedbackRes(
+                        R.string.toast_name_saved,
+                        HisnFeedback.Severity.SUCCESS
+                    )
+                )
             }.onFailure { e ->
                 Log.e(TAG, "Failed to rename ward", e)
                 val msg = e.localizedMessage
                 if (!msg.isNullOrBlank()) {
-                    _events.send(GuardianControlEvent.ShowToastString(msg, isLong = true))
+                    _events.send(GuardianControlEvent.ShowFeedbackString(msg, HisnFeedback.Severity.ERROR))
                 } else {
-                    _events.send(GuardianControlEvent.ShowToastRes(R.string.toast_rename_failed, isLong = true))
+                    _events.send(
+                        GuardianControlEvent.ShowFeedbackRes(
+                            R.string.toast_rename_failed,
+                            HisnFeedback.Severity.ERROR
+                        )
+                    )
                 }
             }
         }
@@ -435,11 +525,18 @@ class GuardianControlViewModel(
         val maskedWardId = AiTelemetryReporter.maskIdentifier(targetWardId)
         synchronized(listenerLock) {
             if (!isListenerDesired) return
-            policyListenerRegistration?.remove()
-            policyListenerRegistration = null
+            removeListenersLocked()
+            if (listeningWardId != targetWardId) {
+                pendingAppsCount = 0
+                pendingLocksCount = 0
+                _uiState.update { it.copy(pendingApprovalsCount = 0) }
+            }
+            listeningWardId = targetWardId
             try {
                 val firestore = FirebaseFirestore.getInstance()
-                policyListenerRegistration = firestore.collection("policies").document(targetWardId)
+                val wardPolicyRef = firestore.collection(UnlockRequestRepository.COLLECTION_POLICIES)
+                    .document(targetWardId)
+                policyListenerRegistration = wardPolicyRef
                     .addSnapshotListener { snapshot, error ->
                         if (error != null) {
                             if (error.code == FirebaseFirestoreException.Code.PERMISSION_DENIED &&
@@ -489,6 +586,8 @@ class GuardianControlViewModel(
                         }
                         val telemetry = extractTelemetry(snapshot, policy)
 
+                        lateinit var nextState: GuardianControlUiState
+                        var shouldRecomputeDerived = false
                         _uiState.update { current ->
                             val keepLocalEdits = current.hasUnsavedChanges || current.isSaving
                             if (!keepLocalEdits) {
@@ -498,6 +597,7 @@ class GuardianControlViewModel(
                                     dnsHost = normalizedDns,
                                     timeZoneId = normalizedTz
                                 )
+                                shouldRecomputeDerived = true
                                 applyTelemetryToState(
                                     current.copy(
                                         currentPolicy = policy,
@@ -517,7 +617,7 @@ class GuardianControlViewModel(
                                         isVpnBlackholeEnabled = policy.isVpnBlackholeEnabled,
                                         isIncognitoBlocked = policy.isIncognitoBlocked,
                                         lockNewInstallsUntilApproved = policy.lockNewInstallsUntilApproved,
-                            newInstallFreezeConfig = policy.effectiveNewInstallFreezeConfig(),
+                                        newInstallFreezeConfig = policy.effectiveNewInstallFreezeConfig(),
                                         isDateTimeLocked = policy.isDateTimeLocked,
                                         isYouTubeRestrictedModeEnabled = policy.isYouTubeRestrictedModeEnabled,
                                         isForceGoogleSearchEnabled = policy.isForceGoogleSearchEnabled,
@@ -528,15 +628,121 @@ class GuardianControlViewModel(
                                         isAccessDenied = false
                                     ),
                                     telemetry
-                                )
+                                ).also { nextState = it }
                             } else {
                                 applyTelemetryToState(current.copy(isOffline = false, isAccessDenied = false), telemetry)
+                                    .also { nextState = it }
                             }
                         }
+                        if (shouldRecomputeDerived) {
+                            scheduleDerivedComputation(nextState)
+                        }
                     }
-                Log.i(TAG, "Attached real-time policy listener for ward $maskedWardId")
+
+                // Real-time pending app approvals count
+                pendingAppsListenerRegistration = wardPolicyRef
+                    .collection("approvals")
+                    .whereEqualTo("status", "PENDING")
+                    .limit(100)
+                    .addSnapshotListener { snapshot, error ->
+                        if (error != null) {
+                            Timber.tag(TAG).w(error, "Error in pending app approvals count listener for ward %s", maskedWardId)
+                            return@addSnapshotListener
+                        }
+                        if (snapshot == null) return@addSnapshotListener
+                        synchronized(listenerLock) {
+                            if (!isListenerDesired || listeningWardId != targetWardId) return@addSnapshotListener
+                            pendingAppsCount = snapshot.size()
+                            val total = pendingAppsCount + pendingLocksCount
+                            _uiState.update { it.copy(pendingApprovalsCount = total) }
+                        }
+                    }
+
+                // Real-time pending lock/unlock requests count
+                pendingLocksListenerRegistration = wardPolicyRef
+                    .collection(UnlockRequestRepository.COLLECTION_UNLOCK_REQUESTS)
+                    .whereEqualTo(GuardianUnlockRequest.FIELD_STATUS, UnlockRequestStatus.PENDING.wireValue)
+                    .limit(UnlockRequestRepository.MAX_LIST_LIMIT)
+                    .addSnapshotListener { snapshot, error ->
+                        if (error != null) {
+                            Timber.tag(TAG).w(error, "Error in pending unlock requests count listener for ward %s", maskedWardId)
+                            return@addSnapshotListener
+                        }
+                        if (snapshot == null) return@addSnapshotListener
+                        synchronized(listenerLock) {
+                            if (!isListenerDesired || listeningWardId != targetWardId) return@addSnapshotListener
+                            pendingLocksCount = snapshot.size()
+                            val total = pendingAppsCount + pendingLocksCount
+                            _uiState.update { it.copy(pendingApprovalsCount = total) }
+                        }
+                    }
+
+                Log.i(TAG, "Attached real-time policy & approvals count listeners for ward $maskedWardId")
             } catch (e: Exception) {
-                Log.e(TAG, "Failed to attach real-time policy listener for ward $maskedWardId", e)
+                Log.e(TAG, "Failed to attach real-time listeners for ward $maskedWardId", e)
+            }
+        }
+    }
+
+    private fun removeListenersLocked() {
+        policyListenerRegistration?.remove()
+        policyListenerRegistration = null
+        pendingAppsListenerRegistration?.remove()
+        pendingAppsListenerRegistration = null
+        pendingLocksListenerRegistration?.remove()
+        pendingLocksListenerRegistration = null
+    }
+
+    private fun scheduleDerivedComputation(state: GuardianControlUiState) {
+        val gen = derivedGeneration.incrementAndGet()
+        derivedComputeJob?.cancel()
+        val app = getApplication<Application>()
+        val targetPolicy = state.currentPolicy
+        val hasAlert = !targetPolicy.guardianPolicySnapshot.isNullOrBlank() || targetPolicy.lastSelfModifiedAt != null
+        val snapshotJson = targetPolicy.guardianPolicySnapshot
+        val fortressId = state.wardActiveFortressId
+        val fortressName = state.wardActiveFortressName
+        val fortressEmergency = state.wardActiveFortressIsEmergency
+        val fortressEndsAt = state.wardActiveFortressEndsAtWall
+        val curfewActiveNow = state.wardIsCurfewActiveNow
+
+        derivedComputeJob = viewModelScope.launch(Dispatchers.Default) {
+            val nowMs = TrustedTimeProvider.currentTimeMillis(app)
+            val activeModesSnapshot = GuardianPolicyDiffSummarizer.activeModesSnapshotFromTelemetry(
+                wardActiveFortressId = fortressId,
+                wardActiveFortressName = fortressName,
+                wardActiveFortressIsEmergency = fortressEmergency,
+                wardActiveFortressEndsAtWall = fortressEndsAt,
+                wardIsCurfewActiveNow = curfewActiveNow,
+                nowWallMs = nowMs
+            )
+            val summaryStrings = GuardianPolicyDiffSummarizer.GuardianHubSummaryStrings.fromContext(app)
+            val summaries = GuardianPolicyDiffSummarizer.buildGuardianHubSummaries(
+                policy = targetPolicy,
+                activeModesSnapshot = activeModesSnapshot,
+                strings = summaryStrings
+            )
+            val diffLines = if (hasAlert) {
+                val baseline = snapshotJson?.takeIf { it.isNotBlank() }?.let {
+                    DevicePolicyBundle.fromJsonOrNull(it)
+                }
+                val diffStrings = GuardianPolicyDiffSummarizer.DiffStrings.fromContext(app)
+                GuardianPolicyDiffSummarizer.summarizeDiffLines(
+                    baseline = baseline,
+                    current = targetPolicy,
+                    strings = diffStrings
+                )
+            } else {
+                emptyList()
+            }
+            currentCoroutineContext().ensureActive()
+            if (derivedGeneration.get() != gen) return@launch
+            _uiState.update { current ->
+                if (derivedGeneration.get() != gen) current
+                else current.copy(
+                    hubSummaries = summaries,
+                    selfControlDiffLines = diffLines
+                )
             }
         }
     }
@@ -544,12 +750,13 @@ class GuardianControlViewModel(
     fun stopPolicyListener() {
         synchronized(listenerLock) {
             isListenerDesired = false
-            policyListenerRegistration?.remove()
-            policyListenerRegistration = null
+            removeListenersLocked()
         }
     }
 
     override fun onCleared() {
+        derivedComputeJob?.cancel()
+        derivedComputeJob = null
         stopPolicyListener()
         super.onCleared()
     }

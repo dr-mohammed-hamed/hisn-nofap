@@ -8,7 +8,6 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
-import android.widget.Toast
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
@@ -20,6 +19,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
+import com.drmohammed.antiporn.ui.common.HisnFeedback
 import com.drmohammed.antiporn.ui.common.showSafely
 import com.drmohammed.antiporn.ui.common.smoothScrollChipIntoCenter
 import com.drmohammed.antiporn.ui.control.gate.model.UnlockRequestStatus
@@ -70,7 +70,8 @@ class GuardianApprovalsHubActivity : AppCompatActivity() {
             targetWardId = intent.getStringExtra(EXTRA_WARD_ID),
             targetPackage = intent.getStringExtra(EXTRA_TARGET_PACKAGE),
             forceReset = false,
-            targetLockId = intent.getStringExtra(EXTRA_TARGET_LOCK_ID)
+            targetLockId = intent.getStringExtra(EXTRA_TARGET_LOCK_ID),
+            initialWardFilterId = intent.getStringExtra(EXTRA_INITIAL_WARD_ID)
         )
     }
 
@@ -81,7 +82,8 @@ class GuardianApprovalsHubActivity : AppCompatActivity() {
             targetWardId = intent.getStringExtra(EXTRA_WARD_ID),
             targetPackage = intent.getStringExtra(EXTRA_TARGET_PACKAGE),
             forceReset = true,
-            targetLockId = intent.getStringExtra(EXTRA_TARGET_LOCK_ID)
+            targetLockId = intent.getStringExtra(EXTRA_TARGET_LOCK_ID),
+            initialWardFilterId = intent.getStringExtra(EXTRA_INITIAL_WARD_ID)
         )
     }
 
@@ -99,6 +101,7 @@ class GuardianApprovalsHubActivity : AppCompatActivity() {
 
     private fun initViews() {
         toolbar = findViewById(R.id.toolbar)
+        toolbar.setTitle(R.string.title_approvals_hub)
         toolbar.setNavigationOnClickListener { finish() }
 
         tabLayout = findViewById(R.id.tabLayoutApprovals)
@@ -141,6 +144,19 @@ class GuardianApprovalsHubActivity : AppCompatActivity() {
             } ?: return@setFragmentResultListener
             if (targetItem.request.status != UnlockRequestStatus.PENDING) return@setFragmentResultListener
             viewModel.resolveLockUnlockRequest(targetItem, approve = true, removeLock = true)
+        }
+        supportFragmentManager.setFragmentResultListener(REQ_CONFIRM_REJECT_LOCK, this) { _, result ->
+            if (result.getString(ConfirmActionDialogFragment.RESULT_BUTTON) != ConfirmActionDialogFragment.BUTTON_POSITIVE) {
+                return@setFragmentResultListener
+            }
+            val payload = result.getBundle(ConfirmActionDialogFragment.RESULT_PAYLOAD) ?: return@setFragmentResultListener
+            val wardId = payload.getString(EXTRA_CONFIRM_WARD_ID) ?: return@setFragmentResultListener
+            val targetLockId = payload.getString(EXTRA_CONFIRM_LOCK_ID) ?: return@setFragmentResultListener
+            val targetItem = viewModel.uiState.value.allLockRequests.firstOrNull {
+                it.wardId == wardId && it.request.targetId == targetLockId
+            } ?: return@setFragmentResultListener
+            if (targetItem.request.status != UnlockRequestStatus.PENDING) return@setFragmentResultListener
+            viewModel.resolveLockUnlockRequest(targetItem, approve = false, removeLock = false)
         }
     }
 
@@ -190,6 +206,30 @@ class GuardianApprovalsHubActivity : AppCompatActivity() {
         }
     }
 
+    private fun showRejectLockConfirmation(item: GuardianApprovalHubItem.LockUnlockItem) {
+        if (isFinishing || isDestroyed) return
+        val locales = resources.configuration.locales
+        val isEnglish = (if (locales.size() > 0) locales[0].language else "ar")
+            .startsWith("en", ignoreCase = true)
+        val req = item.request
+        val targetLabel = req.localizedTargetLabel(isArabic = !isEnglish)
+        val payload = Bundle().apply {
+            putString(EXTRA_CONFIRM_WARD_ID, item.wardId)
+            putString(EXTRA_CONFIRM_LOCK_ID, req.targetId)
+        }
+        supportFragmentManager.showSafely("confirm_reject_lock_${item.wardId}_${req.targetId}") {
+            ConfirmActionDialogFragment.newInstance(
+                requestKey = REQ_CONFIRM_REJECT_LOCK,
+                titleRes = R.string.dialog_confirm_reject_lock_title,
+                messageText = getString(R.string.dialog_confirm_reject_lock_msg, targetLabel, item.wardName),
+                positiveRes = R.string.btn_reject_app,
+                negativeRes = R.string.dialog_btn_cancel,
+                positiveDanger = true,
+                payload = payload
+            )
+        }
+    }
+
     private fun setupRecyclerView() {
         adapter = GuardianApprovalsAdapter(
             onApproveClick = { item ->
@@ -211,7 +251,7 @@ class GuardianApprovalsHubActivity : AppCompatActivity() {
                 viewModel.resolveLockUnlockRequest(item, approve = true, removeLock = false)
             },
             onLockRejectClick = { item ->
-                viewModel.resolveLockUnlockRequest(item, approve = false, removeLock = false)
+                showRejectLockConfirmation(item)
             },
             onLockRemoveClick = { item ->
                 showRemoveLockConfirmation(item)
@@ -232,7 +272,11 @@ class GuardianApprovalsHubActivity : AppCompatActivity() {
             try {
                 startActivity(webIntent)
             } catch (_: android.content.ActivityNotFoundException) {
-                Toast.makeText(this, R.string.error_no_browser_or_store, Toast.LENGTH_SHORT).show()
+                HisnFeedback.show(
+                    findViewById(R.id.layoutRootApprovalsHub),
+                    R.string.error_no_browser_or_store,
+                    HisnFeedback.Severity.WARNING
+                )
             }
         }
     }
@@ -279,11 +323,19 @@ class GuardianApprovalsHubActivity : AppCompatActivity() {
                     viewModel.events.collect { event ->
                         when (event) {
                             is ApprovalsHubEvent.ShowToastRes -> {
-                                Toast.makeText(
-                                    this@GuardianApprovalsHubActivity,
+                                val severity = when (event.resId) {
+                                    R.string.toast_approval_granted,
+                                    R.string.toast_lock_unlock_approved_once,
+                                    R.string.toast_lock_unlock_removed -> HisnFeedback.Severity.SUCCESS
+                                    R.string.toast_approval_failed,
+                                    R.string.toast_lock_unlock_failed -> HisnFeedback.Severity.ERROR
+                                    else -> HisnFeedback.Severity.INFO
+                                }
+                                HisnFeedback.show(
+                                    findViewById(R.id.layoutRootApprovalsHub),
                                     event.resId,
-                                    Toast.LENGTH_SHORT
-                                ).show()
+                                    severity
+                                )
                             }
                         }
                     }
@@ -459,10 +511,12 @@ class GuardianApprovalsHubActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_WARD_ID = "extra_ward_id"
+        const val EXTRA_INITIAL_WARD_ID = "extra_initial_ward_id"
         const val EXTRA_TARGET_PACKAGE = "extra_target_package"
         const val EXTRA_TARGET_LOCK_ID = "extra_target_lock_id"
         private const val REQ_CONFIRM_REJECT_OR_REVOKE = "req_confirm_reject_or_revoke"
         private const val REQ_CONFIRM_REMOVE_LOCK = "req_confirm_remove_lock"
+        private const val REQ_CONFIRM_REJECT_LOCK = "req_confirm_reject_lock"
         private const val EXTRA_CONFIRM_WARD_ID = "extra_confirm_ward_id"
         private const val EXTRA_CONFIRM_PACKAGE = "extra_confirm_package"
         private const val EXTRA_CONFIRM_LOCK_ID = "extra_confirm_lock_id"

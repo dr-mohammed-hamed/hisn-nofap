@@ -2,6 +2,24 @@ package com.drmohammed.antiporn.ui.accountability
 
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.curfew.CurfewConfig
+import com.drmohammed.antiporn.ui.common.HisnFeedback
+
+/**
+ * Pre-formatted, concise live status subtitles for the Guardian Control Hub tiles.
+ * Computed off the main thread inside [GuardianControlViewModel].
+ */
+data class GuardianHubSummaries(
+    val webFilterSummary: String = "",
+    val appManagerSummary: String = "",
+    val fortressesSummary: String = "",
+    val curfewSummary: String = "",
+    val waqfaSummary: String = "",
+    val aiShieldSummary: String = "",
+    val pageShieldSummary: String = "",
+    val wordShieldSummary: String = "",
+    val otherSettingsSummary: String = "",
+    val selfControlPermissionsSummary: String = ""
+)
 
 /**
  * Immutable UI State representing the state of the Guardian Control panel.
@@ -54,6 +72,9 @@ data class GuardianControlUiState(
     val wardActiveFortressEndsAtWall: Long = 0L,
     val wardIsCurfewActiveNow: Boolean = false,
     val wardActiveModesUpdatedAt: Long = 0L,
+    val hubSummaries: GuardianHubSummaries = GuardianHubSummaries(),
+    val selfControlDiffLines: List<String> = emptyList(),
+    val pendingApprovalsCount: Int = 0,
     val errorMessage: String? = null
 ) {
     val hasUnsavedChanges: Boolean
@@ -96,8 +117,16 @@ data class GuardianControlUiState(
  * Single-shot UI events emitted from GuardianControlViewModel.
  */
 sealed interface GuardianControlEvent {
-    data class ShowToastRes(val resId: Int, val isLong: Boolean = false) : GuardianControlEvent
-    data class ShowToastString(val message: String, val isLong: Boolean = false) : GuardianControlEvent
+    data class ShowFeedbackRes(
+        val resId: Int,
+        val severity: HisnFeedback.Severity = HisnFeedback.Severity.INFO
+    ) : GuardianControlEvent
+
+    data class ShowFeedbackString(
+        val message: String,
+        val severity: HisnFeedback.Severity = HisnFeedback.Severity.INFO
+    ) : GuardianControlEvent
+
     data object WardTeardownCompleted : GuardianControlEvent
     data object SupervisionEnded : GuardianControlEvent
 }

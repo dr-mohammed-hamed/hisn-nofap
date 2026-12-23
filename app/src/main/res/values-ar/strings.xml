@@ -3912,4 +3912,7 @@
     <string name="guardian_tile_self_control_perms_summary_off">التحكم الذاتي معطّل</string>
     <string name="guardian_ai_sheet_saved_feedback">تم تحديث إعدادات الدرع الذكي وإرسالها للمكفول</string>
     <string name="guardian_ward_status_subtitle">إشراف مفعّل</string>
+    <string name="dialog_confirm_reject_lock_title">رفض طلب فتح القفل؟</string>
+    <string name="dialog_confirm_reject_lock_msg">سيبقى قفل «%1$s» مفعّلاً على جهاز %2$s.</string>
+    <string name="guardian_policy_save_in_progress">جارٍ حفظ تعديل آخر، يرجى المحاولة بعد لحظات.</string>
 </resources>
