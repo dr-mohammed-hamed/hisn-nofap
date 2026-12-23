@@ -2,6 +2,7 @@ package com.drmohammed.antiporn.hiddenbrowser.ui
 
 import android.view.LayoutInflater
 import android.view.ViewGroup
+import androidx.core.view.isVisible
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
@@ -36,7 +37,7 @@ class HiddenBrowserSelectedAppsAdapter(
             isBinding = true
             try {
                 binding.tvAppName.text = item.appName
-                binding.tvPackageName.text = item.packageName
+                binding.tvPackageName.isVisible = false
                 AppIconResolver.loadIcon(
                     imageView = binding.ivAppIcon,
                     packageName = item.packageName,

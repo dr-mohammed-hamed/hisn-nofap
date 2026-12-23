@@ -28,6 +28,7 @@ import com.drmohammed.antiporn.hiddenbrowser.model.HiddenBrowserShieldConfig
 import com.drmohammed.antiporn.hiddenbrowser.ui.HiddenBrowserSummaryCardBinder
 import com.drmohammed.antiporn.telemetry.SafeDpmGateway
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
+import com.drmohammed.antiporn.ui.common.HisnFeedback
 import com.drmohammed.antiporn.ui.common.SecondaryProfileResolutionDialogFragment
 import com.drmohammed.antiporn.ui.common.showSafely
 import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
@@ -125,7 +126,13 @@ class WebFilterSettingsActivity : AppCompatActivity() {
                 }
             }
         }
-        if (!granted) Toast.makeText(this, R.string.vpn_permission_denied_msg, Toast.LENGTH_SHORT).show()
+        if (!granted) {
+            HisnFeedback.show(
+                binding.layoutRootWebFilterSettings,
+                R.string.vpn_permission_denied_msg,
+                HisnFeedback.Severity.WARNING
+            )
+        }
     }
 
     private val backPressedCallback = object : OnBackPressedCallback(false) {
@@ -302,6 +309,12 @@ class WebFilterSettingsActivity : AppCompatActivity() {
                 finish()
             }
         }
+        supportFragmentManager.setFragmentResultListener(REQ_CONFIRM_SWITCH_WHITELIST, this) { _, bundle ->
+            if (bundle.getString(ConfirmActionDialogFragment.RESULT_BUTTON) == ConfirmActionDialogFragment.BUTTON_POSITIVE) {
+                lockDelegate.authorizedInDraft.remove(LockTargetIds.WEB_SITE_MODE)
+                viewModel.setWhitelistOnlyMode(true, promptIfEmpty = true)
+            }
+        }
         supportFragmentManager.setFragmentResultListener(REQ_DATA_SAVER_GUARD, this) { _, bundle ->
             if (bundle.getString(ConfirmActionDialogFragment.RESULT_BUTTON) == ConfirmActionDialogFragment.BUTTON_POSITIVE) {
                 com.drmohammed.antiporn.core.network.DataSaverGuard.openUnrestrictedDataSettings(this)
@@ -389,25 +402,31 @@ class WebFilterSettingsActivity : AppCompatActivity() {
                 viewModel.setForceGoogleSearchEnabled(true)
             }
         }
-        toggleGroupSiteMode.addOnButtonCheckedListener { _, id, c ->
-            if (isProgrammaticUiUpdate || !c) return@addOnButtonCheckedListener
-            val wantsWhitelist = id == R.id.btnModeWhitelist
+        btnSwitchToWhitelistMode.setOnClickListener {
             val state = viewModel.uiState.value
-            if (!wantsWhitelist && state.isWhitelistOnlyMode && !state.isRemote &&
+            if (!state.isWhitelistOnlyMode) {
+                supportFragmentManager.showSafely(TAG_CONFIRM_SWITCH_WHITELIST) {
+                    ConfirmActionDialogFragment.newInstance(
+                        requestKey = REQ_CONFIRM_SWITCH_WHITELIST,
+                        titleRes = R.string.web_whitelist_confirm_title,
+                        messageRes = R.string.web_whitelist_confirm_msg,
+                        positiveRes = R.string.web_whitelist_confirm_positive,
+                        negativeRes = R.string.btn_cancel
+                    )
+                }
+                return@setOnClickListener
+            }
+            if (!state.isRemote &&
                 LockTargetIds.WEB_SITE_MODE !in lockDelegate.authorizedInDraft &&
                 lockDelegate.isLocalTargetLocked(LockTargetIds.WEB_SITE_MODE)
             ) {
-                isProgrammaticUiUpdate = true
-                toggleGroupSiteMode.check(R.id.btnModeWhitelist)
-                isProgrammaticUiUpdate = false
                 lockDelegate.interceptAction(LockTargetIds.WEB_SITE_MODE, REQ_UNLOCK_WEB_SITE_MODE) {
                     lockDelegate.authorizedInDraft += LockTargetIds.WEB_SITE_MODE
-                    viewModel.setWhitelistOnlyMode(false, promptIfEmpty = true)
+                    viewModel.setWhitelistOnlyMode(false, promptIfEmpty = false)
                 }
-                return@addOnButtonCheckedListener
+                return@setOnClickListener
             }
-            if (wantsWhitelist) lockDelegate.authorizedInDraft.remove(LockTargetIds.WEB_SITE_MODE)
-            viewModel.setWhitelistOnlyMode(wantsWhitelist, promptIfEmpty = true)
+            viewModel.setWhitelistOnlyMode(false, promptIfEmpty = false)
         }
         btnManageWebsites.setOnClickListener {
             supportFragmentManager.showSafely(WebsiteRulesBottomSheet.TAG) {
@@ -598,6 +617,7 @@ class WebFilterSettingsActivity : AppCompatActivity() {
         }
         tvDnsActiveHost.text = state.dnsHost.ifBlank { DevicePolicyBundle.CLOUDFLARE_FAMILY_DNS_HOST }
         tvDnsActiveHost.visibility = if (state.selectedDnsPreset == DnsPreset.CUSTOM) View.VISIBLE else View.GONE
+        cardDnsAdblockBadge.isVisible = state.showDnsAdblockBadge
 
         val scopeRes = if (state.isFullSystemFiltering) R.string.web_scope_badge_all_device else R.string.web_scope_badge_browsers
         tvWebsiteRulesScopeBadge.setText(scopeRes)
@@ -610,16 +630,30 @@ class WebFilterSettingsActivity : AppCompatActivity() {
         switchFullSystemFilter.isChecked = state.isFullSystemFiltering
         switchBlockAds.isChecked = state.isAdBlocking
         switchLocalVpnFallback.isChecked = state.isLocalVpnFallbackEnabled
-        toggleGroupSiteMode.check(if (state.isWhitelistOnlyMode) R.id.btnModeWhitelist else R.id.btnModeBlocklist)
         isProgrammaticUiUpdate = false
+
+        tvSiteModeStatusLabel.setText(
+            if (state.isWhitelistOnlyMode) {
+                R.string.web_sites_active_whitelist_label
+            } else {
+                R.string.web_sites_active_blocklist_label
+            }
+        )
+        cardActiveWhitelistBadge.isVisible = state.isWhitelistOnlyMode
+        btnSwitchToWhitelistMode.setText(
+            if (state.isWhitelistOnlyMode) {
+                R.string.web_sites_btn_back_to_blocklist
+            } else {
+                R.string.web_whitelist_switch_cta
+            }
+        )
+        tvWhitelistSwitchHint.isVisible = !state.isWhitelistOnlyMode
 
         tvWebsitesSummary.text = if (state.isWhitelistOnlyMode) {
             getString(R.string.web_sites_summary_allowed_only, state.allowedUrls.size)
         } else {
             getString(R.string.web_sites_summary_blocked_only, state.blockedUrls.size)
         }
-        layoutWhitelistBrowserNotice.visibility =
-            if (state.isWhitelistOnlyMode && !state.showWhitelistFullSystemWarning) View.VISIBLE else View.GONE
         layoutWhitelistWarning.visibility = if (state.showWhitelistFullSystemWarning) View.VISIBLE else View.GONE
         layoutUnaffiliatedWarning.visibility = if (state.showUnaffiliatedLocalWarning) View.VISIBLE else View.GONE
         layoutBlockAdsRow.visibility = if (state.showBlockAdsToggle) View.VISIBLE else View.GONE
@@ -628,7 +662,8 @@ class WebFilterSettingsActivity : AppCompatActivity() {
         ivAdvancedArrow.rotation = if (state.isAdvancedExpanded) 180f else 0f
 
         val dirty = state.hasUnsavedChanges()
-        tvUnsavedChangesHint.visibility = if (dirty) View.VISIBLE else View.GONE
+        cardBottomBarWebFilter.isVisible = dirty
+        tvUnsavedChangesHint.isVisible = dirty
         btnSaveWebFilterChanges.isEnabled = dirty && !state.isSaving
         btnSaveWebFilterChanges.alpha = if (dirty && !state.isSaving) 1.0f else 0.5f
         backPressedCallback.isEnabled = dirty || state.isSaving
@@ -640,7 +675,7 @@ class WebFilterSettingsActivity : AppCompatActivity() {
         }
         listOf(
             layoutDnsSummaryRow, btnChangeDns, switchBlockExternalVpn, switchBlockIncognito,
-            switchYouTubeRestricted, switchForceGoogleSearch, btnModeBlocklist, btnModeWhitelist,
+            switchYouTubeRestricted, switchForceGoogleSearch, btnSwitchToWhitelistMode,
             btnManageWebsites, btnDisableFullSystemFromWarning, switchFullSystemFilter,
             switchBlockAds, switchLocalVpnFallback, btnResolveSecondaryProfile,
             btnManageInstalledBrowsers, includeHiddenBrowserSummary.root
@@ -653,6 +688,7 @@ class WebFilterSettingsActivity : AppCompatActivity() {
             scope = lifecycleScope,
             tvSummary = binding.tvInstalledBrowsersSummary,
             btnManage = binding.btnManageInstalledBrowsers,
+            iconsCluster = binding.layoutBrowserIconsCluster,
             onManageClick = {
                 val state = viewModel.uiState.value
                 if (!state.isRemote && !ensureSelfControlAccess()) return@InstalledBrowsersSummaryCardBinder
@@ -696,13 +732,29 @@ class WebFilterSettingsActivity : AppCompatActivity() {
 
     private fun renderEngineBanner(state: WebFilterUiState) = with(binding) {
         val isLight = state.engineMode == EngineMode.LIGHT_PRIVATE_DNS
-        val bg = if (isLight) getColor(R.color.status_green_bg) else MaterialColors.getColor(root, com.google.android.material.R.attr.colorSecondaryContainer)
-        val accent = if (isLight) getColor(R.color.status_green) else MaterialColors.getColor(root, com.google.android.material.R.attr.colorSecondary)
+        val bg = MaterialColors.getColor(
+            root,
+            if (isLight) R.attr.colorSuccessContainer else R.attr.colorCautionContainer
+        )
+        val accent = MaterialColors.getColor(
+            root,
+            if (isLight) R.attr.colorSuccess else R.attr.colorCaution
+        )
+        val onContainer = MaterialColors.getColor(
+            root,
+            if (isLight) R.attr.colorOnSuccessContainer else R.attr.colorOnCautionContainer
+        )
         cardEngineStatus.setCardBackgroundColor(bg)
         cardEngineStatus.strokeColor = accent
         ivEngineStatusIcon.setImageResource(if (isLight) R.drawable.ic_shield_dns else R.drawable.ic_shield_vpn)
         ivEngineStatusIcon.setColorFilter(accent)
         tvEngineStatusTitle.setText(if (isLight) R.string.web_engine_status_light_title else R.string.web_engine_status_vpn_title)
+        cardEngineStatusBadge.setCardBackgroundColor(accent)
+        tvEngineStatusBadge.setText(if (isLight) R.string.web_engine_status_light_badge else R.string.web_engine_status_vpn_badge)
+        tvEngineStatusBadge.setTextColor(
+            MaterialColors.getColor(root, com.google.android.material.R.attr.colorSurface)
+        )
+        tvEngineStatusTitle.setTextColor(onContainer)
     }
 
     private fun handleEvent(event: WebFilterUiEvent) {
@@ -715,11 +767,23 @@ class WebFilterSettingsActivity : AppCompatActivity() {
                 backPressedCallback.isEnabled = false
                 finish()
             }
-            is WebFilterUiEvent.SaveFailed -> Toast.makeText(applicationContext, if (event.isRemote) R.string.toast_guardian_policy_save_failed else R.string.toast_self_policy_save_failed, Toast.LENGTH_LONG).show()
+            is WebFilterUiEvent.SaveFailed -> HisnFeedback.show(
+                binding.layoutRootWebFilterSettings,
+                if (event.isRemote) R.string.toast_guardian_policy_save_failed else R.string.toast_self_policy_save_failed,
+                HisnFeedback.Severity.ERROR
+            )
             is WebFilterUiEvent.ValidationErrorDns -> showAlert(event.title ?: getString(R.string.dns_probe_dialog_failed_title), event.message)
-            is WebFilterUiEvent.InvalidDnsHostFormat -> Toast.makeText(this, R.string.error_invalid_dns_host, Toast.LENGTH_SHORT).show()
+            is WebFilterUiEvent.InvalidDnsHostFormat -> HisnFeedback.show(
+                binding.layoutRootWebFilterSettings,
+                R.string.error_invalid_dns_host,
+                HisnFeedback.Severity.WARNING
+            )
             is WebFilterUiEvent.CapabilityBlocked -> if (!viewModel.uiState.value.isRemote) showWebFilterSaveBlockedDialog(event.capability)
-            is WebFilterUiEvent.EmptyWhitelistError -> showAlert(getString(R.string.dialog_empty_whitelist_title), getString(R.string.dialog_empty_whitelist_desc))
+            is WebFilterUiEvent.EmptyWhitelistError -> HisnFeedback.show(
+                binding.layoutRootWebFilterSettings,
+                R.string.dialog_empty_whitelist_desc,
+                HisnFeedback.Severity.WARNING
+            )
             is WebFilterUiEvent.OpenAllowedRulesForStudyMode -> {
                 supportFragmentManager.showSafely(WebsiteRulesBottomSheet.TAG) {
                     val s = viewModel.uiState.value
@@ -871,6 +935,8 @@ class WebFilterSettingsActivity : AppCompatActivity() {
         private const val TAG_CAPABILITY_BLOCKED = "tag_wf_capability_blocked"
         private const val REQ_DISCARD_CHANGES = "req_wf_discard_changes"
         private const val TAG_DISCARD_CHANGES = "tag_wf_discard_changes"
+        private const val REQ_CONFIRM_SWITCH_WHITELIST = "req_wf_confirm_switch_whitelist"
+        private const val TAG_CONFIRM_SWITCH_WHITELIST = "tag_wf_confirm_switch_whitelist"
         private const val REQ_ALERT = "req_wf_alert"
         private const val TAG_ALERT = "tag_wf_alert"
         private const val REQ_DATA_SAVER_GUARD = "req_web_filter_data_saver_guard"

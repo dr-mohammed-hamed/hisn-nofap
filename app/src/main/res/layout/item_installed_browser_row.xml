@@ -40,16 +40,18 @@
                     android:id="@+id/tvBrowserLabel"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
-                    android:textColor="?attr/colorOnSurface"
-                    android:textStyle="bold" />
+                    android:ellipsize="end"
+                    android:maxLines="2"
+                    android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                    android:textColor="?attr/colorOnSurface" />
 
                 <TextView
                     android:id="@+id/tvBrowserPackage"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:textAppearance="@style/TextAppearance.Hisn.Caption"
-                    android:textColor="?attr/colorOnSurfaceVariant" />
+                    android:textColor="?attr/colorOnSurfaceVariant"
+                    android:visibility="gone" />
             </LinearLayout>
         </LinearLayout>
 
@@ -60,8 +62,7 @@
             android:layout_marginTop="8dp"
             android:paddingHorizontal="10dp"
             android:paddingVertical="4dp"
-            android:textAppearance="@style/TextAppearance.Hisn.Caption"
-            android:textStyle="bold" />
+            android:textAppearance="@style/TextAppearance.Hisn.LabelSmall" />
 
         <RadioGroup
             android:id="@+id/rgBrowserReaction"

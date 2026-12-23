@@ -130,4 +130,23 @@ class WebsiteRulesListBuilderTest {
         assertEquals(WebsitePresetRegistry.GROUP_ID_UNPROTECTED_SEARCH, header.groupId)
         assertEquals(listOf("search.brave.com"), header.memberDomains)
     }
+
+    @Test
+    fun `resolveBrandMonogram maps known domains subdomains and paths and returns null for custom`() {
+        assertEquals("YT", WebsiteRulesAdapter.resolveBrandMonogram("youtube.com")?.label)
+        assertEquals("YT", WebsiteRulesAdapter.resolveBrandMonogram("m.youtube.com/shorts")?.label)
+        assertEquals("X", WebsiteRulesAdapter.resolveBrandMonogram("x.com")?.label)
+        assertEquals("X", WebsiteRulesAdapter.resolveBrandMonogram("twitter.com")?.label)
+        assertEquals("TT", WebsiteRulesAdapter.resolveBrandMonogram("www.tiktok.com")?.label)
+        assertEquals("IG", WebsiteRulesAdapter.resolveBrandMonogram("instagram.com")?.label)
+        assertEquals("FB", WebsiteRulesAdapter.resolveBrandMonogram("m.facebook.com")?.label)
+        assertEquals("R", WebsiteRulesAdapter.resolveBrandMonogram("old.reddit.com")?.label)
+        assertEquals("TG", WebsiteRulesAdapter.resolveBrandMonogram("t.me/channel")?.label)
+        assertEquals("TG", WebsiteRulesAdapter.resolveBrandMonogram("web.telegram.org")?.label)
+        assertEquals("YT", WebsiteRulesAdapter.resolveBrandMonogram("youtube.com.")?.label)
+        assertEquals(null, WebsiteRulesAdapter.resolveBrandMonogram("example.com"))
+        assertEquals(null, WebsiteRulesAdapter.resolveBrandMonogram("notyoutube.com"))
+        assertEquals(null, WebsiteRulesAdapter.resolveBrandMonogram("myx.com"))
+        assertEquals(null, WebsiteRulesAdapter.resolveBrandMonogram("evil-facebook.com"))
+    }
 }

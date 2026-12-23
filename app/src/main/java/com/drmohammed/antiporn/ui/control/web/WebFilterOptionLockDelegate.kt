@@ -106,6 +106,7 @@ internal class WebFilterOptionLockDelegate(
                     pill = pill,
                     targetId = targetId,
                     title = LockTargetLabelResolver.resolveTargetLabel(activity, targetId),
+                    showUnlockedLabel = false,
                     isCompactIconOnly = true
                 )
             }
@@ -124,7 +125,9 @@ internal class WebFilterOptionLockDelegate(
                 targetId = targetId,
                 title = LockTargetLabelResolver.resolveTargetLabel(activity, targetId),
                 section = SelfControlSection.WEB_FILTER,
-                isCompactIconOnly = true
+                showUnlockedLabel = false,
+                isCompactIconOnly = true,
+                hideWhenUnlocked = false
             )
         }
     }

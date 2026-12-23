@@ -25,6 +25,8 @@ class InstalledBrowsersAdapter(
     private val onReactionSelected: (packageName: String, reaction: UnmanagedBrowserReaction) -> Unit
 ) : ListAdapter<InstalledBrowserItem, InstalledBrowsersAdapter.BrowserViewHolder>(DIFF_CALLBACK) {
 
+    private val expandedPackages = mutableSetOf<String>()
+
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): BrowserViewHolder {
         val binding = ItemInstalledBrowserRowBinding.inflate(
             LayoutInflater.from(parent.context),
@@ -45,7 +47,8 @@ class InstalledBrowsersAdapter(
         fun bind(item: InstalledBrowserItem) = with(binding) {
             val ctx = root.context
             tvBrowserLabel.text = item.label
-            tvBrowserPackage.text = item.packageName
+            tvBrowserPackage.isVisible = false
+            rgBrowserReaction.setOnCheckedChangeListener(null)
             if (item.icon != null) {
                 ivBrowserIcon.setImageDrawable(item.icon)
             } else {
@@ -58,19 +61,34 @@ class InstalledBrowsersAdapter(
                     tvTierBadge.setTextColor(ctx.getColor(R.color.status_green))
                     tvTierBadge.setBackgroundResource(R.drawable.bg_app_badge_green)
                     rgBrowserReaction.isVisible = false
+                    root.setOnClickListener(null)
+                    root.isClickable = false
+                    root.isFocusable = false
                 }
                 BrowserComplianceTier.BLACKLISTED_PROXY -> {
                     tvTierBadge.setText(R.string.installed_browser_badge_proxy)
                     tvTierBadge.setTextColor(ctx.getColor(R.color.status_red))
                     tvTierBadge.setBackgroundResource(R.drawable.bg_badge_high_risk)
                     rgBrowserReaction.isVisible = false
+                    root.setOnClickListener(null)
+                    root.isClickable = false
+                    root.isFocusable = false
                 }
                 BrowserComplianceTier.UNMANAGED -> {
                     tvTierBadge.setText(R.string.installed_browser_badge_unmanaged)
                     tvTierBadge.setTextColor(ctx.getColor(R.color.status_orange))
                     tvTierBadge.setBackgroundResource(R.drawable.bg_app_badge_amber)
-                    rgBrowserReaction.isVisible = true
-                    rgBrowserReaction.setOnCheckedChangeListener(null)
+                    rgBrowserReaction.isVisible = item.packageName in expandedPackages
+                    root.isClickable = true
+                    root.isFocusable = true
+                    root.setOnClickListener {
+                        val pos = bindingAdapterPosition
+                        if (pos == RecyclerView.NO_POSITION) return@setOnClickListener
+                        if (!expandedPackages.remove(item.packageName)) {
+                            expandedPackages.add(item.packageName)
+                        }
+                        notifyItemChanged(pos)
+                    }
                     val currentReaction = reactionProvider(item.packageName, item.reaction)
                     val targetId = when (currentReaction) {
                         UnmanagedBrowserReaction.EXIT_HOME -> R.id.rbReactionExitHome

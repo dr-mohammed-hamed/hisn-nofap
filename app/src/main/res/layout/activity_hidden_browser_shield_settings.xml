@@ -118,7 +118,7 @@
                         android:layout_weight="1"
                         android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
                         android:textColor="?attr/colorOnSurface"
-                        tools:text="@string/word_shield_engine_status_active" />
+                        tools:text="@string/hidden_browser_engine_status_active" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
@@ -313,29 +313,111 @@
                             android:textColor="?attr/colorOnSurface" />
                     </RadioGroup>
 
-                    <com.google.android.material.textfield.TextInputLayout
-                        android:id="@+id/tilFreezeDuration"
-                        style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
+                    <LinearLayout
+                        android:id="@+id/layoutFreezeDurationSection"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="10dp"
-                        android:hint="@string/word_shield_freeze_duration_label"
+                        android:orientation="vertical"
                         android:visibility="gone"
-                        app:boxCornerRadiusBottomEnd="12dp"
-                        app:boxCornerRadiusBottomStart="12dp"
-                        app:boxCornerRadiusTopEnd="12dp"
-                        app:boxCornerRadiusTopStart="12dp"
                         tools:visibility="visible">
 
-                        <com.google.android.material.textfield.TextInputEditText
-                            android:id="@+id/etFreezeDuration"
+                        <TextView
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:hint="@string/word_shield_freeze_duration_hint"
-                            android:inputType="number"
-                            android:maxLength="4"
-                            android:textAppearance="@style/TextAppearance.Hisn.BodyMedium" />
-                    </com.google.android.material.textfield.TextInputLayout>
+                            android:layout_marginBottom="6dp"
+                            android:text="@string/hidden_browser_freeze_duration_label"
+                            android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
+                            android:textColor="?attr/colorOnSurfaceVariant" />
+
+                        <com.google.android.material.chip.ChipGroup
+                            android:id="@+id/chipGroupFreezePresets"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            app:chipSpacingHorizontal="6dp"
+                            app:selectionRequired="true"
+                            app:singleSelection="true">
+
+                            <com.google.android.material.chip.Chip
+                                android:id="@+id/chipFreeze5m"
+                                style="@style/Widget.Hisn.Chip.Filter"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/hidden_browser_freeze_preset_5m" />
+
+                            <com.google.android.material.chip.Chip
+                                android:id="@+id/chipFreeze15m"
+                                style="@style/Widget.Hisn.Chip.Filter"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/hidden_browser_freeze_preset_15m" />
+
+                            <com.google.android.material.chip.Chip
+                                android:id="@+id/chipFreeze30m"
+                                style="@style/Widget.Hisn.Chip.Filter"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/hidden_browser_freeze_preset_30m" />
+
+                            <com.google.android.material.chip.Chip
+                                android:id="@+id/chipFreeze1h"
+                                style="@style/Widget.Hisn.Chip.Filter"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/hidden_browser_freeze_preset_1h" />
+
+                            <com.google.android.material.chip.Chip
+                                android:id="@+id/chipFreezeCustom"
+                                style="@style/Widget.Hisn.Chip.Filter"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/hidden_browser_freeze_preset_custom" />
+                        </com.google.android.material.chip.ChipGroup>
+
+                        <com.google.android.material.textfield.TextInputLayout
+                            android:id="@+id/tilFreezeDuration"
+                            style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:hint="@string/hidden_browser_freeze_duration_label"
+                            android:visibility="gone"
+                            app:boxCornerRadiusBottomEnd="12dp"
+                            app:boxCornerRadiusBottomStart="12dp"
+                            app:boxCornerRadiusTopEnd="12dp"
+                            app:boxCornerRadiusTopStart="12dp"
+                            tools:visibility="visible">
+
+                            <com.google.android.material.textfield.TextInputEditText
+                                android:id="@+id/etFreezeDuration"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:hint="@string/word_shield_freeze_duration_hint"
+                                android:inputType="number"
+                                android:maxLength="4"
+                                android:textAppearance="@style/TextAppearance.Hisn.BodyMedium" />
+                        </com.google.android.material.textfield.TextInputLayout>
+
+                        <com.google.android.material.card.MaterialCardView
+                            android:id="@+id/cardFreezeLongCaution"
+                            style="@style/Widget.Hisn.Card.Badge"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:visibility="gone"
+                            app:cardBackgroundColor="?attr/colorCautionContainer"
+                            tools:visibility="visible">
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:paddingHorizontal="10dp"
+                                android:paddingVertical="6dp"
+                                android:text="@string/hidden_browser_freeze_caution_long"
+                                android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                                android:textColor="?attr/colorOnCautionContainer" />
+                        </com.google.android.material.card.MaterialCardView>
+                    </LinearLayout>
 
                     <com.google.android.material.textfield.TextInputLayout
                         android:id="@+id/tilTargetFortress"
@@ -343,7 +425,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="10dp"
-                        android:hint="@string/word_shield_fortress_dropdown_label"
+                        android:hint="@string/hidden_browser_fortress_dropdown_label"
                         android:visibility="gone"
                         app:boxCornerRadiusBottomEnd="12dp"
                         app:boxCornerRadiusBottomStart="12dp"
@@ -363,20 +445,28 @@
         </LinearLayout>
     </ScrollView>
 
-    <!-- Sticky Bottom Save Button -->
-    <LinearLayout
+    <!-- Sticky Bottom Save Button (visible only when dirty) -->
+    <com.google.android.material.card.MaterialCardView
+        android:id="@+id/cardBottomBarHiddenBrowser"
+        style="@style/Widget.Hisn.Card.StickyBar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="?attr/colorSurfaceContainer"
-        android:padding="16dp">
+        android:visibility="gone"
+        tools:visibility="visible">
 
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnSaveHiddenBrowserSettings"
-            style="@style/Widget.Hisn.Button.Primary"
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:minHeight="52dp"
-            android:text="@string/hidden_browser_save_btn"
-            android:textAppearance="@style/TextAppearance.Hisn.TitleSmall" />
-    </LinearLayout>
+            android:padding="16dp">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnSaveHiddenBrowserSettings"
+                style="@style/Widget.Hisn.Button.Primary"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="52dp"
+                android:text="@string/hidden_browser_save_btn"
+                android:textAppearance="@style/TextAppearance.Hisn.TitleSmall" />
+        </LinearLayout>
+    </com.google.android.material.card.MaterialCardView>
 </LinearLayout>

@@ -58,6 +58,7 @@
                     android:maxLines="1"
                     android:textAppearance="@style/TextAppearance.Hisn.Micro"
                     android:textColor="?attr/colorOnSurfaceVariant"
+                    android:visibility="gone"
                     tools:text="org.telegram.messenger" />
             </LinearLayout>
 
@@ -92,7 +93,7 @@
                 android:insetBottom="0dp"
                 android:minHeight="48dp"
                 android:paddingHorizontal="6dp"
-                android:text="@string/hidden_browser_mode_both"
+                android:text="@string/hidden_browser_mode_all"
                 android:textAppearance="@style/TextAppearance.Hisn.LabelSmall" />
 
             <com.google.android.material.button.MaterialButton
@@ -105,7 +106,7 @@
                 android:insetBottom="0dp"
                 android:minHeight="48dp"
                 android:paddingHorizontal="6dp"
-                android:text="@string/hidden_browser_mode_webview"
+                android:text="@string/hidden_browser_mode_internal"
                 android:textAppearance="@style/TextAppearance.Hisn.LabelSmall" />
 
             <com.google.android.material.button.MaterialButton
@@ -118,7 +119,7 @@
                 android:insetBottom="0dp"
                 android:minHeight="48dp"
                 android:paddingHorizontal="6dp"
-                android:text="@string/hidden_browser_mode_custom_tabs"
+                android:text="@string/hidden_browser_mode_external"
                 android:textAppearance="@style/TextAppearance.Hisn.LabelSmall" />
         </com.google.android.material.button.MaterialButtonToggleGroup>
     </LinearLayout>

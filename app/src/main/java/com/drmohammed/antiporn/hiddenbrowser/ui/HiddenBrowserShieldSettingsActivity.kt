@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.view.View
 import android.widget.ArrayAdapter
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
@@ -30,6 +31,8 @@ import com.drmohammed.antiporn.hiddenbrowser.model.HiddenBrowserBlockMode
 import com.drmohammed.antiporn.hiddenbrowser.model.HiddenBrowserReaction
 import com.drmohammed.antiporn.hiddenbrowser.model.HiddenBrowserShieldConfig
 import com.drmohammed.antiporn.ui.accountability.GuardianOptionLockHelper
+import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
+import com.drmohammed.antiporn.ui.common.HisnFeedback
 import com.drmohammed.antiporn.ui.common.ShieldSaveActivationGuard
 import com.drmohammed.antiporn.ui.common.showSafely
 import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
@@ -68,6 +71,8 @@ class HiddenBrowserShieldSettingsActivity : AppCompatActivity() {
     private val authorizedInDraft = mutableSetOf<String>()
     private var authorizedAppsSnapshot: Map<String, HiddenBrowserBlockMode>? = null
     private var isBindingUi = false
+    private var isCustomFreezeSelected = false
+    private var initializedFreezeChipSelection = false
     private var awaitingA11yReturn = false
     private var lastFortressIds: List<String> = emptyList()
     private var lastRenderedAppRules: Map<String, HiddenBrowserBlockMode>? = null
@@ -75,14 +80,31 @@ class HiddenBrowserShieldSettingsActivity : AppCompatActivity() {
     private var lastRenderedEditableState: Pair<Boolean, Boolean>? = null
     private val a11yActivationUiHelper = AccessibilityActivationUiHelper()
 
+    private val backPressedCallback = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() {
+            val state = viewModel.uiState.value
+            if (state.isLoading) return
+            if (viewModel.hasUnsavedChanges()) {
+                showDiscardConfirmationDialog()
+            } else {
+                finish()
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         awaitingA11yReturn = savedInstanceState?.getBoolean(KEY_AWAITING_A11Y_RETURN, false) ?: false
+        if (savedInstanceState != null && savedInstanceState.containsKey(KEY_CUSTOM_FREEZE_SELECTED)) {
+            isCustomFreezeSelected = savedInstanceState.getBoolean(KEY_CUSTOM_FREEZE_SELECTED, false)
+            initializedFreezeChipSelection = true
+        }
         binding = ActivityHiddenBrowserShieldSettingsBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
         applyWindowInsets()
+        onBackPressedDispatcher.addCallback(this, backPressedCallback)
 
         isRemote = intent.getBooleanExtra(EXTRA_IS_REMOTE, false)
         val wardId = intent.getStringExtra(EXTRA_WARD_ID)
@@ -152,6 +174,13 @@ class HiddenBrowserShieldSettingsActivity : AppCompatActivity() {
                 binding.btnSaveHiddenBrowserSettings.isEnabled = !viewModel.uiState.value.isLoading
             }
         )
+
+        supportFragmentManager.setFragmentResultListener(REQ_DISCARD_CHANGES, this) { _, bundle ->
+            if (bundle.getString(ConfirmActionDialogFragment.RESULT_BUTTON) == ConfirmActionDialogFragment.BUTTON_POSITIVE) {
+                backPressedCallback.isEnabled = false
+                finish()
+            }
+        }
 
         viewModel.initialize(isRemote, wardId, handoffToken, policyJson)
         if (isRemote && savedInstanceState != null) {
@@ -242,7 +271,7 @@ class HiddenBrowserShieldSettingsActivity : AppCompatActivity() {
         if (isRemote) {
             binding.toolbar.title = getString(R.string.hidden_browser_guardian_card_title)
         }
-        binding.toolbar.setNavigationOnClickListener { finish() }
+        binding.toolbar.setNavigationOnClickListener { onBackPressedDispatcher.onBackPressed() }
     }
 
     private fun setupSelfControlOptionLocks() {
@@ -468,6 +497,21 @@ class HiddenBrowserShieldSettingsActivity : AppCompatActivity() {
             viewModel.setReaction(reaction)
         }
 
+        binding.chipGroupFreezePresets.setOnCheckedStateChangeListener { _, checkedIds ->
+            if (isBindingUi) return@setOnCheckedStateChangeListener
+            val checkedId = checkedIds.firstOrNull() ?: return@setOnCheckedStateChangeListener
+            when (checkedId) {
+                R.id.chipFreeze5m -> selectPresetFreezeMinutes(5)
+                R.id.chipFreeze15m -> selectPresetFreezeMinutes(15)
+                R.id.chipFreeze30m -> selectPresetFreezeMinutes(30)
+                R.id.chipFreeze1h -> selectPresetFreezeMinutes(60)
+                R.id.chipFreezeCustom -> {
+                    isCustomFreezeSelected = true
+                    updateFreezeDurationVisibility()
+                }
+            }
+        }
+
         binding.etFreezeDuration.doAfterTextChanged { text ->
             if (isBindingUi) return@doAfterTextChanged
             val parsed = text?.toString()?.trim()?.toIntOrNull()
@@ -477,6 +521,7 @@ class HiddenBrowserShieldSettingsActivity : AppCompatActivity() {
                 binding.tilFreezeDuration.error = null
                 viewModel.setFreezeDurationMinutes(parsed)
             }
+            updateFreezeDurationVisibility()
         }
 
         binding.actvTargetFortress.setOnItemClickListener { _, _, position, _ ->
@@ -504,12 +549,17 @@ class HiddenBrowserShieldSettingsActivity : AppCompatActivity() {
 
     private fun validateInputs(): Boolean {
         val state = viewModel.uiState.value
-        if (state.config.reaction == HiddenBrowserReaction.EXIT_AND_FREEZE) {
+        if (state.config.reaction == HiddenBrowserReaction.EXIT_AND_FREEZE && isCustomFreezeSelected) {
             val rawMinutes = binding.etFreezeDuration.text?.toString()?.trim()?.toIntOrNull()
             if (rawMinutes == null ||
                 rawMinutes !in HiddenBrowserShieldConfig.MIN_FREEZE_MINUTES..HiddenBrowserShieldConfig.MAX_FREEZE_MINUTES
             ) {
                 binding.tilFreezeDuration.error = getString(R.string.word_shield_freeze_range_error)
+                HisnFeedback.show(
+                    binding.layoutRootHiddenBrowserSettings,
+                    R.string.word_shield_freeze_range_error,
+                    HisnFeedback.Severity.WARNING
+                )
                 return false
             }
             binding.tilFreezeDuration.error = null
@@ -594,8 +644,11 @@ class HiddenBrowserShieldSettingsActivity : AppCompatActivity() {
                 lastRenderedGuardianLocks = state.guardianLockedTargets
                 guardianOptionLockHelper.refreshAllAttachedPills()
             }
+            val dirty = viewModel.hasUnsavedChanges()
+            binding.cardBottomBarHiddenBrowser.isVisible = dirty
+            backPressedCallback.isEnabled = dirty || state.isLoading
             binding.btnSelectApps.isEnabled = !state.isLoading
-            binding.btnSaveHiddenBrowserSettings.isEnabled = !state.isLoading
+            binding.btnSaveHiddenBrowserSettings.isEnabled = dirty && !state.isLoading
         } finally {
             isBindingUi = false
         }
@@ -638,11 +691,36 @@ class HiddenBrowserShieldSettingsActivity : AppCompatActivity() {
         }
 
         val showFreeze = config.reaction == HiddenBrowserReaction.EXIT_AND_FREEZE
-        binding.tilFreezeDuration.visibility = if (showFreeze) View.VISIBLE else View.GONE
+        if (!initializedFreezeChipSelection) {
+            isCustomFreezeSelected = config.freezeDurationMinutes !in PRESET_FREEZE_MINUTES
+            initializedFreezeChipSelection = true
+        }
+        val targetChipId = if (isCustomFreezeSelected) {
+            R.id.chipFreezeCustom
+        } else {
+            when (config.freezeDurationMinutes) {
+                5 -> R.id.chipFreeze5m
+                15 -> R.id.chipFreeze15m
+                30 -> R.id.chipFreeze30m
+                60 -> R.id.chipFreeze1h
+                else -> {
+                    isCustomFreezeSelected = true
+                    R.id.chipFreezeCustom
+                }
+            }
+        }
+        if (binding.chipGroupFreezePresets.checkedChipId != targetChipId) {
+            binding.chipGroupFreezePresets.check(targetChipId)
+        }
         val desiredMinutes = config.freezeDurationMinutes.toString()
-        if (binding.etFreezeDuration.text?.toString() != desiredMinutes && !binding.etFreezeDuration.hasFocus()) {
+        val currentText = binding.etFreezeDuration.text?.toString()
+        val hasInvalidCustomDraftText = isCustomFreezeSelected &&
+            !currentText.isNullOrBlank() &&
+            currentText.trim().toIntOrNull() !in HiddenBrowserShieldConfig.MIN_FREEZE_MINUTES..HiddenBrowserShieldConfig.MAX_FREEZE_MINUTES
+        if (currentText != desiredMinutes && !binding.etFreezeDuration.hasFocus() && !hasInvalidCustomDraftText) {
             binding.etFreezeDuration.setText(desiredMinutes)
         }
+        updateFreezeDurationVisibility(config)
 
         val showFortress = config.reaction == HiddenBrowserReaction.APPLY_FORTRESS
         binding.tilTargetFortress.visibility = if (showFortress) View.VISIBLE else View.GONE
@@ -660,6 +738,29 @@ class HiddenBrowserShieldSettingsActivity : AppCompatActivity() {
         if (binding.actvTargetFortress.text?.toString() != selectedLabel) {
             binding.actvTargetFortress.setText(selectedLabel, false)
         }
+    }
+
+    private fun selectPresetFreezeMinutes(minutes: Int) {
+        isCustomFreezeSelected = false
+        binding.tilFreezeDuration.error = null
+        updateFreezeDurationVisibility(viewModel.uiState.value.config.copy(freezeDurationMinutes = minutes))
+        viewModel.setFreezeDurationMinutes(minutes)
+    }
+
+    private fun updateFreezeDurationVisibility(config: HiddenBrowserShieldConfig = viewModel.uiState.value.config) {
+        val showFreeze = config.reaction == HiddenBrowserReaction.EXIT_AND_FREEZE
+        binding.layoutFreezeDurationSection.isVisible = showFreeze
+        binding.tilFreezeDuration.isVisible = showFreeze && isCustomFreezeSelected
+        val showLongCaution = if (!showFreeze) {
+            false
+        } else if (isCustomFreezeSelected) {
+            val liveMinutes = binding.etFreezeDuration.text?.toString()?.trim()?.toIntOrNull()
+            liveMinutes != null &&
+                liveMinutes in (LONG_FREEZE_CAUTION_MINUTES + 1)..HiddenBrowserShieldConfig.MAX_FREEZE_MINUTES
+        } else {
+            config.freezeDurationMinutes > LONG_FREEZE_CAUTION_MINUTES
+        }
+        binding.cardFreezeLongCaution.isVisible = showLongCaution
     }
 
     private fun resolveFortressLabel(profile: FortressProfile): String {
@@ -682,6 +783,19 @@ class HiddenBrowserShieldSettingsActivity : AppCompatActivity() {
         binding.cardHiddenBrowserRemoteWarning.visibility = if (shouldWarn) View.VISIBLE else View.GONE
     }
 
+    private fun showDiscardConfirmationDialog() {
+        if (isFinishing || isDestroyed) return
+        supportFragmentManager.showSafely(TAG_DISCARD_CHANGES) {
+            ConfirmActionDialogFragment.newInstance(
+                requestKey = REQ_DISCARD_CHANGES,
+                titleRes = R.string.dialog_unsaved_changes_title,
+                messageRes = R.string.dialog_unsaved_changes_msg,
+                positiveRes = R.string.btn_discard_changes,
+                negativeRes = R.string.btn_keep_editing
+            )
+        }
+    }
+
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         if (::optionLockHelper.isInitialized && !isRemote) {
@@ -694,6 +808,7 @@ class HiddenBrowserShieldSettingsActivity : AppCompatActivity() {
             )
         }
         outState.putBoolean(KEY_AWAITING_A11Y_RETURN, awaitingA11yReturn)
+        outState.putBoolean(KEY_CUSTOM_FREEZE_SELECTED, isCustomFreezeSelected)
     }
 
     companion object {
@@ -703,12 +818,17 @@ class HiddenBrowserShieldSettingsActivity : AppCompatActivity() {
         const val EXTRA_POLICY_JSON = "extra_policy_json"
         const val EXTRA_UPDATED_POLICY_JSON = "extra_updated_policy_json"
         private const val KEY_AWAITING_A11Y_RETURN = "key_awaiting_a11y_return"
+        private const val KEY_CUSTOM_FREEZE_SELECTED = "key_custom_freeze_selected"
         private const val KEY_DRAFT_GUARDIAN_LOCKS_JSON = "key_draft_guardian_locks_json"
         private const val REQ_INACTIVE_SAVE_GUARD = "req_hidden_browser_inactive_save_guard"
         private const val TAG_INACTIVE_SAVE_GUARD = "tag_hidden_browser_inactive_save_guard"
+        private const val REQ_DISCARD_CHANGES = "req_hb_discard_changes"
+        private const val TAG_DISCARD_CHANGES = "tag_hb_discard_changes"
         private const val REQ_UNLOCK_HB_MASTER = "req_hb_unlock_master"
         private const val REQ_UNLOCK_HB_APPS_PICKER = "req_hb_unlock_apps_picker"
         private const val REQ_UNLOCK_HB_SAVE = "req_hb_unlock_save"
         private const val MAX_BINDER_JSON_CHARS = 100_000
+        private const val LONG_FREEZE_CAUTION_MINUTES = 120
+        private val PRESET_FREEZE_MINUTES = setOf(5, 15, 30, 60)
     }
 }

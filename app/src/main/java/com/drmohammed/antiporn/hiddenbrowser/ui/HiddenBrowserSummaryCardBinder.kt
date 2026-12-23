@@ -124,20 +124,20 @@ object HiddenBrowserSummaryCardBinder {
         val (textRes, tintColor, bgColor) = if (state.isRemote) {
             when {
                 state.wardHasAccessibilityService == true ->
-                    Triple(R.string.word_shield_engine_status_remote_active, greenColor, greenBg)
+                    Triple(R.string.hidden_browser_engine_status_remote_active, greenColor, greenBg)
                 state.wardCanWriteSecureSettings == true ->
-                    Triple(R.string.word_shield_engine_status_remote_auto_ready, onSecondary, secondaryBg)
+                    Triple(R.string.hidden_browser_engine_status_remote_auto_ready, onSecondary, secondaryBg)
                 else ->
-                    Triple(R.string.word_shield_engine_status_remote_needs_manual, amberColor, amberBg)
+                    Triple(R.string.hidden_browser_engine_status_remote_needs_manual, amberColor, amberBg)
             }
         } else {
             when {
                 state.isAccessibilityActive ->
                     Triple(R.string.hidden_browser_engine_status_active, greenColor, greenBg)
                 state.canWriteSecureSettings ->
-                    Triple(R.string.word_shield_engine_status_auto_ready, onSecondary, secondaryBg)
+                    Triple(R.string.hidden_browser_engine_status_auto_ready, onSecondary, secondaryBg)
                 else ->
-                    Triple(R.string.word_shield_engine_status_needs_manual, amberColor, amberBg)
+                    Triple(R.string.hidden_browser_engine_status_needs_manual, amberColor, amberBg)
             }
         }
         textView.setText(textRes)

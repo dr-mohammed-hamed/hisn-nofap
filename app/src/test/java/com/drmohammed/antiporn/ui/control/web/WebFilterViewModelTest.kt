@@ -100,6 +100,42 @@ class WebFilterViewModelTest {
     }
 
     @Test
+    fun saveChanges_whitelistModeWithEmptyList_blocksSaveAndEmitsWarning() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            var saveCalled = false
+            val vm = createViewModel(scope).apply {
+                selfPolicyPatchSaver = { patch ->
+                    saveCalled = true
+                    patch(DevicePolicyBundle.defaultPolicy())
+                }
+            }
+            vm.initialize(false, "", DevicePolicyBundle.defaultPolicy())
+            vm.setWhitelistOnlyMode(true)
+            vm.saveChanges()
+
+            val event = vm.events.first()
+            assertTrue(event is WebFilterUiEvent.EmptyWhitelistError)
+            assertFalse(saveCalled)
+            assertFalse(vm.uiState.value.isSaving)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun uiState_adguardOrControlD_exposesDnsAdblockBadge() {
+        assertTrue(WebFilterUiState(dnsHost = DevicePolicyBundle.ADGUARD_FAMILY_DNS_HOST).showDnsAdblockBadge)
+        assertTrue(WebFilterUiState(dnsHost = DevicePolicyBundle.CONTROLD_NO_ADS_PORN_DNS_HOST).showDnsAdblockBadge)
+        assertTrue(WebFilterUiState(dnsHost = DevicePolicyBundle.CONTROLD_FAMILY_DNS_HOST).showDnsAdblockBadge)
+        assertTrue(WebFilterUiState(dnsHost = "dns-family.adguard.com").showDnsAdblockBadge)
+        assertTrue(WebFilterUiState(dnsHost = "family.adguard-dns.com.").showDnsAdblockBadge)
+        assertFalse(WebFilterUiState(dnsHost = DevicePolicyBundle.CLOUDFLARE_FAMILY_DNS_HOST).showDnsAdblockBadge)
+        assertFalse(WebFilterUiState(dnsHost = DevicePolicyBundle.CLEANBROWSING_FAMILY_DNS_HOST).showDnsAdblockBadge)
+        assertFalse(WebFilterUiState(dnsHost = "custom.example.org").showDnsAdblockBadge)
+    }
+
+    @Test
     fun `setWhitelistOnlyMode with promptIfEmpty emits OpenAllowedRulesForStudyMode when allowedUrls is empty`() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         try {

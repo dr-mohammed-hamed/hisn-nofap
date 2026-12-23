@@ -1,6 +1,7 @@
 package com.drmohammed.antiporn.ui.control.web
 
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
+import com.drmohammed.antiporn.core.network.DnsFilteringValidator
 import com.drmohammed.antiporn.core.network.dns.DnsPolicyEvaluator
 
 enum class EngineMode {
@@ -57,6 +58,9 @@ data class WebFilterUiState(
                 else -> DnsPreset.CUSTOM
             }
         }
+
+    val showDnsAdblockBadge: Boolean
+        get() = DnsFilteringValidator.isNativeAdBlockingPreset(dnsHost)
 
     val showBlockAdsToggle: Boolean
         get() = isFullSystemFiltering

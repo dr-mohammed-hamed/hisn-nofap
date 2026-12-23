@@ -17,6 +17,17 @@
         android:paddingHorizontal="12dp"
         android:paddingVertical="4dp">
 
+        <TextView
+            android:id="@+id/tvBrandMonogram"
+            android:layout_width="24dp"
+            android:layout_height="24dp"
+            android:layout_marginEnd="10dp"
+            android:gravity="center"
+            android:importantForAccessibility="no"
+            android:textAppearance="@style/TextAppearance.Hisn.Overline"
+            android:visibility="gone"
+            tools:text="YT" />
+
         <ImageView
             android:id="@+id/ivGlobeIcon"
             android:layout_width="20dp"

@@ -87,6 +87,15 @@ class HiddenBrowserShieldSettingsViewModel(
     private var initialConfig: HiddenBrowserShieldConfig? = null
 
     fun getInitialConfig(): HiddenBrowserShieldConfig? = initialConfig
+
+    fun hasUnsavedChanges(): Boolean {
+        val baseConfig = initialConfig ?: return false
+        val state = _uiState.value
+        val configChanged = state.config.normalized() != baseConfig.normalized()
+        val locksChanged = state.isRemote &&
+            state.guardianLockedTargets != (initialPolicy?.guardianLockedTargets ?: emptyMap<String, String>())
+        return configChanged || locksChanged
+    }
     private var isInitialized = false
     private var engineStatusJob: Job? = null
 
