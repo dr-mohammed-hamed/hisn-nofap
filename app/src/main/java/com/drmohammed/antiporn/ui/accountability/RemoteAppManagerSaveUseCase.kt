@@ -225,6 +225,11 @@ class RemoteAppManagerSaveUseCase(
                 base = state.initialMaxSessionMinutes,
                 draft = state.maxSessionMinutes
             )
+            val mergedCooldown = PolicyMergeUtils.pickIfChanged(
+                latestVal = latestTimer.sessionCooldownMinutes,
+                baseVal = state.initialSessionCooldownMinutes,
+                draftVal = state.sessionCooldownMinutes
+            )
             val mergedTimer = if (state.isLocalMode) {
                 val mergedDaily = PolicyMergeUtils.mergeMap(
                     latest = latestTimer.dailyLimitsMinutes,
@@ -234,7 +239,8 @@ class RemoteAppManagerSaveUseCase(
                 latestTimer.copy(
                     isEnabled = if (mergedDaily.isNotEmpty() || mergedMaxSessions.isNotEmpty()) true else latestTimer.isEnabled,
                     dailyLimitsMinutes = mergedDaily,
-                    maxSessionMinutes = mergedMaxSessions
+                    maxSessionMinutes = mergedMaxSessions,
+                    sessionCooldownMinutes = mergedCooldown
                 ).normalized()
             } else {
                 val addedOrChanged = state.appTimersMinutes.filter { (pkg, mins) ->
@@ -247,7 +253,8 @@ class RemoteAppManagerSaveUseCase(
                     isEnabled = if (mergedDaily.isNotEmpty() || mergedMaxSessions.isNotEmpty()) true else latestTimer.isEnabled,
                     dailyLimitsMinutes = mergedDaily,
                     guardianFloorLimitsMinutes = mergedFloor,
-                    maxSessionMinutes = mergedMaxSessions
+                    maxSessionMinutes = mergedMaxSessions,
+                    sessionCooldownMinutes = mergedCooldown
                 ).normalized()
             }
 

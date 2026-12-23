@@ -18,7 +18,6 @@ import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import android.widget.Toast
 import androidx.annotation.AttrRes
 import androidx.core.view.isVisible
 import androidx.core.widget.doAfterTextChanged
@@ -30,6 +29,7 @@ import com.drmohammed.antiporn.core.model.NewInstallFreezeMode
 import com.drmohammed.antiporn.core.policy.FreezeCategorySpec
 import com.drmohammed.antiporn.core.policy.NewInstallFreezeCatalog
 import com.drmohammed.antiporn.databinding.BottomSheetNewInstallFreezeBinding
+import com.drmohammed.antiporn.ui.common.HisnFeedback
 import com.drmohammed.antiporn.ui.common.applyBottomSheetInsets
 import com.drmohammed.antiporn.ui.common.configureLandscapeFriendlySheet
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
@@ -47,6 +47,7 @@ class NewInstallFreezeConfigBottomSheet : BottomSheetDialogFragment() {
     private val binding get() = _binding ?: throw IllegalStateException("Binding accessed outside view lifecycle")
 
     private var selectedMode: NewInstallFreezeMode = NewInstallFreezeMode.OFF
+    private var isRemoteMode: Boolean = false
     private val selectedCategories = LinkedHashSet<String>()
     private val customPackages = LinkedHashSet<String>()
     private val displayNameByPackage = HashMap<String, String>()
@@ -66,6 +67,11 @@ class NewInstallFreezeConfigBottomSheet : BottomSheetDialogFragment() {
         super.onViewCreated(view, savedInstanceState)
         configureLandscapeFriendlySheet(enableImeResize = true)
         applyBottomSheetInsets(view, includeIme = true)
+
+        isRemoteMode = arguments?.getBoolean(ARG_IS_REMOTE, false) ?: false
+        binding.btnApplyFreezeConfig.setText(
+            if (isRemoteMode) R.string.app_control_btn_apply_draft else R.string.btn_apply
+        )
 
         val initialConfig = parseInitialConfig(savedInstanceState)
         selectedMode = initialConfig.mode
@@ -93,11 +99,16 @@ class NewInstallFreezeConfigBottomSheet : BottomSheetDialogFragment() {
                 val label = displayNameByPackage[prefillPkg]
                     ?: PlayStoreAppMetadataFetcher.getCached(prefillPkg)?.appName
                     ?: prefillPkg
-                Toast.makeText(
-                    requireContext(),
-                    getString(R.string.freeze_added_app_toast, label),
-                    Toast.LENGTH_SHORT
-                ).show()
+                binding.root.post {
+                    _binding?.let { b ->
+                        HisnFeedback.show(
+                            anchorContainer = b.root,
+                            message = getString(R.string.freeze_added_app_toast, label),
+                            severity = HisnFeedback.Severity.SUCCESS,
+                            anchorView = b.cardFreezeFooter
+                        )
+                    }
+                }
                 fetchAndApplyPlayMetadata(prefillPkg)
             }
         }
@@ -308,14 +319,24 @@ class NewInstallFreezeConfigBottomSheet : BottomSheetDialogFragment() {
             val pkg = NewInstallFreezeCatalog.parsePlayStoreUrl(text)
                 ?: NewInstallFreezeCatalog.parsePackageInput(text)
             if (pkg == null) {
-                Toast.makeText(requireContext(), R.string.freeze_clipboard_no_play_link, Toast.LENGTH_SHORT).show()
+                HisnFeedback.show(
+                    anchorContainer = binding.root,
+                    messageRes = R.string.freeze_clipboard_no_play_link,
+                    severity = HisnFeedback.Severity.WARNING,
+                    anchorView = binding.cardFreezeFooter
+                )
                 return@setOnClickListener
             }
             addCustomPackage(pkg, showToast = true)
         }
 
         binding.btnOpenPlayStore.setOnClickListener {
-            Toast.makeText(requireContext(), R.string.freeze_play_store_tip, Toast.LENGTH_LONG).show()
+            HisnFeedback.show(
+                anchorContainer = binding.root,
+                messageRes = R.string.freeze_play_store_tip,
+                severity = HisnFeedback.Severity.INFO,
+                anchorView = binding.cardFreezeFooter
+            )
             val marketIntent = Intent(Intent.ACTION_VIEW, Uri.parse("market://search?q="))
             val webIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps"))
             val launched = runCatching {
@@ -329,7 +350,12 @@ class NewInstallFreezeConfigBottomSheet : BottomSheetDialogFragment() {
             }
             if (!launched) {
                 Timber.tag(TAG).w("Could not launch Google Play Store intent")
-                Toast.makeText(requireContext(), R.string.freeze_play_store_tip, Toast.LENGTH_SHORT).show()
+                HisnFeedback.show(
+                    anchorContainer = binding.root,
+                    messageRes = R.string.freeze_play_store_tip,
+                    severity = HisnFeedback.Severity.WARNING,
+                    anchorView = binding.cardFreezeFooter
+                )
             }
         }
     }
@@ -416,11 +442,12 @@ class NewInstallFreezeConfigBottomSheet : BottomSheetDialogFragment() {
             val label = displayNameByPackage[normalized]
                 ?: PlayStoreAppMetadataFetcher.getCached(normalized)?.appName
                 ?: normalized
-            Toast.makeText(
-                requireContext(),
-                getString(R.string.freeze_added_app_toast, label),
-                Toast.LENGTH_SHORT
-            ).show()
+            HisnFeedback.show(
+                anchorContainer = binding.root,
+                message = getString(R.string.freeze_added_app_toast, label),
+                severity = HisnFeedback.Severity.SUCCESS,
+                anchorView = binding.cardFreezeFooter
+            )
         }
         renderCustomPackagesList()
         updateLiveBlockedSummary()
@@ -584,7 +611,12 @@ class NewInstallFreezeConfigBottomSheet : BottomSheetDialogFragment() {
         ).normalized()
 
         if (selectedMode == NewInstallFreezeMode.CUSTOM && !draft.hasAnyCustomRule()) {
-            Toast.makeText(requireContext(), R.string.freeze_custom_empty_warning, Toast.LENGTH_SHORT).show()
+            HisnFeedback.show(
+                anchorContainer = binding.root,
+                messageRes = R.string.freeze_custom_empty_warning,
+                severity = HisnFeedback.Severity.WARNING,
+                anchorView = binding.cardFreezeFooter
+            )
             return
         }
 
@@ -626,16 +658,19 @@ class NewInstallFreezeConfigBottomSheet : BottomSheetDialogFragment() {
         private const val ARG_CONFIG_JSON = "arg_config_json"
         private const val ARG_INSTALLED_APPS = "arg_installed_apps"
         private const val ARG_PREFILL_PACKAGE = "arg_prefill_package"
+        private const val ARG_IS_REMOTE = "arg_is_remote"
         private const val STATE_DRAFT_CONFIG_JSON = "state_draft_config_json"
 
         fun newInstance(
             initialConfig: NewInstallFreezeConfig,
             installedApps: ArrayList<String> = arrayListOf(),
-            prefillPackage: String? = null
+            prefillPackage: String? = null,
+            isRemote: Boolean = false
         ): NewInstallFreezeConfigBottomSheet = NewInstallFreezeConfigBottomSheet().apply {
             arguments = Bundle().apply {
                 putString(ARG_CONFIG_JSON, initialConfig.normalized().toJson().toString())
                 putStringArrayList(ARG_INSTALLED_APPS, installedApps)
+                putBoolean(ARG_IS_REMOTE, isRemote)
                 if (!prefillPackage.isNullOrBlank()) {
                     putString(ARG_PREFILL_PACKAGE, prefillPackage.trim().lowercase())
                 }

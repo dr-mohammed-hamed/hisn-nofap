@@ -21,6 +21,13 @@ internal sealed interface AppScheduleUpdateOutcome {
     object GuardianWindowProtected : AppScheduleUpdateOutcome
 }
 
+internal sealed interface SessionCooldownUpdateOutcome {
+    data class Applied(val newState: RemoteAppManagerUiState) : SessionCooldownUpdateOutcome
+    object InvalidRange : SessionCooldownUpdateOutcome
+    object LockedByGuardian : SessionCooldownUpdateOutcome
+    data class FloorViolated(val floorMinutes: Int) : SessionCooldownUpdateOutcome
+}
+
 /**
  * Pure state-transition helpers for [RemoteAppManagerViewModel] keeping the ViewModel concise.
  */
@@ -84,6 +91,41 @@ internal object RemoteAppManagerStateReducer {
         }
         return DailyLimitUpdateOutcome.Applied(
             recomputeDerived(state.copy(maxSessionMinutes = updatedMap), aggregator)
+        )
+    }
+
+    fun resolveGuardianCooldownFloor(policy: DevicePolicyBundle): Int? {
+        if (!policy.isSupervised) return null
+        val snapshotCfg = policy.guardianPolicySnapshot
+            ?.let { DevicePolicyBundle.fromJsonOrNull(it)?.appTimerConfig?.normalized() }
+        return if (snapshotCfg != null && snapshotCfg.maxSessionMinutes.isNotEmpty()) {
+            snapshotCfg.sessionCooldownMinutes
+        } else {
+            null
+        }
+    }
+
+    fun updateSessionCooldownMinutes(
+        state: RemoteAppManagerUiState,
+        cooldownMinutes: Int,
+        aggregator: ManagedAppStateAggregator
+    ): SessionCooldownUpdateOutcome {
+        if (cooldownMinutes !in com.drmohammed.antiporn.core.model.AppTimerConfig.MIN_SESSION_COOLDOWN_MINUTES..
+            com.drmohammed.antiporn.core.model.AppTimerConfig.MAX_SESSION_COOLDOWN_MINUTES
+        ) {
+            return SessionCooldownUpdateOutcome.InvalidRange
+        }
+        if (state.isLocalMode && state.currentPolicy.isSupervised) {
+            if (!state.currentPolicy.selfControlAppsAllowed) {
+                return SessionCooldownUpdateOutcome.LockedByGuardian
+            }
+            val floor = resolveGuardianCooldownFloor(state.currentPolicy)
+            if (floor != null && cooldownMinutes < floor) {
+                return SessionCooldownUpdateOutcome.FloorViolated(floor)
+            }
+        }
+        return SessionCooldownUpdateOutcome.Applied(
+            recomputeDerived(state.copy(sessionCooldownMinutes = cooldownMinutes), aggregator)
         )
     }
 
@@ -165,6 +207,7 @@ internal object RemoteAppManagerStateReducer {
         val normalizedTimer = policy.appTimerConfig.normalized()
         val timers = normalizedTimer.dailyLimitsMinutes
         val maxSessions = normalizedTimer.maxSessionMinutes
+        val sessionCooldown = normalizedTimer.sessionCooldownMinutes
         val schedules = policy.appScheduleConfig.normalized().appSchedules
         val freezeConfig = policy.effectiveNewInstallFreezeConfig()
         val waqfaTargets = if (policy.waqfaConfig.isEnabled) policy.waqfaConfig.targetPackages else emptySet()
@@ -182,6 +225,7 @@ internal object RemoteAppManagerStateReducer {
             newInstallFreezeConfig = freezeConfig,
             appTimersMinutes = timers,
             maxSessionMinutes = maxSessions,
+            sessionCooldownMinutes = sessionCooldown,
             appSchedules = schedules,
             waqfaTargetPackages = waqfaTargets,
             pageShieldEnabledPages = pageShieldMap,
@@ -198,6 +242,7 @@ internal object RemoteAppManagerStateReducer {
             initialNewInstallFreezeConfig = freezeConfig,
             initialAppTimersMinutes = timers,
             initialMaxSessionMinutes = maxSessions,
+            initialSessionCooldownMinutes = sessionCooldown,
             initialAppSchedules = schedules,
             initialWaqfaTargetPackages = waqfaTargets,
             initialPageShieldEnabledPages = pageShieldMap,

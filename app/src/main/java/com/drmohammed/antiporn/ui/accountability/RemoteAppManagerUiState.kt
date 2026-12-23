@@ -40,6 +40,7 @@ data class RemoteAppManagerUiState(
         com.drmohammed.antiporn.core.model.NewInstallFreezeConfig(),
     val appTimersMinutes: Map<String, Int> = emptyMap(),
     val maxSessionMinutes: Map<String, Int> = emptyMap(),
+    val sessionCooldownMinutes: Int = com.drmohammed.antiporn.core.model.AppTimerConfig.DEFAULT_SESSION_COOLDOWN_MINUTES,
     val appSchedules: Map<String, List<com.drmohammed.antiporn.core.model.AppScheduleWindow>> = emptyMap(),
     val waqfaTargetPackages: Set<String> = emptySet(),
     val pageShieldEnabledPages: Map<String, Set<String>> = emptyMap(),
@@ -56,6 +57,7 @@ data class RemoteAppManagerUiState(
         com.drmohammed.antiporn.core.model.NewInstallFreezeConfig(),
     val initialAppTimersMinutes: Map<String, Int> = emptyMap(),
     val initialMaxSessionMinutes: Map<String, Int> = emptyMap(),
+    val initialSessionCooldownMinutes: Int = com.drmohammed.antiporn.core.model.AppTimerConfig.DEFAULT_SESSION_COOLDOWN_MINUTES,
     val initialAppSchedules: Map<String, List<com.drmohammed.antiporn.core.model.AppScheduleWindow>> = emptyMap(),
     val initialWaqfaTargetPackages: Set<String> = emptySet(),
     val initialPageShieldEnabledPages: Map<String, Set<String>> = emptyMap(),
@@ -79,6 +81,7 @@ data class RemoteAppManagerUiState(
             newInstallFreezeConfig.normalized() != initialNewInstallFreezeConfig.normalized() ||
             appTimersMinutes != initialAppTimersMinutes ||
             maxSessionMinutes != initialMaxSessionMinutes ||
+            sessionCooldownMinutes != initialSessionCooldownMinutes ||
             appSchedules != initialAppSchedules ||
             waqfaTargetPackages != initialWaqfaTargetPackages ||
             pageShieldEnabledPages != initialPageShieldEnabledPages ||
@@ -93,12 +96,29 @@ data class RemoteAppManagerUiState(
 }
 
 /**
+ * Outcome status for local instant-save mutations inside AppControlBottomSheet / App Manager.
+ */
+enum class LocalInstantSaveStatus {
+    SAVED,
+    NO_OP,
+    REJECTED_WITH_MESSAGE,
+    FAILED_PERSIST
+}
+
+data class LocalInstantSaveOutcome(
+    val status: LocalInstantSaveStatus,
+    val errorResId: Int? = null,
+    val errorMessage: String? = null
+)
+
+/**
  * One-shot UI events emitted by [RemoteAppManagerViewModel].
  */
 sealed class RemoteAppManagerEvent {
     data class ShowToastRes(val resId: Int, val isLong: Boolean = false) : RemoteAppManagerEvent()
     data class ShowToastString(val message: String, val isLong: Boolean = false) : RemoteAppManagerEvent()
     data class ShowPluralToastRes(val pluralResId: Int, val quantity: Int, val isLong: Boolean = false) : RemoteAppManagerEvent()
+    data class InstantSaveResult(val success: Boolean, val errorResId: Int? = null) : RemoteAppManagerEvent()
     data class PromptFreezeInstalledMatches(
         val matches: List<com.drmohammed.antiporn.core.policy.MatchedInstalledApp>
     ) : RemoteAppManagerEvent()

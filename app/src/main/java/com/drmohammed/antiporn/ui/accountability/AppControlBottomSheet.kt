@@ -5,7 +5,6 @@ import android.text.InputType
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.Toast
 import android.transition.TransitionManager
 import androidx.core.content.ContextCompat
 import androidx.core.os.bundleOf
@@ -19,6 +18,7 @@ import com.drmohammed.antiporn.core.model.AppScheduleWindow
 import com.drmohammed.antiporn.core.model.AppTimerConfig
 import com.drmohammed.antiporn.databinding.BottomSheetAppControlBinding
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
+import com.drmohammed.antiporn.ui.common.HisnFeedback
 import com.drmohammed.antiporn.ui.common.HisnHaptics
 import com.drmohammed.antiporn.ui.common.TextInputDialogFragment
 import com.drmohammed.antiporn.ui.common.applyBottomSheetInsets
@@ -65,6 +65,7 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
     private var isDailyTimerExpanded: Boolean = false
     private var isScheduleExpanded: Boolean = false
     private var isAdvancedExpanded: Boolean = false
+    private var pendingCooldownMinutes: Int? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -111,6 +112,7 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
             }
         )
         if (viewModel.uiState.value.isLocalMode) {
+            pendingCooldownMinutes = savedInstanceState?.getInt(STATE_PENDING_COOLDOWN_MINUTES, -1)?.takeIf { it > 0 }
             optionLockHelper.observeLockStoreUpdates()
             optionLockHelper.registerSaveChainHandler(
                 "req_sheet_unsuspend_$targetPackageName",
@@ -119,6 +121,15 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
                 viewModel.uiState.value.allOverviews
                     .firstOrNull { it.packageName == targetPackageName }
                     ?.let { showQuickUnsuspendConfirmation(it) }
+            }
+            optionLockHelper.registerSaveChainHandler(
+                "req_sheet_cooldown_$targetPackageName",
+                SelfControlSection.APP_MANAGER
+            ) {
+                pendingCooldownMinutes?.let { mins ->
+                    pendingCooldownMinutes = null
+                    viewModel.commitLocalSessionCooldownMinutes(mins, ::showInstantSaveFeedback)
+                }
             }
             optionLockHelper.reattachPendingUnlocks(savedInstanceState)
         }
@@ -143,11 +154,12 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
                                 SelfControlSection.NEW_APPS
                             )
                         ) {
-                            Toast.makeText(
-                                requireContext(),
-                                R.string.self_control_section_locked_by_guardian,
-                                Toast.LENGTH_SHORT
-                            ).show()
+                            HisnFeedback.show(
+                                anchorContainer = binding.root,
+                                messageRes = R.string.self_control_section_locked_by_guardian,
+                                severity = HisnFeedback.Severity.WARNING,
+                                anchorView = binding.cardSheetFooter
+                            )
                             return@AppControlSheetPolicyBinder
                         }
                         requiredTargets += LockTargetIds.APP_NEW_INSTALLS
@@ -174,7 +186,8 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
             onRuleStrengthened = { targetId ->
                 (activity as? RemoteAppManagerActivity)?.clearTargetAuthorizedInDraft(targetId)
             },
-            onResyncUi = ::resyncSheetUi
+            onResyncUi = ::resyncSheetUi,
+            onInstantSaveResult = ::showInstantSaveFeedback
         )
         scheduleBinder = AppControlSheetScheduleBinder(
             viewModel = viewModel,
@@ -189,7 +202,8 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
             onRuleStrengthened = { targetId ->
                 (activity as? RemoteAppManagerActivity)?.clearTargetAuthorizedInDraft(targetId)
             },
-            onResyncUi = ::resyncSheetUi
+            onResyncUi = ::resyncSheetUi,
+            onInstantSaveResult = ::showInstantSaveFeedback
         )
 
         setupStaticChipLabels()
@@ -200,6 +214,7 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
+        pendingCooldownMinutes?.let { outState.putInt(STATE_PENDING_COOLDOWN_MINUTES, it) }
         if (::optionLockHelper.isInitialized && viewModel.uiState.value.isLocalMode) {
             optionLockHelper.exportPendingUnlocks(outState)
         }
@@ -221,9 +236,7 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
         onAllowed: () -> Unit
     ) {
         val state = viewModel.uiState.value
-        val host = activity as? RemoteAppManagerActivity
         if (!state.isLocalMode ||
-            host?.isTargetAuthorizedInDraft(targetId) == true ||
             !lockStore.isTargetEffectivelyLocked(targetId, state.currentPolicy)
         ) {
             onAllowed()
@@ -235,7 +248,6 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
             section = SelfControlSection.APP_MANAGER,
             requestKey = reqKey
         ) {
-            host?.markTargetAuthorizedInDraft(targetId)
             onAllowed()
         }
     }
@@ -249,10 +261,8 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
         onAllowed: () -> Unit
     ) {
         val state = viewModel.uiState.value
-        val host = activity as? RemoteAppManagerActivity
         val targetId = LockTargetIds.appCurfewAllow(packageName)
         if (!state.isLocalMode ||
-            host?.isCurfewStateAuthorized(packageName, desiredWhitelist, desiredVpnBypass) == true ||
             !lockStore.isTargetEffectivelyLocked(targetId, state.currentPolicy)
         ) {
             onAllowed()
@@ -264,8 +274,49 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
             section = SelfControlSection.APP_MANAGER,
             requestKey = reqKey
         ) {
-            host?.markCurfewStateAuthorized(packageName, desiredWhitelist, desiredVpnBypass)
             onAllowed()
+        }
+    }
+
+    private fun showInstantSaveFeedback(outcome: LocalInstantSaveOutcome) {
+        val b = _binding ?: return
+        if (!isAdded) return
+        when (outcome.status) {
+            LocalInstantSaveStatus.SAVED -> {
+                HisnFeedback.show(
+                    anchorContainer = b.root,
+                    messageRes = R.string.app_control_saved_instant,
+                    severity = HisnFeedback.Severity.SUCCESS,
+                    anchorView = b.cardSheetFooter
+                )
+            }
+            LocalInstantSaveStatus.NO_OP -> Unit
+            LocalInstantSaveStatus.REJECTED_WITH_MESSAGE -> {
+                resyncSheetUi()
+                when {
+                    outcome.errorMessage != null -> HisnFeedback.show(
+                        anchorContainer = b.root,
+                        message = outcome.errorMessage,
+                        severity = HisnFeedback.Severity.WARNING,
+                        anchorView = b.cardSheetFooter
+                    )
+                    outcome.errorResId != null -> HisnFeedback.show(
+                        anchorContainer = b.root,
+                        messageRes = outcome.errorResId,
+                        severity = HisnFeedback.Severity.WARNING,
+                        anchorView = b.cardSheetFooter
+                    )
+                }
+            }
+            LocalInstantSaveStatus.FAILED_PERSIST -> {
+                resyncSheetUi()
+                HisnFeedback.show(
+                    anchorContainer = b.root,
+                    messageRes = outcome.errorResId ?: R.string.toast_app_manager_save_failed,
+                    severity = HisnFeedback.Severity.ERROR,
+                    anchorView = b.cardSheetFooter
+                )
+            }
         }
     }
 
@@ -274,28 +325,24 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
         val initialLimit = state.initialAppTimersMinutes[targetPackageName]
         val isWeakening = state.isLocalMode && initialLimit != null && (mins == null || mins > initialLimit)
         val targetId = LockTargetIds.appDailyTimer(targetPackageName)
-        val host = activity as? RemoteAppManagerActivity
-        if (isWeakening) {
-            if (host?.isDailyLimitAuthorized(targetPackageName, mins) == true ||
-                !lockStore.isTargetEffectivelyLocked(targetId, state.currentPolicy)
-            ) {
+        val apply = {
+            if (state.isLocalMode) {
+                viewModel.commitLocalDailyLimitMinutes(targetPackageName, mins, ::showInstantSaveFeedback)
+            } else {
                 viewModel.setDailyLimitMinutes(targetPackageName, mins)
-                return
             }
+        }
+        if (isWeakening && lockStore.isTargetEffectivelyLocked(targetId, state.currentPolicy)) {
             resyncDailyTimerUi()
             optionLockHelper.interceptWeakeningAction(
                 targetId = targetId,
                 section = SelfControlSection.APP_MANAGER,
                 requestKey = "req_sheet_daily_$targetPackageName"
             ) {
-                host?.markDailyLimitAuthorized(targetPackageName, mins)
-                viewModel.setDailyLimitMinutes(targetPackageName, mins)
+                apply()
             }
         } else {
-            if (state.isLocalMode) {
-                host?.clearDailyLimitAuthorized(targetPackageName)
-            }
-            viewModel.setDailyLimitMinutes(targetPackageName, mins)
+            apply()
         }
     }
 
@@ -304,40 +351,80 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
         val initialSession = state.initialMaxSessionMinutes[targetPackageName]
         val isWeakening = state.isLocalMode && initialSession != null && (mins == null || mins > initialSession)
         val targetId = LockTargetIds.appSessionLimit(targetPackageName)
-        val host = activity as? RemoteAppManagerActivity
-        if (isWeakening) {
-            if (host?.isSessionLimitAuthorized(targetPackageName, mins) == true ||
-                !lockStore.isTargetEffectivelyLocked(targetId, state.currentPolicy)
-            ) {
+        val apply = {
+            if (state.isLocalMode) {
+                viewModel.commitLocalMaxSessionMinutes(targetPackageName, mins, ::showInstantSaveFeedback)
+            } else {
                 viewModel.setMaxSessionMinutes(targetPackageName, mins)
-                return
             }
+        }
+        if (isWeakening && lockStore.isTargetEffectivelyLocked(targetId, state.currentPolicy)) {
             resyncDailyTimerUi()
             optionLockHelper.interceptWeakeningAction(
                 targetId = targetId,
                 section = SelfControlSection.APP_MANAGER,
                 requestKey = "req_sheet_session_$targetPackageName"
             ) {
-                host?.markSessionLimitAuthorized(targetPackageName, mins)
-                viewModel.setMaxSessionMinutes(targetPackageName, mins)
+                apply()
             }
         } else {
-            if (state.isLocalMode) {
-                host?.clearSessionLimitAuthorized(targetPackageName)
+            apply()
+        }
+    }
+
+    private fun applySessionCooldownWithLockCheck(mins: Int) {
+        if (mins !in AppTimerConfig.MIN_SESSION_COOLDOWN_MINUTES..AppTimerConfig.MAX_SESSION_COOLDOWN_MINUTES) {
+            _binding?.let { b ->
+                HisnFeedback.show(
+                    anchorContainer = b.root,
+                    messageRes = R.string.app_control_cooldown_invalid_range,
+                    severity = HisnFeedback.Severity.ERROR,
+                    anchorView = b.cardSheetFooter
+                )
             }
-            viewModel.setMaxSessionMinutes(targetPackageName, mins)
+            return
+        }
+        val state = viewModel.uiState.value
+        if (!state.isLocalMode) {
+            viewModel.setSessionCooldownMinutes(mins)
+            return
+        }
+        val isWeakening = mins < state.sessionCooldownMinutes
+        val lockedTargets = if (isWeakening) {
+            linkedSetOf(
+                LockTargetIds.APP_SESSION_COOLDOWN,
+                LockTargetIds.appSessionLimit(targetPackageName)
+            ).filter { lockStore.isTargetEffectivelyLocked(it, state.currentPolicy) }.toSet()
+        } else {
+            emptySet()
+        }
+        if (lockedTargets.isEmpty()) {
+            viewModel.commitLocalSessionCooldownMinutes(mins, ::showInstantSaveFeedback)
+        } else {
+            pendingCooldownMinutes = mins
+            optionLockHelper.interceptSaveWithWeakeningDiff(
+                weakenedTargetIds = lockedTargets,
+                section = SelfControlSection.APP_MANAGER,
+                requestKey = "req_sheet_cooldown_$targetPackageName",
+                onDenied = { pendingCooldownMinutes = null }
+            ) {
+                pendingCooldownMinutes = null
+                viewModel.commitLocalSessionCooldownMinutes(mins, ::showInstantSaveFeedback)
+            }
         }
     }
 
     private fun applyScheduleWindowsWithLockCheck(
         packageName: String,
         updatedWindows: List<AppScheduleWindow>,
-        onRevert: () -> Unit
+        onRevert: () -> Unit,
+        onAccepted: () -> Unit
     ) {
         val state = viewModel.uiState.value
         val targetId = LockTargetIds.appSchedule(packageName)
         if (!state.isLocalMode) {
             viewModel.setAppScheduleWindows(packageName, updatedWindows)
+            onAccepted()
             return
         }
         val base = state.currentPolicy
@@ -347,26 +434,26 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
         }
         val draftBundle = base.copy(appScheduleConfig = base.appScheduleConfig.copy(appSchedules = draftMap))
         val isWeakening = targetId in PolicyWeakeningDiffEvaluator.evaluateAppControls(initBundle, draftBundle)
-        val host = activity as? RemoteAppManagerActivity
-        if (isWeakening) {
-            if (host?.isScheduleAuthorized(packageName, updatedWindows, base) == true ||
-                !lockStore.isTargetEffectivelyLocked(targetId, state.currentPolicy)
-            ) {
-                viewModel.setAppScheduleWindows(packageName, updatedWindows)
-                return
+        val commitLocal = {
+            viewModel.commitLocalAppScheduleWindows(packageName, updatedWindows) { outcome ->
+                when (outcome.status) {
+                    LocalInstantSaveStatus.SAVED, LocalInstantSaveStatus.NO_OP -> onAccepted()
+                    LocalInstantSaveStatus.REJECTED_WITH_MESSAGE, LocalInstantSaveStatus.FAILED_PERSIST -> onRevert()
+                }
+                showInstantSaveFeedback(outcome)
             }
+        }
+        if (isWeakening && lockStore.isTargetEffectivelyLocked(targetId, state.currentPolicy)) {
             onRevert()
             optionLockHelper.interceptWeakeningAction(
                 targetId = targetId,
                 section = SelfControlSection.APP_MANAGER,
                 requestKey = "req_sheet_schedule_$packageName"
             ) {
-                host?.markScheduleAuthorized(packageName, updatedWindows)
-                viewModel.setAppScheduleWindows(packageName, updatedWindows)
+                commitLocal()
             }
         } else {
-            host?.clearScheduleAuthorized(packageName)
-            viewModel.setAppScheduleWindows(packageName, updatedWindows)
+            commitLocal()
         }
     }
 
@@ -416,6 +503,15 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
             resyncDailyTimerUi()
         }
 
+        childFragmentManager.setFragmentResultListener(REQ_SESSION_COOLDOWN, viewLifecycleOwner) { _, bundle ->
+            if (bundle.getBoolean(TextInputDialogFragment.RESULT_CONFIRMED, false)) {
+                val mins = bundle.getString(TextInputDialogFragment.RESULT_TEXT)?.toIntOrNull()
+                if (mins != null) {
+                    applySessionCooldownWithLockCheck(mins)
+                }
+            }
+        }
+
         childFragmentManager.setFragmentResultListener(REQ_CONFIRM_UNSUSPEND, viewLifecycleOwner) { _, bundle ->
             if (bundle.getString(ConfirmActionDialogFragment.RESULT_BUTTON) == ConfirmActionDialogFragment.BUTTON_POSITIVE) {
                 viewModel.uiState.value.allOverviews
@@ -453,6 +549,7 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
         binding.chipSession15m.setOnClickListener { applyMaxSessionWithLockCheck(15) }
         binding.chipSession20m.setOnClickListener { applyMaxSessionWithLockCheck(20) }
         binding.chipSession30m.setOnClickListener { applyMaxSessionWithLockCheck(30) }
+        binding.tvAppCooldownQuickLink.setOnClickListener { showSessionCooldownDialog() }
     }
 
     private fun observeUiState() {
@@ -471,6 +568,9 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
         b.tvSheetAppName.text = overview.appName
         b.tvSheetPackageName.text = overview.packageName
         b.tvSheetHighRiskBadge.visibility = if (overview.isHighRisk) View.VISIBLE else View.GONE
+        b.btnSheetDone.setText(
+            if (state.isLocalMode) R.string.app_control_btn_close else R.string.app_control_btn_apply_draft
+        )
 
         AppIconResolver.loadIcon(
             imageView = b.ivSheetAppIcon,
@@ -566,7 +666,8 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
                 title = LockTargetLabelResolver.resolveTargetLabel(ctx, targetId),
                 section = SelfControlSection.APP_MANAGER,
                 isGuardianLocked = guardianLocked,
-                isCompactIconOnly = true
+                isCompactIconOnly = true,
+                hideWhenUnlocked = false
             )
         }
     }
@@ -650,6 +751,18 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
             chip.isChecked = (sessionLimit == mins)
         }
 
+        val showCooldownLink = sessionLimit != null && sessionLimit > 0
+        b.tvAppCooldownQuickLink.isVisible = showCooldownLink
+        if (showCooldownLink) {
+            b.tvAppCooldownQuickLink.text = getString(
+                R.string.app_control_cooldown_quick_link,
+                state.sessionCooldownMinutes
+            )
+            val canEditCooldown = isEditable && !lockedAll
+            b.tvAppCooldownQuickLink.isEnabled = canEditCooldown
+            b.tvAppCooldownQuickLink.alpha = if (canEditCooldown) 1.0f else 0.45f
+        }
+
         b.tvDailyTimerRowSummary.text = when {
             limit != null && sessionLimit != null -> getString(R.string.app_sheet_time_summary_both, limit, sessionLimit)
             limit != null -> getString(R.string.app_sheet_time_summary_daily, limit)
@@ -661,6 +774,23 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
     private fun applyChipAvailability(chip: Chip, enabled: Boolean) {
         chip.isEnabled = enabled
         chip.alpha = if (enabled) 1.0f else 0.45f
+    }
+
+    private fun showSessionCooldownDialog() {
+        val current = viewModel.uiState.value.sessionCooldownMinutes
+        childFragmentManager.showSafely(TAG_SESSION_COOLDOWN) {
+            TextInputDialogFragment.newInstance(
+                requestKey = REQ_SESSION_COOLDOWN,
+                titleRes = R.string.app_control_cooldown_dialog_title,
+                hintRes = R.string.app_control_cooldown_dialog_hint,
+                initialText = current.toString(),
+                positiveRes = R.string.btn_save,
+                negativeRes = R.string.dialog_btn_cancel,
+                inputType = InputType.TYPE_CLASS_NUMBER,
+                singleLine = true,
+                validationMode = TextInputDialogFragment.VALIDATION_INT_RANGE_1_120
+            )
+        }
     }
 
     private fun showCustomLimitDialog() {
@@ -704,6 +834,9 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
         private const val ARG_PACKAGE_NAME = "arg_package_name"
         private const val REQ_CUSTOM_LIMIT = "req_app_timer_custom_limit"
         private const val TAG_CUSTOM_LIMIT = "tag_app_timer_custom_limit"
+        private const val REQ_SESSION_COOLDOWN = "req_app_session_cooldown"
+        private const val TAG_SESSION_COOLDOWN = "tag_app_session_cooldown"
+        private const val STATE_PENDING_COOLDOWN_MINUTES = "state_pending_cooldown_minutes"
         private const val REQ_CONFIRM_UNSUSPEND = "req_sheet_quick_unsuspend"
         private const val TAG_CONFIRM_UNSUSPEND = "tag_sheet_quick_unsuspend"
 

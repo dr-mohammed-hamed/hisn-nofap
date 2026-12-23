@@ -5,7 +5,6 @@ import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.View
-import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -25,6 +24,7 @@ import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.databinding.ActivityRemoteAppManagerBinding
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
 import com.drmohammed.antiporn.ui.common.HisnChipBarMath
+import com.drmohammed.antiporn.ui.common.HisnFeedback
 import com.drmohammed.antiporn.ui.common.showSafely
 import com.drmohammed.antiporn.ui.common.smoothScrollChipIntoCenter
 import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
@@ -70,6 +70,7 @@ class RemoteAppManagerActivity : AppCompatActivity() {
     private var pendingNewInstallFreezeConfigJson: String? = null
     private var authorizedNewInstallFreezeConfigJson: String? = null
     private var pendingPrefillFreezePackage: String? = null
+    private var isImeCompactHidden: Boolean = false
 
     fun isTargetAuthorizedInDraft(targetId: String): Boolean = targetId in authorizedTargetsInDraft
 
@@ -292,13 +293,8 @@ class RemoteAppManagerActivity : AppCompatActivity() {
             ) {
                 val pending = parseFreezeConfigJson(pendingNewInstallFreezeConfigJson, "pending_unlock")
                 pendingNewInstallFreezeConfigJson = null
-                if (pending != null) {
-                    markNewInstallFreezeAuthorized(pending)
-                    viewModel.setNewInstallFreezeConfig(pending)
-                } else {
-                    markNewInstallFreezeAuthorized(com.drmohammed.antiporn.core.model.NewInstallFreezeConfig())
-                    viewModel.setLockNewInstalls(false)
-                }
+                val targetCfg = pending ?: return@registerSingleUnlockHandler
+                viewModel.commitLocalNewInstallFreezeConfig(targetCfg)
             }
             optionLockHelper.reattachPendingUnlocks(savedInstanceState)
         }
@@ -393,8 +389,9 @@ class RemoteAppManagerActivity : AppCompatActivity() {
                 resources.configuration.fontScale >= 1.3f
 
             view.setPadding(systemInsets.left, systemInsets.top, systemInsets.right, 0)
-            if (imeVisible && isCompact) {
-                binding.cardBottomBarAppManager.visibility = android.view.View.GONE
+            isImeCompactHidden = imeVisible && isCompact
+            if (isImeCompactHidden) {
+                binding.cardBottomBarAppManager.visibility = View.GONE
                 binding.rvAppsList.setPadding(
                     binding.rvAppsList.paddingLeft,
                     binding.rvAppsList.paddingTop,
@@ -402,7 +399,9 @@ class RemoteAppManagerActivity : AppCompatActivity() {
                     maxOf(systemInsets.bottom, imeInsets.bottom)
                 )
             } else {
-                binding.cardBottomBarAppManager.visibility = android.view.View.VISIBLE
+                val s = viewModel.uiState.value
+                binding.cardBottomBarAppManager.visibility =
+                    if (s.hasUnsavedChanges && !s.isSaving) View.VISIBLE else View.GONE
                 innerBottomBar.setPadding(baseL, baseT, baseR, baseB + maxOf(systemInsets.bottom, imeInsets.bottom))
                 binding.rvAppsList.setPadding(
                     binding.rvAppsList.paddingLeft,
@@ -455,7 +454,8 @@ class RemoteAppManagerActivity : AppCompatActivity() {
             title = LockTargetLabelResolver.resolveTargetLabel(this, LockTargetIds.APP_NEW_INSTALLS),
             section = SelfControlSection.APP_MANAGER,
             isGuardianLocked = isGuardianLocked,
-            isCompactIconOnly = true
+            isCompactIconOnly = true,
+            hideWhenUnlocked = false
         )
     }
 
@@ -487,11 +487,14 @@ class RemoteAppManagerActivity : AppCompatActivity() {
         ) { _, bundle ->
             if (bundle.getString(ConfirmActionDialogFragment.RESULT_BUTTON) == ConfirmActionDialogFragment.BUTTON_POSITIVE) {
                 clearTargetAuthorizedInDraft(LockTargetIds.APP_NEW_INSTALLS)
-                viewModel.setNewInstallFreezeConfig(
-                    com.drmohammed.antiporn.core.model.NewInstallFreezeConfig(
-                        mode = com.drmohammed.antiporn.core.model.NewInstallFreezeMode.ALL
-                    )
+                val allConfig = com.drmohammed.antiporn.core.model.NewInstallFreezeConfig(
+                    mode = com.drmohammed.antiporn.core.model.NewInstallFreezeMode.ALL
                 )
+                if (isLocalMode) {
+                    viewModel.commitLocalNewInstallFreezeConfig(allConfig)
+                } else {
+                    viewModel.setNewInstallFreezeConfig(allConfig)
+                }
             }
         }
 
@@ -640,7 +643,8 @@ class RemoteAppManagerActivity : AppCompatActivity() {
             curfewVpnBypassPackages = state.initialCurfewVpnBypass,
             appTimerConfig = base.appTimerConfig.copy(
                 dailyLimitsMinutes = state.initialAppTimersMinutes,
-                maxSessionMinutes = state.initialMaxSessionMinutes
+                maxSessionMinutes = state.initialMaxSessionMinutes,
+                sessionCooldownMinutes = state.initialSessionCooldownMinutes
             ),
             appScheduleConfig = base.appScheduleConfig.copy(
                 appSchedules = state.initialAppSchedules
@@ -655,7 +659,8 @@ class RemoteAppManagerActivity : AppCompatActivity() {
             curfewVpnBypassPackages = state.curfewVpnBypass,
             appTimerConfig = base.appTimerConfig.copy(
                 dailyLimitsMinutes = state.appTimersMinutes,
-                maxSessionMinutes = state.maxSessionMinutes
+                maxSessionMinutes = state.maxSessionMinutes,
+                sessionCooldownMinutes = state.sessionCooldownMinutes
             ),
             appScheduleConfig = base.appScheduleConfig.copy(
                 appSchedules = state.appSchedules
@@ -728,6 +733,7 @@ class RemoteAppManagerActivity : AppCompatActivity() {
         }
 
         val dirty = state.hasUnsavedChanges
+        binding.cardBottomBarAppManager.isVisible = dirty && !state.isSaving && !isImeCompactHidden
         binding.btnSaveAppManagerChanges.isEnabled = state.isSaveEnabled
         binding.btnSaveAppManagerChanges.alpha = if (state.isSaveEnabled) 1.0f else 0.5f
         backPressedCallback.isEnabled = dirty && (state.isLocalMode || !state.isPolicyLoadFailed)
@@ -758,7 +764,11 @@ class RemoteAppManagerActivity : AppCompatActivity() {
         val pkg = pendingPrefillFreezePackage ?: return
         pendingPrefillFreezePackage = null
         if (state.isLocalMode && !SelfControlAccessGateRegistry.isSectionPermitted(this, SelfControlSection.NEW_APPS)) {
-            Toast.makeText(this, R.string.self_control_section_locked_by_guardian, Toast.LENGTH_SHORT).show()
+            HisnFeedback.show(
+                anchorContainer = binding.layoutRootAppManager,
+                messageRes = R.string.self_control_section_locked_by_guardian,
+                severity = HisnFeedback.Severity.WARNING
+            )
             return
         }
         openNewInstallFreezeConfigSheet(prefillPackage = pkg)
@@ -816,7 +826,8 @@ class RemoteAppManagerActivity : AppCompatActivity() {
             NewInstallFreezeConfigBottomSheet.newInstance(
                 initialConfig = state.newInstallFreezeConfig,
                 installedApps = installedArgs,
-                prefillPackage = prefillPackage
+                prefillPackage = prefillPackage,
+                isRemote = !isLocalMode
             )
         }
     }
@@ -843,13 +854,21 @@ class RemoteAppManagerActivity : AppCompatActivity() {
             return
         }
 
+        val applyConfig: (com.drmohammed.antiporn.core.model.NewInstallFreezeConfig) -> Unit = { cfg ->
+            if (isLocalMode) {
+                viewModel.commitLocalNewInstallFreezeConfig(cfg)
+            } else {
+                viewModel.setNewInstallFreezeConfig(cfg)
+            }
+        }
+
         val isWeakening = com.drmohammed.antiporn.core.policy.NewInstallFreezeEvaluator.isWeakening(
             initial = state.initialNewInstallFreezeConfig,
             draft = normDraft
         )
         if (!isWeakening) {
             clearTargetAuthorizedInDraft(LockTargetIds.APP_NEW_INSTALLS)
-            viewModel.setNewInstallFreezeConfig(normDraft)
+            applyConfig(normDraft)
             return
         }
 
@@ -857,11 +876,14 @@ class RemoteAppManagerActivity : AppCompatActivity() {
             state.currentPolicy.isSupervised &&
             !state.currentPolicy.selfControlNewAppsAllowed
         if (isGuardianLocked) {
-            Toast.makeText(this, R.string.self_control_section_locked_by_guardian, Toast.LENGTH_SHORT).show()
+            HisnFeedback.show(
+                anchorContainer = binding.layoutRootAppManager,
+                messageRes = R.string.self_control_section_locked_by_guardian,
+                severity = HisnFeedback.Severity.WARNING
+            )
             return
         }
         if (isLocalMode &&
-            !isNewInstallFreezeConfigAuthorized(normDraft) &&
             lockStore.isTargetEffectivelyLocked(LockTargetIds.APP_NEW_INSTALLS, state.currentPolicy)
         ) {
             pendingNewInstallFreezeConfigJson = normDraft.toJson().toString()
@@ -871,11 +893,10 @@ class RemoteAppManagerActivity : AppCompatActivity() {
                 requestKey = REQ_UNLOCK_NEW_INSTALLS
             ) {
                 pendingNewInstallFreezeConfigJson = null
-                markNewInstallFreezeAuthorized(normDraft)
-                viewModel.setNewInstallFreezeConfig(normDraft)
+                applyConfig(normDraft)
             }
         } else {
-            viewModel.setNewInstallFreezeConfig(normDraft)
+            applyConfig(normDraft)
         }
     }
 
@@ -910,19 +931,54 @@ class RemoteAppManagerActivity : AppCompatActivity() {
     }
 
     private fun handleEvent(event: RemoteAppManagerEvent) {
+        val anchorBar = if (binding.cardBottomBarAppManager.isVisible) binding.cardBottomBarAppManager else null
         when (event) {
             is RemoteAppManagerEvent.ShowToastRes -> {
-                val len = if (event.isLong) Toast.LENGTH_LONG else Toast.LENGTH_SHORT
-                Toast.makeText(this, event.resId, len).show()
+                HisnFeedback.show(
+                    anchorContainer = binding.layoutRootAppManager,
+                    messageRes = event.resId,
+                    severity = if (event.isLong) HisnFeedback.Severity.WARNING else HisnFeedback.Severity.INFO,
+                    anchorView = anchorBar
+                )
             }
             is RemoteAppManagerEvent.ShowToastString -> {
-                val len = if (event.isLong) Toast.LENGTH_LONG else Toast.LENGTH_SHORT
-                Toast.makeText(this, event.message, len).show()
+                HisnFeedback.show(
+                    anchorContainer = binding.layoutRootAppManager,
+                    message = event.message,
+                    severity = if (event.isLong) HisnFeedback.Severity.WARNING else HisnFeedback.Severity.INFO,
+                    anchorView = anchorBar
+                )
             }
             is RemoteAppManagerEvent.ShowPluralToastRes -> {
-                val len = if (event.isLong) Toast.LENGTH_LONG else Toast.LENGTH_SHORT
                 val msg = resources.getQuantityString(event.pluralResId, event.quantity, event.quantity)
-                Toast.makeText(this, msg, len).show()
+                HisnFeedback.show(
+                    anchorContainer = binding.layoutRootAppManager,
+                    message = msg,
+                    severity = HisnFeedback.Severity.SUCCESS,
+                    anchorView = anchorBar
+                )
+            }
+            is RemoteAppManagerEvent.InstantSaveResult -> {
+                val isSheetShowing = supportFragmentManager.fragments.any {
+                    it is AppControlBottomSheet && it.isVisible
+                }
+                if (!isSheetShowing) {
+                    if (event.success) {
+                        HisnFeedback.show(
+                            anchorContainer = binding.layoutRootAppManager,
+                            messageRes = R.string.app_control_saved_instant,
+                            severity = HisnFeedback.Severity.SUCCESS,
+                            anchorView = anchorBar
+                        )
+                    } else {
+                        HisnFeedback.show(
+                            anchorContainer = binding.layoutRootAppManager,
+                            messageRes = event.errorResId ?: R.string.toast_app_manager_save_failed,
+                            severity = HisnFeedback.Severity.ERROR,
+                            anchorView = anchorBar
+                        )
+                    }
+                }
             }
             is RemoteAppManagerEvent.PromptFreezeInstalledMatches -> {
                 showFreezeInstalledMatchesDialog(event.matches)

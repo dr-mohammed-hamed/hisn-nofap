@@ -3569,6 +3569,8 @@
     <string name="app_control_saved_instant">Change saved</string>
     <string name="app_control_cooldown_quick_link">Post-session cooldown: %1$d min — Edit</string>
     <string name="app_control_cooldown_dialog_title">Post-Session Cooldown</string>
+    <string name="app_control_cooldown_dialog_hint">Duration in minutes (1 - 120)</string>
+    <string name="app_control_cooldown_invalid_range">Enter a valid number between 1 and 120 minutes</string>
     <string name="freeze_mode_smart_recommended_badge">Recommended</string>
     <string name="freeze_mode_all_title_v2">Freeze All (freezes every app you install)</string>
     <string name="restriction_mode_allow_selected_only">Allow selected only</string>

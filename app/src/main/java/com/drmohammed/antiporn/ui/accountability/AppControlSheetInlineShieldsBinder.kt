@@ -6,12 +6,12 @@ import android.content.Context
 import android.view.Gravity
 import android.widget.LinearLayout
 import android.widget.TextView
-import android.widget.Toast
 import androidx.core.view.isVisible
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.appmanager.domain.ManagedAppOverview
 import com.drmohammed.antiporn.databinding.BottomSheetAppControlBinding
 import com.drmohammed.antiporn.pageshield.registry.PageShieldRegistry
+import com.drmohammed.antiporn.ui.common.HisnFeedback
 import com.drmohammed.antiporn.ui.common.HisnHaptics
 import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
 import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
@@ -32,8 +32,10 @@ internal class AppControlSheetInlineShieldsBinder(
         onAllowed: () -> Unit
     ) -> Unit = { _, _, _, allow -> allow() },
     private val onRuleStrengthened: (targetId: String) -> Unit = {},
-    private val onResyncUi: () -> Unit = {}
+    private val onResyncUi: () -> Unit = {},
+    private val onInstantSaveResult: (LocalInstantSaveOutcome) -> Unit = {}
 ) {
+    private var isSuppressingListeners: Boolean = false
 
     fun bindInlinePageShield(
         binding: BottomSheetAppControlBinding,
@@ -117,12 +119,30 @@ internal class AppControlSheetInlineShieldsBinder(
             val switchView = row.getChildAt(1) as? MaterialSwitch ?: continue
             val pageId = switchView.tag as? String ?: continue
             switchView.setOnCheckedChangeListener(null)
+            isSuppressingListeners = true
             switchView.isChecked = pageId in overview.enabledPageShieldIds
             switchView.isEnabled = canEdit
             switchView.alpha = if (canEdit) 1.0f else 0.45f
+            isSuppressingListeners = false
             switchView.setOnCheckedChangeListener { button, isChecked ->
+                if (isSuppressingListeners) return@setOnCheckedChangeListener
                 HisnHaptics.toggle(button)
-                viewModel.setPageShieldPage(overview.packageName, pageId, isChecked)
+                if (!isChecked && state.isLocalMode) {
+                    onRuleWeakeningIntercept(
+                        LockTargetIds.PAGE_PAGE_SHIELD,
+                        "req_sheet_ps_${overview.packageName}_$pageId",
+                        onResyncUi
+                    ) {
+                        viewModel.commitLocalPageShieldPage(overview.packageName, pageId, false, onInstantSaveResult)
+                    }
+                } else {
+                    if (isChecked) onRuleStrengthened(LockTargetIds.PAGE_PAGE_SHIELD)
+                    if (state.isLocalMode) {
+                        viewModel.commitLocalPageShieldPage(overview.packageName, pageId, isChecked, onInstantSaveResult)
+                    } else {
+                        viewModel.setPageShieldPage(overview.packageName, pageId, isChecked)
+                    }
+                }
             }
         }
 
@@ -144,10 +164,13 @@ internal class AppControlSheetInlineShieldsBinder(
         val canToggle = isEditable && waqfaAllowed && !overview.isFrozen247
 
         binding.switchSheetWaqfa.setOnCheckedChangeListener(null)
+        isSuppressingListeners = true
         binding.switchSheetWaqfa.isChecked = overview.isWaqfaTargeted
         binding.switchSheetWaqfa.isEnabled = canToggle
         binding.switchSheetWaqfa.alpha = if (canToggle) 1.0f else 0.45f
+        isSuppressingListeners = false
         binding.switchSheetWaqfa.setOnCheckedChangeListener { button, isChecked ->
+            if (isSuppressingListeners) return@setOnCheckedChangeListener
             HisnHaptics.toggle(button)
             if (!isChecked && state.isLocalMode) {
                 onRuleWeakeningIntercept(
@@ -155,11 +178,15 @@ internal class AppControlSheetInlineShieldsBinder(
                     "req_sheet_waqfa_${overview.packageName}",
                     onResyncUi
                 ) {
-                    viewModel.setWaqfaTarget(overview.packageName, false)
+                    viewModel.commitLocalWaqfaTarget(overview.packageName, false, onInstantSaveResult)
                 }
             } else {
                 if (isChecked) onRuleStrengthened(LockTargetIds.WAQFA_APPS)
-                viewModel.setWaqfaTarget(overview.packageName, isChecked)
+                if (state.isLocalMode) {
+                    viewModel.commitLocalWaqfaTarget(overview.packageName, isChecked, onInstantSaveResult)
+                } else {
+                    viewModel.setWaqfaTarget(overview.packageName, isChecked)
+                }
             }
         }
 
@@ -180,10 +207,13 @@ internal class AppControlSheetInlineShieldsBinder(
         val canToggleHb = isEditable && hbAllowed && !overview.isFrozen247
 
         binding.switchSheetHiddenBrowser.setOnCheckedChangeListener(null)
+        isSuppressingListeners = true
         binding.switchSheetHiddenBrowser.isChecked = overview.isHiddenBrowserTargeted
         binding.switchSheetHiddenBrowser.isEnabled = canToggleHb
         binding.switchSheetHiddenBrowser.alpha = if (canToggleHb) 1.0f else 0.45f
+        isSuppressingListeners = false
         binding.switchSheetHiddenBrowser.setOnCheckedChangeListener { button, isChecked ->
+            if (isSuppressingListeners) return@setOnCheckedChangeListener
             HisnHaptics.toggle(button)
             if (!isChecked && state.isLocalMode) {
                 onRuleWeakeningIntercept(
@@ -191,11 +221,15 @@ internal class AppControlSheetInlineShieldsBinder(
                     "req_sheet_hb_${overview.packageName}",
                     onResyncUi
                 ) {
-                    viewModel.setHiddenBrowserTarget(overview.packageName, false)
+                    viewModel.commitLocalHiddenBrowserTarget(overview.packageName, false, onInstantSaveResult)
                 }
             } else {
                 if (isChecked) onRuleStrengthened(LockTargetIds.HB_APPS)
-                viewModel.setHiddenBrowserTarget(overview.packageName, isChecked)
+                if (state.isLocalMode) {
+                    viewModel.commitLocalHiddenBrowserTarget(overview.packageName, isChecked, onInstantSaveResult)
+                } else {
+                    viewModel.setHiddenBrowserTarget(overview.packageName, isChecked)
+                }
             }
         }
 
@@ -210,7 +244,12 @@ internal class AppControlSheetInlineShieldsBinder(
             val clipboard = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
             if (clipboard != null) {
                 clipboard.setPrimaryClip(ClipData.newPlainText("package", overview.packageName))
-                Toast.makeText(ctx, R.string.app_sheet_package_copied, Toast.LENGTH_SHORT).show()
+                HisnFeedback.show(
+                    anchorContainer = binding.root,
+                    messageRes = R.string.app_sheet_package_copied,
+                    severity = HisnFeedback.Severity.INFO,
+                    anchorView = binding.cardSheetFooter
+                )
             }
         }
     }

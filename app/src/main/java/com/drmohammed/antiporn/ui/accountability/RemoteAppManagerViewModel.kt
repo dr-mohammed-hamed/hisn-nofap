@@ -21,6 +21,8 @@ import com.drmohammed.antiporn.data.repository.ApprovalRepository
 import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.google.firebase.firestore.ListenerRegistration
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -65,6 +67,15 @@ class RemoteAppManagerViewModel(
     private var loadJob: kotlinx.coroutines.Job? = null
     private var matchScanJob: kotlinx.coroutines.Job? = null
     private val loadGeneration = java.util.concurrent.atomic.AtomicLong(0L)
+
+    @VisibleForTesting
+    internal var ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+
+    @VisibleForTesting
+    internal var coroutineScopeOverride: CoroutineScope? = null
+
+    private val activeScope: CoroutineScope
+        get() = coroutineScopeOverride ?: viewModelScope
 
     @VisibleForTesting
     internal var projectionRunningProvider: () -> Boolean = { ScreenAiProjectionService.isRunning }
@@ -192,6 +203,372 @@ class RemoteAppManagerViewModel(
         }
     }
 
+    fun setSessionCooldownMinutes(cooldownMinutes: Int): Boolean {
+        return when (val result = RemoteAppManagerStateReducer.updateSessionCooldownMinutes(_uiState.value, cooldownMinutes, aggregator)) {
+            is SessionCooldownUpdateOutcome.Applied -> {
+                _uiState.update { result.newState }
+                true
+            }
+            SessionCooldownUpdateOutcome.InvalidRange -> {
+                activeScope.launch {
+                    _events.send(RemoteAppManagerEvent.ShowToastRes(R.string.app_control_cooldown_invalid_range, isLong = true))
+                }
+                false
+            }
+            SessionCooldownUpdateOutcome.LockedByGuardian -> {
+                activeScope.launch {
+                    _events.send(RemoteAppManagerEvent.ShowToastRes(R.string.app_timer_locked_by_guardian, isLong = true))
+                }
+                false
+            }
+            is SessionCooldownUpdateOutcome.FloorViolated -> {
+                val msg = getApplication<Application>().getString(R.string.app_timer_monotonic_floor_violation, result.floorMinutes)
+                activeScope.launch { _events.send(RemoteAppManagerEvent.ShowToastString(msg, isLong = true)) }
+                false
+            }
+        }
+    }
+
+    fun commitLocalDailyLimitMinutes(
+        packageName: String,
+        limitMinutes: Int?,
+        onResult: ((LocalInstantSaveOutcome) -> Unit)? = null
+    ) {
+        commitLocalMutation(onResult) { current ->
+            when (val result = RemoteAppManagerStateReducer.updateDailyLimit(current, packageName, limitMinutes, aggregator)) {
+                is DailyLimitUpdateOutcome.Applied -> LocalCandidate.Apply(result.newState)
+                DailyLimitUpdateOutcome.LockedByGuardian -> {
+                    activeScope.launch {
+                        _events.send(RemoteAppManagerEvent.ShowToastRes(R.string.app_timer_locked_by_guardian, isLong = true))
+                    }
+                    LocalCandidate.Rejected(errorResId = R.string.app_timer_locked_by_guardian)
+                }
+                is DailyLimitUpdateOutcome.FloorViolated -> {
+                    val msg = getApplication<Application>().getString(R.string.app_timer_monotonic_floor_violation, result.floorMinutes)
+                    activeScope.launch { _events.send(RemoteAppManagerEvent.ShowToastString(msg, isLong = true)) }
+                    LocalCandidate.Rejected(errorMessage = msg)
+                }
+            }
+        }
+    }
+
+    fun commitLocalMaxSessionMinutes(
+        packageName: String,
+        sessionMinutes: Int?,
+        onResult: ((LocalInstantSaveOutcome) -> Unit)? = null
+    ) {
+        commitLocalMutation(onResult) { current ->
+            when (val result = RemoteAppManagerStateReducer.updateMaxSessionMinutes(current, packageName, sessionMinutes, aggregator)) {
+                is DailyLimitUpdateOutcome.Applied -> LocalCandidate.Apply(result.newState)
+                DailyLimitUpdateOutcome.LockedByGuardian -> {
+                    activeScope.launch {
+                        _events.send(RemoteAppManagerEvent.ShowToastRes(R.string.app_timer_locked_by_guardian, isLong = true))
+                    }
+                    LocalCandidate.Rejected(errorResId = R.string.app_timer_locked_by_guardian)
+                }
+                is DailyLimitUpdateOutcome.FloorViolated -> {
+                    val msg = getApplication<Application>().getString(R.string.app_timer_monotonic_floor_violation, result.floorMinutes)
+                    activeScope.launch { _events.send(RemoteAppManagerEvent.ShowToastString(msg, isLong = true)) }
+                    LocalCandidate.Rejected(errorMessage = msg)
+                }
+            }
+        }
+    }
+
+    fun commitLocalSessionCooldownMinutes(
+        cooldownMinutes: Int,
+        onResult: ((LocalInstantSaveOutcome) -> Unit)? = null
+    ) {
+        commitLocalMutation(onResult) { current ->
+            when (val result = RemoteAppManagerStateReducer.updateSessionCooldownMinutes(current, cooldownMinutes, aggregator)) {
+                is SessionCooldownUpdateOutcome.Applied -> LocalCandidate.Apply(result.newState)
+                SessionCooldownUpdateOutcome.InvalidRange -> {
+                    activeScope.launch {
+                        _events.send(RemoteAppManagerEvent.ShowToastRes(R.string.app_control_cooldown_invalid_range, isLong = true))
+                    }
+                    LocalCandidate.Rejected(errorResId = R.string.app_control_cooldown_invalid_range)
+                }
+                SessionCooldownUpdateOutcome.LockedByGuardian -> {
+                    activeScope.launch {
+                        _events.send(RemoteAppManagerEvent.ShowToastRes(R.string.app_timer_locked_by_guardian, isLong = true))
+                    }
+                    LocalCandidate.Rejected(errorResId = R.string.app_timer_locked_by_guardian)
+                }
+                is SessionCooldownUpdateOutcome.FloorViolated -> {
+                    val msg = getApplication<Application>().getString(R.string.app_timer_monotonic_floor_violation, result.floorMinutes)
+                    activeScope.launch { _events.send(RemoteAppManagerEvent.ShowToastString(msg, isLong = true)) }
+                    LocalCandidate.Rejected(errorMessage = msg)
+                }
+            }
+        }
+    }
+
+    fun commitLocalAppScheduleWindows(
+        packageName: String,
+        windows: List<com.drmohammed.antiporn.core.model.AppScheduleWindow>,
+        onResult: ((LocalInstantSaveOutcome) -> Unit)? = null
+    ) {
+        commitLocalMutation(onResult) { current ->
+            when (val result = RemoteAppManagerStateReducer.updateAppScheduleWindows(current, packageName, windows, aggregator)) {
+                is AppScheduleUpdateOutcome.Applied -> LocalCandidate.Apply(result.newState)
+                AppScheduleUpdateOutcome.LockedByGuardian -> {
+                    activeScope.launch { _events.send(RemoteAppManagerEvent.ShowToastRes(R.string.app_schedule_locked_by_guardian, isLong = true)) }
+                    LocalCandidate.Rejected(errorResId = R.string.app_schedule_locked_by_guardian)
+                }
+                AppScheduleUpdateOutcome.GuardianWindowProtected -> {
+                    activeScope.launch { _events.send(RemoteAppManagerEvent.ShowToastRes(R.string.app_schedule_guardian_protected_toast, isLong = true)) }
+                    LocalCandidate.Rejected(errorResId = R.string.app_schedule_guardian_protected_toast)
+                }
+            }
+        }
+    }
+
+    fun commitLocalFreeze247(packageName: String, isFrozen: Boolean, onResult: ((LocalInstantSaveOutcome) -> Unit)? = null) {
+        commitLocalMutation(onResult) { current ->
+            LocalCandidate.Apply(RemoteAppManagerStateReducer.toggleFreeze247(current, packageName, isFrozen, aggregator))
+        }
+    }
+
+    fun commitLocalCurfewWhitelist(packageName: String, isAllowed: Boolean, onResult: ((LocalInstantSaveOutcome) -> Unit)? = null) {
+        commitLocalMutation(onResult) { current ->
+            LocalCandidate.Apply(RemoteAppManagerStateReducer.toggleCurfewWhitelist(current, packageName, isAllowed, aggregator))
+        }
+    }
+
+    fun commitLocalCurfewVpnBypass(packageName: String, isBypassed: Boolean, onResult: ((LocalInstantSaveOutcome) -> Unit)? = null) {
+        commitLocalMutation(onResult) { current ->
+            LocalCandidate.Apply(RemoteAppManagerStateReducer.toggleCurfewVpnBypass(current, packageName, isBypassed, aggregator))
+        }
+    }
+
+    fun commitLocalProtectedApp(packageName: String, isProtected: Boolean, onResult: ((LocalInstantSaveOutcome) -> Unit)? = null) {
+        commitLocalMutation(onResult) { current ->
+            LocalCandidate.Apply(RemoteAppManagerStateReducer.toggleProtectedApp(current, packageName, isProtected, aggregator))
+        }
+    }
+
+    fun commitLocalWaqfaTarget(packageName: String, enabled: Boolean, onResult: ((LocalInstantSaveOutcome) -> Unit)? = null) {
+        commitLocalMutation(onResult) { current ->
+            LocalCandidate.Apply(RemoteAppManagerStateReducer.toggleWaqfaTarget(current, packageName, enabled, aggregator))
+        }
+    }
+
+    fun commitLocalPageShieldPage(packageName: String, pageId: String, enabled: Boolean, onResult: ((LocalInstantSaveOutcome) -> Unit)? = null) {
+        commitLocalMutation(onResult) { current ->
+            LocalCandidate.Apply(RemoteAppManagerStateReducer.togglePageShieldPage(current, packageName, pageId, enabled, aggregator))
+        }
+    }
+
+    fun commitLocalHiddenBrowserTarget(packageName: String, enabled: Boolean, onResult: ((LocalInstantSaveOutcome) -> Unit)? = null) {
+        commitLocalMutation(onResult) { current ->
+            LocalCandidate.Apply(RemoteAppManagerStateReducer.toggleHiddenBrowserTarget(current, packageName, enabled, aggregator))
+        }
+    }
+
+    fun commitLocalAiScanTarget(packageName: String, isTarget: Boolean, onResult: ((LocalInstantSaveOutcome) -> Unit)? = null) {
+        commitLocalMutation(onResult) { current ->
+            LocalCandidate.Apply(RemoteAppManagerStateReducer.toggleAiScanTarget(current, packageName, isTarget, aggregator))
+        }
+    }
+
+    fun commitLocalNewInstallFreezeConfig(
+        config: com.drmohammed.antiporn.core.model.NewInstallFreezeConfig,
+        onResult: ((LocalInstantSaveOutcome) -> Unit)? = null
+    ) {
+        val normalized = config.normalized()
+        var previousForScan: com.drmohammed.antiporn.core.model.NewInstallFreezeConfig? = null
+        commitLocalMutation(onResult = { outcome ->
+            if (outcome.status == LocalInstantSaveStatus.SAVED &&
+                _uiState.value.isLocalMode &&
+                normalized.mode == com.drmohammed.antiporn.core.model.NewInstallFreezeMode.CUSTOM &&
+                normalized != previousForScan
+            ) {
+                scanMatchedInstalledAppsForCustomFreeze(normalized)
+            }
+            onResult?.invoke(outcome)
+        }) { current ->
+            previousForScan = current.newInstallFreezeConfig.normalized()
+            LocalCandidate.Apply(
+                current.copy(
+                    newInstallFreezeConfig = normalized,
+                    lockNewInstallsUntilApproved = (normalized.mode == com.drmohammed.antiporn.core.model.NewInstallFreezeMode.ALL)
+                )
+            )
+        }
+    }
+
+    private sealed interface LocalCandidate {
+        data class Apply(val candidate: RemoteAppManagerUiState) : LocalCandidate
+        data class Rejected(val errorResId: Int? = null, val errorMessage: String? = null) : LocalCandidate
+    }
+
+    /**
+     * Serializes local instant-save mutations through [mutationMutex] so rapid consecutive taps
+     * each compute their candidate on the latest committed state without dropping updates.
+     */
+    private fun commitLocalMutation(
+        onResult: ((LocalInstantSaveOutcome) -> Unit)? = null,
+        buildCandidate: (RemoteAppManagerUiState) -> LocalCandidate
+    ) {
+        val initialCheck = _uiState.value
+        if (initialCheck.isLoading || initialCheck.isRepairing) {
+            onResult?.invoke(
+                LocalInstantSaveOutcome(
+                    status = LocalInstantSaveStatus.FAILED_PERSIST,
+                    errorResId = R.string.toast_app_manager_save_failed
+                )
+            )
+            return
+        }
+        activeScope.launch(ioDispatcher) {
+            mutationMutex.withLock {
+                val latest = _uiState.value
+                if (!latest.isLocalMode) {
+                    when (val built = buildCandidate(latest)) {
+                        is LocalCandidate.Apply -> {
+                            _uiState.value = built.candidate
+                            onResult?.invoke(
+                                LocalInstantSaveOutcome(
+                                    status = if (built.candidate.hasUnsavedChanges) {
+                                        LocalInstantSaveStatus.SAVED
+                                    } else {
+                                        LocalInstantSaveStatus.NO_OP
+                                    }
+                                )
+                            )
+                        }
+                        is LocalCandidate.Rejected -> onResult?.invoke(
+                            LocalInstantSaveOutcome(
+                                status = LocalInstantSaveStatus.REJECTED_WITH_MESSAGE,
+                                errorResId = built.errorResId,
+                                errorMessage = built.errorMessage
+                            )
+                        )
+                    }
+                    return@withLock
+                }
+                if (latest.isLoading || latest.isRepairing) {
+                    onResult?.invoke(
+                        LocalInstantSaveOutcome(
+                            status = LocalInstantSaveStatus.FAILED_PERSIST,
+                            errorResId = R.string.toast_app_manager_save_failed
+                        )
+                    )
+                    return@withLock
+                }
+                val candidate = when (val built = buildCandidate(latest)) {
+                    is LocalCandidate.Apply -> built.candidate
+                    is LocalCandidate.Rejected -> {
+                        onResult?.invoke(
+                            LocalInstantSaveOutcome(
+                                status = LocalInstantSaveStatus.REJECTED_WITH_MESSAGE,
+                                errorResId = built.errorResId,
+                                errorMessage = built.errorMessage
+                            )
+                        )
+                        return@withLock
+                    }
+                }
+                if (!candidate.hasUnsavedChanges) {
+                    onResult?.invoke(LocalInstantSaveOutcome(status = LocalInstantSaveStatus.NO_OP))
+                    return@withLock
+                }
+                val previousPolicy = latest.currentPolicy
+                _uiState.update { candidate.copy(isSaving = true) }
+                try {
+                    when (val result = saveUseCase.saveChanges(getApplication(), candidate)) {
+                        is SaveChangesOutcome.Success -> {
+                            _uiState.update {
+                                RemoteAppManagerStateReducer.applyPolicyBaselines(
+                                    it.copy(isSaving = false),
+                                    result.updatedPolicy,
+                                    aggregator
+                                )
+                            }
+                            _events.send(RemoteAppManagerEvent.InstantSaveResult(success = true))
+                            onResult?.invoke(LocalInstantSaveOutcome(status = LocalInstantSaveStatus.SAVED))
+                        }
+                        is SaveChangesOutcome.PartialApprovalFailure -> {
+                            _uiState.update {
+                                RemoteAppManagerStateReducer.applyPolicyBaselines(
+                                    it.copy(isSaving = false),
+                                    result.updatedPolicy,
+                                    aggregator
+                                )
+                            }
+                            _events.send(
+                                RemoteAppManagerEvent.InstantSaveResult(
+                                    success = false,
+                                    errorResId = R.string.toast_app_manager_save_failed
+                                )
+                            )
+                            onResult?.invoke(
+                                LocalInstantSaveOutcome(
+                                    status = LocalInstantSaveStatus.FAILED_PERSIST,
+                                    errorResId = R.string.toast_app_manager_save_failed
+                                )
+                            )
+                        }
+                        SaveChangesOutcome.PartialOrFailed -> {
+                            _uiState.update {
+                                RemoteAppManagerStateReducer.applyPolicyBaselines(
+                                    it.copy(isSaving = false),
+                                    previousPolicy,
+                                    aggregator
+                                )
+                            }
+                            _events.send(
+                                RemoteAppManagerEvent.InstantSaveResult(
+                                    success = false,
+                                    errorResId = R.string.toast_app_manager_save_failed
+                                )
+                            )
+                            onResult?.invoke(
+                                LocalInstantSaveOutcome(
+                                    status = LocalInstantSaveStatus.FAILED_PERSIST,
+                                    errorResId = R.string.toast_app_manager_save_failed
+                                )
+                            )
+                        }
+                    }
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    Timber.tag(TAG).e(e, "Error persisting local instant change in RemoteAppManagerViewModel")
+                    _uiState.update {
+                        RemoteAppManagerStateReducer.applyPolicyBaselines(
+                            it.copy(isSaving = false),
+                            previousPolicy,
+                            aggregator
+                        )
+                    }
+                    _events.send(
+                        RemoteAppManagerEvent.InstantSaveResult(
+                            success = false,
+                            errorResId = R.string.toast_app_manager_save_failed
+                        )
+                    )
+                    onResult?.invoke(
+                        LocalInstantSaveOutcome(
+                            status = LocalInstantSaveStatus.FAILED_PERSIST,
+                            errorResId = R.string.toast_app_manager_save_failed
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    /**
+     * Runs the full local policy persistence/apply pipeline for a single control change
+     * so `initialPolicy` baselines advance cleanly and `hasUnsavedChanges` remains `false`.
+     */
+    fun commitLocalSingleChange(
+        candidate: RemoteAppManagerUiState,
+        onResult: ((LocalInstantSaveOutcome) -> Unit)? = null
+    ) {
+        commitLocalMutation(onResult) { LocalCandidate.Apply(candidate) }
+    }
+
     fun setAppSchedule(packageName: String, window: com.drmohammed.antiporn.core.model.AppScheduleWindow?) {
         when (val res = RemoteAppManagerStateReducer.updateAppSchedule(_uiState.value, packageName, window, aggregator)) {
             is AppScheduleUpdateOutcome.Applied -> _uiState.update { res.newState }
@@ -263,26 +640,33 @@ class RemoteAppManagerViewModel(
             normalized.mode == com.drmohammed.antiporn.core.model.NewInstallFreezeMode.CUSTOM &&
             normalized != previous
         ) {
-            matchScanJob = viewModelScope.launch(Dispatchers.IO) {
-                try {
-                    val state = _uiState.value
-                    val alreadyFrozen = state.allApps
-                        .filter { it.isSuspended }
-                        .map { it.packageName }
-                        .toSet() +
-                        state.customBlacklist +
-                        state.localPendingApprovalPkgs +
-                        state.localRejectedApprovalPkgs
-                    val matches = com.drmohammed.antiporn.core.policy.NewInstallFreezeEvaluator
-                        .findMatchingInstalledApps(getApplication(), normalized, alreadyFrozen)
-                    if (matches.isNotEmpty() && _uiState.value.newInstallFreezeConfig.normalized() == normalized) {
-                        _events.send(RemoteAppManagerEvent.PromptFreezeInstalledMatches(matches))
-                    }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Timber.tag("Hisn_RemoteAppMgrVM").w(e, "Failed scanning installed apps matching custom freeze config")
+            scanMatchedInstalledAppsForCustomFreeze(normalized)
+        }
+    }
+
+    private fun scanMatchedInstalledAppsForCustomFreeze(
+        normalized: com.drmohammed.antiporn.core.model.NewInstallFreezeConfig
+    ) {
+        matchScanJob?.cancel()
+        matchScanJob = activeScope.launch(ioDispatcher) {
+            try {
+                val state = _uiState.value
+                val alreadyFrozen = state.allApps
+                    .filter { it.isSuspended }
+                    .map { it.packageName }
+                    .toSet() +
+                    state.customBlacklist +
+                    state.localPendingApprovalPkgs +
+                    state.localRejectedApprovalPkgs
+                val matches = com.drmohammed.antiporn.core.policy.NewInstallFreezeEvaluator
+                    .findMatchingInstalledApps(getApplication(), normalized, alreadyFrozen)
+                if (matches.isNotEmpty() && _uiState.value.newInstallFreezeConfig.normalized() == normalized) {
+                    _events.send(RemoteAppManagerEvent.PromptFreezeInstalledMatches(matches))
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.tag("Hisn_RemoteAppMgrVM").w(e, "Failed scanning installed apps matching custom freeze config")
             }
         }
     }

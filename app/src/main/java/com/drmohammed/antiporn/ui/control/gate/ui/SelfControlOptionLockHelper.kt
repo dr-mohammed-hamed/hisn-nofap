@@ -167,6 +167,7 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
         val remainingTargetIds: List<String>,
         val section: SelfControlSection,
         val onAllAllowed: () -> Unit,
+        val onDenied: (() -> Unit)? = null,
         var currentStepIndex: Int = 0
     )
 
@@ -428,6 +429,7 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
         weakenedTargetIds: Set<String>,
         section: SelfControlSection,
         requestKey: String,
+        onDenied: (() -> Unit)? = null,
         onAllAllowed: () -> Unit
     ) {
         if (pendingChains.containsKey(requestKey)) {
@@ -435,6 +437,7 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
         }
         if (!isSectionPermittedCheck(section)) {
             onSectionDenied()
+            onDenied?.invoke()
             return
         }
         lockStore.clearExpiredTimeLockIfElapsed()
@@ -450,7 +453,8 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
             requestKey = requestKey,
             remainingTargetIds = lockedTargets,
             section = section,
-            onAllAllowed = onAllAllowed
+            onAllAllowed = onAllAllowed,
+            onDenied = onDenied
         )
         pendingChains[requestKey] = chain
         runNextInChain(chain, lockedTargets, index = 0)
@@ -478,6 +482,7 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
             } else {
                 pendingChains.remove(chain.requestKey)
                 allTargets.forEach { lockStore.consumeVerifiedTargetAccess(it) }
+                chain.onDenied?.invoke()
             }
         }
         val withStep = requestTargetUnlockWithStep

@@ -499,6 +499,27 @@
                                     android:layout_height="wrap_content" />
                             </com.google.android.material.chip.ChipGroup>
                         </HorizontalScrollView>
+
+                        <TextView
+                            android:id="@+id/tvAppCooldownQuickLink"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:background="?attr/selectableItemBackground"
+                            android:clickable="true"
+                            android:drawablePadding="6dp"
+                            android:focusable="true"
+                            android:gravity="center_vertical"
+                            android:minHeight="48dp"
+                            android:paddingStart="4dp"
+                            android:paddingEnd="4dp"
+                            android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+                            android:textColor="?attr/colorPrimary"
+                            android:visibility="gone"
+                            app:drawableEndCompat="@drawable/ic_chevron_forward"
+                            app:drawableTint="?attr/colorPrimary"
+                            tools:text="مدة التهدئة بعد انتهاء الجلسة: 10 دقيقة — تعديل"
+                            tools:visibility="visible" />
                     </LinearLayout>
 
                     <View
@@ -1239,6 +1260,7 @@
 
     <!-- Sticky Footer Bar -->
     <com.google.android.material.card.MaterialCardView
+        android:id="@+id/cardSheetFooter"
         style="@style/Widget.Hisn.Card.StickyBar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content">
@@ -1250,7 +1272,7 @@
             android:layout_height="wrap_content"
             android:layout_marginHorizontal="20dp"
             android:layout_marginVertical="12dp"
-            android:text="@string/app_sheet_btn_done"
+            android:text="@string/app_control_btn_close"
             android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
             app:cornerRadius="12dp" />
     </com.google.android.material.card.MaterialCardView>

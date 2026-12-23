@@ -3883,6 +3883,8 @@
     <string name="app_control_saved_instant">تم حفظ التعديل</string>
     <string name="app_control_cooldown_quick_link">مدة التهدئة بعد انتهاء الجلسة: %1$d دقيقة — تعديل</string>
     <string name="app_control_cooldown_dialog_title">مدة التهدئة بعد الجلسة</string>
+    <string name="app_control_cooldown_dialog_hint">المدة بالدقائق (1 - 120)</string>
+    <string name="app_control_cooldown_invalid_range">أدخل رقماً صحيحاً بين 1 و 120 دقيقة</string>
     <string name="freeze_mode_smart_recommended_badge">موصى به</string>
     <string name="freeze_mode_all_title_v2">تجميد شامل (يجمّد كل تطبيق تثبّته)</string>
     <string name="restriction_mode_allow_selected_only">سماح المحددة فقط</string>

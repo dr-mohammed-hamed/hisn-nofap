@@ -2,10 +2,15 @@ package com.drmohammed.antiporn.ui.accountability
 
 import com.drmohammed.antiporn.appmanager.domain.ManagedAppFilter
 import com.drmohammed.antiporn.appmanager.domain.ManagedAppStateAggregator
+import com.drmohammed.antiporn.apptimer.data.AppDailyUsageDao
+import com.drmohammed.antiporn.apptimer.data.AppDailyUsageEntity
+import com.drmohammed.antiporn.apptimer.data.AppTimerActiveSessionStore
 import com.drmohammed.antiporn.core.freeze.FreezeLeaseStore
 import com.drmohammed.antiporn.core.model.AppTimerConfig
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
+import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.data.model.InstalledAppDto
+import com.drmohammed.antiporn.data.repository.AccountabilityRepository
 import com.drmohammed.antiporn.data.repository.AppInventoryManager
 import com.drmohammed.antiporn.data.repository.ApprovalRepository
 import com.drmohammed.antiporn.data.repository.PolicyRepository
@@ -13,7 +18,21 @@ import com.drmohammed.antiporn.apptimer.data.AppTimerRepository
 import com.drmohammed.antiporn.fortress.model.FortressAppMode
 import com.drmohammed.antiporn.pageshield.model.AppPageShieldPolicy
 import com.drmohammed.antiporn.pageshield.model.PageShieldConfig
+import com.drmohammed.antiporn.testing.FakeTestApplicationContext
+import com.drmohammed.antiporn.testing.FakeTestDevicePolicyDao
+import com.drmohammed.antiporn.testing.FakeTestPartnerDao
+import com.drmohammed.antiporn.testing.FakeTestPendingApprovalDao
 import com.drmohammed.antiporn.waqfa.model.WaqfaConfig
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -444,5 +463,266 @@ class RemoteAppManagerViewModelTest {
             com.drmohammed.antiporn.hiddenbrowser.model.HiddenBrowserBlockMode.BOTH,
             merged.hiddenBrowserShieldConfig.appRules["com.new.app"]
         )
+    }
+
+    @Test
+    fun `updateSessionCooldownMinutes validates range and enforces guardian floor`() {
+        val base = RemoteAppManagerUiState(isLocalMode = true, isLoading = false, sessionCooldownMinutes = 10)
+        assertTrue(RemoteAppManagerStateReducer.updateSessionCooldownMinutes(base, 0, aggregator) is SessionCooldownUpdateOutcome.InvalidRange)
+        assertTrue(RemoteAppManagerStateReducer.updateSessionCooldownMinutes(base, -5, aggregator) is SessionCooldownUpdateOutcome.InvalidRange)
+        assertTrue(RemoteAppManagerStateReducer.updateSessionCooldownMinutes(base, 121, aggregator) is SessionCooldownUpdateOutcome.InvalidRange)
+
+        val valid = RemoteAppManagerStateReducer.updateSessionCooldownMinutes(base, 25, aggregator)
+        assertTrue(valid is SessionCooldownUpdateOutcome.Applied)
+        assertEquals(25, (valid as SessionCooldownUpdateOutcome.Applied).newState.sessionCooldownMinutes)
+        assertTrue(valid.newState.hasUnsavedChanges)
+
+        val snapshotPolicy = DevicePolicyBundle.defaultPolicy().copy(
+            appTimerConfig = AppTimerConfig(
+                maxSessionMinutes = mapOf("com.yt" to 15),
+                sessionCooldownMinutes = 20
+            )
+        )
+        val supervisedPolicy = DevicePolicyBundle.defaultPolicy().copy(
+            isSupervised = true,
+            selfControlAppsAllowed = true,
+            guardianPolicySnapshot = snapshotPolicy.toJson(),
+            appTimerConfig = AppTimerConfig(
+                maxSessionMinutes = mapOf("com.yt" to 15),
+                sessionCooldownMinutes = 20
+            )
+        )
+        val supervisedState = RemoteAppManagerStateReducer.applyPolicyBaselines(
+            RemoteAppManagerUiState(isLocalMode = true, isLoading = false),
+            supervisedPolicy,
+            aggregator
+        )
+        val weakened = RemoteAppManagerStateReducer.updateSessionCooldownMinutes(supervisedState, 10, aggregator)
+        assertTrue(weakened is SessionCooldownUpdateOutcome.FloorViolated)
+        assertEquals(20, (weakened as SessionCooldownUpdateOutcome.FloorViolated).floorMinutes)
+    }
+
+    @Test
+    fun `local instant-save persists daily limit and cooldown immediately with hasUnsavedChanges false`() = runBlocking {
+        val env = createVmTestEnv(isLocalMode = true)
+        try {
+            var dailyOutcome: LocalInstantSaveOutcome? = null
+            env.vm.commitLocalDailyLimitMinutes("com.yt", 30) { dailyOutcome = it }
+            withTimeout(5_000L) {
+                env.vm.uiState.first { !it.isSaving && it.initialAppTimersMinutes["com.yt"] == 30 }
+            }
+            assertEquals(LocalInstantSaveStatus.SAVED, dailyOutcome?.status)
+            assertFalse(env.vm.uiState.value.hasUnsavedChanges)
+            assertEquals(30, env.policyRepo.getCurrentPolicy().appTimerConfig.dailyLimitsMinutes["com.yt"])
+            val firstEvent = withTimeout(2_000L) { env.vm.events.first() }
+            assertTrue(firstEvent is RemoteAppManagerEvent.InstantSaveResult && firstEvent.success)
+
+            var noOpOutcome: LocalInstantSaveOutcome? = null
+            env.vm.commitLocalDailyLimitMinutes("com.yt", 30) { noOpOutcome = it }
+            assertEquals(LocalInstantSaveStatus.NO_OP, noOpOutcome?.status)
+
+            var cooldownOutcome: LocalInstantSaveOutcome? = null
+            env.vm.commitLocalSessionCooldownMinutes(25) { cooldownOutcome = it }
+            withTimeout(5_000L) {
+                env.vm.uiState.first { !it.isSaving && it.initialSessionCooldownMinutes == 25 }
+            }
+            assertEquals(LocalInstantSaveStatus.SAVED, cooldownOutcome?.status)
+            assertFalse(env.vm.uiState.value.hasUnsavedChanges)
+            assertEquals(25, env.policyRepo.getCurrentPolicy().appTimerConfig.sessionCooldownMinutes)
+
+            var invalidLowOutcome: LocalInstantSaveOutcome? = null
+            env.vm.commitLocalSessionCooldownMinutes(0) { invalidLowOutcome = it }
+            var invalidHighOutcome: LocalInstantSaveOutcome? = null
+            env.vm.commitLocalSessionCooldownMinutes(121) { invalidHighOutcome = it }
+            assertEquals(LocalInstantSaveStatus.REJECTED_WITH_MESSAGE, invalidLowOutcome?.status)
+            assertEquals(LocalInstantSaveStatus.REJECTED_WITH_MESSAGE, invalidHighOutcome?.status)
+            assertEquals(25, env.policyRepo.getCurrentPolicy().appTimerConfig.sessionCooldownMinutes)
+        } finally {
+            env.dispose()
+        }
+    }
+
+    @Test
+    fun `remote mode keeps edits and cooldown updates in draft until saveChanges`() = runBlocking {
+        val env = createVmTestEnv(isLocalMode = false)
+        try {
+            assertFalse(env.vm.uiState.value.hasUnsavedChanges)
+
+            env.vm.setDailyLimitMinutes("com.yt", 45)
+            assertTrue(env.vm.uiState.value.hasUnsavedChanges)
+            assertEquals(45, env.vm.uiState.value.appTimersMinutes["com.yt"])
+            assertEquals(null, env.policyRepo.getCurrentPolicy().appTimerConfig.dailyLimitsMinutes["com.yt"])
+
+            assertTrue(env.vm.setSessionCooldownMinutes(35))
+            assertEquals(35, env.vm.uiState.value.sessionCooldownMinutes)
+            assertTrue(env.vm.uiState.value.hasUnsavedChanges)
+
+            assertFalse(env.vm.setSessionCooldownMinutes(0))
+            assertFalse(env.vm.setSessionCooldownMinutes(150))
+            assertEquals(35, env.vm.uiState.value.sessionCooldownMinutes)
+            assertEquals(
+                AppTimerConfig.DEFAULT_SESSION_COOLDOWN_MINUTES,
+                env.policyRepo.getCurrentPolicy().appTimerConfig.sessionCooldownMinutes
+            )
+        } finally {
+            env.dispose()
+        }
+    }
+
+    @Test
+    fun `applyDiffOntoLatest merges changed sessionCooldownMinutes and preserves external update`() {
+        val latest = DevicePolicyBundle.defaultPolicy().copy(
+            appTimerConfig = AppTimerConfig(sessionCooldownMinutes = 10)
+        )
+        val state = RemoteAppManagerUiState(
+            isLocalMode = true,
+            initialSessionCooldownMinutes = 10,
+            sessionCooldownMinutes = 40
+        )
+        val merged = RemoteAppManagerViewModel.applyAppManagerDiffOntoLatest(latest, state)
+        assertEquals(40, merged.appTimerConfig.sessionCooldownMinutes)
+
+        // External change preserved when draft did not change
+        val externalLatest = DevicePolicyBundle.defaultPolicy().copy(
+            appTimerConfig = AppTimerConfig(sessionCooldownMinutes = 25)
+        )
+        val unchangedDraft = RemoteAppManagerUiState(
+            isLocalMode = true,
+            initialSessionCooldownMinutes = 10,
+            sessionCooldownMinutes = 10
+        )
+        val preserved = RemoteAppManagerViewModel.applyAppManagerDiffOntoLatest(externalLatest, unchangedDraft)
+        assertEquals(25, preserved.appTimerConfig.sessionCooldownMinutes)
+
+        // Remote mode save diff persists changed sessionCooldownMinutes
+        val remoteState = RemoteAppManagerUiState(
+            isLocalMode = false,
+            initialSessionCooldownMinutes = 10,
+            sessionCooldownMinutes = 35
+        )
+        val remoteMerged = RemoteAppManagerViewModel.applyAppManagerDiffOntoLatest(latest, remoteState)
+        assertEquals(35, remoteMerged.appTimerConfig.sessionCooldownMinutes)
+    }
+
+    @Test
+    fun `local instant-save failure rolls back state cleanly and emits failure result`() = runBlocking {
+        val env = createVmTestEnv(isLocalMode = true)
+        try {
+            env.policyRepo.isDeviceOwnerProvider = { false }
+            var outcome: LocalInstantSaveOutcome? = null
+            env.vm.commitLocalDailyLimitMinutes("com.yt", 20) { outcome = it }
+            withTimeout(5_000L) {
+                while (outcome == null) delay(5L)
+            }
+            assertEquals(LocalInstantSaveStatus.FAILED_PERSIST, outcome?.status)
+            assertFalse(env.vm.uiState.value.hasUnsavedChanges)
+            assertEquals(null, env.vm.uiState.value.appTimersMinutes["com.yt"])
+            assertEquals(null, env.policyRepo.getCurrentPolicy().appTimerConfig.dailyLimitsMinutes["com.yt"])
+            val event = withTimeout(2_000L) { env.vm.events.first() }
+            assertTrue(event is RemoteAppManagerEvent.InstantSaveResult && !event.success)
+        } finally {
+            env.dispose()
+        }
+    }
+
+    @Test
+    fun `rapid consecutive local instant-save calls serialize and preserve both mutations`() = runBlocking {
+        val env = createVmTestEnv(isLocalMode = true)
+        try {
+            env.vm.ioDispatcher = Dispatchers.Default
+            var dailyOutcome: LocalInstantSaveOutcome? = null
+            var cooldownOutcome: LocalInstantSaveOutcome? = null
+            env.vm.commitLocalDailyLimitMinutes("com.yt", 30) { dailyOutcome = it }
+            env.vm.commitLocalSessionCooldownMinutes(22) { cooldownOutcome = it }
+
+            withTimeout(5_000L) {
+                while (dailyOutcome == null || cooldownOutcome == null) delay(10L)
+            }
+            assertEquals(LocalInstantSaveStatus.SAVED, dailyOutcome?.status)
+            assertEquals(LocalInstantSaveStatus.SAVED, cooldownOutcome?.status)
+            assertFalse(env.vm.uiState.value.hasUnsavedChanges)
+            assertEquals(30, env.policyRepo.getCurrentPolicy().appTimerConfig.dailyLimitsMinutes["com.yt"])
+            assertEquals(22, env.policyRepo.getCurrentPolicy().appTimerConfig.sessionCooldownMinutes)
+        } finally {
+            env.dispose()
+        }
+    }
+
+    private class VmTestEnv(
+        val scope: CoroutineScope,
+        val policyRepo: PolicyRepository,
+        val vm: RemoteAppManagerViewModel
+    ) {
+        fun dispose() {
+            scope.cancel()
+            PolicyRepository.setInstance(null)
+            AccountabilityRepository.setInstance(null)
+            TrustedTimeProvider.resetForTesting()
+        }
+    }
+
+    private fun createVmTestEnv(isLocalMode: Boolean): VmTestEnv = runBlocking {
+        TrustedTimeProvider.resetForTesting()
+        TrustedTimeProvider.elapsedRealtimeProvider = { 10_000L }
+        TrustedTimeProvider.wallTimeProvider = { 1_790_000_000_000L }
+        TrustedTimeProvider.setAnchorForTesting(1_790_000_000_000L, 10_000L)
+
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val app = FakeTestApplicationContext()
+        val policyDao = FakeTestDevicePolicyDao()
+        val partnerDao = FakeTestPartnerDao()
+        val approvalDao = FakeTestPendingApprovalDao()
+        val accRepo = AccountabilityRepository(app, partnerDao, policyDao)
+        AccountabilityRepository.setInstance(accRepo)
+        val policyRepo = PolicyRepository(context = app, policyDao = policyDao, partnerDao = partnerDao).apply {
+            isDeviceOwnerProvider = { true }
+        }
+        PolicyRepository.setInstance(policyRepo)
+        withTimeout(5_000L) {
+            while (!policyRepo.isInitialPolicyLoaded) delay(5L)
+        }
+        val approvalRepo = ApprovalRepository(app, approvalDao)
+        val appTimerRepo = AppTimerRepository(app, NoOpUsageDao(), AppTimerActiveSessionStore(app))
+        val loader = RemoteAppManagerDataLoader(policyRepo, AppInventoryManager(app, scope), approvalRepo, appTimerRepo)
+        val saveUseCase = RemoteAppManagerSaveUseCase(policyRepo, accRepo, approvalRepo)
+        val vm = RemoteAppManagerViewModel(
+            application = app,
+            policyRepository = policyRepo,
+            accountabilityRepository = accRepo,
+            approvalRepository = approvalRepo,
+            appTimerRepository = appTimerRepo,
+            aggregator = aggregator,
+            dataLoader = loader,
+            saveUseCase = saveUseCase
+        ).apply {
+            ioDispatcher = Dispatchers.Unconfined
+            coroutineScopeOverride = scope
+        }
+        // Seed state cleanly without firing real Android/Firebase loaders.
+        val field = RemoteAppManagerViewModel::class.java.getDeclaredField("_uiState")
+        field.isAccessible = true
+        @Suppress("UNCHECKED_CAST")
+        val stateFlow = field.get(vm) as MutableStateFlow<RemoteAppManagerUiState>
+        stateFlow.value = RemoteAppManagerStateReducer.applyPolicyBaselines(
+            RemoteAppManagerUiState(
+                isLocalMode = isLocalMode,
+                isLoading = false,
+                wardId = if (isLocalMode) "" else "ward-1",
+                allApps = listOf(InstalledAppDto("com.yt", "YouTube"))
+            ),
+            policyRepo.getCurrentPolicy(),
+            aggregator
+        )
+        VmTestEnv(scope, policyRepo, vm)
+    }
+
+    private class NoOpUsageDao : AppDailyUsageDao {
+        override fun observeUsageForDate(dateKey: String): Flow<List<AppDailyUsageEntity>> = MutableStateFlow(emptyList())
+        override fun getUsageForDateBlocking(dateKey: String): List<AppDailyUsageEntity> = emptyList()
+        override suspend fun getUsageInRange(startDateKey: String, endDateKey: String): List<AppDailyUsageEntity> = emptyList()
+        override fun getUsageForPackageBlocking(dateKey: String, packageName: String): AppDailyUsageEntity? = null
+        override fun upsertUsageBlocking(entity: AppDailyUsageEntity) {}
+        override fun deleteOlderThanBlocking(cutoffDateKey: String): Int = 0
+        override fun clearAllBlocking() {}
     }
 }

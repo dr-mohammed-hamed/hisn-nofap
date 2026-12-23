@@ -4,7 +4,6 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.Toast
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -20,6 +19,7 @@ import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.core.model.AppTimerGroup
 import com.drmohammed.antiporn.databinding.ActivityAppGroupsBinding
 import com.drmohammed.antiporn.databinding.ItemAppGroupBinding
+import com.drmohammed.antiporn.ui.common.HisnFeedback
 import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
 import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
 import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlGuard
@@ -128,7 +128,8 @@ class AppGroupsActivity : AppCompatActivity() {
             targetId = LockTargetIds.APP_SESSION_COOLDOWN,
             title = LockTargetLabelResolver.resolveTargetLabel(this, LockTargetIds.APP_SESSION_COOLDOWN),
             section = SelfControlSection.APP_GROUPS,
-            isCompactIconOnly = true
+            isCompactIconOnly = true,
+            hideWhenUnlocked = false
         )
 
         adapter = AppGroupsAdapter(
@@ -140,7 +141,8 @@ class AppGroupsActivity : AppCompatActivity() {
                     targetId = targetId,
                     title = group.name.ifBlank { LockTargetLabelResolver.resolveTargetLabel(this, targetId) },
                     section = SelfControlSection.APP_GROUPS,
-                    isCompactIconOnly = true
+                    isCompactIconOnly = true,
+                    hideWhenUnlocked = false
                 )
             },
             onToggle = { id, enabled ->
@@ -178,7 +180,12 @@ class AppGroupsActivity : AppCompatActivity() {
                 }
                 val apps = viewModel.uiState.value.installedApps
                 if (apps.isEmpty()) {
-                    Toast.makeText(this, R.string.analytics_excluded_apps_loading, Toast.LENGTH_SHORT).show()
+                    HisnFeedback.show(
+                        anchorContainer = binding.layoutRootAppGroups,
+                        messageRes = R.string.analytics_excluded_apps_loading,
+                        severity = HisnFeedback.Severity.INFO,
+                        anchorView = binding.fabNewAppGroup
+                    )
                     return@AppGroupsAdapter
                 }
                 activeDialog?.dismiss()
@@ -281,7 +288,12 @@ class AppGroupsActivity : AppCompatActivity() {
             }
             val apps = viewModel.uiState.value.installedApps
             if (apps.isEmpty()) {
-                Toast.makeText(this, R.string.analytics_excluded_apps_loading, Toast.LENGTH_SHORT).show()
+                HisnFeedback.show(
+                    anchorContainer = binding.layoutRootAppGroups,
+                    messageRes = R.string.analytics_excluded_apps_loading,
+                    severity = HisnFeedback.Severity.INFO,
+                    anchorView = binding.fabNewAppGroup
+                )
                 return@setOnClickListener
             }
             activeDialog?.dismiss()
@@ -317,10 +329,21 @@ class AppGroupsActivity : AppCompatActivity() {
                         when (event) {
                             is AppGroupsEvent.CustomMessageSaveResult -> {
                                 val res = if (event.saved) R.string.custom_block_message_saved else R.string.self_control_section_locked_by_guardian
-                                Toast.makeText(this@AppGroupsActivity, res, Toast.LENGTH_SHORT).show()
+                                val severity = if (event.saved) HisnFeedback.Severity.SUCCESS else HisnFeedback.Severity.ERROR
+                                HisnFeedback.show(
+                                    anchorContainer = binding.layoutRootAppGroups,
+                                    messageRes = res,
+                                    severity = severity,
+                                    anchorView = binding.fabNewAppGroup
+                                )
                             }
                             AppGroupsEvent.MutationFailed -> {
-                                Toast.makeText(this@AppGroupsActivity, R.string.self_control_section_locked_by_guardian, Toast.LENGTH_SHORT).show()
+                                HisnFeedback.show(
+                                    anchorContainer = binding.layoutRootAppGroups,
+                                    messageRes = R.string.self_control_section_locked_by_guardian,
+                                    severity = HisnFeedback.Severity.ERROR,
+                                    anchorView = binding.fabNewAppGroup
+                                )
                             }
                         }
                     }

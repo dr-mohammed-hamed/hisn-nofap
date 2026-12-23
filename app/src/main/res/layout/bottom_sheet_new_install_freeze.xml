@@ -197,7 +197,7 @@
                         <TextView
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="@string/freeze_mode_all"
+                            android:text="@string/freeze_mode_all_title_v2"
                             android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
                             android:textColor="?attr/colorOnSurface" />
 
@@ -262,12 +262,39 @@
                         android:layout_weight="1"
                         android:orientation="vertical">
 
-                        <TextView
+                        <LinearLayout
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="@string/freeze_mode_custom"
-                            android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
-                            android:textColor="?attr/colorOnSurface" />
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:text="@string/freeze_mode_custom"
+                                android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
+                                android:textColor="?attr/colorOnSurface" />
+
+                            <com.google.android.material.card.MaterialCardView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="8dp"
+                                app:cardBackgroundColor="?attr/colorSuccessContainer"
+                                app:cardCornerRadius="999dp"
+                                app:cardElevation="0dp"
+                                app:strokeWidth="0dp">
+
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:paddingHorizontal="8dp"
+                                    android:paddingVertical="2dp"
+                                    android:text="@string/freeze_mode_smart_recommended_badge"
+                                    android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
+                                    android:textColor="?attr/colorOnSuccessContainer" />
+                            </com.google.android.material.card.MaterialCardView>
+                        </LinearLayout>
 
                         <TextView
                             android:layout_width="match_parent"
@@ -557,6 +584,7 @@
 
     <!-- Sticky Footer -->
     <com.google.android.material.card.MaterialCardView
+        android:id="@+id/cardFreezeFooter"
         style="@style/Widget.Hisn.Card.StickyBar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content">

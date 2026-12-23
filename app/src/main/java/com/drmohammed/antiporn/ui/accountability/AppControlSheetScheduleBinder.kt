@@ -8,7 +8,6 @@ import android.view.View
 import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
-import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentManager
 import com.drmohammed.antiporn.R
@@ -16,6 +15,7 @@ import com.drmohammed.antiporn.appmanager.domain.ManagedAppOverview
 import com.drmohammed.antiporn.core.model.AppScheduleConfig
 import com.drmohammed.antiporn.core.model.AppScheduleWindow
 import com.drmohammed.antiporn.databinding.BottomSheetAppControlBinding
+import com.drmohammed.antiporn.ui.common.HisnFeedback
 import com.google.android.material.color.MaterialColors
 import com.google.android.material.timepicker.MaterialTimePicker
 import com.google.android.material.timepicker.TimeFormat
@@ -31,8 +31,12 @@ internal class AppControlSheetScheduleBinder(
     private val onApplyScheduleWindows: (
         packageName: String,
         updatedWindows: List<AppScheduleWindow>,
-        onRevert: () -> Unit
-    ) -> Unit = { pkg, windows, _ -> viewModel.setAppScheduleWindows(pkg, windows) }
+        onRevert: () -> Unit,
+        onAccepted: () -> Unit
+    ) -> Unit = { pkg, windows, _, onAccepted ->
+        viewModel.setAppScheduleWindows(pkg, windows)
+        onAccepted()
+    }
 ) {
     private var selectedWindowIndex: Int = 0
 
@@ -109,7 +113,7 @@ internal class AppControlSheetScheduleBinder(
             }
         }
         binding.chipScheduleOff.setOnClickListener {
-            onApplyScheduleWindows(pkg, emptyList(), resyncSchedule)
+            onApplyScheduleWindows(pkg, emptyList(), resyncSchedule) {}
         }
         binding.chipScheduleNight.setOnClickListener {
             applyPresetToSelected(pkg, windows, AppScheduleWindow.DEFAULT_NIGHT_START_MIN, AppScheduleWindow.DEFAULT_NIGHT_END_MIN, resyncSchedule)
@@ -137,7 +141,12 @@ internal class AppControlSheetScheduleBinder(
         binding.btnAddScheduleWindow.visibility = if (showAdd) View.VISIBLE else View.GONE
         binding.btnAddScheduleWindow.setOnClickListener {
             if (windows.size >= AppScheduleConfig.MAX_WINDOWS_PER_APP) {
-                Toast.makeText(ctx, ctx.getString(R.string.app_schedule_max_windows_reached, AppScheduleConfig.MAX_WINDOWS_PER_APP), Toast.LENGTH_SHORT).show()
+                HisnFeedback.show(
+                    anchorContainer = binding.root,
+                    message = ctx.getString(R.string.app_schedule_max_windows_reached, AppScheduleConfig.MAX_WINDOWS_PER_APP),
+                    severity = HisnFeedback.Severity.WARNING,
+                    anchorView = binding.cardSheetFooter
+                )
                 return@setOnClickListener
             }
             val seed = AppScheduleWindow(AppScheduleWindow.DEFAULT_WORK_START_MIN, AppScheduleWindow.DEFAULT_WORK_END_MIN)
@@ -159,7 +168,7 @@ internal class AppControlSheetScheduleBinder(
         } else {
             windows.toMutableList().apply { set(selectedWindowIndex.coerceIn(0, lastIndex), replacement) }
         }
-        onApplyScheduleWindows(packageName, updated, onRevert)
+        onApplyScheduleWindows(packageName, updated, onRevert) {}
     }
 
     private fun bindDayChips(
@@ -184,7 +193,12 @@ internal class AppControlSheetScheduleBinder(
                 val newMask = activeWindow.daysOfWeekMask xor bit
                 if ((newMask and AppScheduleWindow.ALL_DAYS_MASK) == 0) {
                     chip.isChecked = true
-                    Toast.makeText(ctx, R.string.app_schedule_select_at_least_one_day, Toast.LENGTH_SHORT).show()
+                    HisnFeedback.show(
+                        anchorContainer = binding.root,
+                        messageRes = R.string.app_schedule_select_at_least_one_day,
+                        severity = HisnFeedback.Severity.WARNING,
+                        anchorView = binding.cardSheetFooter
+                    )
                     return@setOnClickListener
                 }
                 val updatedWindow = activeWindow.copy(daysOfWeekMask = newMask)
@@ -193,13 +207,13 @@ internal class AppControlSheetScheduleBinder(
                 } else {
                     windows.toMutableList().apply { set(selectedWindowIndex.coerceIn(0, lastIndex), updatedWindow) }
                 }
-                onApplyScheduleWindows(packageName, updatedList) {
+                onApplyScheduleWindows(packageName, updatedList, {
                     val latest = viewModel.uiState.value
                     if (binding.root.isAttachedToWindow) {
                         latest.allOverviews.firstOrNull { it.packageName == packageName }
                             ?.let { bindSchedule(binding, it, latest) }
                     }
-                }
+                }) {}
             }
         }
     }
@@ -267,15 +281,23 @@ internal class AppControlSheetScheduleBinder(
                     setOnClickListener {
                         val remaining = windows.filterIndexed { i, _ -> i != index }
                         val prevIndex = selectedWindowIndex
-                        onApplyScheduleWindows(overview.packageName, remaining, {
-                            selectedWindowIndex = prevIndex
-                            val latest = viewModel.uiState.value
-                            if (binding.root.isAttachedToWindow) {
-                                latest.allOverviews.firstOrNull { it.packageName == overview.packageName }
-                                    ?.let { bindSchedule(binding, it, latest) }
+                        onApplyScheduleWindows(
+                            overview.packageName,
+                            remaining,
+                            {
+                                selectedWindowIndex = prevIndex
+                                val latest = viewModel.uiState.value
+                                if (binding.root.isAttachedToWindow) {
+                                    latest.allOverviews.firstOrNull { it.packageName == overview.packageName }
+                                        ?.let { bindSchedule(binding, it, latest) }
+                                }
+                            },
+                            {
+                                if (selectedWindowIndex >= remaining.size) {
+                                    selectedWindowIndex = (remaining.size - 1).coerceAtLeast(0)
+                                }
                             }
-                        })
-                        if (selectedWindowIndex >= remaining.size) selectedWindowIndex = (remaining.size - 1).coerceAtLeast(0)
+                        )
                     }
                 }
                 row.addView(removeBtn)
@@ -312,7 +334,12 @@ internal class AppControlSheetScheduleBinder(
             if (chainEndIfNew && isPickingStart) {
                 openTimePicker(binding, packageName, windows, updated, isPickingStart = false, chainEndIfNew = false, appendNew = appendNew)
             } else if (updated.startMinuteOfDay == updated.endMinuteOfDay) {
-                Toast.makeText(ctx, R.string.app_schedule_invalid_same_time, Toast.LENGTH_SHORT).show()
+                HisnFeedback.show(
+                    anchorContainer = binding.root,
+                    messageRes = R.string.app_schedule_invalid_same_time,
+                    severity = HisnFeedback.Severity.WARNING,
+                    anchorView = binding.cardSheetFooter
+                )
                 viewModel.uiState.value.allOverviews.firstOrNull { it.packageName == packageName }
                     ?.let { bindSchedule(binding, it, viewModel.uiState.value) }
             } else {
@@ -330,7 +357,7 @@ internal class AppControlSheetScheduleBinder(
                     windows.isEmpty() -> listOf(updated)
                     else -> windows.toMutableList().apply { set(selectedWindowIndex.coerceIn(0, lastIndex), updated) }
                 }
-                onApplyScheduleWindows(packageName, updatedList, resyncNow)
+                onApplyScheduleWindows(packageName, updatedList, resyncNow) {}
             }
         }
         val resyncUi = {

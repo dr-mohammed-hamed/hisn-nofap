@@ -153,6 +153,12 @@ class TextInputDialogFragment : DialogFragment() {
                     getString(R.string.dialog_add_partner_code_hint)
                 } else null
             }
+            VALIDATION_INT_RANGE_1_120 -> {
+                val parsed = trimmed.toIntOrNull()
+                if (parsed == null || parsed !in 1..120) {
+                    getString(R.string.app_control_cooldown_invalid_range)
+                } else null
+            }
             VALIDATION_INT_RANGE_1_180 -> {
                 val parsed = trimmed.toIntOrNull()
                 if (parsed == null || parsed !in 1..180) {
@@ -268,6 +274,7 @@ class TextInputDialogFragment : DialogFragment() {
         const val VALIDATION_WEBSITE_ALLOW = 5
         const val VALIDATION_INT_RANGE_1_720 = 6
         const val VALIDATION_INT_RANGE_10_100 = 7
+        const val VALIDATION_INT_RANGE_1_120 = 8
 
         private const val ARG_REQUEST_KEY = "arg_request_key"
         private const val ARG_TITLE_RES = "arg_title_res"

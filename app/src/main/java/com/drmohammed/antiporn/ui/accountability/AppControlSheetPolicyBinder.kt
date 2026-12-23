@@ -42,10 +42,12 @@ internal class AppControlSheetPolicyBinder(
         onAllowed: () -> Unit
     ) -> Unit = { _, _, _, _, _, allow -> allow() },
     private val onRuleStrengthened: (targetId: String) -> Unit = {},
-    private val onResyncUi: () -> Unit = {}
+    private val onResyncUi: () -> Unit = {},
+    private val onInstantSaveResult: (LocalInstantSaveOutcome) -> Unit = {}
 ) {
 
     private var modeCheckedListener: MaterialButtonToggleGroup.OnButtonCheckedListener? = null
+    private var isSuppressingListeners: Boolean = false
 
     fun bindLiveStatus(binding: BottomSheetAppControlBinding, overview: ManagedAppOverview) {
         val ctx = binding.root.context
@@ -122,7 +124,9 @@ internal class AppControlSheetPolicyBinder(
         }
 
         modeCheckedListener?.let { binding.toggleGroupAppMode.removeOnButtonCheckedListener(it) }
+        isSuppressingListeners = true
         binding.toggleGroupAppMode.check(activeModeId)
+        isSuppressingListeners = false
         binding.btnModeOpen.isEnabled = isEditable
         binding.btnModeLimited.isEnabled = isEditable
         binding.btnModeFrozen.isEnabled = isEditable
@@ -131,14 +135,18 @@ internal class AppControlSheetPolicyBinder(
         binding.cardSheetTimeAndSchedule.isVisible = !overview.isFrozen247
 
         val listener = MaterialButtonToggleGroup.OnButtonCheckedListener { group, checkedId, isChecked ->
-            if (!isChecked) return@OnButtonCheckedListener
+            if (!isChecked || isSuppressingListeners) return@OnButtonCheckedListener
             HisnHaptics.toggle(group)
             val targetId = LockTargetIds.appFreeze247(pkg)
             when (checkedId) {
                 R.id.btnModeFrozen -> {
                     if (!overview.isFrozen247) {
                         onRuleStrengthened(targetId)
-                        viewModel.setFreeze247(pkg, true)
+                        if (state.isLocalMode) {
+                            viewModel.commitLocalFreeze247(pkg, true, onInstantSaveResult)
+                        } else {
+                            viewModel.setFreeze247(pkg, true)
+                        }
                     }
                 }
                 R.id.btnModeOpen, R.id.btnModeLimited -> {
@@ -150,8 +158,12 @@ internal class AppControlSheetPolicyBinder(
                                 "req_sheet_freeze_$pkg",
                                 onResyncUi
                             ) {
-                                viewModel.setFreeze247(pkg, false)
-                                if (tappedLimited) onExpandTimeSection()
+                                viewModel.commitLocalFreeze247(pkg, false) { outcome ->
+                                    onInstantSaveResult(outcome)
+                                    if (outcome.status == LocalInstantSaveStatus.SAVED && tappedLimited) {
+                                        onExpandTimeSection()
+                                    }
+                                }
                             }
                         } else {
                             viewModel.setFreeze247(pkg, false)
@@ -181,6 +193,7 @@ internal class AppControlSheetPolicyBinder(
         binding.switchSheetProtect.setOnCheckedChangeListener(null)
         binding.switchSheetAiScanTarget.setOnCheckedChangeListener(null)
 
+        isSuppressingListeners = true
         binding.layoutCurfewGroup.isVisible = !overview.isFrozen247
         val canAllowInCurfew = isEditable && !overview.isFrozen247
         binding.switchSheetAllowInCurfew.isEnabled = canAllowInCurfew
@@ -203,8 +216,10 @@ internal class AppControlSheetPolicyBinder(
         binding.switchSheetAiScanTarget.alpha = if (canEditAi) 1.0f else 0.4f
         binding.switchSheetAiScanTarget.isChecked = if (state.isScreenAiEnabledGlobally) overview.isAiScanConfigured else false
         binding.tvSheetAiScanDisabledHint.visibility = if (!state.isScreenAiEnabledGlobally) View.VISIBLE else View.GONE
+        isSuppressingListeners = false
 
         binding.switchSheetAllowInCurfew.setOnCheckedChangeListener { _, isChecked ->
+            if (isSuppressingListeners) return@setOnCheckedChangeListener
             val targetId = LockTargetIds.appCurfewAllow(pkg)
             if (isChecked && state.isLocalMode) {
                 onCurfewWeakeningIntercept(
@@ -213,13 +228,18 @@ internal class AppControlSheetPolicyBinder(
                     overview.isCurfewVpnBypassed,
                     "req_sheet_curfew_allow_$pkg",
                     onResyncUi
-                ) { viewModel.setCurfewWhitelist(pkg, true) }
+                ) { viewModel.commitLocalCurfewWhitelist(pkg, true, onInstantSaveResult) }
             } else {
                 if (!isChecked && !overview.isCurfewVpnBypassed) onRuleStrengthened(targetId)
-                viewModel.setCurfewWhitelist(pkg, isChecked)
+                if (state.isLocalMode) {
+                    viewModel.commitLocalCurfewWhitelist(pkg, isChecked, onInstantSaveResult)
+                } else {
+                    viewModel.setCurfewWhitelist(pkg, isChecked)
+                }
             }
         }
         binding.switchSheetAllowCurfewInternet.setOnCheckedChangeListener { _, isChecked ->
+            if (isSuppressingListeners) return@setOnCheckedChangeListener
             val targetId = LockTargetIds.appCurfewAllow(pkg)
             if (isChecked && state.isLocalMode) {
                 onCurfewWeakeningIntercept(
@@ -228,27 +248,41 @@ internal class AppControlSheetPolicyBinder(
                     true,
                     "req_sheet_curfew_net_$pkg",
                     onResyncUi
-                ) { viewModel.setCurfewVpnBypass(pkg, true) }
+                ) { viewModel.commitLocalCurfewVpnBypass(pkg, true, onInstantSaveResult) }
             } else {
                 if (!isChecked && !overview.isCurfewWhitelisted) onRuleStrengthened(targetId)
-                viewModel.setCurfewVpnBypass(pkg, isChecked)
+                if (state.isLocalMode) {
+                    viewModel.commitLocalCurfewVpnBypass(pkg, isChecked, onInstantSaveResult)
+                } else {
+                    viewModel.setCurfewVpnBypass(pkg, isChecked)
+                }
             }
         }
         binding.switchSheetProtect.setOnCheckedChangeListener { _, isChecked ->
+            if (isSuppressingListeners) return@setOnCheckedChangeListener
             val targetId = LockTargetIds.appProtect(pkg)
             if (!isChecked && state.isLocalMode) {
                 onRuleWeakeningIntercept(
                     targetId,
                     "req_sheet_protect_$pkg",
                     onResyncUi
-                ) { viewModel.setProtectedApp(pkg, false) }
+                ) { viewModel.commitLocalProtectedApp(pkg, false, onInstantSaveResult) }
             } else {
                 if (isChecked) onRuleStrengthened(targetId)
-                viewModel.setProtectedApp(pkg, isChecked)
+                if (state.isLocalMode) {
+                    viewModel.commitLocalProtectedApp(pkg, isChecked, onInstantSaveResult)
+                } else {
+                    viewModel.setProtectedApp(pkg, isChecked)
+                }
             }
         }
         binding.switchSheetAiScanTarget.setOnCheckedChangeListener { _, isChecked ->
-            viewModel.setAiScanTarget(pkg, isChecked)
+            if (isSuppressingListeners) return@setOnCheckedChangeListener
+            if (state.isLocalMode) {
+                viewModel.commitLocalAiScanTarget(pkg, isChecked, onInstantSaveResult)
+            } else {
+                viewModel.setAiScanTarget(pkg, isChecked)
+            }
         }
     }
 
