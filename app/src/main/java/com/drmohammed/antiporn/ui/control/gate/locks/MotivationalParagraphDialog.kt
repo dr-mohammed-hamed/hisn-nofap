@@ -94,8 +94,14 @@ class MotivationalParagraphDialog : DialogFragment() {
             inputType = InputType.TYPE_CLASS_TEXT or
                 InputType.TYPE_TEXT_FLAG_MULTI_LINE or
                 InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-            imeOptions = imeOptions or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
-            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+            imeOptions = imeOptions or if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+            } else {
+                0
+            }
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+            }
             minLines = 3
             maxLines = 6
             isLongClickable = false

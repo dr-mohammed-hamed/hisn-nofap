@@ -469,7 +469,8 @@ open class AccountabilityRepository(
             } else {
                 R.string.partner_default_name
             }
-            val targetName = snapshot.getString("ownerName") ?: appContext.getString(defaultNameRes)
+            val targetName = snapshot.getString("ownerName")?.takeIf { it.isNotBlank() }
+                ?: appContext.getString(defaultNameRes)
 
             if (targetUid == myUid) {
                 return@withContext Result.failure(IllegalArgumentException(appContext.getString(R.string.error_cannot_pair_self)))

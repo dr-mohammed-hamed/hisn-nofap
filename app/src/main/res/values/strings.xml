@@ -1792,7 +1792,7 @@
     <string name="shield_name_hidden_browser">درع المتصفحات المخفية</string>
     <string name="hidden_browser_guardian_card_title">درع المتصفحات المخفية (عن بُعد)</string>
     <string name="hidden_browser_master_switch">تفعيل درع المتصفحات المخفية</string>
-    <string name="hidden_browser_master_switch_desc">حجب المتصفحات الداخلية (WebView و Custom Tabs) داخل التطبيقات المختارة لمنع تجاوز الحماية.</string>
+    <string name="hidden_browser_master_switch_desc">حجب المتصفح الداخلي والروابط الخارجية داخل التطبيقات المختارة لمنع تجاوز الحماية.</string>
     <string name="hidden_browser_apps_header">التطبيقات المستهدفة</string>
     <string name="hidden_browser_apps_desc">اختر التطبيقات التي تريد منع فتح الروابط أو المتصفحات المخفية بداخلها، وحدد نوع الحجب لكل تطبيق.</string>
     <string name="hidden_browser_select_apps_btn">اختيار التطبيقات</string>
@@ -1811,14 +1811,14 @@
     <string name="hidden_browser_save_failed_toast">فشل حفظ إعدادات درع المتصفحات المخفية</string>
     <string name="hidden_browser_picker_title">اختر التطبيقات المستهدفة</string>
     <string name="hidden_browser_picker_desc">حدد التطبيقات التي تفتح روابط عبر متصفح داخلي.</string>
-    <string name="hidden_browser_picker_warning_banner">تنبيه: تجنّب تحديد تطبيقات البنوك أو التسوق الهجينة أو البريد الإلكتروني التي تعتمد في واجهتها الأساسية على WebView.</string>
+    <string name="hidden_browser_picker_warning_banner">تنبيه: تجنّب تحديد تطبيقات البنوك أو التسوق الهجينة أو البريد الإلكتروني التي تعتمد في واجهتها الأساسية على المتصفح الداخلي.</string>
     <string name="hidden_browser_picker_search_hint">ابحث باسم التطبيق أو الحزمة...</string>
     <string name="hidden_browser_picker_section_recommended">مقترح (تطبيقات تحتوي متصفحاً داخلياً)</string>
     <string name="hidden_browser_picker_section_other">باقي التطبيقات</string>
     <string name="hidden_browser_picker_confirm_count">تأكيد الاختيار (%d)</string>
     <string name="hidden_browser_picker_empty">لا توجد تطبيقات مطابقة لبحثك.</string>
     <string name="hidden_browser_hybrid_warn_title">تحذير تطبيق هجين</string>
-    <string name="hidden_browser_hybrid_warn_msg">يعتمد تطبيق «%1$s» بشكل أساسي على WebView لعرض واجهته. حجبه قد يوقف عمل التطبيق نفسه. هل تريد المتابعة وتحديده؟</string>
+    <string name="hidden_browser_hybrid_warn_msg">يعتمد تطبيق «%1$s» بشكل أساسي على المتصفح الداخلي لعرض واجهته. حجبه قد يوقف عمل التطبيق نفسه. هل تريد المتابعة وتحديده؟</string>
     <string name="hidden_browser_hybrid_warn_confirm">تحديد على أي حال</string>
     <string name="hidden_browser_summary_desc">منع فتح الروابط عبر المتصفحات المخفية داخل التطبيقات</string>
     <string name="hidden_browser_summary_status_active">مفعّل — %d تطبيقات</string>
@@ -3764,7 +3764,7 @@
     <string name="app_sheet_waqfa_customize">تخصيص</string>
     <string name="app_sheet_section_advanced">إعدادات متقدمة</string>
     <string name="app_sheet_hidden_browser_title">درع المتصفحات المخفية</string>
-    <string name="app_sheet_hidden_browser_subtitle">منع المتصفحات المدمجة (WebView) داخل هذا التطبيق</string>
+    <string name="app_sheet_hidden_browser_subtitle">منع المتصفح الداخلي داخل هذا التطبيق</string>
     <string name="app_sheet_badge_beta">تجريبي</string>
     <string name="app_sheet_copy_package_desc">نسخ اسم الحزمة</string>
     <string name="app_sheet_package_copied">تم نسخ اسم الحزمة</string>
@@ -3821,6 +3821,7 @@
     <string name="web_advanced_vpn_section_title">محرك الفلترة الشاملة (VPN محلي)</string>
     <string name="web_advanced_vpn_impact_note">حماية DNS تكفي 95%؛ فعّله فقط لحظر نطاقات داخل التطبيقات • يستهلك بطارية إضافية.</string>
     <string name="web_whitelist_switch_cta">وضع القائمة البيضاء الصارم</string>
+    <string name="web_whitelist_active_badge_short">نشط</string>
     <string name="web_whitelist_switch_hint">يقطع الإنترنت عن كل المواقع الأخرى عدا القائمة المسموحة.</string>
     <string name="web_whitelist_confirm_title">تفعيل وضع القائمة البيضاء الصارم؟</string>
     <string name="web_whitelist_confirm_msg">سيتم قطع الوصول إلى جميع المواقع غير الموجودة في القائمة المسموحة. يجب إضافة موقع واحد على الأقل قبل الحفظ.</string>

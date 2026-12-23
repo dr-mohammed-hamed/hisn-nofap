@@ -73,6 +73,7 @@ class SystemAppsManagerActivity : AppCompatActivity() {
 
     private val backPressedCallback = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() {
+            if (viewModel.uiState.value.isSavingDraft) return
             if (viewModel.uiState.value.pendingChanges.isNotEmpty()) {
                 supportFragmentManager.showSafely(TAG_DISCARD_CHANGES) {
                     ConfirmActionDialogFragment.newInstance(
@@ -139,6 +140,7 @@ class SystemAppsManagerActivity : AppCompatActivity() {
         }
 
         supportFragmentManager.setFragmentResultListener(REQ_DISCARD_CHANGES, this) { _, bundle ->
+            if (viewModel.uiState.value.isSavingDraft) return@setFragmentResultListener
             if (bundle.getString(ConfirmActionDialogFragment.RESULT_BUTTON) == ConfirmActionDialogFragment.BUTTON_POSITIVE) {
                 viewModel.discardPendingChanges()
                 backPressedCallback.isEnabled = false
@@ -289,24 +291,27 @@ class SystemAppsManagerActivity : AppCompatActivity() {
             SystemAppsFilterMode.FROZEN -> R.id.chipFilterFrozen
         }
         isProgrammaticUiUpdate = true
-        if (chipGroupFilter.checkedChipId != expectedChipId) {
-            chipGroupFilter.check(expectedChipId)
+        try {
+            if (chipGroupFilter.checkedChipId != expectedChipId) {
+                chipGroupFilter.check(expectedChipId)
+            }
+            if (chipShowCritical.isChecked != state.showCriticalPackages) {
+                chipShowCritical.isChecked = state.showCriticalPackages
+            }
+            if (etSearch.text?.toString()?.trim().orEmpty() != state.currentSearchQuery) {
+                etSearch.setText(state.currentSearchQuery)
+                etSearch.setSelection(state.currentSearchQuery.length)
+            }
+        } finally {
+            isProgrammaticUiUpdate = false
         }
-        if (chipShowCritical.isChecked != state.showCriticalPackages) {
-            chipShowCritical.isChecked = state.showCriticalPackages
-        }
-        if (etSearch.text?.toString()?.trim().orEmpty() != state.currentSearchQuery) {
-            etSearch.setText(state.currentSearchQuery)
-            etSearch.setSelection(state.currentSearchQuery.length)
-        }
-        isProgrammaticUiUpdate = false
 
         val pendingCount = state.pendingChanges.size
         cardBottomBar.isVisible = !isReadOnlyMode && pendingCount > 0
         btnSaveChanges.text = getString(R.string.system_apps_btn_save_draft, pendingCount)
         btnSaveChanges.isEnabled = !state.isSavingDraft && pendingCount > 0
         btnDiscardChanges.isEnabled = !state.isSavingDraft
-        backPressedCallback.isEnabled = !isReadOnlyMode && pendingCount > 0
+        backPressedCallback.isEnabled = !isReadOnlyMode && (state.isSavingDraft || pendingCount > 0)
 
         adapter.updateDraftState(
             pending = state.pendingChanges,
@@ -442,17 +447,16 @@ class SystemAppsManagerActivity : AppCompatActivity() {
                 tvBadge.visibility = View.VISIBLE
                 if (item.isSelfApp) {
                     tvBadge.setText(R.string.self_app_protected_hint)
-                    tvBadge.setTextColor(ContextCompat.getColor(context, R.color.shield_emerald_radiant))
+                    tvBadge.setTextColor(MaterialColors.getColor(itemView, R.attr.colorSuccess))
                 } else if (item.isSystem) {
                     tvBadge.setText(R.string.badge_system_app)
-                    tvBadge.setTextColor(ContextCompat.getColor(context, R.color.shield_amber_calm))
+                    tvBadge.setTextColor(MaterialColors.getColor(itemView, R.attr.colorCaution))
                 } else {
                     tvBadge.setText(R.string.badge_user_app)
                     tvBadge.setTextColor(
                         MaterialColors.getColor(
                             itemView,
-                            androidx.appcompat.R.attr.colorPrimary,
-                            ContextCompat.getColor(context, R.color.md_theme_light_primary)
+                            androidx.appcompat.R.attr.colorPrimary
                         )
                     )
                 }
@@ -470,14 +474,12 @@ class SystemAppsManagerActivity : AppCompatActivity() {
                     when {
                         pendingTarget != null -> MaterialColors.getColor(
                             itemView,
-                            androidx.appcompat.R.attr.colorPrimary,
-                            ContextCompat.getColor(context, R.color.md_theme_light_primary)
+                            androidx.appcompat.R.attr.colorPrimary
                         )
-                        item.isHidden -> ContextCompat.getColor(context, R.color.shield_amber_calm)
+                        item.isHidden -> MaterialColors.getColor(itemView, R.attr.colorCaution)
                         else -> MaterialColors.getColor(
                             itemView,
-                            com.google.android.material.R.attr.colorOnSurfaceVariant,
-                            ContextCompat.getColor(context, R.color.md_theme_light_onSurfaceVariant)
+                            com.google.android.material.R.attr.colorOnSurfaceVariant
                         )
                     }
                 )

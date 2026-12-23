@@ -81,7 +81,7 @@
     <string name="date_time_lock_standalone_desc">Lock date and time in Android phone settings to prevent tampering with curfew</string>
 
     <string name="guardian_mode_vpn_blackhole_desc">Automatically cut internet during night curfew hours only</string>
-    <string name="guardian_app_manager_card_title">Remote App Manager</string>
+    <string name="guardian_app_manager_card_title">Ward App Manager</string>
     <string name="guardian_app_manager_card_desc">Comprehensive inventory with 24/7 freeze, curfew whitelist, and uninstall protection</string>
     <string name="btn_open_app_manager">Open App Manager</string>
     <string name="remote_app_manager_title">Ward Applications</string>
@@ -123,7 +123,7 @@
     <string name="remote_app_manager_curfew_disabled_hint">Unavailable because app is frozen 24/7</string>
     <string name="title_accountability_hub">Control &amp; Supervision Center</string>
     <string name="subtitle_accountability_hub">Supervised devices and protection management</string>
-    <string name="btn_add_partner">Add Device to Supervise</string>
+    <string name="btn_add_partner">Add Guardian / Ward</string>
     <string name="dialog_add_partner_title">Add Device to Supervise</string>
     <string name="dialog_add_partner_code_hint">Pairing code (6 chars)</string>
     <string name="dialog_btn_connect">Connect &amp; Supervise</string>
@@ -180,7 +180,7 @@
     <string name="provisioning_tip_notification_title">Time-saving Pro Tip</string>
     <string name="provisioning_tip_notification_body">You can enter the pairing code directly from the top notification without leaving Settings!</string>
     <string name="provisioning_otg_title">Facing issues or no Wi-Fi?</string>
-    <string name="provisioning_otg_desc">Connect your phone to another phone via charger cable (Type-C to Type-C) to activate with one click from your friend\'s phone without Wi-Fi or PC.</string>
+    <string name="provisioning_otg_desc">Connect your phone to another phone via charger cable (Type-C to Type-C) to activate with one click from the guardian\'s phone without Wi-Fi or PC.</string>
     <string name="provisioning_radar_active_title">Device Owner Pairing Radar Active</string>
     <string name="provisioning_radar_active_desc">Waiting for \"Pair device with pairing code\" screen in Developer Options...</string>
     <string name="provisioning_prompt_title">Code ready — enter the 6 digits here</string>
@@ -355,13 +355,13 @@
     <string name="btn_delete_partner">Delete</string>
     <string name="partner_pairing_code_label">Pairing Code: %1$s</string>
     <string name="dialog_revoke_ward_msg">End supervision for %1$s? Their policies will reset to safe defaults and a new pairing code will be generated.</string>
-    <string name="partner_default_name">Accountability Partner</string>
+    <string name="partner_default_name">Guardian</string>
     <string name="guardian_curfew_time_format">%1$02d:%2$02d</string>
     <string name="guardian_curfew_start_label">Curfew start time</string>
     <string name="guardian_curfew_end_label">Curfew end time</string>
     <string name="toast_policy_push_failed">Failed to push policy to cloud</string>
     <string name="error_cannot_pair_self">You cannot pair with your own device code!</string>
-    <string name="toast_policy_saved">New policy successfully pushed to friend\'s device</string>
+    <string name="toast_policy_saved">New policy successfully pushed to ward\'s device</string>
     <string name="error_loading_pending_apps">Failed to load pending approval requests. Check internet connection.</string>
     <string name="error_already_supervised">Your device is already linked to an active supervisor!</string>
     <string name="error_invalid_dns_host">Please enter a valid DNS server host (e.g., family.adguard-dns.com)</string>
@@ -834,14 +834,14 @@
     <string name="ai_service_action_stop">Stop</string>
     <string name="ai_service_resume_prompt">Tap to resume</string>
     <string name="ai_permission_denied">Screen capture permission was denied.</string>
-    <string name="title_guardian_control">Accountability &amp; Supervision</string>
+    <string name="title_guardian_control">Ward Control Panel</string>
     <string name="my_pairing_code_label">Your Pairing Code</string>
-    <string name="my_pairing_code_hint">Share this code with your accountability partner.</string>
+    <string name="my_pairing_code_hint">Share this code with your guardian to link protection.</string>
     <string name="btn_copy_code">Copy Code</string>
     <string name="section_my_wards">Supervised Devices (Wards)</string>
     <string name="section_my_guardians">Accountability Partners (Guardians)</string>
-    <string name="empty_wards_msg">No supervised devices linked yet.</string>
-    <string name="empty_guardians_msg">No accountability partners linked yet.</string>
+    <string name="empty_wards_msg">No wards linked under your supervision yet.</string>
+    <string name="empty_guardians_msg">No guardians linked yet.</string>
     <string name="dialog_add_as_ward">Add as Supervised Ward</string>
     <string name="dialog_add_as_guardian">Add as Accountability Partner</string>
     <string name="card_accountability_title">Accountability System</string>
@@ -1005,8 +1005,8 @@
     <string name="error_share_report_failed">Unable to open diagnostic report share dialog</string>
     <!-- Self Control Locked Gate State -->
     <string name="self_control_locked_title">Self-Control Locked</string>
-    <string name="self_control_locked_desc">Your accountability partner or supervisor has locked self-control settings to protect and support you.</string>
-    <string name="btn_go_to_accountability">Go to Accountability Partner</string>
+    <string name="self_control_locked_desc">Your guardian has locked self-control settings to protect and support you.</string>
+    <string name="btn_go_to_accountability">Go to Guardian</string>
     <!-- Black Box Diagnostic Log Viewer -->
     <string name="title_log_viewer">Black Box Flight Log</string>
     <string name="btn_view_logs">View Logs</string>
@@ -1480,8 +1480,8 @@
     <string name="page_shield_app_pages_none">No pages blocked</string>
     <string name="page_shield_target_pages_label">Target Pages to Block</string>
     <string name="page_shield_reaction_label">Reaction upon Entry</string>
-    <string name="page_shield_reaction_exit_only">Exit Application Only (Exit Only)</string>
-    <string name="page_shield_reaction_exit_and_freeze">Exit &amp; Freeze Application (Exit &amp; Freeze)</string>
+    <string name="page_shield_reaction_exit_only">Close app only</string>
+    <string name="page_shield_reaction_exit_and_freeze">Close and freeze temporarily</string>
     <string name="page_shield_freeze_duration_label">Freeze Duration (Minutes)</string>
     <string name="page_shield_freeze_duration_hint">15</string>
     <string name="page_shield_notif_frozen_title">Temporarily Paused</string>
@@ -2650,11 +2650,11 @@
     <string name="lock_summary_single">1 lock active protecting settings</string>
     <string name="lock_summary_active_count">%1$d active locks (%2$s)</string>
     <string name="lock_combination_title">Lock Combination Logic</string>
-    <string name="lock_combination_and">All Required (AND)</string>
-    <string name="lock_combination_or">Any One Sufficient (OR)</string>
+    <string name="lock_combination_and">All locks required</string>
+    <string name="lock_combination_or">Any lock suffices</string>
     <string name="lock_combination_and_desc">Every active lock must be satisfied to unlock.</string>
     <string name="lock_combination_or_desc">Passing any single active lock is enough to unlock.</string>
-    <string name="lock_combination_or_timelock_warning">Warning: Any One (OR) mode allows bypassing the Time-Locked Vault via another active lock. Switch to All Required (AND) to enforce it.</string>
+    <string name="lock_combination_or_timelock_warning">Warning: \"Any lock suffices\" mode allows bypassing the Time-Locked Vault via another active lock. Choose \"All locks required\" to enforce it.</string>
     <string name="lock_qr_regenerate_confirm_title">Generate a new QR code?</string>
     <string name="lock_qr_regenerate_confirm_message">Generating a new QR code will immediately invalidate the previous code and disarm the QR lock until re-enabled.</string>
     <string name="lock_qr_regenerate_confirm_action">Regenerate</string>
@@ -2891,8 +2891,8 @@
     <string name="self_control_perm_lock_settings_title">Self-Control Lock Settings</string>
     <string name="self_control_perm_lock_settings_desc">Allow the ward to configure or modify Self-Control page locks</string>
     <string name="guardian_ward_locks_none_active">No self-control locks are currently active on the ward\'s device</string>
-    <string name="guardian_ward_locks_summary_and">Active locks (%1$d) — Mode: All locks required (AND)</string>
-    <string name="guardian_ward_locks_summary_or">Active locks (%1$d) — Mode: Any single lock (OR)</string>
+    <string name="guardian_ward_locks_summary_and">Active locks (%1$d) — Mode: All locks required</string>
+    <string name="guardian_ward_locks_summary_or">Active locks (%1$d) — Mode: Any lock suffices</string>
     <string name="guardian_ward_lock_emergency_banner">Alert: Ward started an emergency recovery countdown on %1$d lock(s)</string>
     <string name="guardian_ward_lock_emergency_row_subtitle">Emergency recovery countdown active</string>
     <string name="guardian_ward_lock_unlock_single_btn">Unlock</string>
@@ -3506,6 +3506,7 @@
     <string name="web_advanced_vpn_section_title">Full-system filter (Local VPN)</string>
     <string name="web_advanced_vpn_impact_note">DNS covers ~95%; enable only to block domains inside apps • Uses extra battery.</string>
     <string name="web_whitelist_switch_cta">Strict whitelist mode</string>
+    <string name="web_whitelist_active_badge_short">Active</string>
     <string name="web_whitelist_switch_hint">Blocks all other websites except your allowed list.</string>
     <string name="web_whitelist_confirm_title">Enable strict whitelist mode?</string>
     <string name="web_whitelist_confirm_msg">All websites outside your allowed list will be blocked. You must add at least one site before saving.</string>

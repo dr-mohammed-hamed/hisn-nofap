@@ -42,7 +42,11 @@ internal fun createGateStepBadgeView(ctx: Context, stepBadgeText: String?): View
     val textColor = MaterialColors.getColor(
         ctx,
         com.google.android.material.R.attr.colorOnPrimaryContainer,
-        ContextCompat.getColor(ctx, android.R.color.black)
+        MaterialColors.getColor(
+            ctx,
+            com.google.android.material.R.attr.colorOnSurface,
+            ContextCompat.getColor(ctx, android.R.color.transparent)
+        )
     )
     return MaterialCardView(ctx).apply {
         radius = 8 * dp

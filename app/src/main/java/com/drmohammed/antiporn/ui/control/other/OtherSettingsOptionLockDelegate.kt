@@ -48,7 +48,6 @@ internal class OtherSettingsOptionLockDelegate(
     )
 
     private val authorizedInDraft = mutableSetOf<String>()
-    private var authorizedTimeZoneId: String? = null
 
     fun ensureLocalAccessPermitted(): Boolean {
         if (isRemote) return true
@@ -149,7 +148,6 @@ internal class OtherSettingsOptionLockDelegate(
 
     fun clearAllDraftAuthorizations() {
         authorizedInDraft.clear()
-        authorizedTimeZoneId = null
     }
 
     fun interceptSingleWeakening(
@@ -188,7 +186,6 @@ internal class OtherSettingsOptionLockDelegate(
     fun interceptSaveIfWeakened(
         initialPolicy: DevicePolicyBundle,
         draftPolicy: DevicePolicyBundle,
-        selectedTimeZoneId: String,
         onAllAllowed: () -> Unit
     ) {
         if (isRemote) {
@@ -197,9 +194,6 @@ internal class OtherSettingsOptionLockDelegate(
         }
         val weakened = PolicyWeakeningDiffEvaluator.evaluateOtherSettings(initialPolicy, draftPolicy).toMutableSet()
         weakened.removeAll(authorizedInDraft)
-        if (LockTargetIds.OTHER_TIMEZONE in weakened && authorizedTimeZoneId == selectedTimeZoneId) {
-            weakened.remove(LockTargetIds.OTHER_TIMEZONE)
-        }
         if (weakened.isEmpty()) {
             onAllAllowed()
             return

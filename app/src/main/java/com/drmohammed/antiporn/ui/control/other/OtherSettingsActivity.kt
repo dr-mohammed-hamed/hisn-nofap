@@ -33,20 +33,16 @@ import com.drmohammed.antiporn.ui.accountability.withGuardianLockMode
 import com.drmohammed.antiporn.ui.accountability.RemoteTeardownDialogFragment
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
 import com.drmohammed.antiporn.ui.common.HisnFeedback
-import com.drmohammed.antiporn.ui.common.showSafely
 import com.drmohammed.antiporn.ui.guide.FeatureGuideBottomSheet
-import com.drmohammed.antiporn.ui.guide.FeatureGuideId
 import com.drmohammed.antiporn.ui.guide.FeatureGuideMode
 import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlGuard
 import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore
 import com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.button.MaterialButton
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.textfield.TextInputLayout
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koin.android.ext.android.inject
@@ -109,6 +105,7 @@ class OtherSettingsActivity : AppCompatActivity() {
     private lateinit var btnSaveOtherSettingsChanges: MaterialButton
 
     private var isSaving = false
+    private var hasQueuedLocalSave = false
     private var tetheringConfirmDialog: AlertDialog? = null
     private var isDangerZoneBusy = false
     private var isProgrammaticUpdate = false
@@ -122,6 +119,7 @@ class OtherSettingsActivity : AppCompatActivity() {
 
     private val backPressedCallback = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() {
+            if (isSaving) return
             if (hasUnsavedChanges()) {
                 showDiscardConfirmationDialog()
             } else {
@@ -175,7 +173,11 @@ class OtherSettingsActivity : AppCompatActivity() {
             initialPolicy = PolicyRepository.getInstance(applicationContext).getCurrentPolicy()
         }
 
-        val restoredInitialPolicyJson = savedInstanceState?.getString(STATE_INITIAL_POLICY_JSON)
+        val restoredInitialPolicyJson = if (isRemote) {
+            savedInstanceState?.getString(STATE_INITIAL_POLICY_JSON)
+        } else {
+            null
+        }
         if (!restoredInitialPolicyJson.isNullOrBlank()) {
             initialPolicy = DevicePolicyBundle.fromJsonOrNull(restoredInitialPolicyJson) ?: initialPolicy
         }
@@ -252,6 +254,7 @@ class OtherSettingsActivity : AppCompatActivity() {
         supportFragmentManager.setFragmentResultListener(REQ_RECENTS_LOCK_GUARD_GUIDE, this) { _, bundle ->
             when (bundle.getString(FeatureGuideBottomSheet.RESULT_ACTION)) {
                 FeatureGuideBottomSheet.ACTION_CONFIRM -> {
+                    lockDelegate.markStrengthened(LockTargetIds.OTHER_RECENTS_GUARD)
                     setSwitchSilently(switchRecentsLockGuard, true)
                     isRecentsLockGuardEnabled = true
                     updateBackgroundKeepAliveOemHint()
@@ -305,7 +308,7 @@ class OtherSettingsActivity : AppCompatActivity() {
         if (!isRemote) {
             if (lockDelegate.ensureLocalAccessPermitted()) {
                 lockDelegate.refreshAllAttachedPills()
-                if (!isSaving && !hasUnsavedChanges()) {
+                if (!isSaving && pendingUnlockTimeZoneId == null) {
                     val latestLocal = PolicyRepository.getInstance(applicationContext).getCurrentPolicy()
                     if (latestLocal != initialPolicy) {
                         initialPolicy = latestLocal
@@ -403,16 +406,19 @@ class OtherSettingsActivity : AppCompatActivity() {
 
     private fun applyDraftToViews() {
         isProgrammaticUpdate = true
-        switchLockDateTime.isChecked = isDateTimeLocked
-        // UI-only polarity inversion: ON ("Prevent") maps to stored allow=false.
-        switchAllowAppsDataClearing.isChecked = OtherSettingsUiPolarity.toPreventSwitchChecked(isClearAppDataAllowed)
-        switchAllowDualApps.isChecked = OtherSettingsUiPolarity.toPreventSwitchChecked(isDualAppsAllowed)
-        switchBackgroundKeepAlive.isChecked = isBackgroundKeepAliveEnabled
-        switchRecentsLockGuard.isChecked = isRecentsLockGuardEnabled
-        switchBlockTethering.isChecked = isTetheringBlocked
-        updateBackgroundKeepAliveOemHint()
-        updateTimezoneViews()
-        isProgrammaticUpdate = false
+        try {
+            switchLockDateTime.isChecked = isDateTimeLocked
+            // UI-only polarity inversion: ON ("Prevent") maps to stored allow=false.
+            switchAllowAppsDataClearing.isChecked = OtherSettingsUiPolarity.toPreventSwitchChecked(isClearAppDataAllowed)
+            switchAllowDualApps.isChecked = OtherSettingsUiPolarity.toPreventSwitchChecked(isDualAppsAllowed)
+            switchBackgroundKeepAlive.isChecked = isBackgroundKeepAliveEnabled
+            switchRecentsLockGuard.isChecked = isRecentsLockGuardEnabled
+            switchBlockTethering.isChecked = isTetheringBlocked
+            updateBackgroundKeepAliveOemHint()
+            updateTimezoneViews()
+        } finally {
+            isProgrammaticUpdate = false
+        }
     }
 
     private fun buildCandidatePolicy(
@@ -445,6 +451,9 @@ class OtherSettingsActivity : AppCompatActivity() {
             return
         }
         if (isSaving || isDangerZoneBusy || !hasUnsavedChanges()) {
+            if (isSaving && hasUnsavedChanges()) {
+                hasQueuedLocalSave = true
+            }
             updateSaveButtonState()
             return
         }
@@ -453,8 +462,11 @@ class OtherSettingsActivity : AppCompatActivity() {
 
     private fun setSwitchSilently(sw: MaterialSwitch, checked: Boolean) {
         isProgrammaticUpdate = true
-        sw.isChecked = checked
-        isProgrammaticUpdate = false
+        try {
+            sw.isChecked = checked
+        } finally {
+            isProgrammaticUpdate = false
+        }
     }
 
     private fun applyUnlockedSingleTarget(targetId: String) {
@@ -520,7 +532,10 @@ class OtherSettingsActivity : AppCompatActivity() {
             candidatePolicy = buildCandidatePolicy(timeZoneId = newZoneId),
             targetId = LockTargetIds.OTHER_TIMEZONE,
             reqKey = OtherSettingsOptionLockDelegate.REQ_UNLOCK_OTHER_TIMEZONE,
-            onRevertUi = ::updateTimezoneViews,
+            onRevertUi = {
+                pendingUnlockTimeZoneId = null
+                updateTimezoneViews()
+            },
             onAllowed = applyChange
         )
     }
@@ -583,7 +598,6 @@ class OtherSettingsActivity : AppCompatActivity() {
         switchBlockTethering.setOnCheckedChangeListener { _, isChecked ->
             if (isProgrammaticUpdate) return@setOnCheckedChangeListener
             if (isChecked && !isTetheringBlocked) {
-                lockDelegate.markStrengthened(LockTargetIds.OTHER_TETHERING)
                 showBlockTetheringConfirmDialog()
             } else if (!isChecked) {
                 if (isRemote) {
@@ -668,7 +682,6 @@ class OtherSettingsActivity : AppCompatActivity() {
         switchRecentsLockGuard.setOnCheckedChangeListener { _, isChecked ->
             if (isProgrammaticUpdate) return@setOnCheckedChangeListener
             if (isChecked && !isRecentsLockGuardEnabled) {
-                lockDelegate.markStrengthened(LockTargetIds.OTHER_RECENTS_GUARD)
                 showRecentsLockGuardConfirmDialog()
             } else if (!isChecked) {
                 if (isRemote) {
@@ -737,74 +750,39 @@ class OtherSettingsActivity : AppCompatActivity() {
     }
 
     private fun showBlockTetheringConfirmDialog() {
-        if (isFinishing || isDestroyed || tetheringConfirmDialog?.isShowing == true) return
         val revertSwitch = {
-            isProgrammaticUpdate = true
-            switchBlockTethering.isChecked = false
-            isProgrammaticUpdate = false
+            setSwitchSilently(switchBlockTethering, false)
             isTetheringBlocked = false
             updateSaveButtonState()
         }
-        tetheringConfirmDialog = MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.dialog_block_tethering_confirm_title)
-            .setMessage(R.string.dialog_block_tethering_confirm_msg)
-            .setPositiveButton(R.string.btn_confirm_block_tethering) { _, _ ->
+        tetheringConfirmDialog = OtherSettingsDialogs.showBlockTetheringConfirmDialog(
+            activity = this,
+            existingDialog = tetheringConfirmDialog,
+            isAlreadyBlocked = isTetheringBlocked,
+            onConfirm = {
+                lockDelegate.markStrengthened(LockTargetIds.OTHER_TETHERING)
                 setSwitchSilently(switchBlockTethering, true)
                 isTetheringBlocked = true
                 commitLocalOrDraftChange()
-            }
-            .setNegativeButton(android.R.string.cancel) { _, _ ->
-                revertSwitch()
-            }
-            .setOnCancelListener {
-                revertSwitch()
-            }
-            .show()
+            },
+            onRevert = revertSwitch
+        )
     }
 
     private fun revertRecentsLockGuardSwitch() {
-        isProgrammaticUpdate = true
-        switchRecentsLockGuard.isChecked = false
-        isProgrammaticUpdate = false
+        setSwitchSilently(switchRecentsLockGuard, false)
         isRecentsLockGuardEnabled = false
         updateBackgroundKeepAliveOemHint()
         updateSaveButtonState()
     }
 
-    private fun showRecentsLockGuardConfirmDialog() {
-        showRecentsLockGuardGuide(FeatureGuideMode.CONFIRM)
-    }
+    private fun showRecentsLockGuardConfirmDialog() =
+        OtherSettingsDialogs.showRecentsLockGuardGuide(this, isRemote, FeatureGuideMode.CONFIRM)
 
-    private fun showRecentsLockGuardGuide(mode: FeatureGuideMode) {
-        if (isFinishing || isDestroyed) return
-        val extraNote = if (!isRemote &&
-            !com.drmohammed.antiporn.core.util.BatteryExemptionHelper.isAggressiveOemRom() &&
-            com.drmohammed.antiporn.core.engine.ProtectionEngine.isDeviceOwner(this)
-        ) {
-            getString(R.string.dialog_recents_lock_guard_non_aggressive_oem_note).trim()
-        } else {
-            null
-        }
-        if (supportFragmentManager.findFragmentByTag(TAG_RECENTS_LOCK_GUARD_GUIDE) != null) return
-        supportFragmentManager.showSafely(TAG_RECENTS_LOCK_GUARD_GUIDE) {
-            FeatureGuideBottomSheet.newInstance(
-                guideId = FeatureGuideId.RECENTS_LOCK_GUARD,
-                mode = mode,
-                requestKey = if (mode == FeatureGuideMode.CONFIRM) REQ_RECENTS_LOCK_GUARD_GUIDE else "",
-                extraNote = extraNote,
-                showSecondary = false
-            )
-        }
-    }
+    private fun showRecentsLockGuardGuide(mode: FeatureGuideMode) =
+        OtherSettingsDialogs.showRecentsLockGuardGuide(this, isRemote, mode)
 
-    private fun isEnglishUiActive(): Boolean {
-        return when (com.drmohammed.antiporn.core.locale.AppLocaleManager.getSelectedLanguage(this)) {
-            com.drmohammed.antiporn.core.locale.AppLanguage.ENGLISH -> true
-            com.drmohammed.antiporn.core.locale.AppLanguage.ARABIC -> false
-            com.drmohammed.antiporn.core.locale.AppLanguage.SYSTEM ->
-                java.util.Locale.getDefault().language.equals("en", ignoreCase = true)
-        }
-    }
+    private fun isEnglishUiActive(): Boolean = OtherSettingsDialogs.isEnglishUiActive(this)
 
     private fun updateTimezoneViews() {
         val useEnglish = isEnglishUiActive()
@@ -842,7 +820,7 @@ class OtherSettingsActivity : AppCompatActivity() {
         cardBottomBarOtherSettings.isVisible = isRemote && dirty
         btnSaveOtherSettingsChanges.isEnabled = canSave
         btnSaveOtherSettingsChanges.alpha = if (canSave) 1.0f else 0.5f
-        backPressedCallback.isEnabled = isRemote && dirty
+        backPressedCallback.isEnabled = isSaving || (isRemote && dirty)
     }
 
     private fun saveChanges() {
@@ -861,8 +839,7 @@ class OtherSettingsActivity : AppCompatActivity() {
         )
         lockDelegate.interceptSaveIfWeakened(
             initialPolicy = initialPolicy,
-            draftPolicy = draft,
-            selectedTimeZoneId = selectedTimeZoneId
+            draftPolicy = draft
         ) {
             executeSaveChanges()
         }
@@ -874,100 +851,26 @@ class OtherSettingsActivity : AppCompatActivity() {
         updateSaveButtonState()
         dangerZoneBinding?.refresh?.invoke()
 
-        val prevRecentsLockGuard = initialPolicy.isRecentsLockGuardEnabled
         val prevBackgroundKeepAlive = initialPolicy.isBackgroundKeepAliveEnabled
-        val draftDateTimeLocked = isDateTimeLocked
-        val draftClearAppDataAllowed = isClearAppDataAllowed
-        val draftDualAppsAllowed = isDualAppsAllowed
-        val draftBackgroundKeepAlive = isBackgroundKeepAliveEnabled
-        val draftRecentsLockGuard = isRecentsLockGuardEnabled
-        val draftTetheringBlocked = isTetheringBlocked
-        val draftTimeZoneId = selectedTimeZoneId
-        val draftGuardianLocks = draftGuardianLockedTargets
-        val baseGuardianLocks = initialPolicy.guardianLockedTargets
+        val snapshot = OtherSettingsPersistenceRunner.DraftSnapshot(
+            isRemote = isRemote,
+            wardId = wardId,
+            initialPolicy = initialPolicy,
+            dateTimeLocked = isDateTimeLocked,
+            clearAppDataAllowed = isClearAppDataAllowed,
+            dualAppsAllowed = isDualAppsAllowed,
+            backgroundKeepAliveEnabled = isBackgroundKeepAliveEnabled,
+            recentsLockGuardEnabled = isRecentsLockGuardEnabled,
+            tetheringBlocked = isTetheringBlocked,
+            timeZoneId = selectedTimeZoneId,
+            draftGuardianLocks = draftGuardianLockedTargets
+        )
         val app = applicationContext
-        val policyRepo = PolicyRepository.getInstance(app)
 
         lifecycleScope.launch(Dispatchers.IO) {
             try {
-                val finalSavedPolicy = withContext(NonCancellable) {
-                    if (isRemote) {
-                        if (wardId.isBlank()) {
-                            Timber.tag(TAG).e("Refusing remote push: wardId is blank")
-                            null
-                        } else {
-                            val accountRepo = AccountabilityRepository.getInstance(app)
-                            policyRepo.mergeAndPushRemotePolicyPatch(
-                                wardUid = wardId,
-                                fallbackPolicy = initialPolicy,
-                                guardianUidFallback = accountRepo.getCachedUid(),
-                                guardianNameFallback = accountRepo.getMyDisplayName()
-                            ) { latest ->
-                                latest.copy(
-                                    isDateTimeLocked = draftDateTimeLocked,
-                                    isClearAppDataAllowed = draftClearAppDataAllowed,
-                                    isDualAppsAllowed = draftDualAppsAllowed,
-                                    isGalaxyStoreVisible = latest.isGalaxyStoreVisible,
-                                    isBackgroundKeepAliveEnabled = draftBackgroundKeepAlive,
-                                    isRecentsLockGuardEnabled = draftRecentsLockGuard,
-                                    isTetheringBlocked = draftTetheringBlocked,
-                                    timeZoneId = draftTimeZoneId,
-                                    guardianLockedTargets = PolicyMergeUtils.mergeMap(
-                                        latest = latest.guardianLockedTargets,
-                                        base = baseGuardianLocks,
-                                        draft = draftGuardianLocks
-                                    ),
-                                    version = latest.version + 1,
-                                    updatedAt = TrustedTimeProvider.currentTimeMillis(app)
-                                )
-                            }
-                        }
-                    } else {
-                        policyRepo.mergeAndSaveSelfPolicyPatch { latest ->
-                            latest.copy(
-                                isDateTimeLocked = draftDateTimeLocked,
-                                isClearAppDataAllowed = draftClearAppDataAllowed,
-                                isDualAppsAllowed = draftDualAppsAllowed,
-                                isGalaxyStoreVisible = latest.isGalaxyStoreVisible,
-                                isBackgroundKeepAliveEnabled = draftBackgroundKeepAlive,
-                                isRecentsLockGuardEnabled = draftRecentsLockGuard,
-                                isTetheringBlocked = draftTetheringBlocked,
-                                timeZoneId = draftTimeZoneId
-                            )
-                        }?.also {
-                            com.drmohammed.antiporn.core.util.BatteryExemptionHelper.clearPendingRemotePrompt(app)
-                        }
-                    }
-                }
-
-                val isOwner = if (finalSavedPolicy != null && !isRemote) {
-                    com.drmohammed.antiporn.core.engine.ProtectionEngine.isDeviceOwner(app)
-                } else {
-                    false
-                }
-                val needsA11yOnboarding = if (
-                    finalSavedPolicy != null &&
-                    !isRemote &&
-                    !prevRecentsLockGuard &&
-                    finalSavedPolicy.isRecentsLockGuardEnabled
-                ) {
-                    !AccessibilityPolicyCoordinator.isEffectivelyProtectedByAccessibility(app)
-                } else {
-                    false
-                }
-
-                if (finalSavedPolicy != null && !isRemote) {
-                    val excludeFromRecents = com.drmohammed.antiporn.core.util.RecentsExclusionController
-                        .shouldExcludeFromRecents(
-                            isDeviceOwner = isOwner,
-                            isTeardownInProgress = com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard.isTeardownInProgress,
-                            isBackgroundKeepAliveEnabled = finalSavedPolicy.isBackgroundKeepAliveEnabled,
-                            isRecentsLockGuardEnabled = finalSavedPolicy.isRecentsLockGuardEnabled
-                        )
-                    com.drmohammed.antiporn.core.util.RecentsExclusionController
-                        .syncTaskExclusionOffMain(applicationContext, excludeFromRecents)
-                }
-
+                val outcome = OtherSettingsPersistenceRunner.persistAndReconcile(app, snapshot)
+                val finalSavedPolicy = outcome.savedPolicy
                 withContext(Dispatchers.Main) {
                     if (isFinishing || isDestroyed) return@withContext
                     isSaving = false
@@ -980,17 +883,23 @@ class OtherSettingsActivity : AppCompatActivity() {
                             initialPolicy = finalSavedPolicy
                             hasPendingResultOk = true
                             pendingResultPolicyJson = updatedJson
+                            if (hasQueuedLocalSave && hasUnsavedChanges()) {
+                                hasQueuedLocalSave = false
+                                executeSaveChanges()
+                                return@withContext
+                            }
+                            hasQueuedLocalSave = false
                             bindInitialPolicy()
                             updateSaveButtonState()
                             HisnFeedback.show(rootLayout, R.string.toast_self_policy_saved, HisnFeedback.Severity.SUCCESS)
-                            if (isOwner && !prevBackgroundKeepAlive && finalSavedPolicy.isBackgroundKeepAliveEnabled) {
+                            if (outcome.isOwner && !prevBackgroundKeepAlive && finalSavedPolicy.isBackgroundKeepAliveEnabled) {
                                 val now = SystemClock.elapsedRealtime()
                                 if (now - lastBatteryExemptionPromptTime > 800L) {
                                     lastBatteryExemptionPromptTime = now
                                     com.drmohammed.antiporn.core.util.BatteryExemptionHelper.requestExemptionIfNeeded(this@OtherSettingsActivity)
                                 }
                             }
-                            if (needsA11yOnboarding && !supportFragmentManager.isStateSaved) {
+                            if (outcome.needsA11yOnboarding && !supportFragmentManager.isStateSaved) {
                                 AccessibilityOnboardingBottomSheet.showIfNotShowing(
                                     supportFragmentManager,
                                     AccessibilityOnboardingBottomSheet.REASON_RECENTS_LOCK_GUARD
@@ -1002,6 +911,7 @@ class OtherSettingsActivity : AppCompatActivity() {
                         backPressedCallback.isEnabled = false
                         finish()
                     } else {
+                        hasQueuedLocalSave = false
                         showSaveFailed()
                     }
                 }
@@ -1011,6 +921,7 @@ class OtherSettingsActivity : AppCompatActivity() {
                 withContext(Dispatchers.Main) {
                     if (isFinishing || isDestroyed) return@withContext
                     isSaving = false
+                    hasQueuedLocalSave = false
                     dangerZoneBinding?.refresh?.invoke()
                     showSaveFailed()
                 }
@@ -1028,17 +939,8 @@ class OtherSettingsActivity : AppCompatActivity() {
         HisnFeedback.show(rootLayout, failRes, HisnFeedback.Severity.ERROR)
     }
 
-    private fun showDiscardConfirmationDialog() {
-        supportFragmentManager.showSafely(TAG_DISCARD_CHANGES) {
-            ConfirmActionDialogFragment.newInstance(
-                requestKey = REQ_DISCARD_CHANGES,
-                titleRes = R.string.dialog_unsaved_changes_title,
-                messageRes = R.string.dialog_unsaved_changes_msg,
-                positiveRes = R.string.btn_discard_changes,
-                negativeRes = R.string.btn_keep_editing
-            )
-        }
-    }
+    private fun showDiscardConfirmationDialog() =
+        OtherSettingsDialogs.showDiscardConfirmationDialog(this)
 
     override fun onDestroy() {
         tetheringConfirmDialog?.dismiss()
@@ -1049,10 +951,8 @@ class OtherSettingsActivity : AppCompatActivity() {
 
     companion object {
         private const val TAG = "OtherSettings"
-        private const val REQ_DISCARD_CHANGES = "req_other_discard_changes"
-        private const val TAG_DISCARD_CHANGES = "tag_other_discard_changes"
-        private const val REQ_RECENTS_LOCK_GUARD_GUIDE = "req_recents_lock_guard_guide"
-        private const val TAG_RECENTS_LOCK_GUARD_GUIDE = "tag_recents_lock_guard_guide"
+        private const val REQ_DISCARD_CHANGES = OtherSettingsDialogs.REQ_DISCARD_CHANGES
+        private const val REQ_RECENTS_LOCK_GUARD_GUIDE = OtherSettingsDialogs.REQ_RECENTS_LOCK_GUARD_GUIDE
         const val EXTRA_IS_REMOTE = "extra_is_remote"
         const val EXTRA_WARD_ID = "extra_ward_id"
         const val EXTRA_WARD_NAME = "extra_ward_name"

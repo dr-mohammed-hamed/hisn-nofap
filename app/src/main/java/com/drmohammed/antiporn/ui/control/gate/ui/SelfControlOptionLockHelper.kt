@@ -457,7 +457,7 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
     }
 
     private fun runNextInChain(chain: PendingChain, allTargets: List<String>, index: Int) {
-        if (index >= allTargets.size) {
+        if (index !in allTargets.indices) {
             pendingChains.remove(chain.requestKey)
             allTargets.forEach { lockStore.consumeVerifiedTargetAccess(it) }
             chain.onAllAllowed()
@@ -560,6 +560,7 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
                             ?.toList()
                             ?.takeIf { it.isNotEmpty() }
                             ?: return@forEach
+                        val safeIdx = idx.coerceIn(0, targets.lastIndex)
                         val sectionName = savedInstanceState.getString("$KEY_CHAIN_SECTION_PREFIX$reqKey")
                         val section = sectionName?.let { runCatching { SelfControlSection.valueOf(it) }.getOrNull() }
                             ?: durable.first
@@ -568,13 +569,14 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
                             remainingTargetIds = targets,
                             section = section,
                             onAllAllowed = durable.second,
-                            currentStepIndex = idx
+                            currentStepIndex = safeIdx
                         ).also { pendingChains[reqKey] = it }
                     }
-                    chain.currentStepIndex = idx
+                    val safeIdx = idx.coerceIn(0, chain.remainingTargetIds.lastIndex)
+                    chain.currentStepIndex = maxOf(chain.currentStepIndex, safeIdx)
                     reattachGuardPendingUnlock(stepKey, savedInstanceState.getFlow(bundleKey)) { result ->
                         if (result.granted) {
-                            runNextInChain(chain, chain.remainingTargetIds, idx + 1)
+                            runNextInChain(chain, chain.remainingTargetIds, safeIdx + 1)
                         } else {
                             pendingChains.remove(chain.requestKey)
                             chain.remainingTargetIds.forEach { lockStore.consumeVerifiedTargetAccess(it) }

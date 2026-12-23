@@ -16,8 +16,10 @@ import com.drmohammed.antiporn.core.policy.BrowserComplianceClassifier
 import com.drmohammed.antiporn.core.policy.BrowserComplianceTier
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.color.MaterialColors
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
@@ -51,6 +53,7 @@ internal class InstalledBrowsersSummaryCardBinder(
     private var refreshJob: Job? = null
     private var latestState: WebFilterUiState? = null
     private var pendingRefresh = false
+    private var discoveryFailed = false
 
     init {
         btnManage.setOnClickListener { onManageClick() }
@@ -69,12 +72,14 @@ internal class InstalledBrowsersSummaryCardBinder(
         if (snapshot != null) {
             bindSnapshot(snapshot, state)
         } else {
-            tvSummary.setText(R.string.installed_browsers_summary_loading)
-            tvSummary.setTextColor(
-                MaterialColors.getColor(tvSummary, com.google.android.material.R.attr.colorOnSurfaceVariant)
-            )
             iconsCluster?.isVisible = false
-            refreshAsync(state)
+            if (!discoveryFailed) {
+                tvSummary.setText(R.string.installed_browsers_summary_loading)
+                tvSummary.setTextColor(
+                    MaterialColors.getColor(tvSummary, com.google.android.material.R.attr.colorOnSurfaceVariant)
+                )
+                refreshAsync(state)
+            }
         }
     }
 
@@ -93,7 +98,7 @@ internal class InstalledBrowsersSummaryCardBinder(
             while (true) {
                 pendingRefresh = false
                 val snapshot = withContext(Dispatchers.IO) {
-                    runCatching {
+                    try {
                         val discovered = BrowserComplianceClassifier.discoverAll(
                             appContext,
                             includeManifestCheck = true
@@ -106,7 +111,12 @@ internal class InstalledBrowsersSummaryCardBinder(
                             .sortedBy { it.tier != BrowserComplianceTier.UNMANAGED }
                             .take(MAX_PREVIEW_ICONS)
                             .map { browser ->
-                                val icon = runCatching { pm.getApplicationIcon(browser.packageName) }.getOrNull()
+                                val icon = try {
+                                    pm.getApplicationIcon(browser.packageName)
+                                } catch (e: Exception) {
+                                    Timber.tag(TAG).w(e, "Failed loading icon for %s", browser.packageName)
+                                    null
+                                }
                                 BrowserIconPreview(
                                     packageName = browser.packageName,
                                     icon = icon,
@@ -114,16 +124,23 @@ internal class InstalledBrowsersSummaryCardBinder(
                                 )
                             }
                         SummarySnapshot(managed, unmanaged, previews)
-                    }.onFailure {
-                        Timber.tag(TAG).d(it, "Failed discovering installed browser counts")
-                    }.getOrNull()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Timber.tag(TAG).e(e, "Failed discovering installed browser counts")
+                        null
+                    }
                 }
+                ensureActive()
                 val currentState = latestState ?: state
                 if (snapshot != null) {
+                    discoveryFailed = false
                     cachedSnapshot = snapshot
                     if (!currentState.isRemote) {
                         bindSnapshot(snapshot, currentState)
                     }
+                } else {
+                    discoveryFailed = true
                 }
                 if (!pendingRefresh || currentState.isRemote) {
                     pendingRefresh = false

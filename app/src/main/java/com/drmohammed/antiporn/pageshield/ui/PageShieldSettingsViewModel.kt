@@ -97,7 +97,6 @@ data class PageShieldSettingsUiState(
     val wardHasAccessibilityService: Boolean? = null,
     val wardCanWriteSecureSettings: Boolean? = null,
     val lastReconcileResult: AccessibilityReconcileResult? = null,
-    val hiddenBrowserConfig: HiddenBrowserShieldConfig = HiddenBrowserShieldConfig(),
     val guardianLockedTargets: Map<String, String> = emptyMap()
 ) {
     val hasValidationErrors: Boolean
@@ -175,20 +174,12 @@ class PageShieldSettingsViewModel(
                 hasUnsavedChanges = false,
                 wardHasAccessibilityService = policy.wardHasAccessibilityService,
                 wardCanWriteSecureSettings = policy.wardCanWriteSecureSettings,
-                hiddenBrowserConfig = policy.hiddenBrowserShieldConfig.normalized(),
                 guardianLockedTargets = policy.guardianLockedTargets
             )
         }
 
         if (!isRemote) {
             refreshEngineStatus()
-            viewModelScope.launch {
-                policyRepository.currentPolicyFlow.collect { latest ->
-                    _uiState.update {
-                        it.copy(hiddenBrowserConfig = latest.hiddenBrowserShieldConfig.normalized())
-                    }
-                }
-            }
         }
     }
 
@@ -423,12 +414,25 @@ class PageShieldSettingsViewModel(
                         initialPreparedConfig = state.config
                         initialGuardianLockedTargets = state.guardianLockedTargets
                     }
-                    _uiState.update {
-                        it.copy(
+                    _uiState.update { current ->
+                        val nextInvalid = if (success && current.config == state.config) {
+                            emptyMap()
+                        } else {
+                            current.invalidFreezeDurationInputs
+                        }
+                        current.copy(
                             isLoading = false,
                             isSaved = success,
-                            invalidFreezeDurationInputs = if (success) emptyMap() else it.invalidFreezeDurationInputs,
-                            hasUnsavedChanges = if (success) false else it.hasUnsavedChanges
+                            invalidFreezeDurationInputs = nextInvalid,
+                            hasUnsavedChanges = if (success) {
+                                computeHasUnsavedChanges(
+                                    current.config,
+                                    current.guardianLockedTargets,
+                                    nextInvalid
+                                )
+                            } else {
+                                current.hasUnsavedChanges
+                            }
                         )
                     }
                     if (success) {
@@ -476,12 +480,21 @@ class PageShieldSettingsViewModel(
                         initialPolicy = updatedPolicy
                         initialPreparedConfig = state.config
                         refreshEngineStatus()
-                        _uiState.update {
-                            it.copy(
+                        _uiState.update { current ->
+                            val nextInvalid = if (current.config == state.config) {
+                                emptyMap()
+                            } else {
+                                current.invalidFreezeDurationInputs
+                            }
+                            current.copy(
                                 isLoading = false,
                                 isSaved = true,
-                                invalidFreezeDurationInputs = emptyMap(),
-                                hasUnsavedChanges = false,
+                                invalidFreezeDurationInputs = nextInvalid,
+                                hasUnsavedChanges = computeHasUnsavedChanges(
+                                    current.config,
+                                    current.guardianLockedTargets,
+                                    nextInvalid
+                                ),
                                 lastReconcileResult = reconcileResult
                             )
                         }

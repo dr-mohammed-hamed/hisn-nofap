@@ -233,7 +233,13 @@ class NfcTagScanBottomSheet : BottomSheetDialogFragment() {
                         shouldDelayRelease = true
                         return@launch
                     }
-                    binding.root.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                            binding.root.performHapticFeedback(
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                HapticFeedbackConstants.CONFIRM
+            } else {
+                HapticFeedbackConstants.VIRTUAL_KEY
+            }
+        )
                     completed = true
                     parentFragmentManager.setFragmentResult(
                         requestKey,
@@ -250,7 +256,13 @@ class NfcTagScanBottomSheet : BottomSheetDialogFragment() {
                     val matched = lockStore.verifyNfcTagUid(uidHex)
                     if (!isAdded || _binding == null || completed || scanGeneration.get() != gen) return@launch
                     if (matched) {
-                        binding.root.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                                binding.root.performHapticFeedback(
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                HapticFeedbackConstants.CONFIRM
+            } else {
+                HapticFeedbackConstants.VIRTUAL_KEY
+            }
+        )
                         completed = true
                         parentFragmentManager.setFragmentResult(
                             requestKey,

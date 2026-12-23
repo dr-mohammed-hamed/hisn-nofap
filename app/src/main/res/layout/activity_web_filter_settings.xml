@@ -254,7 +254,7 @@
                                 android:layout_height="wrap_content"
                                 android:paddingHorizontal="8dp"
                                 android:paddingVertical="3dp"
-                                android:text="@string/web_whitelist_switch_cta"
+                                android:text="@string/web_whitelist_active_badge_short"
                                 android:textAppearance="@style/TextAppearance.Hisn.Overline"
                                 android:textColor="?attr/colorOnCautionContainer" />
                         </com.google.android.material.card.MaterialCardView>

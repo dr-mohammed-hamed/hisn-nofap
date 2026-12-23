@@ -65,7 +65,8 @@ data class HiddenBrowserShieldUiState(
     val wardHasAccessibilityService: Boolean? = null,
     val wardCanWriteSecureSettings: Boolean? = null,
     val appDisplayInfo: Map<String, String> = emptyMap(),
-    val guardianLockedTargets: Map<String, String> = emptyMap()
+    val guardianLockedTargets: Map<String, String> = emptyMap(),
+    val invalidCustomFreezeInput: String? = null
 )
 
 /**
@@ -92,9 +93,11 @@ class HiddenBrowserShieldSettingsViewModel(
         val baseConfig = initialConfig ?: return false
         val state = _uiState.value
         val configChanged = state.config.normalized() != baseConfig.normalized()
+        val hasInvalidCustomFreeze = state.config.reaction == HiddenBrowserReaction.EXIT_AND_FREEZE &&
+            state.invalidCustomFreezeInput != null
         val locksChanged = state.isRemote &&
             state.guardianLockedTargets != (initialPolicy?.guardianLockedTargets ?: emptyMap<String, String>())
-        return configChanged || locksChanged
+        return configChanged || hasInvalidCustomFreeze || locksChanged
     }
     private var isInitialized = false
     private var engineStatusJob: Job? = null
@@ -221,12 +224,40 @@ class HiddenBrowserShieldSettingsViewModel(
     }
 
     fun setReaction(reaction: HiddenBrowserReaction) {
-        _uiState.update { it.copy(config = it.config.copy(reaction = reaction)) }
+        _uiState.update {
+            it.copy(
+                config = it.config.copy(reaction = reaction),
+                invalidCustomFreezeInput = if (reaction == HiddenBrowserReaction.EXIT_AND_FREEZE) {
+                    it.invalidCustomFreezeInput
+                } else {
+                    null
+                }
+            )
+        }
     }
 
     fun setFreezeDurationMinutes(minutes: Int) {
         val coerced = minutes.coerceIn(HiddenBrowserShieldConfig.MIN_FREEZE_MINUTES, HiddenBrowserShieldConfig.MAX_FREEZE_MINUTES)
-        _uiState.update { it.copy(config = it.config.copy(freezeDurationMinutes = coerced)) }
+        _uiState.update {
+            it.copy(
+                config = it.config.copy(freezeDurationMinutes = coerced),
+                invalidCustomFreezeInput = null
+            )
+        }
+    }
+
+    fun onCustomFreezeInputChanged(rawText: String): Boolean {
+        val trimmed = rawText.trim()
+        val parsed = trimmed.toIntOrNull()
+        return if (parsed != null &&
+            parsed in HiddenBrowserShieldConfig.MIN_FREEZE_MINUTES..HiddenBrowserShieldConfig.MAX_FREEZE_MINUTES
+        ) {
+            setFreezeDurationMinutes(parsed)
+            true
+        } else {
+            _uiState.update { it.copy(invalidCustomFreezeInput = rawText) }
+            false
+        }
     }
 
     fun setTargetFortressId(fortressId: String?) {
@@ -315,7 +346,12 @@ class HiddenBrowserShieldSettingsViewModel(
 
         val success = pushed != null
         val effectiveUpdated = pushed ?: fallbackUpdated
-        _uiState.update { it.copy(isLoading = false) }
+        _uiState.update {
+            it.copy(
+                isLoading = false,
+                invalidCustomFreezeInput = if (success) null else it.invalidCustomFreezeInput
+            )
+        }
         if (success) {
             _events.send(HiddenBrowserShieldSettingsEvent.SaveSucceeded(effectiveUpdated, null, true, !normalizedConfig.isEnabled))
         } else {
@@ -357,7 +393,7 @@ class HiddenBrowserShieldSettingsViewModel(
             initialPolicy = updatedPolicy
             initialConfig = normalizedConfig
             refreshEngineStatus()
-            _uiState.update { it.copy(isLoading = false) }
+            _uiState.update { it.copy(isLoading = false, invalidCustomFreezeInput = null) }
             _events.send(
                 HiddenBrowserShieldSettingsEvent.SaveSucceeded(
                     updatedPolicy,

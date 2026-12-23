@@ -555,8 +555,11 @@ class WebFilterSettingsActivity : AppCompatActivity() {
             reqKey = reqKey,
             setSwitchCheckedSilently = { s, checked ->
                 isProgrammaticUiUpdate = true
-                s.isChecked = checked
-                isProgrammaticUiUpdate = false
+                try {
+                    s.isChecked = checked
+                } finally {
+                    isProgrammaticUiUpdate = false
+                }
             },
             onAllowed = onAllowed
         )
@@ -584,7 +587,12 @@ class WebFilterSettingsActivity : AppCompatActivity() {
     }
 
     private fun resetSwitchUnchecked(sw: MaterialSwitch) {
-        isProgrammaticUiUpdate = true; sw.isChecked = false; isProgrammaticUiUpdate = false
+        isProgrammaticUiUpdate = true
+        try {
+            sw.isChecked = false
+        } finally {
+            isProgrammaticUiUpdate = false
+        }
     }
 
     private fun observeViewModel() {
@@ -623,14 +631,17 @@ class WebFilterSettingsActivity : AppCompatActivity() {
         tvWebsiteRulesScopeBadge.setText(scopeRes)
 
         isProgrammaticUiUpdate = true
-        switchBlockExternalVpn.isChecked = state.isBlockExternalVpn
-        switchBlockIncognito.isChecked = state.isIncognitoBlocked
-        switchYouTubeRestricted.isChecked = state.isYouTubeRestricted
-        switchForceGoogleSearch.isChecked = state.isForceGoogleSearchEnabled
-        switchFullSystemFilter.isChecked = state.isFullSystemFiltering
-        switchBlockAds.isChecked = state.isAdBlocking
-        switchLocalVpnFallback.isChecked = state.isLocalVpnFallbackEnabled
-        isProgrammaticUiUpdate = false
+        try {
+            switchBlockExternalVpn.isChecked = state.isBlockExternalVpn
+            switchBlockIncognito.isChecked = state.isIncognitoBlocked
+            switchYouTubeRestricted.isChecked = state.isYouTubeRestricted
+            switchForceGoogleSearch.isChecked = state.isForceGoogleSearchEnabled
+            switchFullSystemFilter.isChecked = state.isFullSystemFiltering
+            switchBlockAds.isChecked = state.isAdBlocking
+            switchLocalVpnFallback.isChecked = state.isLocalVpnFallbackEnabled
+        } finally {
+            isProgrammaticUiUpdate = false
+        }
 
         tvSiteModeStatusLabel.setText(
             if (state.isWhitelistOnlyMode) {

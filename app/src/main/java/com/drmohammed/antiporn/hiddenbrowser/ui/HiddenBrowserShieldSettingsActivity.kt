@@ -171,7 +171,8 @@ class HiddenBrowserShieldSettingsActivity : AppCompatActivity() {
                 saveSettingsWithLockCheck()
             },
             onCancelled = {
-                binding.btnSaveHiddenBrowserSettings.isEnabled = !viewModel.uiState.value.isLoading
+                val dirty = viewModel.hasUnsavedChanges()
+                binding.btnSaveHiddenBrowserSettings.isEnabled = dirty && !viewModel.uiState.value.isLoading
             }
         )
 
@@ -514,12 +515,12 @@ class HiddenBrowserShieldSettingsActivity : AppCompatActivity() {
 
         binding.etFreezeDuration.doAfterTextChanged { text ->
             if (isBindingUi) return@doAfterTextChanged
-            val parsed = text?.toString()?.trim()?.toIntOrNull()
-            if (parsed != null &&
-                parsed in HiddenBrowserShieldConfig.MIN_FREEZE_MINUTES..HiddenBrowserShieldConfig.MAX_FREEZE_MINUTES
-            ) {
+            val raw = text?.toString().orEmpty()
+            val valid = viewModel.onCustomFreezeInputChanged(raw)
+            if (valid) {
                 binding.tilFreezeDuration.error = null
-                viewModel.setFreezeDurationMinutes(parsed)
+            } else if (isCustomFreezeSelected) {
+                binding.tilFreezeDuration.error = getString(R.string.word_shield_freeze_range_error)
             }
             updateFreezeDurationVisibility()
         }
@@ -577,7 +578,8 @@ class HiddenBrowserShieldSettingsActivity : AppCompatActivity() {
                         when (event) {
                             is HiddenBrowserShieldSettingsEvent.SaveSucceeded -> handleSaveSucceeded(event)
                             is HiddenBrowserShieldSettingsEvent.SaveFailed -> if (!isFinishing && !isDestroyed) {
-                                binding.btnSaveHiddenBrowserSettings.isEnabled = true
+                                val dirty = viewModel.hasUnsavedChanges()
+                                binding.btnSaveHiddenBrowserSettings.isEnabled = dirty && !viewModel.uiState.value.isLoading
                                 Toast.makeText(this@HiddenBrowserShieldSettingsActivity, R.string.hidden_browser_save_failed_toast, Toast.LENGTH_SHORT).show()
                             }
                             is HiddenBrowserShieldSettingsEvent.RemoteLoadFailed -> if (!isFinishing && !isDestroyed) {
@@ -614,7 +616,8 @@ class HiddenBrowserShieldSettingsActivity : AppCompatActivity() {
         if (event.isRemote) { finish(); return }
         when (event.reconcileResult) {
             is AccessibilityReconcileResult.NeedsManualActivation -> {
-                binding.btnSaveHiddenBrowserSettings.isEnabled = true
+                val dirty = viewModel.hasUnsavedChanges()
+                binding.btnSaveHiddenBrowserSettings.isEnabled = dirty && !viewModel.uiState.value.isLoading
                 awaitingA11yReturn = true
                 AccessibilityOnboardingBottomSheet.showIfNotShowing(
                     supportFragmentManager, AccessibilityOnboardingBottomSheet.REASON_HIDDEN_BROWSER_SHIELD
@@ -645,10 +648,21 @@ class HiddenBrowserShieldSettingsActivity : AppCompatActivity() {
                 guardianOptionLockHelper.refreshAllAttachedPills()
             }
             val dirty = viewModel.hasUnsavedChanges()
+            val controlsEnabled = !state.isLoading
+            binding.swHiddenBrowserMaster.isEnabled = controlsEnabled
+            for (i in 0 until binding.rgHiddenBrowserReaction.childCount) {
+                binding.rgHiddenBrowserReaction.getChildAt(i).isEnabled = controlsEnabled
+            }
+            for (i in 0 until binding.chipGroupFreezePresets.childCount) {
+                binding.chipGroupFreezePresets.getChildAt(i).isEnabled = controlsEnabled
+            }
+            binding.etFreezeDuration.isEnabled = controlsEnabled
+            binding.actvTargetFortress.isEnabled = controlsEnabled
+            binding.tilTargetFortress.isEnabled = controlsEnabled
             binding.cardBottomBarHiddenBrowser.isVisible = dirty
             backPressedCallback.isEnabled = dirty || state.isLoading
-            binding.btnSelectApps.isEnabled = !state.isLoading
-            binding.btnSaveHiddenBrowserSettings.isEnabled = dirty && !state.isLoading
+            binding.btnSelectApps.isEnabled = controlsEnabled
+            binding.btnSaveHiddenBrowserSettings.isEnabled = dirty && controlsEnabled
         } finally {
             isBindingUi = false
         }
@@ -714,11 +728,21 @@ class HiddenBrowserShieldSettingsActivity : AppCompatActivity() {
         }
         val desiredMinutes = config.freezeDurationMinutes.toString()
         val currentText = binding.etFreezeDuration.text?.toString()
-        val hasInvalidCustomDraftText = isCustomFreezeSelected &&
-            !currentText.isNullOrBlank() &&
-            currentText.trim().toIntOrNull() !in HiddenBrowserShieldConfig.MIN_FREEZE_MINUTES..HiddenBrowserShieldConfig.MAX_FREEZE_MINUTES
-        if (currentText != desiredMinutes && !binding.etFreezeDuration.hasFocus() && !hasInvalidCustomDraftText) {
+        val invalidDraft = viewModel.uiState.value.invalidCustomFreezeInput
+        val hasInvalidCustomDraftText = isCustomFreezeSelected && (
+            invalidDraft != null ||
+                currentText.isNullOrBlank() ||
+                currentText.trim().toIntOrNull() !in HiddenBrowserShieldConfig.MIN_FREEZE_MINUTES..HiddenBrowserShieldConfig.MAX_FREEZE_MINUTES
+            )
+        if (invalidDraft != null && isCustomFreezeSelected && currentText != invalidDraft && !binding.etFreezeDuration.hasFocus()) {
+            binding.etFreezeDuration.setText(invalidDraft)
+        } else if (currentText != desiredMinutes && !binding.etFreezeDuration.hasFocus() && !hasInvalidCustomDraftText) {
             binding.etFreezeDuration.setText(desiredMinutes)
+        }
+        binding.tilFreezeDuration.error = if (isCustomFreezeSelected && showFreeze && hasInvalidCustomDraftText) {
+            getString(R.string.word_shield_freeze_range_error)
+        } else {
+            null
         }
         updateFreezeDurationVisibility(config)
 

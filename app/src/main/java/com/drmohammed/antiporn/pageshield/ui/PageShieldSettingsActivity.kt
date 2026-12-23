@@ -69,6 +69,7 @@ class PageShieldSettingsActivity : AppCompatActivity() {
 
     private val backPressedCallback = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() {
+            if (viewModel.uiState.value.isLoading) return
             if (viewModel.uiState.value.hasUnsavedChanges) {
                 supportFragmentManager.showSafely(TAG_DISCARD_CHANGES) {
                     ConfirmActionDialogFragment.newInstance(
@@ -173,7 +174,8 @@ class PageShieldSettingsActivity : AppCompatActivity() {
                 saveSettingsWithLockCheck()
             },
             onCancelled = {
-                binding.btnSavePageShieldSettings.isEnabled = !viewModel.uiState.value.isLoading
+                val current = viewModel.uiState.value
+                binding.btnSavePageShieldSettings.isEnabled = !current.isLoading && current.hasUnsavedChanges
             }
         )
 
@@ -390,7 +392,8 @@ class PageShieldSettingsActivity : AppCompatActivity() {
 
         when (event.reconcileResult) {
             is AccessibilityReconcileResult.NeedsManualActivation -> {
-                binding.btnSavePageShieldSettings.isEnabled = true
+                val current = viewModel.uiState.value
+                binding.btnSavePageShieldSettings.isEnabled = !current.isLoading && current.hasUnsavedChanges
                 awaitingA11yReturn = true
                 AccessibilityOnboardingBottomSheet.showIfNotShowing(
                     fragmentManager = supportFragmentManager,
@@ -425,13 +428,15 @@ class PageShieldSettingsActivity : AppCompatActivity() {
                             is PageShieldSettingsEvent.SaveSucceeded -> handleSaveSucceeded(event)
                             is PageShieldSettingsEvent.ValidationFailed -> {
                                 if (!isFinishing && !isDestroyed) {
-                                    binding.btnSavePageShieldSettings.isEnabled = !viewModel.uiState.value.isLoading
+                                    val current = viewModel.uiState.value
+                                    binding.btnSavePageShieldSettings.isEnabled = !current.isLoading && current.hasUnsavedChanges
                                     HisnFeedback.show(binding.root, event.messageRes, HisnFeedback.Severity.WARNING)
                                 }
                             }
                             is PageShieldSettingsEvent.SaveFailed -> {
                                 if (!isFinishing && !isDestroyed) {
-                                    binding.btnSavePageShieldSettings.isEnabled = true
+                                    val current = viewModel.uiState.value
+                                    binding.btnSavePageShieldSettings.isEnabled = !current.isLoading && current.hasUnsavedChanges
                                     HisnFeedback.show(
                                         binding.root,
                                         R.string.page_shield_save_failed_toast,
@@ -479,9 +484,10 @@ class PageShieldSettingsActivity : AppCompatActivity() {
                 newInvalidFreezeDurationInputs = state.invalidFreezeDurationInputs
             )
 
+            binding.swPageShieldMaster.isEnabled = !state.isLoading
             binding.cardBottomBarPageShield.isVisible = state.hasUnsavedChanges
             binding.btnSavePageShieldSettings.isEnabled = !state.isLoading && state.hasUnsavedChanges
-            backPressedCallback.isEnabled = state.hasUnsavedChanges
+            backPressedCallback.isEnabled = state.isLoading || state.hasUnsavedChanges
         } finally {
             isBindingUi = false
         }

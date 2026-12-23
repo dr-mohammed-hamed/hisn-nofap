@@ -60,6 +60,7 @@ class InstalledBrowsersAdapter(
                     tvTierBadge.setText(R.string.installed_browser_badge_managed)
                     tvTierBadge.setTextColor(ctx.getColor(R.color.status_green))
                     tvTierBadge.setBackgroundResource(R.drawable.bg_app_badge_green)
+                    ivBrowserExpandChevron.isVisible = false
                     rgBrowserReaction.isVisible = false
                     root.setOnClickListener(null)
                     root.isClickable = false
@@ -69,6 +70,7 @@ class InstalledBrowsersAdapter(
                     tvTierBadge.setText(R.string.installed_browser_badge_proxy)
                     tvTierBadge.setTextColor(ctx.getColor(R.color.status_red))
                     tvTierBadge.setBackgroundResource(R.drawable.bg_badge_high_risk)
+                    ivBrowserExpandChevron.isVisible = false
                     rgBrowserReaction.isVisible = false
                     root.setOnClickListener(null)
                     root.isClickable = false
@@ -78,7 +80,10 @@ class InstalledBrowsersAdapter(
                     tvTierBadge.setText(R.string.installed_browser_badge_unmanaged)
                     tvTierBadge.setTextColor(ctx.getColor(R.color.status_orange))
                     tvTierBadge.setBackgroundResource(R.drawable.bg_app_badge_amber)
-                    rgBrowserReaction.isVisible = item.packageName in expandedPackages
+                    val isExpanded = item.packageName in expandedPackages
+                    ivBrowserExpandChevron.isVisible = true
+                    ivBrowserExpandChevron.rotation = if (isExpanded) 180f else 0f
+                    rgBrowserReaction.isVisible = isExpanded
                     root.isClickable = true
                     root.isFocusable = true
                     root.setOnClickListener {

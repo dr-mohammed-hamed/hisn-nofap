@@ -153,7 +153,7 @@ class SystemAppsManagerViewModel(
     }
 
     fun refreshHiddenStates() {
-        if (!isInitialized || _uiState.value.isLoading) return
+        if (!isInitialized || _uiState.value.isLoading || _uiState.value.isSavingDraft) return
         val context = getApplication<Application>()
         viewModelScope.launch(ioDispatcher) {
             try {
@@ -182,7 +182,11 @@ class SystemAppsManagerViewModel(
                 }
                 if (updated != currentList) {
                     _uiState.update { current ->
-                        buildUpdatedState(current = current, masterList = updated)
+                        if (current.isSavingDraft) {
+                            current
+                        } else {
+                            buildUpdatedState(current = current, masterList = updated)
+                        }
                     }
                 }
             } catch (e: Exception) {
@@ -289,8 +293,11 @@ class SystemAppsManagerViewModel(
     fun togglePendingChange(item: SystemAppItem, targetHidden: Boolean) {
         if (item.isSelfApp || _uiState.value.isSavingDraft) return
         _uiState.update { current ->
+            val latest = current.masterAppList.firstOrNull { it.packageName == item.packageName }
+                ?: return@update current
+            if (latest.isSelfApp) return@update current
             val updatedPending = current.pendingChanges.toMutableMap()
-            if (targetHidden == item.isHidden) {
+            if (targetHidden == latest.isHidden) {
                 updatedPending.remove(item.packageName)
             } else {
                 updatedPending[item.packageName] = targetHidden
@@ -387,7 +394,7 @@ class SystemAppsManagerViewModel(
                         _uiState.update { it.copy(inFlightPackages = it.inFlightPackages - pkg) }
                     }
                 }
-                if (succeeded > 0 && failed == 0) {
+                if (succeeded > 0) {
                     _events.send(SystemAppsManagerEvent.DraftSaveCompleted(succeeded, failed))
                 }
             } finally {

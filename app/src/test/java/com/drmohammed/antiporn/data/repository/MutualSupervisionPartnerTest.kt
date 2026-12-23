@@ -543,7 +543,7 @@ class MutualSupervisionPartnerTest {
             val template = when (resId) {
                 R.string.guardian_default_name -> "Guardian"
                 R.string.status_ward_badge -> "Ward"
-                R.string.partner_default_name -> "Accountability Partner"
+                R.string.partner_default_name -> "Guardian"
                 else -> "res_$resId"
             }
             return if (formatArgs.isEmpty()) template else String.format(template, *formatArgs)

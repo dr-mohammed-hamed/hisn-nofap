@@ -102,8 +102,10 @@ class SecretCodeUnlockDialog : DialogFragment() {
             endIconMode = TextInputLayout.END_ICON_PASSWORD_TOGGLE
         }
         val editText = TextInputEditText(inputLayout.context).apply {
-            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
-            imeOptions = imeOptions or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+                imeOptions = imeOptions or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+            }
             if (isLegacyPin) {
                 inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
             } else {

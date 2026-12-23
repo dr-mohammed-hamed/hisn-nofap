@@ -531,4 +531,40 @@ class SystemAppsManagerViewModelTest {
         }
         org.junit.Assert.assertNull(secondEvent)
     }
+
+    @Test
+    fun `savePendingChanges_partialSuccess_emitsFailureAndPartialSummary`() = runBlocking {
+        var hiddenState = mutableMapOf("com.example.ok" to false, "com.example.fail" to false)
+        val vm = createViewModel(
+            installedApps = listOf(
+                fakeAppInfo("com.example.ok", "Ok App", isSystem = false),
+                fakeAppInfo("com.example.fail", "Fail App", isSystem = false)
+            ),
+            isHiddenAction = { _, pkg -> DpmExecutionResult.Success(hiddenState[pkg] ?: false, 1L, "isApplicationHidden") },
+            setAction = { _, pkg, hidden ->
+                if (pkg == "com.example.ok") {
+                    hiddenState[pkg] = hidden
+                    DpmExecutionResult.Success(true, 1L, "setApplicationHidden")
+                } else {
+                    DpmExecutionResult.Failure(DpmErrorType.SECURITY_EXCEPTION, "denied", 1L, "setApplicationHidden")
+                }
+            }
+        )
+        vm.loadInstalledApplicationsIfNeeded()
+        val okItem = vm.uiState.value.masterAppList.first { it.packageName == "com.example.ok" }
+        val failItem = vm.uiState.value.masterAppList.first { it.packageName == "com.example.fail" }
+        vm.togglePendingChange(okItem, targetHidden = true)
+        vm.togglePendingChange(failItem, targetHidden = true)
+
+        vm.savePendingChanges()
+
+        val events = mutableListOf<SystemAppsManagerEvent>()
+        withTimeout(2_000L) {
+            repeat(2) { events += vm.events.first() }
+        }
+        assertTrue(events.any { it is SystemAppsManagerEvent.FreezeFailed && it.packageName == "com.example.fail" })
+        val summary = events.filterIsInstance<SystemAppsManagerEvent.DraftSaveCompleted>().single()
+        assertEquals(1, summary.succeededCount)
+        assertEquals(1, summary.failedCount)
+    }
 }

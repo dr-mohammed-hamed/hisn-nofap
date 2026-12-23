@@ -195,6 +195,7 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
+                            android:labelFor="@id/switchAllowAppsDataClearing"
                             android:text="@string/other_prevent_clear_data_title"
                             android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
                             android:textColor="?attr/colorOnSurface" />
@@ -302,6 +303,7 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
+                            android:labelFor="@id/switchAllowDualApps"
                             android:text="@string/other_prevent_dual_apps_title"
                             android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
                             android:textColor="?attr/colorOnSurface" />
