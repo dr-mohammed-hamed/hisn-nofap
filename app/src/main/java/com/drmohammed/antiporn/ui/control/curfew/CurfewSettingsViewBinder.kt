@@ -65,6 +65,7 @@ internal class CurfewSettingsViewBinder(
     private lateinit var tvCurfewAppsTitle: TextView
     private lateinit var tvCurfewAllowedAppsCount: TextView
     private lateinit var btnSelectCurfewApps: MaterialButton
+    private lateinit var cardBottomBarCurfew: View
     private lateinit var btnSaveCurfewChanges: MaterialButton
 
     fun bindViews(canGoBack: () -> Boolean) {
@@ -90,6 +91,7 @@ internal class CurfewSettingsViewBinder(
         tvCurfewAppsTitle = activity.findViewById(R.id.tvCurfewAppsTitle)
         tvCurfewAllowedAppsCount = activity.findViewById(R.id.tvCurfewAllowedAppsCount)
         btnSelectCurfewApps = activity.findViewById(R.id.btnSelectCurfewApps)
+        cardBottomBarCurfew = activity.findViewById(R.id.cardBottomBarCurfew)
         btnSaveCurfewChanges = activity.findViewById(R.id.btnSaveCurfewChanges)
     }
 
@@ -405,6 +407,7 @@ internal class CurfewSettingsViewBinder(
     }
 
     fun updateSaveButton(dirty: Boolean, isSaving: Boolean) {
+        cardBottomBarCurfew.visibility = if (dirty) View.VISIBLE else View.GONE
         btnSaveCurfewChanges.isEnabled = dirty && !isSaving
         btnSaveCurfewChanges.alpha = if (dirty && !isSaving) 1.0f else 0.5f
     }

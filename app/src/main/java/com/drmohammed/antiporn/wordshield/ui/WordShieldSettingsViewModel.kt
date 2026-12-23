@@ -67,7 +67,8 @@ data class WordShieldSettingsUiState(
     val wardCanWriteSecureSettings: Boolean? = null,
     val lastReconcileResult: AccessibilityReconcileResult? = null,
     val remoteDetectedBrowsers: Set<String> = emptySet(),
-    val guardianLockedTargets: Map<String, String> = emptyMap()
+    val guardianLockedTargets: Map<String, String> = emptyMap(),
+    val hasUnsavedChanges: Boolean = false
 )
 
 class WordShieldSettingsViewModel(
@@ -131,7 +132,8 @@ class WordShieldSettingsViewModel(
                 wardId = wardId,
                 wardHasAccessibilityService = policy.wardHasAccessibilityService,
                 wardCanWriteSecureSettings = policy.wardCanWriteSecureSettings,
-                guardianLockedTargets = policy.guardianLockedTargets
+                guardianLockedTargets = policy.guardianLockedTargets,
+                hasUnsavedChanges = false
             )
         }
 
@@ -187,8 +189,22 @@ class WordShieldSettingsViewModel(
         }
     }
 
+    private fun computeHasUnsavedChanges(
+        config: WordShieldConfig,
+        guardianLocks: Map<String, String> = _uiState.value.guardianLockedTargets
+    ): Boolean {
+        val baseline = initialConfig ?: return false
+        val configDirty = config.normalized() != baseline.normalized()
+        val locksDirty = _uiState.value.isRemote &&
+            guardianLocks != initialPolicy?.guardianLockedTargets.orEmpty()
+        return configDirty || locksDirty
+    }
+
     fun setMasterEnabled(enabled: Boolean) {
-        _uiState.update { it.copy(config = it.config.copy(isEnabled = enabled)) }
+        _uiState.update {
+            val next = it.config.copy(isEnabled = enabled)
+            it.copy(config = next, hasUnsavedChanges = computeHasUnsavedChanges(next, it.guardianLockedTargets))
+        }
     }
 
     fun addWords(rawInput: String) {
@@ -196,13 +212,15 @@ class WordShieldSettingsViewModel(
         val parsed = rawInput.split('\n', '\r', ',', '،').map { it.trim() }.filter { it.isNotEmpty() }
         if (parsed.isEmpty()) return
         _uiState.update { current ->
-            current.copy(config = current.config.copy(blockedWords = current.config.blockedWords + parsed).normalized())
+            val next = current.config.copy(blockedWords = current.config.blockedWords + parsed).normalized()
+            current.copy(config = next, hasUnsavedChanges = computeHasUnsavedChanges(next, current.guardianLockedTargets))
         }
     }
 
     fun removeWord(word: String) {
         _uiState.update { current ->
-            current.copy(config = current.config.copy(blockedWords = current.config.blockedWords.filterNot { it == word }))
+            val next = current.config.copy(blockedWords = current.config.blockedWords.filterNot { it == word })
+            current.copy(config = next, hasUnsavedChanges = computeHasUnsavedChanges(next, current.guardianLockedTargets))
         }
     }
 
@@ -211,28 +229,42 @@ class WordShieldSettingsViewModel(
     }
 
     fun setReaction(reaction: WordShieldReaction) {
-        _uiState.update { it.copy(config = it.config.copy(reaction = reaction)) }
+        _uiState.update {
+            val next = it.config.copy(reaction = reaction)
+            it.copy(config = next, hasUnsavedChanges = computeHasUnsavedChanges(next, it.guardianLockedTargets))
+        }
     }
 
     fun setFreezeDurationMinutes(minutes: Int) {
         val coerced = minutes.coerceIn(WordShieldConfig.MIN_FREEZE_MINUTES, WordShieldConfig.MAX_FREEZE_MINUTES)
-        _uiState.update { it.copy(config = it.config.copy(freezeDurationMinutes = coerced)) }
+        _uiState.update {
+            val next = it.config.copy(freezeDurationMinutes = coerced)
+            it.copy(config = next, hasUnsavedChanges = computeHasUnsavedChanges(next, it.guardianLockedTargets))
+        }
     }
 
     fun setTargetFortressId(fortressId: String?) {
         val clean = fortressId?.trim()?.takeIf { it.isNotEmpty() }
-        _uiState.update { it.copy(config = it.config.copy(targetFortressId = clean)) }
+        _uiState.update {
+            val next = it.config.copy(targetFortressId = clean)
+            it.copy(config = next, hasUnsavedChanges = computeHasUnsavedChanges(next, it.guardianLockedTargets))
+        }
     }
 
     fun setScopeMode(mode: WordShieldScopeMode) {
-        _uiState.update { it.copy(config = it.config.copy(scopeMode = mode)) }
+        _uiState.update {
+            val next = it.config.copy(scopeMode = mode)
+            it.copy(config = next, hasUnsavedChanges = computeHasUnsavedChanges(next, it.guardianLockedTargets))
+        }
     }
 
     fun setGuardianTargetLockMode(targetId: String, mode: GuardianTargetLockMode?) {
         _uiState.update { current ->
             if (!current.isRemote) return@update current
+            val nextLocks = current.guardianLockedTargets.withGuardianLockMode(targetId, mode)
             current.copy(
-                guardianLockedTargets = current.guardianLockedTargets.withGuardianLockMode(targetId, mode)
+                guardianLockedTargets = nextLocks,
+                hasUnsavedChanges = computeHasUnsavedChanges(current.config, nextLocks)
             )
         }
     }
@@ -259,7 +291,8 @@ class WordShieldSettingsViewModel(
             )
             current.copy(
                 config = updatedConfig,
-                remoteDetectedBrowsers = if (current.isRemote && resolvedRemoteBrowsers != null) resolvedRemoteBrowsers else current.remoteDetectedBrowsers
+                remoteDetectedBrowsers = if (current.isRemote && resolvedRemoteBrowsers != null) resolvedRemoteBrowsers else current.remoteDetectedBrowsers,
+                hasUnsavedChanges = computeHasUnsavedChanges(updatedConfig, current.guardianLockedTargets)
             )
         }
     }
@@ -332,7 +365,17 @@ class WordShieldSettingsViewModel(
                     }
                     val success = pushed != null
                     val effectiveUpdated = pushed ?: fallbackUpdated
-                    _uiState.update { it.copy(isLoading = false, isSaved = success) }
+                    if (success) {
+                        initialPolicy = pushed
+                        initialConfig = normalizedConfig
+                    }
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            isSaved = success,
+                            hasUnsavedChanges = if (success) false else it.hasUnsavedChanges
+                        )
+                    }
                     if (success) {
                         _events.send(
                             WordShieldSettingsEvent.SaveSucceeded(
@@ -383,6 +426,7 @@ class WordShieldSettingsViewModel(
                             it.copy(
                                 isLoading = false,
                                 isSaved = true,
+                                hasUnsavedChanges = false,
                                 lastReconcileResult = reconcileResult
                             )
                         }

@@ -333,7 +333,7 @@
                             android:id="@+id/rbCurfewModeBlockList"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="@string/app_mode_block_list_label"
+                            android:text="@string/restriction_mode_block_selected_only"
                             android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
                             android:textColor="?attr/colorOnSurface" />
 
@@ -341,7 +341,7 @@
                             android:id="@+id/rbCurfewModeAllowList"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="@string/app_mode_allow_list_label"
+                            android:text="@string/restriction_mode_allow_selected_only"
                             android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
                             android:textColor="?attr/colorOnSurface" />
                     </RadioGroup>

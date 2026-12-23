@@ -26,6 +26,9 @@ import com.drmohammed.antiporn.pageshield.ui.PageShieldSettingsActivity
 import com.drmohammed.antiporn.ui.accountability.RemoteAppManagerActivity
 import com.drmohammed.antiporn.ui.common.FloatingNavInsets
 import com.drmohammed.antiporn.ui.common.HisnFeedback
+import com.drmohammed.antiporn.ui.common.showSafely
+import com.drmohammed.antiporn.ui.settings.AiShieldSettingsBottomSheet
+import com.drmohammed.antiporn.ui.settings.SettingsFragment
 import com.drmohammed.antiporn.ui.control.curfew.CurfewSettingsActivity
 import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
 import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
@@ -443,9 +446,10 @@ class SelfControlFragment : Fragment() {
             )
             return
         }
-        // AiShieldSettingsBottomSheet currently scopes SettingsViewModel to requireParentFragment()
-        // until Phase C Task 2.7 decouples it, so route to Settings tab where the sheet opens safely.
-        (activity as? MainActivity)?.navigateToTab(R.id.nav_settings)
+        // Open AiShieldSettingsBottomSheet directly (decoupled from parent fragment in Phase C Task 2.7)
+        childFragmentManager.showSafely(AiShieldSettingsBottomSheet.TAG) {
+            AiShieldSettingsBottomSheet.newInstance(isRemote = false)
+        }
     }
 
     private fun openKeyVault() {
@@ -464,6 +468,19 @@ class SelfControlFragment : Fragment() {
     }
 
     private fun registerPersistentResultListeners(savedInstanceState: Bundle?) {
+        childFragmentManager.setFragmentResultListener(
+            AiShieldSettingsBottomSheet.REQUEST_KEY,
+            viewLifecycleOwner
+        ) { _, bundle ->
+            when (bundle.getString(AiShieldSettingsBottomSheet.RESULT_ACTION)) {
+                AiShieldSettingsBottomSheet.ACTION_MANAGE_TARGET_APPS ->
+                    executeWithGateProtection(TAG_NAV_APPS)
+                AiShieldSettingsBottomSheet.ACTION_TOGGLE_AI -> {
+                    val enable = bundle.getBoolean(AiShieldSettingsBottomSheet.RESULT_ENABLE_AI, false)
+                    (activity as? SettingsFragment.SettingsActionListener)?.onToggleAiRequested(enable)
+                }
+            }
+        }
         allGateRequestKeys().forEach { key ->
             selfControlGuard.reattachPendingUnlock(
                 activity = requireActivity(),

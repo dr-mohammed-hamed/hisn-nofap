@@ -359,6 +359,55 @@
                             android:textColor="?attr/colorOnSurface" />
                     </RadioGroup>
 
+                    <!-- Conditional Freeze Duration Preset Chips -->
+                    <com.google.android.material.chip.ChipGroup
+                        android:id="@+id/cgWordShieldFreezePresets"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:visibility="gone"
+                        app:chipSpacingHorizontal="6dp"
+                        app:chipSpacingVertical="4dp"
+                        app:selectionRequired="true"
+                        app:singleSelection="true"
+                        tools:visibility="visible">
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/chipWsFreeze5m"
+                            style="@style/Widget.Hisn.Chip.Filter"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/word_shield_freeze_chip_5m" />
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/chipWsFreeze15m"
+                            style="@style/Widget.Hisn.Chip.Filter"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/word_shield_freeze_chip_15m" />
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/chipWsFreeze30m"
+                            style="@style/Widget.Hisn.Chip.Filter"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/word_shield_freeze_chip_30m" />
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/chipWsFreeze1h"
+                            style="@style/Widget.Hisn.Chip.Filter"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/word_shield_freeze_chip_1h" />
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/chipWsFreezeCustom"
+                            style="@style/Widget.Hisn.Chip.Filter"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/word_shield_freeze_chip_custom" />
+                    </com.google.android.material.chip.ChipGroup>
+
                     <!-- Conditional Freeze Duration Input -->
                     <com.google.android.material.textfield.TextInputLayout
                         android:id="@+id/tilFreezeDuration"
@@ -406,6 +455,20 @@
                             android:inputType="none"
                             android:textAppearance="@style/TextAppearance.Hisn.BodyMedium" />
                     </com.google.android.material.textfield.TextInputLayout>
+
+                    <!-- High-Impact Reaction Caution Callout -->
+                    <TextView
+                        android:id="@+id/tvWordShieldHighImpactCaution"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:background="?attr/colorCautionContainer"
+                        android:padding="12dp"
+                        android:text="@string/word_shield_high_impact_caution"
+                        android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+                        android:textColor="?attr/colorOnCautionContainer"
+                        android:visibility="gone"
+                        tools:visibility="visible" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
@@ -516,10 +579,13 @@
 
     <!-- Sticky Bottom Save Button -->
     <LinearLayout
+        android:id="@+id/cardBottomBarWordShield"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:background="?attr/colorSurfaceContainer"
-        android:padding="16dp">
+        android:padding="16dp"
+        android:visibility="gone"
+        tools:visibility="visible">
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnSaveWordShieldSettings"

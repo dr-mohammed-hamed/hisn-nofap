@@ -736,5 +736,13 @@ class WaqfaSettingsViewModel(
 
     companion object {
         private const val TAG = "AntiPorn_WaqfaSettingsVM"
+
+        internal fun shouldAutoExpandFlexibleOptions(config: WaqfaConfig): Boolean =
+            config.allowOpenSession || config.dhikrRapidTapAction == WaqfaRapidTapAction.WARN_ONLY
+
+        internal fun shouldShowSaveBar(
+            hasUnsavedChanges: Boolean,
+            needsLegacyInstantModeMigration: Boolean
+        ): Boolean = hasUnsavedChanges || needsLegacyInstantModeMigration
     }
 }

@@ -497,6 +497,50 @@ class WaqfaSettingsViewModelTest {
         assertFalse(viewModel.uiState.value.hasUnsavedChanges)
     }
 
+    @Test
+    fun `shouldAutoExpandFlexibleOptions expands only when open session or warn only is active`() {
+        assertFalse(
+            WaqfaSettingsViewModel.shouldAutoExpandFlexibleOptions(
+                WaqfaConfig(
+                    allowOpenSession = false,
+                    dhikrRapidTapAction = WaqfaRapidTapAction.IGNORE_RAPID_TAP
+                )
+            )
+        )
+        assertFalse(
+            WaqfaSettingsViewModel.shouldAutoExpandFlexibleOptions(
+                WaqfaConfig(
+                    allowOpenSession = false,
+                    dhikrRapidTapAction = WaqfaRapidTapAction.RESET_COUNT
+                )
+            )
+        )
+        assertTrue(
+            WaqfaSettingsViewModel.shouldAutoExpandFlexibleOptions(
+                WaqfaConfig(
+                    allowOpenSession = true,
+                    dhikrRapidTapAction = WaqfaRapidTapAction.IGNORE_RAPID_TAP
+                )
+            )
+        )
+        assertTrue(
+            WaqfaSettingsViewModel.shouldAutoExpandFlexibleOptions(
+                WaqfaConfig(
+                    allowOpenSession = false,
+                    dhikrRapidTapAction = WaqfaRapidTapAction.WARN_ONLY
+                )
+            )
+        )
+    }
+
+    @Test
+    fun `shouldShowSaveBar is visible only when dirty or legacy migration needed`() {
+        assertFalse(WaqfaSettingsViewModel.shouldShowSaveBar(hasUnsavedChanges = false, needsLegacyInstantModeMigration = false))
+        assertTrue(WaqfaSettingsViewModel.shouldShowSaveBar(hasUnsavedChanges = true, needsLegacyInstantModeMigration = false))
+        assertTrue(WaqfaSettingsViewModel.shouldShowSaveBar(hasUnsavedChanges = false, needsLegacyInstantModeMigration = true))
+        assertTrue(WaqfaSettingsViewModel.shouldShowSaveBar(hasUnsavedChanges = true, needsLegacyInstantModeMigration = true))
+    }
+
     private class EmptyWaqfaDao : WaqfaDao {
         override suspend fun insertSession(session: WaqfaSessionEntity): Long = 1L
         override fun insertSessionBlocking(session: WaqfaSessionEntity): Long = 1L

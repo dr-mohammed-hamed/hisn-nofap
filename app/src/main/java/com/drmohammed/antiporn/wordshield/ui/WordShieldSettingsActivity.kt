@@ -8,6 +8,7 @@ import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.ArrayAdapter
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -30,6 +31,8 @@ import com.drmohammed.antiporn.data.repository.RemotePolicyHandoffCache
 import com.drmohammed.antiporn.databinding.ActivityWordShieldSettingsBinding
 import com.drmohammed.antiporn.fortress.model.FortressProfile
 import com.drmohammed.antiporn.ui.accountability.GuardianOptionLockHelper
+import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
+import com.drmohammed.antiporn.ui.common.HisnFeedback
 import com.drmohammed.antiporn.ui.common.ShieldSaveActivationGuard
 import com.drmohammed.antiporn.ui.common.showSafely
 import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
@@ -73,17 +76,26 @@ class WordShieldSettingsActivity : AppCompatActivity() {
     private var authorizedWordsSnapshot: Set<String>? = null
     private var isBindingUi = false
     private var awaitingA11yReturn = false
+    private var isCustomFreezeSelected = false
     private var lastFortressIds: List<String> = emptyList()
     private val a11yActivationUiHelper = AccessibilityActivationUiHelper()
+
+    private val backPressedCallback = object : OnBackPressedCallback(true) {
+        override fun handleOnBackPressed() {
+            handleBackPress()
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         awaitingA11yReturn = savedInstanceState?.getBoolean(KEY_AWAITING_A11Y_RETURN, false) ?: false
+        isCustomFreezeSelected = savedInstanceState?.getBoolean(KEY_CUSTOM_FREEZE_SELECTED, false) ?: false
         binding = ActivityWordShieldSettingsBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
         applyWindowInsets()
+        onBackPressedDispatcher.addCallback(this, backPressedCallback)
 
         isRemote = intent.getBooleanExtra(EXTRA_IS_REMOTE, false)
         val wardId = intent.getStringExtra(EXTRA_WARD_ID)
@@ -154,6 +166,13 @@ class WordShieldSettingsActivity : AppCompatActivity() {
             }
         )
 
+        supportFragmentManager.setFragmentResultListener(REQ_DISCARD_CHANGES, this) { _, bundle ->
+            if (bundle.getString(ConfirmActionDialogFragment.RESULT_BUTTON) == ConfirmActionDialogFragment.BUTTON_POSITIVE) {
+                backPressedCallback.isEnabled = false
+                finish()
+            }
+        }
+
         viewModel.initialize(isRemote, wardId, handoffToken, policyJson)
         if (isRemote && savedInstanceState != null) {
             restoreDraftGuardianLocks(savedInstanceState)
@@ -202,7 +221,7 @@ class WordShieldSettingsActivity : AppCompatActivity() {
         val state = viewModel.uiState.value
         if (awaitingA11yReturn && state.isAccessibilityActive) {
             awaitingA11yReturn = false
-            Toast.makeText(this, R.string.a11y_onboarding_enabled_success_toast, Toast.LENGTH_SHORT).show()
+            HisnFeedback.show(binding.root, R.string.a11y_onboarding_enabled_success_toast, HisnFeedback.Severity.SUCCESS)
             BankingShortcutPromptHelper.maybePrompt(this) {}
         }
     }
@@ -237,7 +256,24 @@ class WordShieldSettingsActivity : AppCompatActivity() {
         if (isRemote) {
             binding.toolbar.title = getString(R.string.word_shield_guardian_card_title)
         }
-        binding.toolbar.setNavigationOnClickListener { finish() }
+        binding.toolbar.setNavigationOnClickListener { handleBackPress() }
+    }
+
+    private fun handleBackPress() {
+        if (viewModel.uiState.value.hasUnsavedChanges) {
+            supportFragmentManager.showSafely(TAG_DISCARD_CHANGES) {
+                ConfirmActionDialogFragment.newInstance(
+                    requestKey = REQ_DISCARD_CHANGES,
+                    titleRes = R.string.dialog_unsaved_changes_title,
+                    messageRes = R.string.dialog_unsaved_changes_msg,
+                    positiveRes = R.string.btn_discard_changes,
+                    negativeRes = R.string.btn_keep_editing
+                )
+            }
+        } else {
+            backPressedCallback.isEnabled = false
+            finish()
+        }
     }
 
     private fun setupSelfControlOptionLocks() {
@@ -276,7 +312,8 @@ class WordShieldSettingsActivity : AppCompatActivity() {
                 targetId = targetId,
                 title = LockTargetLabelResolver.resolveTargetLabel(this, targetId),
                 section = SelfControlSection.WORD_SHIELD,
-                isCompactIconOnly = true
+                isCompactIconOnly = true,
+                hideWhenUnlocked = false
             )
         }
     }
@@ -383,7 +420,7 @@ class WordShieldSettingsActivity : AppCompatActivity() {
             val state = viewModel.uiState.value
             if (state.isRemote) return@setOnClickListener
             if (state.isAccessibilityActive) {
-                Toast.makeText(this, R.string.word_shield_engine_status_active_toast, Toast.LENGTH_SHORT).show()
+                HisnFeedback.show(binding.root, R.string.word_shield_engine_status_active_toast, HisnFeedback.Severity.SUCCESS)
             } else {
                 a11yActivationUiHelper.requestActivationOrShowSheet(
                     activity = this,
@@ -421,12 +458,35 @@ class WordShieldSettingsActivity : AppCompatActivity() {
             viewModel.setReaction(reaction)
         }
 
+        binding.cgWordShieldFreezePresets.setOnCheckedStateChangeListener { _, checkedIds ->
+            if (isBindingUi) return@setOnCheckedStateChangeListener
+            val preset = when (checkedIds.firstOrNull()) {
+                R.id.chipWsFreeze5m -> FreezeDurationPreset.M5
+                R.id.chipWsFreeze15m -> FreezeDurationPreset.M15
+                R.id.chipWsFreeze30m -> FreezeDurationPreset.M30
+                R.id.chipWsFreeze1h -> FreezeDurationPreset.H1
+                R.id.chipWsFreezeCustom -> FreezeDurationPreset.CUSTOM
+                else -> return@setOnCheckedStateChangeListener
+            }
+            if (preset == FreezeDurationPreset.CUSTOM) {
+                isCustomFreezeSelected = true
+                binding.tilFreezeDuration.visibility = View.VISIBLE
+            } else {
+                isCustomFreezeSelected = false
+                binding.tilFreezeDuration.visibility = View.GONE
+                binding.tilFreezeDuration.error = null
+                preset.minutes?.let { viewModel.setFreezeDurationMinutes(it) }
+            }
+        }
+
         binding.etFreezeDuration.doAfterTextChanged { text ->
             if (isBindingUi) return@doAfterTextChanged
             val parsed = text?.toString()?.trim()?.toIntOrNull()
             if (parsed != null && parsed in WordShieldConfig.MIN_FREEZE_MINUTES..WordShieldConfig.MAX_FREEZE_MINUTES) {
                 binding.tilFreezeDuration.error = null
                 viewModel.setFreezeDurationMinutes(parsed)
+            } else {
+                binding.tilFreezeDuration.error = getString(R.string.word_shield_freeze_range_error)
             }
         }
 
@@ -528,11 +588,11 @@ class WordShieldSettingsActivity : AppCompatActivity() {
                             is WordShieldSettingsEvent.SaveFailed -> {
                                 if (!isFinishing && !isDestroyed) {
                                     binding.btnSaveWordShieldSettings.isEnabled = true
-                                    Toast.makeText(
-                                        this@WordShieldSettingsActivity,
+                                    HisnFeedback.show(
+                                        binding.root,
                                         R.string.word_shield_save_failed_toast,
-                                        Toast.LENGTH_SHORT
-                                    ).show()
+                                        HisnFeedback.Severity.ERROR
+                                    )
                                 }
                             }
                         }
@@ -556,14 +616,18 @@ class WordShieldSettingsActivity : AppCompatActivity() {
             }
             setResult(Activity.RESULT_OK, resultIntent)
         }
+        val willStayOpen = !event.isRemote &&
+            event.reconcileResult is AccessibilityReconcileResult.NeedsManualActivation
         if (event.savedWhileDisabled) {
             ShieldSaveActivationGuard.showSavedWhileDisabledToast(
                 context = this,
                 shieldNameRes = R.string.shield_name_word,
                 isRemote = event.isRemote
             )
+        } else if (willStayOpen) {
+            HisnFeedback.show(binding.root, R.string.word_shield_saved_toast, HisnFeedback.Severity.SUCCESS)
         } else {
-            Toast.makeText(this, R.string.word_shield_saved_toast, Toast.LENGTH_SHORT).show()
+            Toast.makeText(applicationContext, R.string.word_shield_saved_toast, Toast.LENGTH_SHORT).show()
         }
 
         if (event.isRemote) {
@@ -608,7 +672,8 @@ class WordShieldSettingsActivity : AppCompatActivity() {
                 guardianOptionLockHelper.refreshAllAttachedPills()
             }
 
-            binding.btnSaveWordShieldSettings.isEnabled = !state.isLoading
+            binding.cardBottomBarWordShield.isVisible = state.hasUnsavedChanges
+            binding.btnSaveWordShieldSettings.isEnabled = !state.isLoading && state.hasUnsavedChanges
         } finally {
             isBindingUi = false
         }
@@ -637,7 +702,21 @@ class WordShieldSettingsActivity : AppCompatActivity() {
         }
 
         val showFreeze = config.reaction == WordShieldReaction.EXIT_AND_FREEZE
-        binding.tilFreezeDuration.visibility = if (showFreeze) View.VISIBLE else View.GONE
+        binding.cgWordShieldFreezePresets.visibility = if (showFreeze) View.VISIBLE else View.GONE
+        val preset = resolveFreezeDurationPreset(config.freezeDurationMinutes)
+        val effectiveCustom = isCustomFreezeSelected || preset == FreezeDurationPreset.CUSTOM
+        val targetChipId = when {
+            effectiveCustom -> R.id.chipWsFreezeCustom
+            preset == FreezeDurationPreset.M5 -> R.id.chipWsFreeze5m
+            preset == FreezeDurationPreset.M15 -> R.id.chipWsFreeze15m
+            preset == FreezeDurationPreset.M30 -> R.id.chipWsFreeze30m
+            preset == FreezeDurationPreset.H1 -> R.id.chipWsFreeze1h
+            else -> R.id.chipWsFreezeCustom
+        }
+        if (binding.cgWordShieldFreezePresets.checkedChipId != targetChipId) {
+            binding.cgWordShieldFreezePresets.check(targetChipId)
+        }
+        binding.tilFreezeDuration.visibility = if (showFreeze && effectiveCustom) View.VISIBLE else View.GONE
         val desiredMinutes = config.freezeDurationMinutes.toString()
         if (binding.etFreezeDuration.text?.toString() != desiredMinutes && !binding.etFreezeDuration.hasFocus()) {
             binding.etFreezeDuration.setText(desiredMinutes)
@@ -645,6 +724,13 @@ class WordShieldSettingsActivity : AppCompatActivity() {
 
         val showFortress = config.reaction == WordShieldReaction.APPLY_FORTRESS
         binding.tilTargetFortress.visibility = if (showFortress) View.VISIBLE else View.GONE
+        binding.tvWordShieldHighImpactCaution.visibility = if (
+            shouldShowHighImpactCaution(config.reaction, config.freezeDurationMinutes)
+        ) {
+            View.VISIBLE
+        } else {
+            View.GONE
+        }
 
         val fortressIds = fortresses.map { it.id }
         if (fortressIds != lastFortressIds) {
@@ -750,6 +836,7 @@ class WordShieldSettingsActivity : AppCompatActivity() {
             )
         }
         outState.putBoolean(KEY_AWAITING_A11Y_RETURN, awaitingA11yReturn)
+        outState.putBoolean(KEY_CUSTOM_FREEZE_SELECTED, isCustomFreezeSelected)
     }
 
     companion object {
@@ -758,11 +845,37 @@ class WordShieldSettingsActivity : AppCompatActivity() {
         const val EXTRA_WARD_ID = "extra_ward_id"
         const val EXTRA_POLICY_JSON = "extra_policy_json"
         private const val KEY_AWAITING_A11Y_RETURN = "key_awaiting_a11y_return"
+        private const val KEY_CUSTOM_FREEZE_SELECTED = "key_custom_freeze_selected"
         private const val KEY_DRAFT_GUARDIAN_LOCKS_JSON = "key_draft_guardian_locks_json"
         private const val REQ_INACTIVE_SAVE_GUARD = "req_word_shield_inactive_save_guard"
         private const val TAG_INACTIVE_SAVE_GUARD = "tag_word_shield_inactive_save_guard"
+        private const val REQ_DISCARD_CHANGES = "req_word_shield_discard_changes"
+        private const val TAG_DISCARD_CHANGES = "tag_word_shield_discard_changes"
         private const val REQ_UNLOCK_WS_MASTER = "req_ws_unlock_master"
         private const val REQ_UNLOCK_WS_SAVE = "req_ws_unlock_save"
         private const val MAX_BINDER_JSON_CHARS = 100_000
+
+        internal enum class FreezeDurationPreset(val minutes: Int?) {
+            M5(5),
+            M15(15),
+            M30(30),
+            H1(60),
+            CUSTOM(null)
+        }
+
+        internal fun resolveFreezeDurationPreset(minutes: Int): FreezeDurationPreset = when (minutes) {
+            5 -> FreezeDurationPreset.M5
+            15 -> FreezeDurationPreset.M15
+            30 -> FreezeDurationPreset.M30
+            60 -> FreezeDurationPreset.H1
+            else -> FreezeDurationPreset.CUSTOM
+        }
+
+        internal fun shouldShowHighImpactCaution(
+            reaction: WordShieldReaction,
+            freezeDurationMinutes: Int
+        ): Boolean =
+            reaction == WordShieldReaction.APPLY_FORTRESS ||
+                (reaction == WordShieldReaction.EXIT_AND_FREEZE && freezeDurationMinutes > 120)
     }
 }

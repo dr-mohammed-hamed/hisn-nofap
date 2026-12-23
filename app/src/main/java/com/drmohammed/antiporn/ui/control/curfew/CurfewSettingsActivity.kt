@@ -27,6 +27,7 @@ import com.drmohammed.antiporn.fortress.model.FortressAppMode
 import com.drmohammed.antiporn.ui.accountability.GuardianOptionLockHelper
 import com.drmohammed.antiporn.ui.accountability.withGuardianLockMode
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
+import com.drmohammed.antiporn.ui.common.HisnFeedback
 import com.drmohammed.antiporn.ui.common.ShieldSaveActivationGuard
 import com.drmohammed.antiporn.ui.common.showSafely
 import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
@@ -426,7 +427,8 @@ class CurfewSettingsActivity : AppCompatActivity() {
                 targetId = targetId,
                 title = LockTargetLabelResolver.resolveTargetLabel(this, targetId),
                 section = SelfControlSection.CURFEW,
-                isCompactIconOnly = true
+                isCompactIconOnly = true,
+                hideWhenUnlocked = false
             )
         }
     }
@@ -537,7 +539,7 @@ class CurfewSettingsActivity : AppCompatActivity() {
             viewBinder.selectedCurfewBlacklist.isEmpty()
         ) {
             revertPendingCurfewEnableIfNeeded()
-            Toast.makeText(applicationContext, R.string.curfew_error_blocklist_empty, Toast.LENGTH_LONG).show()
+            HisnFeedback.show(findViewById(R.id.layoutRootCurfewSettings), R.string.curfew_error_blocklist_empty, HisnFeedback.Severity.WARNING)
             return
         }
 
@@ -546,7 +548,7 @@ class CurfewSettingsActivity : AppCompatActivity() {
             viewBinder.selectedStartMinute == viewBinder.selectedEndMinute
         ) {
             revertPendingCurfewEnableIfNeeded()
-            Toast.makeText(applicationContext, R.string.toast_curfew_invalid_same_start_end, Toast.LENGTH_LONG).show()
+            HisnFeedback.show(findViewById(R.id.layoutRootCurfewSettings), R.string.toast_curfew_invalid_same_start_end, HisnFeedback.Severity.WARNING)
             return
         }
         if (viewBinder.isCurfewEnabled &&
@@ -555,7 +557,7 @@ class CurfewSettingsActivity : AppCompatActivity() {
             viewBinder.selectedWeekendStartMinute == viewBinder.selectedWeekendEndMinute
         ) {
             revertPendingCurfewEnableIfNeeded()
-            Toast.makeText(applicationContext, R.string.toast_curfew_invalid_same_start_end, Toast.LENGTH_LONG).show()
+            HisnFeedback.show(findViewById(R.id.layoutRootCurfewSettings), R.string.toast_curfew_invalid_same_start_end, HisnFeedback.Severity.WARNING)
             return
         }
 
@@ -624,7 +626,7 @@ class CurfewSettingsActivity : AppCompatActivity() {
         if (isLoadingInitialPolicy || isSaving || !hasUnsavedChanges()) return
         if (isRemote && wardId.isBlank()) {
             Timber.tag(TAG).e("Refusing remote policy push: wardId is blank")
-            Toast.makeText(applicationContext, R.string.toast_guardian_policy_save_failed, Toast.LENGTH_LONG).show()
+            HisnFeedback.show(findViewById(R.id.layoutRootCurfewSettings), R.string.toast_guardian_policy_save_failed, HisnFeedback.Severity.ERROR)
             return
         }
         if (!isRemote) {
@@ -744,7 +746,7 @@ class CurfewSettingsActivity : AppCompatActivity() {
                 } else {
                     updateSaveButtonState()
                     val failRes = if (isRemote) R.string.toast_guardian_policy_save_failed else R.string.toast_self_policy_save_failed
-                    Toast.makeText(applicationContext, failRes, Toast.LENGTH_LONG).show()
+                    HisnFeedback.show(findViewById(R.id.layoutRootCurfewSettings), failRes, HisnFeedback.Severity.ERROR)
                 }
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
@@ -753,7 +755,7 @@ class CurfewSettingsActivity : AppCompatActivity() {
                 isSaving = false
                 updateSaveButtonState()
                 val failRes = if (isRemote) R.string.toast_guardian_policy_save_failed else R.string.toast_self_policy_save_failed
-                Toast.makeText(applicationContext, failRes, Toast.LENGTH_LONG).show()
+                HisnFeedback.show(findViewById(R.id.layoutRootCurfewSettings), failRes, HisnFeedback.Severity.ERROR)
             }
         }
     }

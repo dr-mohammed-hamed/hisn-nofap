@@ -28,6 +28,7 @@ import com.drmohammed.antiporn.fortress.model.FortressesConfig
 import com.drmohammed.antiporn.ui.accountability.GuardianOptionLockHelper
 import com.drmohammed.antiporn.ui.accountability.withGuardianLockMode
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
+import com.drmohammed.antiporn.ui.common.HisnFeedback
 import com.drmohammed.antiporn.ui.common.showSafely
 import com.drmohammed.antiporn.ui.control.curfew.CurfewAppPickerBottomSheet
 import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
@@ -72,11 +73,12 @@ class FortressEditorActivity : AppCompatActivity() {
     private var draftGuardianLockedTargets: Map<String, String> = emptyMap()
     private var isSaving = false
     private var deleteDialog: AlertDialog? = null
+    private var strictSaveWarningDialog: AlertDialog? = null
 
     private val backPressedCallback = object : OnBackPressedCallback(true) {
         override fun handleOnBackPressed() {
             if (isSaving) return
-            if (hasUnsavedGuardianLockChanges()) {
+            if (hasUnsavedChanges()) {
                 showDiscardConfirmationDialog()
             } else {
                 isEnabled = false
@@ -136,7 +138,7 @@ class FortressEditorActivity : AppCompatActivity() {
         val profile = targetFortressId?.let { initialPolicy.fortressesConfig.findById(it) }
         existingProfile = profile
         if (profile != null && isTargetFortressActive(profile.id)) {
-            Toast.makeText(this, R.string.fortress_active_edit_blocked_toast, Toast.LENGTH_LONG).show()
+            Toast.makeText(applicationContext, R.string.fortress_active_edit_blocked_toast, Toast.LENGTH_LONG).show()
             finish()
             return
         }
@@ -157,6 +159,7 @@ class FortressEditorActivity : AppCompatActivity() {
             },
             onModeSelected = { targetId, mode ->
                 draftGuardianLockedTargets = draftGuardianLockedTargets.withGuardianLockMode(targetId, mode)
+                updateSaveBarState()
             }
         )
 
@@ -181,6 +184,7 @@ class FortressEditorActivity : AppCompatActivity() {
                 }
             }
             viewBinder.updateAllowedAppsSummary()
+            updateSaveBarState()
         }
 
         supportFragmentManager.setFragmentResultListener(REQ_DISCARD_CHANGES, this) { _, bundle ->
@@ -201,6 +205,7 @@ class FortressEditorActivity : AppCompatActivity() {
             val parsedMode = GuardianTargetLockMode.fromWireValue(modeWire)
             draftGuardianLockedTargets = draftGuardianLockedTargets.withGuardianLockMode(targetId, parsedMode)
             refreshUnlockLockSummary()
+            updateSaveBarState()
         }
 
         onBackPressedDispatcher.addCallback(this, backPressedCallback)
@@ -218,10 +223,12 @@ class FortressEditorActivity : AppCompatActivity() {
             wardId = wardId,
             blacklistPackages = initialPolicy.customBlacklistPackages,
             canGoBack = { !isSaving },
+            onDraftChanged = ::updateSaveBarState,
             onSaveClicked = ::handleSave,
             onDeleteClicked = { existingProfile?.let(::confirmDelete) },
             onConfigureUnlockLockClicked = ::openUnlockLockConfig
         )
+        updateSaveBarState()
         if (!isRemote) {
             optionLockHelper.observeLockStoreUpdates()
             optionLockHelper.registerSaveChainHandler(
@@ -274,7 +281,8 @@ class FortressEditorActivity : AppCompatActivity() {
                 targetId = targetId,
                 title = profile.resolveDisplayName(this),
                 section = SelfControlSection.FORTRESSES,
-                isCompactIconOnly = true
+                isCompactIconOnly = true,
+                hideWhenUnlocked = false
             )
         }
     }
@@ -323,6 +331,8 @@ class FortressEditorActivity : AppCompatActivity() {
         }
         deleteDialog?.dismiss()
         deleteDialog = null
+        strictSaveWarningDialog?.dismiss()
+        strictSaveWarningDialog = null
         super.onDestroy()
     }
 
@@ -419,9 +429,49 @@ class FortressEditorActivity : AppCompatActivity() {
         if (isSaving) return
         val profile = viewBinder.validateAndBuildProfile() ?: return
         if (profile.id.isNotBlank() && isTargetFortressActive(profile.id)) {
-            Toast.makeText(this, R.string.fortress_active_edit_blocked_toast, Toast.LENGTH_LONG).show()
+            HisnFeedback.show(binding.root, R.string.fortress_active_edit_blocked_toast, HisnFeedback.Severity.WARNING)
             return
         }
+        if (!isRemote &&
+            shouldWarnStrictFortressSave(
+                isStrictNoEarlyUnlock = profile.isStrictNoEarlyUnlock,
+                isKioskModeEnabled = profile.isKioskModeEnabled,
+                durationMinutes = profile.durationMinutes
+            )
+        ) {
+            showStrictFortressSaveWarning(profile) {
+                proceedSaveWithLockCheck(profile)
+            }
+            return
+        }
+        proceedSaveWithLockCheck(profile)
+    }
+
+    private fun showStrictFortressSaveWarning(profile: FortressProfile, onProceed: () -> Unit) {
+        if (isFinishing || isDestroyed || strictSaveWarningDialog?.isShowing == true) return
+        val kioskSuffix = if (profile.isKioskModeEnabled) {
+            getString(R.string.fortress_strict_kiosk_warning_kiosk_suffix)
+        } else {
+            ""
+        }
+        val msg = getString(
+            R.string.fortress_strict_kiosk_warning_msg,
+            profile.durationMinutes,
+            kioskSuffix
+        )
+        strictSaveWarningDialog = MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.fortress_strict_kiosk_warning_title)
+            .setMessage(msg)
+            .setPositiveButton(R.string.btn_save_changes) { dialog, _ ->
+                dialog.dismiss()
+                onProceed()
+            }
+            .setNegativeButton(R.string.dialog_btn_cancel, null)
+            .setOnDismissListener { strictSaveWarningDialog = null }
+            .show()
+    }
+
+    private fun proceedSaveWithLockCheck(profile: FortressProfile) {
         val existing = existingProfile
         if (!isRemote && existing != null) {
             val targetId = fortressTargetId(existing)
@@ -454,7 +504,7 @@ class FortressEditorActivity : AppCompatActivity() {
         }
         if (isSaving || profile.isEmergency) return
         if (isTargetFortressActive(profile.id)) {
-            Toast.makeText(this, R.string.fortress_active_edit_blocked_toast, Toast.LENGTH_LONG).show()
+            HisnFeedback.show(binding.root, R.string.fortress_active_edit_blocked_toast, HisnFeedback.Severity.WARNING)
             return
         }
         if (isFinishing || isDestroyed || deleteDialog?.isShowing == true) return
@@ -542,7 +592,7 @@ class FortressEditorActivity : AppCompatActivity() {
                 viewBinder.setBusy(false)
 
                 if (updatedPolicy != null) {
-                    Toast.makeText(app, successToastRes, Toast.LENGTH_SHORT).show()
+                    Toast.makeText(applicationContext, successToastRes, Toast.LENGTH_SHORT).show()
                     setResult(
                         Activity.RESULT_OK,
                         Intent().putExtra(FortressesListActivity.EXTRA_UPDATED_POLICY_JSON, updatedPolicy.toJson())
@@ -551,7 +601,7 @@ class FortressEditorActivity : AppCompatActivity() {
                     finish()
                 } else {
                     val failRes = if (isRemote) R.string.toast_guardian_policy_save_failed else R.string.toast_self_policy_save_failed
-                    Toast.makeText(app, failRes, Toast.LENGTH_LONG).show()
+                    HisnFeedback.show(binding.root, failRes, HisnFeedback.Severity.ERROR)
                 }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
@@ -560,13 +610,22 @@ class FortressEditorActivity : AppCompatActivity() {
                 isSaving = false
                 viewBinder.setBusy(false)
                 val failRes = if (isRemote) R.string.toast_guardian_policy_save_failed else R.string.toast_self_policy_save_failed
-                Toast.makeText(app, failRes, Toast.LENGTH_LONG).show()
+                HisnFeedback.show(binding.root, failRes, HisnFeedback.Severity.ERROR)
             }
         }
     }
 
-    private fun hasUnsavedGuardianLockChanges(): Boolean =
-        isRemote && draftGuardianLockedTargets != initialPolicy.guardianLockedTargets
+    private fun hasUnsavedChanges(): Boolean {
+        val draftDirty = ::viewBinder.isInitialized && viewBinder.hasUnsavedChanges()
+        val guardianLocksDirty = isRemote && draftGuardianLockedTargets != initialPolicy.guardianLockedTargets
+        return draftDirty || guardianLocksDirty
+    }
+
+    private fun updateSaveBarState() {
+        if (!::viewBinder.isInitialized) return
+        val shouldShow = viewBinder.isNewCustom || hasUnsavedChanges()
+        viewBinder.updateSaveBarVisibility(shouldShow)
+    }
 
     private fun showDiscardConfirmationDialog() {
         if (isFinishing || isDestroyed) return
@@ -592,5 +651,11 @@ class FortressEditorActivity : AppCompatActivity() {
         private const val REQ_REMOTE_UNLOCK_LOCK_CONFIG = "req_fortress_editor_remote_unlock_lock_cfg"
         private const val KEY_DRAFT_GUARDIAN_LOCKS_JSON = "key_fortress_editor_guardian_locks_json"
         const val EXTRA_FORTRESS_ID = "extra_fortress_id"
+
+        internal fun shouldWarnStrictFortressSave(
+            isStrictNoEarlyUnlock: Boolean,
+            isKioskModeEnabled: Boolean,
+            durationMinutes: Int
+        ): Boolean = isStrictNoEarlyUnlock && (isKioskModeEnabled || durationMinutes > 120)
     }
 }

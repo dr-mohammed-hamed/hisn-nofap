@@ -7,6 +7,10 @@ import android.os.Bundle
 import android.provider.Settings
 import android.text.InputType
 import android.view.View
+import android.view.ViewGroup
+import android.widget.CompoundButton
+import android.widget.EditText
+import android.widget.Spinner
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
@@ -15,6 +19,7 @@ import androidx.core.view.AccessibilityDelegateCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
+import androidx.core.view.isVisible
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -24,6 +29,7 @@ import com.drmohammed.antiporn.accessibility.ui.AccessibilityOnboardingBottomShe
 import com.drmohammed.antiporn.banking.BankingShortcutPromptHelper
 import com.drmohammed.antiporn.databinding.ActivityWaqfaSettingsBinding
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
+import com.drmohammed.antiporn.ui.common.HisnFeedback
 import com.drmohammed.antiporn.ui.common.HisnHaptics
 import com.drmohammed.antiporn.ui.common.ShieldSaveActivationGuard
 import com.drmohammed.antiporn.ui.common.TextInputDialogFragment
@@ -36,8 +42,12 @@ import com.drmohammed.antiporn.ui.guide.FeatureGuideId
 import com.drmohammed.antiporn.ui.guide.FeatureGuideMode
 import com.drmohammed.antiporn.waqfa.model.WaqfaConfig
 import com.drmohammed.antiporn.waqfa.ui.gate.WaqfaGateActivity
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.chip.Chip
 import com.google.android.material.color.MaterialColors
 import com.google.android.material.materialswitch.MaterialSwitch
+import com.google.android.material.slider.Slider
+import java.util.WeakHashMap
 import kotlinx.coroutines.launch
 import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.viewModel
@@ -60,6 +70,9 @@ class WaqfaSettingsActivity : AppCompatActivity() {
     private var lastRenderedMasterEnabled: Boolean? = null
     private var awaitingA11yReturn = false
     private var awaitingUsageReturn = false
+    private var isFlexibleOptionsExpanded = false
+    private var flexibleOptionsInitialized = false
+    private val originalClickableState = WeakHashMap<View, Boolean>()
     private lateinit var dhikrSettingsBinder: WaqfaDhikrSettingsViewBinder
     private lateinit var targetAppsBinder: WaqfaTargetAppsPreviewViewBinder
     private lateinit var durationsReactionBinder: WaqfaDurationsAndReactionViewBinder
@@ -69,6 +82,10 @@ class WaqfaSettingsActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         awaitingA11yReturn = savedInstanceState?.getBoolean(KEY_AWAITING_A11Y_RETURN, false) ?: false
         awaitingUsageReturn = savedInstanceState?.getBoolean(KEY_AWAITING_USAGE_RETURN, false) ?: false
+        if (savedInstanceState != null && savedInstanceState.containsKey(KEY_FLEXIBLE_EXPANDED)) {
+            isFlexibleOptionsExpanded = savedInstanceState.getBoolean(KEY_FLEXIBLE_EXPANDED, false)
+            flexibleOptionsInitialized = true
+        }
         binding = ActivityWaqfaSettingsBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
@@ -255,13 +272,13 @@ class WaqfaSettingsActivity : AppCompatActivity() {
 
         if (awaitingA11yReturn && state.isAccessibilityActive) {
             awaitingA11yReturn = false
-            Toast.makeText(this, R.string.a11y_onboarding_enabled_success_toast, Toast.LENGTH_SHORT).show()
+            HisnFeedback.show(binding.root, R.string.a11y_onboarding_enabled_success_toast, HisnFeedback.Severity.SUCCESS)
             BankingShortcutPromptHelper.maybePrompt(this) {}
         }
 
         if (awaitingUsageReturn && state.hasUsageStatsPermission) {
             awaitingUsageReturn = false
-            Toast.makeText(this, R.string.waqfa_usage_access_granted_toast, Toast.LENGTH_SHORT).show()
+            HisnFeedback.show(binding.root, R.string.waqfa_usage_access_granted_toast, HisnFeedback.Severity.SUCCESS)
         }
     }
 
@@ -271,6 +288,7 @@ class WaqfaSettingsActivity : AppCompatActivity() {
             durationsReactionBinder.cancelAnimations()
         }
         binding.layoutWaqfaConfigSections.animate().cancel()
+        binding.ivWaqfaFlexibleChevron.animate().cancel()
         super.onDestroy()
     }
 
@@ -430,13 +448,20 @@ class WaqfaSettingsActivity : AppCompatActivity() {
             onApply = viewModel::setAllowCustomDuration
         )
         bindGuardedToggleRow(
-            row = durationsBinding.rowAllowOpenSession,
-            toggle = durationsBinding.swAllowOpenSession,
+            row = binding.rowAllowOpenSession,
+            toggle = binding.swAllowOpenSession,
             weakeningWhenChecked = true,
             targetId = LockTargetIds.WAQFA_OPEN_SESSION,
             reqKey = WaqfaOptionLockDelegate.REQ_UNLOCK_WAQFA_OPEN_SESSION,
             onApply = viewModel::setAllowOpenSession
         )
+
+        binding.rowToggleWaqfaFlexibleOptions.setOnClickListener {
+            HisnHaptics.toggle(it)
+            isFlexibleOptionsExpanded = !isFlexibleOptionsExpanded
+            applyFlexibleOptionsExpanded(isFlexibleOptionsExpanded, animate = true)
+        }
+        applyFlexibleOptionsExpanded(isFlexibleOptionsExpanded, animate = false)
 
         binding.btnSaveWaqfaSettings.setOnClickListener {
             if (!isRemote && !com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.requireDeviceOwnerOrPrompt(this)) {
@@ -516,18 +541,29 @@ class WaqfaSettingsActivity : AppCompatActivity() {
                 Intent().putExtra(EXTRA_POLICY_JSON, event.updatedPolicy.toJson())
             )
         }
+        val hasPendingEdits = viewModel.uiState.value.hasUnsavedChanges
+        val reconcileResult = event.reconcileResult
+        val willStayOpen = if (event.isRemote) {
+            hasPendingEdits
+        } else {
+            reconcileResult is AccessibilityReconcileResult.NeedsManualActivation ||
+                (event.pendingUsageAccessPrompt && !viewModel.uiState.value.hasUsageStatsPermission) ||
+                hasPendingEdits
+        }
         if (event.savedWhileDisabled) {
             ShieldSaveActivationGuard.showSavedWhileDisabledToast(
                 context = this,
                 shieldNameRes = R.string.shield_name_waqfa,
                 isRemote = event.isRemote
             )
+        } else if (willStayOpen) {
+            HisnFeedback.show(binding.root, R.string.waqfa_settings_saved_toast, HisnFeedback.Severity.SUCCESS)
         } else {
-            Toast.makeText(this, getString(R.string.waqfa_settings_saved_toast), Toast.LENGTH_SHORT).show()
+            Toast.makeText(applicationContext, R.string.waqfa_settings_saved_toast, Toast.LENGTH_SHORT).show()
         }
 
         if (event.isRemote) {
-            if (!viewModel.uiState.value.hasUnsavedChanges) {
+            if (!hasPendingEdits) {
                 finish()
             } else {
                 renderSaveBar(viewModel.uiState.value)
@@ -535,8 +571,6 @@ class WaqfaSettingsActivity : AppCompatActivity() {
             return
         }
 
-        val hasPendingEdits = viewModel.uiState.value.hasUnsavedChanges
-        val reconcileResult = event.reconcileResult
         when {
             reconcileResult is AccessibilityReconcileResult.NeedsManualActivation -> {
                 renderSaveBar(viewModel.uiState.value)
@@ -586,19 +620,19 @@ class WaqfaSettingsActivity : AppCompatActivity() {
                             is WaqfaSettingsEvent.SaveFailed -> {
                                 if (!isFinishing && !isDestroyed) {
                                     renderSaveBar(viewModel.uiState.value)
-                                    Toast.makeText(
-                                        this@WaqfaSettingsActivity,
-                                        getString(R.string.waqfa_settings_save_failed_toast),
-                                        Toast.LENGTH_SHORT
-                                    ).show()
+                                    HisnFeedback.show(
+                                        binding.root,
+                                        R.string.waqfa_settings_save_failed_toast,
+                                        HisnFeedback.Severity.ERROR
+                                    )
                                 }
                             }
                             is WaqfaSettingsEvent.RemoteLoadFailed -> {
                                 if (!isFinishing && !isDestroyed) {
                                     Toast.makeText(
-                                        this@WaqfaSettingsActivity,
+                                        applicationContext,
                                         R.string.toast_guardian_policy_save_failed,
-                                        Toast.LENGTH_SHORT
+                                        Toast.LENGTH_LONG
                                     ).show()
                                     finish()
                                 }
@@ -645,7 +679,6 @@ class WaqfaSettingsActivity : AppCompatActivity() {
             }
 
             renderStatusBanner(state)
-            renderSectionsDimming(config.isEnabled)
             targetAppsBinder.render(state)
             dhikrSettingsBinder.render(state)
 
@@ -662,6 +695,17 @@ class WaqfaSettingsActivity : AppCompatActivity() {
             }
 
             durationsReactionBinder.render(config)
+            if (binding.swAllowOpenSession.isChecked != config.allowOpenSession) {
+                binding.swAllowOpenSession.isChecked = config.allowOpenSession
+            }
+            if (!flexibleOptionsInitialized) {
+                flexibleOptionsInitialized = true
+                if (WaqfaSettingsViewModel.shouldAutoExpandFlexibleOptions(config)) {
+                    isFlexibleOptionsExpanded = true
+                    applyFlexibleOptionsExpanded(expanded = true, animate = false)
+                }
+            }
+            renderSectionsDimming(config.isEnabled)
             if (state.isRemote && ::lockDelegate.isInitialized) {
                 lockDelegate.refreshAllAttachedPills()
             }
@@ -693,10 +737,25 @@ class WaqfaSettingsActivity : AppCompatActivity() {
         }
     }
 
+    private fun applyFlexibleOptionsExpanded(expanded: Boolean, animate: Boolean) {
+        binding.layoutWaqfaFlexibleOptions.isVisible = expanded
+        val targetRotation = if (expanded) 180f else 0f
+        binding.ivWaqfaFlexibleChevron.animate().cancel()
+        if (animate) {
+            binding.ivWaqfaFlexibleChevron.animate()
+                .rotation(targetRotation)
+                .setDuration(DIM_ANIMATION_DURATION_MS)
+                .start()
+        } else {
+            binding.ivWaqfaFlexibleChevron.rotation = targetRotation
+        }
+    }
+
     private fun renderSectionsDimming(isEnabled: Boolean) {
         val targetAlpha = if (isEnabled) 1.0f else DISABLED_SECTION_ALPHA
         val previous = lastRenderedMasterEnabled
         lastRenderedMasterEnabled = isEnabled
+        setSubtreeInteractive(binding.layoutWaqfaConfigSections, isEnabled)
         if (previous == null) {
             binding.layoutWaqfaConfigSections.alpha = targetAlpha
         } else if (previous != isEnabled) {
@@ -708,7 +767,33 @@ class WaqfaSettingsActivity : AppCompatActivity() {
         }
     }
 
+    private fun setSubtreeInteractive(view: View, enabled: Boolean) {
+        val isInteractive = view.isClickable ||
+            view is CompoundButton ||
+            view is EditText ||
+            view is Slider ||
+            view is Chip ||
+            view is MaterialButton ||
+            view is Spinner ||
+            originalClickableState.containsKey(view)
+        if (isInteractive) {
+            val wasClickable = originalClickableState.getOrPut(view) { view.isClickable }
+            view.isEnabled = enabled
+            view.isClickable = if (enabled) wasClickable else false
+        }
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) {
+                setSubtreeInteractive(view.getChildAt(i), enabled)
+            }
+        }
+    }
+
     private fun renderSaveBar(state: WaqfaSettingsUiState) {
+        val showBar = WaqfaSettingsViewModel.shouldShowSaveBar(
+            hasUnsavedChanges = state.hasUnsavedChanges,
+            needsLegacyInstantModeMigration = state.needsLegacyInstantModeMigration
+        )
+        binding.cardWaqfaSaveBar.visibility = if (showBar) View.VISIBLE else View.GONE
         when {
             state.hasUnsavedChanges -> {
                 binding.tvWaqfaSaveHint.setText(R.string.waqfa_unsaved_changes_hint)
@@ -725,7 +810,7 @@ class WaqfaSettingsActivity : AppCompatActivity() {
                 binding.btnSaveWaqfaSettings.setText(R.string.waqfa_btn_save_changes)
             }
         }
-        val canSave = !state.isLoading && (state.hasUnsavedChanges || state.needsLegacyInstantModeMigration)
+        val canSave = !state.isLoading && showBar
         binding.btnSaveWaqfaSettings.isEnabled = canSave
         binding.btnSaveWaqfaSettings.alpha = if (canSave) 1.0f else 0.45f
     }
@@ -810,7 +895,7 @@ class WaqfaSettingsActivity : AppCompatActivity() {
             startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
         } catch (e: Exception) {
             Timber.w(e, "Unable to open Usage Access Settings")
-            Toast.makeText(this, getString(R.string.waqfa_could_not_open_settings), Toast.LENGTH_SHORT).show()
+            HisnFeedback.show(binding.root, R.string.waqfa_could_not_open_settings, HisnFeedback.Severity.ERROR)
         }
     }
 
@@ -830,6 +915,7 @@ class WaqfaSettingsActivity : AppCompatActivity() {
         }
         outState.putBoolean(KEY_AWAITING_A11Y_RETURN, awaitingA11yReturn)
         outState.putBoolean(KEY_AWAITING_USAGE_RETURN, awaitingUsageReturn)
+        outState.putBoolean(KEY_FLEXIBLE_EXPANDED, isFlexibleOptionsExpanded)
         if (::durationsReactionBinder.isInitialized) {
             outState.putBoolean(KEY_DURATIONS_EXPANDED, durationsReactionBinder.isDurationsExpanded())
             outState.putBoolean(KEY_TIMEOUT_EXPANDED, durationsReactionBinder.isTimeoutExpanded())
@@ -842,10 +928,11 @@ class WaqfaSettingsActivity : AppCompatActivity() {
         const val EXTRA_POLICY_JSON = "extra_policy_json"
         private const val MIN_MINUTES = 1
         private const val MAX_MINUTES = 180
-        private const val DISABLED_SECTION_ALPHA = 0.72f
+        private const val DISABLED_SECTION_ALPHA = 0.45f
         private const val DIM_ANIMATION_DURATION_MS = 180L
         private const val KEY_AWAITING_A11Y_RETURN = "key_awaiting_a11y_return"
         private const val KEY_AWAITING_USAGE_RETURN = "key_awaiting_usage_return"
+        private const val KEY_FLEXIBLE_EXPANDED = "key_flexible_expanded"
         private const val KEY_DURATIONS_EXPANDED = "key_durations_expanded"
         private const val KEY_TIMEOUT_EXPANDED = "key_timeout_expanded"
         private const val REQ_ADD_DURATION = "req_waqfa_add_duration"

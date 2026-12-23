@@ -3,7 +3,6 @@ package com.drmohammed.antiporn.fortress.ui
 import android.os.Bundle
 import android.view.View
 import android.widget.ImageView
-import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.core.view.isVisible
 import androidx.core.widget.doAfterTextChanged
@@ -12,6 +11,7 @@ import com.drmohammed.antiporn.databinding.ActivityFortressEditorBinding
 import com.drmohammed.antiporn.fortress.model.FortressAppMode
 import com.drmohammed.antiporn.fortress.model.FortressProfile
 import com.drmohammed.antiporn.fortress.model.FortressesConfig
+import com.drmohammed.antiporn.ui.common.HisnFeedback
 import com.drmohammed.antiporn.ui.control.curfew.CurfewAppPickerBottomSheet
 
 /**
@@ -38,6 +38,19 @@ internal class FortressEditorViewBinder(
     private var existingSortOrder: Int = 0
     private var existingId: String = ""
     private val trackedIconViews = mutableListOf<ImageView>()
+    private var initialSnapshot: FortressEditorDraftSnapshot? = null
+
+    internal data class FortressEditorDraftSnapshot(
+        val name: String,
+        val durationMinutes: Int?,
+        val appMode: FortressAppMode,
+        val isInternetCutEnabled: Boolean,
+        val isKioskModeEnabled: Boolean,
+        val isStrictNoEarlyUnlock: Boolean,
+        val allowedPackages: Set<String>,
+        val blockedPackages: Set<String>,
+        val vpnBypassPackages: Set<String>
+    )
 
     fun bindInitialProfile(
         existingProfile: FortressProfile?,
@@ -90,6 +103,8 @@ internal class FortressEditorViewBinder(
         binding.etFortressName.setText(defaultName)
         applyDurationSelection(initialDuration)
 
+        initialSnapshot = captureCurrentSnapshot()
+
         if (savedInstanceState != null && savedInstanceState.containsKey(KEY_INTERNET_CUT)) {
             binding.etFortressName.setText(savedInstanceState.getString(KEY_NAME, defaultName))
             if (!isEmergency) {
@@ -124,11 +139,46 @@ internal class FortressEditorViewBinder(
         outState.putStringArrayList(KEY_VPN_BYPASS, ArrayList(selectedVpnBypassPackages))
     }
 
+    fun captureCurrentSnapshot(): FortressEditorDraftSnapshot {
+        val effectiveMode = if (isEmergency) FortressAppMode.ALLOW_LIST else selectedAppMode
+        val effectiveInternetCut = when {
+            isEmergency -> true
+            effectiveMode == FortressAppMode.BLOCK_LIST -> false
+            else -> isInternetCutEnabled
+        }
+        val effectiveBypass = if (!isEmergency && effectiveMode == FortressAppMode.ALLOW_LIST && effectiveInternetCut) {
+            selectedVpnBypassPackages.intersect(selectedAllowedPackages)
+        } else {
+            emptySet()
+        }
+        return FortressEditorDraftSnapshot(
+            name = binding.etFortressName.text?.toString()?.trim().orEmpty(),
+            durationMinutes = resolveSelectedDurationMinutes(),
+            appMode = effectiveMode,
+            isInternetCutEnabled = effectiveInternetCut,
+            isKioskModeEnabled = isKioskModeEnabled,
+            isStrictNoEarlyUnlock = isStrictNoEarlyUnlock,
+            allowedPackages = if (effectiveMode == FortressAppMode.ALLOW_LIST) selectedAllowedPackages else emptySet(),
+            blockedPackages = if (effectiveMode == FortressAppMode.BLOCK_LIST) selectedBlockedPackages else emptySet(),
+            vpnBypassPackages = effectiveBypass
+        )
+    }
+
+    fun hasUnsavedChanges(): Boolean {
+        val baseline = initialSnapshot ?: return false
+        return captureCurrentSnapshot() != baseline
+    }
+
+    fun updateSaveBarVisibility(isVisible: Boolean) {
+        binding.cardBottomBarFortress.isVisible = isVisible
+    }
+
     fun setupListeners(
         isRemote: Boolean,
         wardId: String,
         blacklistPackages: Set<String>,
         canGoBack: () -> Boolean,
+        onDraftChanged: () -> Unit,
         onSaveClicked: () -> Unit,
         onDeleteClicked: () -> Unit,
         onConfigureUnlockLockClicked: () -> Unit
@@ -136,10 +186,14 @@ internal class FortressEditorViewBinder(
         binding.toolbarFortressEditor.setNavigationOnClickListener {
             if (canGoBack()) activity.onBackPressedDispatcher.onBackPressed()
         }
-        binding.etFortressName.doAfterTextChanged { binding.tilFortressName.error = null }
+        binding.etFortressName.doAfterTextChanged {
+            binding.tilFortressName.error = null
+            onDraftChanged()
+        }
         binding.etCustomMinutes.doAfterTextChanged {
             binding.tilCustomMinutes.error = null
             updateLiveSummary()
+            onDraftChanged()
         }
 
         binding.toggleGroupDuration.addOnButtonCheckedListener { _, checkedId, isChecked ->
@@ -148,6 +202,7 @@ internal class FortressEditorViewBinder(
             binding.tilCustomMinutes.isVisible = isCustom
             if (!isCustom) binding.tilCustomMinutes.error = null
             updateLiveSummary()
+            onDraftChanged()
         }
 
         binding.toggleGroupAppMode.addOnButtonCheckedListener { _, checkedId, isChecked ->
@@ -159,13 +214,14 @@ internal class FortressEditorViewBinder(
             }
             if (selectedAppMode == FortressAppMode.BLOCK_LIST && isKioskModeEnabled) {
                 isKioskModeEnabled = false
-                Toast.makeText(
-                    activity,
+                HisnFeedback.show(
+                    binding.root,
                     R.string.fortress_kiosk_disabled_for_block_mode,
-                    Toast.LENGTH_SHORT
-                ).show()
+                    HisnFeedback.Severity.INFO
+                )
             }
             applyModeUiState()
+            onDraftChanged()
         }
 
         binding.switchFortressInternetCut.setOnCheckedChangeListener { _, isChecked ->
@@ -173,15 +229,17 @@ internal class FortressEditorViewBinder(
             isInternetCutEnabled = isChecked
             if (!isChecked) selectedVpnBypassPackages = emptySet()
             updateAllowedAppsSummary()
+            onDraftChanged()
         }
 
         binding.switchFortressKioskMode.setOnCheckedChangeListener { _, isChecked ->
             if (isUpdatingModeUi) return@setOnCheckedChangeListener
             if (isChecked) {
-                confirmEnableKioskMode()
+                confirmEnableKioskMode(onDraftChanged)
             } else {
                 isKioskModeEnabled = false
                 updateLiveSummary()
+                onDraftChanged()
             }
         }
 
@@ -190,6 +248,7 @@ internal class FortressEditorViewBinder(
             isStrictNoEarlyUnlock = checkedId == R.id.btnUnlockStrictTimer
             applyUnlockPolicyUiState()
             updateLiveSummary()
+            onDraftChanged()
         }
 
         binding.btnConfigureUnlockLock.setOnClickListener { onConfigureUnlockLockClicked() }
@@ -207,7 +266,8 @@ internal class FortressEditorViewBinder(
                 blacklist = blacklistPackages,
                 allowNetSelection = allowNetSelection,
                 pickerMode = effectiveMode,
-                initialBlocklist = selectedBlockedPackages
+                initialBlocklist = selectedBlockedPackages,
+                pickerContext = CurfewAppPickerBottomSheet.CONTEXT_FORTRESS
             ).show(activity.supportFragmentManager, CurfewAppPickerBottomSheet.TAG)
         }
 
@@ -215,7 +275,7 @@ internal class FortressEditorViewBinder(
         binding.btnDeleteFortress.setOnClickListener { onDeleteClicked() }
     }
 
-    private fun confirmEnableKioskMode() {
+    private fun confirmEnableKioskMode(onDraftChanged: () -> Unit) {
         if (activity.isFinishing || activity.isDestroyed || kioskWarningDialog?.isShowing == true) {
             return
         }
@@ -235,6 +295,7 @@ internal class FortressEditorViewBinder(
                 isKioskModeEnabled = true
                 if (willSwitchToAllowList) selectedAppMode = FortressAppMode.ALLOW_LIST
                 applyModeUiState()
+                onDraftChanged()
             },
             onCancelled = revert,
             onDismissed = { kioskWarningDialog = null }
@@ -383,7 +444,11 @@ internal class FortressEditorViewBinder(
         }
         val effectiveMode = if (isEmergency) FortressAppMode.ALLOW_LIST else selectedAppMode
         if (!isEmergency && effectiveMode == FortressAppMode.BLOCK_LIST && selectedBlockedPackages.isEmpty()) {
-            Toast.makeText(activity, R.string.fortress_error_blocklist_empty, Toast.LENGTH_LONG).show()
+            HisnFeedback.show(
+                binding.root,
+                R.string.fortress_error_blocklist_empty,
+                HisnFeedback.Severity.WARNING
+            )
             return null
         }
         val effectiveInternetCut = when {

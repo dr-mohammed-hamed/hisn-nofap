@@ -5,6 +5,7 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import androidx.annotation.StringRes
 import androidx.core.view.isVisible
 import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
@@ -83,17 +84,15 @@ class CurfewAppPickerBottomSheet : BottomSheetDialogFragment() {
         val pickerMode = FortressAppMode.fromWire(arguments?.getString(ARG_PICKER_MODE))
         val isBlockMode = pickerMode == FortressAppMode.BLOCK_LIST
         val allowNetSelection = !isBlockMode && (arguments?.getBoolean(ARG_ALLOW_NET_SELECTION, true) ?: true)
+        val pickerContext = arguments?.getString(ARG_PICKER_CONTEXT)
+        val headerStrings = resolvePickerHeaderStrings(
+            pickerContext = pickerContext,
+            isBlockMode = isBlockMode,
+            allowNetSelection = allowNetSelection
+        )
 
-        _binding?.tvPickerTitle?.setText(
-            if (isBlockMode) R.string.curfew_picker_title_blocklist else R.string.curfew_picker_title
-        )
-        _binding?.tvPickerDesc?.setText(
-            when {
-                isBlockMode -> R.string.curfew_picker_desc_blocklist
-                allowNetSelection -> R.string.curfew_picker_desc
-                else -> R.string.curfew_picker_desc_run_only
-            }
-        )
+        _binding?.tvPickerTitle?.setText(headerStrings.titleRes)
+        _binding?.tvPickerDesc?.setText(headerStrings.descRes)
 
         adapter = CurfewAppPickerAdapter(
             isLocalMode = !isRemote,
@@ -313,6 +312,49 @@ class CurfewAppPickerBottomSheet : BottomSheetDialogFragment() {
         private const val ARG_ALLOW_NET_SELECTION = "arg_allow_net_selection"
         private const val ARG_PICKER_MODE = "arg_picker_mode"
         private const val ARG_INITIAL_BLOCKLIST = "arg_initial_blocklist"
+        private const val ARG_PICKER_CONTEXT = "arg_picker_context"
+
+        const val CONTEXT_CURFEW = "curfew"
+        const val CONTEXT_FORTRESS = "fortress"
+
+        internal data class PickerHeaderStrings(
+            @StringRes val titleRes: Int,
+            @StringRes val descRes: Int
+        )
+
+        internal fun resolvePickerHeaderStrings(
+            pickerContext: String?,
+            isBlockMode: Boolean,
+            allowNetSelection: Boolean
+        ): PickerHeaderStrings {
+            return if (pickerContext == CONTEXT_FORTRESS) {
+                PickerHeaderStrings(
+                    titleRes = if (isBlockMode) {
+                        R.string.fortress_picker_title_blocklist
+                    } else {
+                        R.string.fortress_picker_title_allowlist
+                    },
+                    descRes = when {
+                        isBlockMode -> R.string.fortress_picker_desc_blocklist
+                        allowNetSelection -> R.string.fortress_picker_desc_allowlist
+                        else -> R.string.fortress_picker_desc_run_only
+                    }
+                )
+            } else {
+                PickerHeaderStrings(
+                    titleRes = if (isBlockMode) {
+                        R.string.curfew_picker_title_blocklist
+                    } else {
+                        R.string.curfew_picker_title
+                    },
+                    descRes = when {
+                        isBlockMode -> R.string.curfew_picker_desc_blocklist
+                        allowNetSelection -> R.string.curfew_picker_desc
+                        else -> R.string.curfew_picker_desc_run_only
+                    }
+                )
+            }
+        }
 
         private const val KEY_STATE_LOADED = "state_apps_loaded"
         private const val KEY_SAVED_RUN = "state_saved_run_packages"
@@ -326,7 +368,8 @@ class CurfewAppPickerBottomSheet : BottomSheetDialogFragment() {
             blacklist: Set<String>,
             allowNetSelection: Boolean = true,
             pickerMode: FortressAppMode = FortressAppMode.ALLOW_LIST,
-            initialBlocklist: Set<String> = emptySet()
+            initialBlocklist: Set<String> = emptySet(),
+            pickerContext: String = CONTEXT_CURFEW
         ): CurfewAppPickerBottomSheet {
             return CurfewAppPickerBottomSheet().apply {
                 arguments = Bundle().apply {
@@ -338,6 +381,7 @@ class CurfewAppPickerBottomSheet : BottomSheetDialogFragment() {
                     putBoolean(ARG_ALLOW_NET_SELECTION, allowNetSelection)
                     putString(ARG_PICKER_MODE, pickerMode.wireValue)
                     putStringArrayList(ARG_INITIAL_BLOCKLIST, ArrayList(initialBlocklist))
+                    putString(ARG_PICKER_CONTEXT, pickerContext)
                 }
             }
         }

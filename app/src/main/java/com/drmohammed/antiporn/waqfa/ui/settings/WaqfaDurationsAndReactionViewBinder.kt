@@ -2,11 +2,11 @@ package com.drmohammed.antiporn.waqfa.ui.settings
 
 import android.content.res.ColorStateList
 import android.view.View
-import android.widget.Toast
 import androidx.core.view.ViewCompat
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.databinding.ViewWaqfaDurationsSectionBinding
 import com.drmohammed.antiporn.databinding.ViewWaqfaTimeoutReactionSectionBinding
+import com.drmohammed.antiporn.ui.common.HisnFeedback
 import com.drmohammed.antiporn.ui.common.HisnHaptics
 import com.drmohammed.antiporn.waqfa.model.WaqfaConfig
 import com.drmohammed.antiporn.waqfa.model.WaqfaTimeoutReactionType
@@ -199,9 +199,6 @@ internal class WaqfaDurationsAndReactionViewBinder(
         if (durationsBinding.swAllowCustomDuration.isChecked != config.allowCustomDuration) {
             durationsBinding.swAllowCustomDuration.isChecked = config.allowCustomDuration
         }
-        if (durationsBinding.swAllowOpenSession.isChecked != config.allowOpenSession) {
-            durationsBinding.swAllowOpenSession.isChecked = config.allowOpenSession
-        }
 
         val minShort = ctx.getString(R.string.waqfa_min_short)
         durationsBinding.tvDurationsSummary.text = config.quickDurationsMinutes.joinToString(" · ") {
@@ -307,11 +304,11 @@ internal class WaqfaDurationsAndReactionViewBinder(
                     HisnHaptics.toggle(this)
                     val success = viewModel.removeQuickDuration(duration)
                     if (!success) {
-                        Toast.makeText(
-                            ctx,
-                            ctx.getString(R.string.waqfa_error_min_one_duration),
-                            Toast.LENGTH_SHORT
-                        ).show()
+                        HisnFeedback.show(
+                            durationsBinding.root,
+                            R.string.waqfa_error_min_one_duration,
+                            HisnFeedback.Severity.WARNING
+                        )
                     }
                 }
             }

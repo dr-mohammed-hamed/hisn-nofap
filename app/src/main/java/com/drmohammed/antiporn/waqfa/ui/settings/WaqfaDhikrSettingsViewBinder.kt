@@ -129,7 +129,6 @@ internal class WaqfaDhikrSettingsViewBinder(
         binding.cgRapidTapAction.removeAllViews()
         rapidTapActionChips.clear()
         val rapidItems = listOf(
-            WaqfaRapidTapAction.WARN_ONLY to R.string.waqfa_rapid_tap_warn_only,
             WaqfaRapidTapAction.IGNORE_RAPID_TAP to R.string.waqfa_rapid_tap_ignore,
             WaqfaRapidTapAction.RESET_COUNT to R.string.waqfa_rapid_tap_reset,
             WaqfaRapidTapAction.RETREAT_HOME to R.string.waqfa_rapid_tap_retreat
@@ -173,6 +172,20 @@ internal class WaqfaDhikrSettingsViewBinder(
         binding.swDhikrHaptic.setOnCheckedChangeListener { _, isChecked ->
             if (isBindingUi()) return@setOnCheckedChangeListener
             viewModel.setDhikrHapticEnabled(isChecked)
+        }
+
+        binding.rowRapidTapWarnOnly.setOnClickListener {
+            HisnHaptics.toggle(it)
+            binding.swRapidTapWarnOnly.toggle()
+        }
+        applySwitchRowAccessibility(binding.rowRapidTapWarnOnly, binding.swRapidTapWarnOnly)
+        binding.swRapidTapWarnOnly.setOnCheckedChangeListener { _, isChecked ->
+            if (isBindingUi()) return@setOnCheckedChangeListener
+            if (isChecked) {
+                viewModel.setDhikrRapidTapAction(WaqfaRapidTapAction.WARN_ONLY)
+            } else if (viewModel.uiState.value.config.dhikrRapidTapAction == WaqfaRapidTapAction.WARN_ONLY) {
+                viewModel.setDhikrRapidTapAction(WaqfaRapidTapAction.IGNORE_RAPID_TAP)
+            }
         }
 
         binding.etDhikrCustomPhrase.doAfterTextChanged { editable ->
@@ -226,9 +239,17 @@ internal class WaqfaDhikrSettingsViewBinder(
             binding.swDhikrHaptic.isChecked = config.dhikrHapticEnabled
         }
 
-        rapidTapActionChips[config.dhikrRapidTapAction]?.let { matchingChip ->
-            if (!matchingChip.isChecked) {
-                binding.cgRapidTapAction.check(matchingChip.id)
+        val isWarnOnly = config.dhikrRapidTapAction == WaqfaRapidTapAction.WARN_ONLY
+        if (binding.swRapidTapWarnOnly.isChecked != isWarnOnly) {
+            binding.swRapidTapWarnOnly.isChecked = isWarnOnly
+        }
+        if (isWarnOnly) {
+            binding.cgRapidTapAction.clearCheck()
+        } else {
+            rapidTapActionChips[config.dhikrRapidTapAction]?.let { matchingChip ->
+                if (!matchingChip.isChecked) {
+                    binding.cgRapidTapAction.check(matchingChip.id)
+                }
             }
         }
 

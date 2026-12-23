@@ -101,7 +101,7 @@ internal class WaqfaOptionLockDelegate(
             binding.pillLockWaqfaProgressiveDelay to LockTargetIds.WAQFA_PROGRESSIVE_DELAY,
             binding.pillLockWaqfaReasonRequired to LockTargetIds.WAQFA_REASON_REQUIRED,
             binding.sectionWaqfaDurations.pillLockWaqfaCustomDuration to LockTargetIds.WAQFA_CUSTOM_DURATION,
-            binding.sectionWaqfaDurations.pillLockWaqfaOpenSession to LockTargetIds.WAQFA_OPEN_SESSION,
+            binding.pillLockWaqfaOpenSession to LockTargetIds.WAQFA_OPEN_SESSION,
             binding.sectionWaqfaTimeoutReaction.pillLockWaqfaReactionCooldown to LockTargetIds.WAQFA_REACTION_COOLDOWN
         )
         if (isRemote) {

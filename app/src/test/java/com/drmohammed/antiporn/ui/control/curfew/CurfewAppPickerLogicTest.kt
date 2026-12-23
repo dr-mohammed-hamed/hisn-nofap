@@ -1,5 +1,6 @@
 package com.drmohammed.antiporn.ui.control.curfew
 
+import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.data.model.InstalledAppDto
 import com.drmohammed.antiporn.ui.accountability.RemoteAppManagerUiState
 import org.junit.Assert.assertEquals
@@ -129,5 +130,65 @@ class CurfewAppPickerLogicTest {
         assertFalse(readyRemoteState.copy(isSaving = true).isSaveEnabled)
         assertFalse(readyRemoteState.copy(isRepairing = true).isSaveEnabled)
         assertFalse(readyRemoteState.copy(customCurfewWhitelist = emptySet()).isSaveEnabled)
+    }
+
+    // =========================================================================
+    // 3. CurfewAppPickerBottomSheet.resolvePickerHeaderStrings
+    // =========================================================================
+
+    @Test
+    fun `resolvePickerHeaderStrings returns fortress strings when context is CONTEXT_FORTRESS`() {
+        val allowWithNet = CurfewAppPickerBottomSheet.resolvePickerHeaderStrings(
+            pickerContext = CurfewAppPickerBottomSheet.CONTEXT_FORTRESS,
+            isBlockMode = false,
+            allowNetSelection = true
+        )
+        assertEquals(R.string.fortress_picker_title_allowlist, allowWithNet.titleRes)
+        assertEquals(R.string.fortress_picker_desc_allowlist, allowWithNet.descRes)
+
+        val allowRunOnly = CurfewAppPickerBottomSheet.resolvePickerHeaderStrings(
+            pickerContext = CurfewAppPickerBottomSheet.CONTEXT_FORTRESS,
+            isBlockMode = false,
+            allowNetSelection = false
+        )
+        assertEquals(R.string.fortress_picker_title_allowlist, allowRunOnly.titleRes)
+        assertEquals(R.string.fortress_picker_desc_run_only, allowRunOnly.descRes)
+
+        val block = CurfewAppPickerBottomSheet.resolvePickerHeaderStrings(
+            pickerContext = CurfewAppPickerBottomSheet.CONTEXT_FORTRESS,
+            isBlockMode = true,
+            allowNetSelection = true
+        )
+        assertEquals(R.string.fortress_picker_title_blocklist, block.titleRes)
+        assertEquals(R.string.fortress_picker_desc_blocklist, block.descRes)
+    }
+
+    @Test
+    fun `resolvePickerHeaderStrings preserves curfew strings for CONTEXT_CURFEW and null`() {
+        for (ctx in listOf(CurfewAppPickerBottomSheet.CONTEXT_CURFEW, null)) {
+            val allowWithNet = CurfewAppPickerBottomSheet.resolvePickerHeaderStrings(
+                pickerContext = ctx,
+                isBlockMode = false,
+                allowNetSelection = true
+            )
+            assertEquals(R.string.curfew_picker_title, allowWithNet.titleRes)
+            assertEquals(R.string.curfew_picker_desc, allowWithNet.descRes)
+
+            val allowRunOnly = CurfewAppPickerBottomSheet.resolvePickerHeaderStrings(
+                pickerContext = ctx,
+                isBlockMode = false,
+                allowNetSelection = false
+            )
+            assertEquals(R.string.curfew_picker_title, allowRunOnly.titleRes)
+            assertEquals(R.string.curfew_picker_desc_run_only, allowRunOnly.descRes)
+
+            val block = CurfewAppPickerBottomSheet.resolvePickerHeaderStrings(
+                pickerContext = ctx,
+                isBlockMode = true,
+                allowNetSelection = false
+            )
+            assertEquals(R.string.curfew_picker_title_blocklist, block.titleRes)
+            assertEquals(R.string.curfew_picker_desc_blocklist, block.descRes)
+        }
     }
 }

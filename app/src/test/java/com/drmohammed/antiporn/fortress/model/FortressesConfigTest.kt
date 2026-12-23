@@ -1,6 +1,7 @@
 package com.drmohammed.antiporn.fortress.model
 
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
+import com.drmohammed.antiporn.fortress.ui.FortressEditorActivity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -397,5 +398,44 @@ class FortressesConfigTest {
         assertEquals(profile.normalized(), fromJson)
         assertTrue(fromJson?.isKioskModeEnabled == true)
         assertTrue(fromJson?.isStrictNoEarlyUnlock == true)
+    }
+
+    @Test
+    fun shouldWarnStrictFortressSave_respectsStrictKioskAndDurationBoundaries() {
+        assertFalse(
+            FortressEditorActivity.shouldWarnStrictFortressSave(
+                isStrictNoEarlyUnlock = true,
+                isKioskModeEnabled = false,
+                durationMinutes = 120
+            )
+        )
+        assertTrue(
+            FortressEditorActivity.shouldWarnStrictFortressSave(
+                isStrictNoEarlyUnlock = true,
+                isKioskModeEnabled = false,
+                durationMinutes = 121
+            )
+        )
+        assertTrue(
+            FortressEditorActivity.shouldWarnStrictFortressSave(
+                isStrictNoEarlyUnlock = true,
+                isKioskModeEnabled = true,
+                durationMinutes = 30
+            )
+        )
+        assertFalse(
+            FortressEditorActivity.shouldWarnStrictFortressSave(
+                isStrictNoEarlyUnlock = false,
+                isKioskModeEnabled = true,
+                durationMinutes = 360
+            )
+        )
+        assertFalse(
+            FortressEditorActivity.shouldWarnStrictFortressSave(
+                isStrictNoEarlyUnlock = false,
+                isKioskModeEnabled = false,
+                durationMinutes = 240
+            )
+        )
     }
 }

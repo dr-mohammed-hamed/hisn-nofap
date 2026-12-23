@@ -225,7 +225,7 @@
                                 android:layout_weight="1"
                                 android:minHeight="48dp"
                                 android:paddingHorizontal="8dp"
-                                android:text="@string/fortress_app_mode_block_short"
+                                android:text="@string/restriction_mode_block_selected_only"
                                 android:textAppearance="@style/TextAppearance.Hisn.LabelMedium" />
 
                             <com.google.android.material.button.MaterialButton
@@ -236,7 +236,7 @@
                                 android:layout_weight="1"
                                 android:minHeight="48dp"
                                 android:paddingHorizontal="8dp"
-                                android:text="@string/fortress_app_mode_allow_short"
+                                android:text="@string/restriction_mode_allow_selected_only"
                                 android:textAppearance="@style/TextAppearance.Hisn.LabelMedium" />
                         </com.google.android.material.button.MaterialButtonToggleGroup>
 
@@ -591,6 +591,7 @@
 
     <!-- Bottom Save Bar -->
     <com.google.android.material.card.MaterialCardView
+        android:id="@+id/cardBottomBarFortress"
         style="@style/Widget.Hisn.Card.StickyBar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content">
