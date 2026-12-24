@@ -77,4 +77,48 @@ class NewInstallFreezeCatalogTest {
         val tinder = preview.firstOrNull { it.packageName == "com.tinder" }
         assertEquals("Tinder", tinder?.displayName)
     }
+
+    @Test
+    fun allCategories_everyPreviewAppHasHumanDisplayName() {
+        for (spec in NewInstallFreezeCatalog.CATEGORIES) {
+            val preview = NewInstallFreezeCatalog.getCategoryPreviewApps(spec.id)
+            assertTrue("Expected non-empty preview for ${spec.id}", preview.isNotEmpty())
+            for (entry in preview) {
+                assertFalse(
+                    "Missing human display name for ${entry.packageName} in ${spec.id}",
+                    entry.displayName.equals(entry.packageName, ignoreCase = true)
+                )
+            }
+        }
+    }
+
+    @Test
+    fun resolveUnifiedBlockedApps_deduplicatesCategoryAndCustomAppsAndPreservesSmartFlags() {
+        val result = NewInstallFreezeCatalog.resolveUnifiedBlockedApps(
+            frozenCategories = setOf(
+                NewInstallFreezeCatalog.CAT_ADULT_DATING,
+                NewInstallFreezeCatalog.CAT_VPN
+            ),
+            customPackages = setOf(
+                "com.tinder",
+                "com.example.customapp"
+            ),
+            freezeVpnApps = true,
+            freezeUnmanagedBrowsers = false,
+            displayNameOverrides = mapOf("com.example.customapp" to "Custom App")
+        )
+
+        assertTrue(result.freezeVpnApps)
+        assertFalse(result.freezeUnmanagedBrowsers)
+        assertEquals(result.apps.size, result.apps.map { it.packageName }.distinct().size)
+
+        val first = result.apps.first()
+        assertEquals("com.example.customapp", first.packageName)
+        assertEquals("Custom App", first.displayName)
+        assertEquals(BlockedAppSource.CUSTOM, first.source)
+
+        val tinder = result.apps.firstOrNull { it.packageName == "com.tinder" }
+        assertEquals(BlockedAppSource.CATEGORY, tinder?.source)
+        assertEquals(setOf(NewInstallFreezeCatalog.CAT_ADULT_DATING), tinder?.categoryIds)
+    }
 }

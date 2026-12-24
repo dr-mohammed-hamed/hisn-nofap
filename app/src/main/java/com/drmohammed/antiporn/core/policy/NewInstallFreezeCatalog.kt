@@ -16,6 +16,24 @@ data class CatalogAppEntry(
     val categoryId: String? = null
 )
 
+enum class BlockedAppSource {
+    CATEGORY,
+    CUSTOM
+}
+
+data class UnifiedBlockedAppItem(
+    val packageName: String,
+    val displayName: String,
+    val source: BlockedAppSource,
+    val categoryIds: Set<String> = emptySet()
+)
+
+data class UnifiedFreezeResolution(
+    val freezeVpnApps: Boolean,
+    val freezeUnmanagedBrowsers: Boolean,
+    val apps: List<UnifiedBlockedAppItem>
+)
+
 object NewInstallFreezeCatalog {
 
     const val CAT_PROXY_BROWSERS = "proxy_browsers"
@@ -88,11 +106,27 @@ object NewInstallFreezeCatalog {
         CatalogAppEntry("co.hinge.app", "Hinge", CAT_ADULT_DATING),
         CatalogAppEntry("com.badoo.mobile", "Badoo", CAT_ADULT_DATING),
         CatalogAppEntry("com.grindrapp.android", "Grindr", CAT_ADULT_DATING),
+        CatalogAppEntry("com.okcupid.okcupid", "OkCupid", CAT_ADULT_DATING),
+        CatalogAppEntry("com.p1.mobile.putong", "Tantan", CAT_ADULT_DATING),
+        CatalogAppEntry("com.litatom.app", "Litmatch", CAT_ADULT_DATING),
+        CatalogAppEntry("com.myyearbook.m", "MeetMe", CAT_ADULT_DATING),
+        CatalogAppEntry("com.skout.android", "Skout", CAT_ADULT_DATING),
+        CatalogAppEntry("com.pof.android", "Plenty of Fish (POF)", CAT_ADULT_DATING),
+        CatalogAppEntry("com.ftw_and_co.happn", "Happn", CAT_ADULT_DATING),
         CatalogAppEntry("ch.protonvpn.android", "Proton VPN", CAT_VPN),
         CatalogAppEntry("com.nordvpn.android", "NordVPN", CAT_VPN),
+        CatalogAppEntry("com.expressvpn.vpn", "ExpressVPN", CAT_VPN),
+        CatalogAppEntry("com.surfshark.vpnclient.android", "Surfshark VPN", CAT_VPN),
         CatalogAppEntry("com.cloudflare.onedotonedotonedotone", "1.1.1.1 + WARP", CAT_VPN),
         CatalogAppEntry("com.psiphon3", "Psiphon", CAT_VPN),
+        CatalogAppEntry("com.psiphon3.subscription", "Psiphon Pro", CAT_VPN),
+        CatalogAppEntry("com.jrzheng.supervpnfree", "SuperVPN", CAT_VPN),
+        CatalogAppEntry("com.fast.free.unblock.thunder.vpn", "Thunder VPN", CAT_VPN),
+        CatalogAppEntry("free.vpn.unblock.proxy.turbovpn", "Turbo VPN", CAT_VPN),
         CatalogAppEntry("org.torproject.android", "Orbot", CAT_VPN),
+        CatalogAppEntry("com.windscribe.vpn", "Windscribe VPN", CAT_VPN),
+        CatalogAppEntry("com.fast.free.unblock.secure.vpn", "Secure VPN", CAT_VPN),
+        CatalogAppEntry("com.security.xvpn.z35kb", "X-VPN", CAT_VPN),
         // Social & Messaging
         CatalogAppEntry("com.twitter.android", "X (Twitter)"),
         CatalogAppEntry("com.reddit.frontpage", "Reddit"),
@@ -205,6 +239,77 @@ object NewInstallFreezeCatalog {
                 )
             }
             .sortedBy { it.displayName.lowercase() }
+    }
+
+    fun resolveUnifiedBlockedApps(
+        frozenCategories: Set<String>,
+        customPackages: Set<String>,
+        freezeVpnApps: Boolean,
+        freezeUnmanagedBrowsers: Boolean,
+        displayNameOverrides: Map<String, String> = emptyMap()
+    ): UnifiedFreezeResolution {
+        val normalizedCategories = frozenCategories.map { it.trim().lowercase() }.toSet()
+        val normalizedOverrides = displayNameOverrides.entries.associate { (pkg, name) ->
+            pkg.trim().lowercase() to name
+        }
+        val nameByPkg = SEARCHABLE_CATALOG.associate { it.packageName.lowercase() to it.displayName }
+        val resolved = LinkedHashMap<String, UnifiedBlockedAppItem>()
+
+        for (spec in CATEGORIES) {
+            if (spec.id !in normalizedCategories) continue
+            for (entry in getCategoryPreviewApps(spec.id)) {
+                val pkg = entry.packageName.lowercase()
+                val overrideName = normalizedOverrides[pkg]?.takeIf { it.isNotBlank() }
+                val existing = resolved[pkg]
+                if (existing != null) {
+                    resolved[pkg] = existing.copy(
+                        displayName = overrideName ?: existing.displayName,
+                        categoryIds = existing.categoryIds + spec.id
+                    )
+                } else {
+                    resolved[pkg] = UnifiedBlockedAppItem(
+                        packageName = pkg,
+                        displayName = overrideName ?: entry.displayName,
+                        source = BlockedAppSource.CATEGORY,
+                        categoryIds = setOf(spec.id)
+                    )
+                }
+            }
+        }
+
+        val sortedCustom = customPackages
+            .map { it.trim().lowercase() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .sorted()
+
+        for (pkg in sortedCustom) {
+            val overrideName = normalizedOverrides[pkg]?.takeIf { it.isNotBlank() }
+            val existing = resolved[pkg]
+            if (existing != null) {
+                resolved[pkg] = existing.copy(
+                    displayName = overrideName ?: existing.displayName
+                )
+            } else {
+                resolved[pkg] = UnifiedBlockedAppItem(
+                    packageName = pkg,
+                    displayName = overrideName ?: nameByPkg[pkg] ?: pkg,
+                    source = BlockedAppSource.CUSTOM,
+                    categoryIds = emptySet()
+                )
+            }
+        }
+
+        val sortedApps = resolved.values.sortedWith(
+            compareBy<UnifiedBlockedAppItem> { if (it.source == BlockedAppSource.CUSTOM) 0 else 1 }
+                .thenBy { it.displayName.lowercase() }
+        )
+
+        return UnifiedFreezeResolution(
+            freezeVpnApps = freezeVpnApps,
+            freezeUnmanagedBrowsers = freezeUnmanagedBrowsers,
+            apps = sortedApps
+        )
     }
 
     fun searchCatalog(query: String, limit: Int = 12): List<CatalogAppEntry> {

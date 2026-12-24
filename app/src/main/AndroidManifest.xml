@@ -335,19 +335,6 @@
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />
         <activity
-            android:name=".ui.accountability.PlayStoreShareReceiverActivity"
-            android:excludeFromRecents="true"
-            android:exported="true"
-            android:label="@string/freeze_share_receiver_label"
-            android:noHistory="true"
-            android:theme="@style/Theme.Antiporn.TranslucentDialog">
-            <intent-filter>
-                <action android:name="android.intent.action.SEND" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="text/plain" />
-            </intent-filter>
-        </activity>
-        <activity
             android:name=".analytics.ui.AppGroupsActivity"
             android:exported="false"
             android:launchMode="singleTop"
