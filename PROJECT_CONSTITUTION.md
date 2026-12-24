@@ -106,13 +106,18 @@
 
 ### المادة 11: عزل النصوص وتعدد اللغات
 * **يُحظر وضع نصوص المستخدمين بشكل مباشر (Hardcoded Strings)** في الواجهات أو كود كوتلين.
-* كافة النصوص والرسائل والتنبيهات يجب أن تكون معزولة في [`res/values/strings.xml`](app/src/main/res/values/strings.xml) مع توفير الترجمة الإنجليزية المقابلة في [`res/values-en/strings.xml`](app/src/main/res/values-en/strings.xml).
+* كافة النصوص والرسائل والتنبيهات يجب أن تكون معزولة في [`res/values/strings.xml`](app/src/main/res/values/strings.xml) مع مطابقتها حرفياً في [`res/values-ar/strings.xml`](app/src/main/res/values-ar/strings.xml) وتوفير الترجمة الإنجليزية المقابلة في [`res/values-en/strings.xml`](app/src/main/res/values-en/strings.xml).
+
+### المادة 12: حوكمة نظام التصميم وتجربة المستخدم (UX V2 — Mandatory Single Source of Truth)
+* **قبل أي تعديل على واجهة المستخدم أو XML أو ملفات النصوص أو شاشات Kotlin**، يجب قراءة والالتزام التام بـ [`docs/DESIGN_SYSTEM.md`](docs/DESIGN_SYSTEM.md) (الإصدار v2.0 — المصدر الوحيد للحقيقة).
+* يشمل الالتزام: استخدام الرموز الدلالية `?attr/*` فقط، ومقياس الخطوط `@style/TextAppearance.Hisn.*` فقط، وخصائص RTL المنطقية (`Start`/`End`)، والقاموس العربي الموحّد، وحماية ثبات معرّفات `LockTargetIds`.
+* قبل أي Commit يمس الواجهة أو النصوص، **يجب تشغيل بوابات `rg` الخمس الإلزامية** الموثّقة في `docs/DESIGN_SYSTEM.md §6` (صفر مخالفات)، والتحقق من تطابق `values/strings.xml` و`values-ar/strings.xml` عبر `diff -q`.
 
 ---
 
 ## 🏛️ الباب السادس: بوابة الاعتماد والإثبات الواقعي (Empirical Proof Gate)
 
-### المادة 12: معايير قبول الكود (Definition of Done)
+### المادة 13: معايير قبول الكود (Definition of Done)
 لا يُعتبر أي كود مكتملاً ومقبولاً في المستودع إلا بتحقيق الشروط التالية تباعاً:
 1. اكتمال التجميع بنجاح: `.\gradlew.bat compileDebugSources` بدون أي أخطاء.
 2. نجاح فحص الجودة المعياري: `.\gradlew.bat lintDebug` بصفر أخطاء (`0 errors`).

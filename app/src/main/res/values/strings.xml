@@ -1635,9 +1635,7 @@
     <string name="other_settings_title">إعدادات إضافية</string>
     <string name="switch_lock_date_time">قفل التاريخ والوقت للهاتف</string>
     <string name="timezone_section_title">المنطقة الزمنية للحظر</string>
-    <string name="switch_allow_apps_data_clearing">السماح بمسح بيانات التطبيقات</string>
     <string name="desc_allow_apps_data_clearing">يتيح مسح بيانات التطبيقات الأخرى وإدارتها، بينما يظل تطبيق حصن محمياً دائماً</string>
-    <string name="switch_allow_dual_apps">السماح بالتطبيقات المزدوجة (شاومي)</string>
     <string name="desc_allow_dual_apps">مفعّل افتراضياً. عند إغلاقه يتم تعطيل ميزة التطبيقات المزدوجة (Dual Apps) والواجهة الثانية في هواتف شاومي لمنع تجاوز حجب المواقع عبر متصفح مستنسخ.</string>
     <string name="switch_show_galaxy_store">إظهار Galaxy Store</string>
     <string name="desc_show_galaxy_store">إعادة إظهار متجر سامسونج على أجهزة One UI 8.5+ عبر Knox Service Plugin.</string>
@@ -1993,7 +1991,6 @@
     <string name="web_scope_badge_browsers">المتصفحات</string>
     <string name="web_scope_badge_all_device">كامل الجهاز</string>
     <string name="web_sites_mode_blocklist">حظر مواقع محددة</string>
-    <string name="web_sites_mode_whitelist">حظر الكل باستثناء...</string>
     <string name="web_sites_summary_format">%1$d محظور • %2$d مسموح</string>
     <string name="web_sites_summary_blocked_only">%1$d مواقع محظورة</string>
     <string name="web_sites_summary_allowed_only">يُسمح بـ %1$d موقع فقط (وباقي المواقع محظورة)</string>
@@ -2061,7 +2058,7 @@
     <string name="website_rules_title_allow_only">المواقع المسموحة فقط</string>
     <string name="website_rules_title_exceptions">الاستثناءات المسموحة</string>
     <string name="website_rules_exceptions_desc">مواقع مسموحة تُستثنى من الحظر التلقائي أو الإعلانات</string>
-    <string name="website_rules_allow_only_warning">تنبيه: تشغيل وضع «حظر الكل باستثناء» يقطع الإنترنت عن جميع المواقع في المتصفحات عدا المواقع التي تسمح بها هنا فقط.</string>
+    <string name="website_rules_allow_only_warning">تنبيه: تشغيل «وضع القائمة البيضاء الصارم» يقطع الإنترنت عن جميع المواقع في المتصفحات عدا المواقع التي تسمح بها هنا فقط.</string>
     <string name="website_rules_btn_exceptions">استثناءات (%1$d)</string>
     <string name="website_rules_btn_allow_exception">السماح بموقع مستثنى</string>
     <string name="website_rules_btn_back_to_blocked">العودة للمحظورة</string>
@@ -3050,7 +3047,6 @@
     <string name="ai_sensitivity_desc_balanced">يوازن بين سرعة التعتيم وتقليل الإنذارات الخاطئة.</string>
     <string name="ai_sensitivity_desc_strict">تعتيم فوري وأوسع لأي اشتباه بأقل عتبة ثقة.</string>
     <string name="ai_sensitivity_desc_quiet">يتحقق بثقة أعلى لتقليل التعتيم غير المقصود.</string>
-    <string name="ai_diagnostics_title">تشخيص المحرك والتسريع</string>
     <string name="ai_diagnostics_backend_label">المسرّع النشط</string>
     <string name="ai_diagnostics_capture_label">وضع الالتقاط</string>
     <string name="ai_diagnostics_latency_label">السرعة والكمون</string>
@@ -3626,8 +3622,8 @@
     <string name="lock_action_summary_curfew_app_mode">تغيير وضع تطبيقات الحظر الليلي</string>
     <string name="lock_action_summary_curfew_apps">تعديل التطبيقات المسموحة في الحظر الليلي</string>
     <string name="lock_action_summary_other_timezone">تغيير المنطقة الزمنية</string>
-    <string name="lock_action_summary_other_clear_data">السماح بمسح بيانات التطبيقات</string>
-    <string name="lock_action_summary_other_dual_apps">السماح بالتطبيقات المزدوجة</string>
+    <string name="lock_action_summary_other_clear_data">إيقاف منع مسح بيانات التطبيقات</string>
+    <string name="lock_action_summary_other_dual_apps">إيقاف منع التطبيقات المزدوجة</string>
     <string name="lock_action_summary_waqfa_apps">تعديل تطبيقات وقفة</string>
     <string name="lock_action_summary_hb_apps">تعديل تطبيقات المتصفح المخفي</string>
     <string name="lock_action_summary_ws_words">تعديل كلمات درع الكلمات</string>
@@ -3777,7 +3773,7 @@
     <string name="fortress_chip_2h_short">2 س</string>
     <string name="fortress_editor_internet_mandatory_badge">مفعّل إجبارياً</string>
     <string name="fortress_editor_offline_only_badge">بدون إنترنت</string>
-    <string name="fortress_editor_kiosk_title">استخدام القوة الكاملة لتطبيق حصن</string>
+    <string name="fortress_editor_kiosk_title">وضع العزل الكامل (الكشك)</string>
     <string name="fortress_editor_kiosk_desc">وضع الكشك: يقفل أزرار التنقل والإشعارات طوال المدة</string>
     <string name="fortress_kiosk_warning_title">تفعيل القوة الكاملة؟</string>
     <string name="fortress_kiosk_warning_msg">عند تشغيل هذا الحصن سيُقفل الجهاز على شاشة حصن والتطبيقات المسموحة فقط، ولن تعمل أزرار التنقل أو الإشعارات حتى انتهاء المدة. تبقى مكالمات الطوارئ متاحة دائماً.</string>
@@ -3789,7 +3785,7 @@
     <string name="fortress_btn_configure_unlock_lock">تخصيص القفل</string>
     <string name="fortress_unlock_strict_caption">لا يمكن فك الحصن مبكراً حتى انتهاء الوقت.</string>
     <string name="fortress_unlock_locks_none">بدون قفل إضافي</string>
-    <string name="dialog_fortress_start_kiosk_note">سيتم تشغيل وضع القوة الكاملة (الكشك) طوال المدة.</string>
+    <string name="dialog_fortress_start_kiosk_note">سيتم تشغيل وضع العزل الكامل (الكشك) طوال المدة.</string>
     <string name="kiosk_badge_full_power">القوة الكاملة نشطة</string>
     <string name="kiosk_subtitle_calm">حافظ على هدوئك حتى انتهاء المؤقت</string>
     <string name="kiosk_allowed_apps_header">التطبيقات المتاحة</string>

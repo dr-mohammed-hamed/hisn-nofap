@@ -1,3 +1,5 @@
+> **ARCHIVED (Historical UX V2 Record):** Superseded as of commit `841f1ba4` by [`docs/DESIGN_SYSTEM.md`](./DESIGN_SYSTEM.md) (v2.0 — Single Source of Truth). Do not treat this file as the active UI or terminology specification.
+
 # Hisn (`hisn-nofap`) — UX V2 Phase 1 Agent Execution Plan
 
 * **Target Repository:** `dr-mohammed-hamed/hisn-nofap` (baseline commit `2bc9a1db1fea78eb71e01f7542a679131b937e55`)

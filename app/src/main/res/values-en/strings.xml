@@ -1284,9 +1284,7 @@
     <string name="other_settings_title">Other Settings</string>
     <string name="switch_lock_date_time">Lock Phone Date &amp; Time</string>
     <string name="timezone_section_title">Curfew Timezone</string>
-    <string name="switch_allow_apps_data_clearing">Allow Clearing App Data</string>
     <string name="desc_allow_apps_data_clearing">Allows clearing data and managing other apps, while Hisn remains protected</string>
-    <string name="switch_allow_dual_apps">Allow Dual Apps (Xiaomi)</string>
     <string name="desc_allow_dual_apps">Enabled by default. Turning this off disables Xiaomi Dual Apps / Second Space to prevent bypassing website blocks via cloned browsers.</string>
     <string name="switch_show_galaxy_store">Show Galaxy Store</string>
     <string name="desc_show_galaxy_store">Re-enable Samsung Galaxy Store on One UI 8.5+ devices via Knox Service Plugin.</string>
@@ -1504,7 +1502,7 @@
     <string name="shield_name_hidden_browser">Hidden Browser Shield</string>
     <string name="hidden_browser_guardian_card_title">Hidden Browser Shield (Remote)</string>
     <string name="hidden_browser_master_switch">Enable Hidden Browser Shield</string>
-    <string name="hidden_browser_master_switch_desc">Block in-app browsers (WebView &amp; Custom Tabs) inside selected apps to prevent protection bypasses.</string>
+    <string name="hidden_browser_master_switch_desc">Block in-app browsers and external links inside selected apps to prevent protection bypasses.</string>
     <string name="hidden_browser_apps_header">Targeted Applications</string>
     <string name="hidden_browser_apps_desc">Select apps where in-app browsers should be blocked and choose the blocking mode for each.</string>
     <string name="hidden_browser_select_apps_btn">Select Apps</string>
@@ -1521,14 +1519,14 @@
     <string name="hidden_browser_save_failed_toast">Failed to save Hidden Browser Shield settings</string>
     <string name="hidden_browser_picker_title">Select Targeted Apps</string>
     <string name="hidden_browser_picker_desc">Choose apps that open links using an in-app browser.</string>
-    <string name="hidden_browser_picker_warning_banner">Warning: Avoid selecting banking, hybrid shopping, or email apps whose core interface relies on WebView.</string>
+    <string name="hidden_browser_picker_warning_banner">Warning: Avoid selecting banking, hybrid shopping, or email apps whose core interface relies on an in-app browser.</string>
     <string name="hidden_browser_picker_search_hint">Search by app or package name...</string>
     <string name="hidden_browser_picker_section_recommended">Recommended (Apps with In-App Browsers)</string>
     <string name="hidden_browser_picker_section_other">Other Applications</string>
     <string name="hidden_browser_picker_confirm_count">Confirm Selection (%d)</string>
     <string name="hidden_browser_picker_empty">No matching apps found.</string>
     <string name="hidden_browser_hybrid_warn_title">Hybrid App Warning</string>
-    <string name="hidden_browser_hybrid_warn_msg">\"%1$s\" relies heavily on WebView for its core interface. Blocking it may break the app itself. Continue selecting it?</string>
+    <string name="hidden_browser_hybrid_warn_msg">\"%1$s\" relies heavily on an in-app browser for its core interface. Blocking it may break the app itself. Continue selecting it?</string>
     <string name="hidden_browser_hybrid_warn_confirm">Select Anyway</string>
     <string name="hidden_browser_summary_desc">Block links from opening inside in-app hidden browsers</string>
     <string name="hidden_browser_summary_status_active">Active — %d apps</string>
@@ -1705,7 +1703,6 @@
     <string name="web_scope_badge_browsers">Browsers</string>
     <string name="web_scope_badge_all_device">All Device</string>
     <string name="web_sites_mode_blocklist">Block Specific Sites</string>
-    <string name="web_sites_mode_whitelist">Block All Except...</string>
     <string name="web_sites_summary_format">%1$d blocked • %2$d allowed</string>
     <string name="web_sites_summary_blocked_only">%1$d blocked sites</string>
     <string name="web_sites_summary_allowed_only">Only %1$d sites allowed (all others blocked)</string>
@@ -2094,7 +2091,7 @@
     <string name="word_shield_reaction_header">Reaction upon Typing</string>
     <string name="word_shield_reaction_erase_only">Erase Word Only</string>
     <string name="word_shield_reaction_exit_only">Exit Application Only</string>
-    <string name="word_shield_reaction_exit_and_freeze">Exit &amp; Freeze Application</string>
+    <string name="word_shield_reaction_exit_and_freeze">Close and temporarily freeze</string>
     <string name="word_shield_reaction_apply_fortress">Apply Custom Fortress</string>
     <string name="word_shield_freeze_duration_label">Freeze Duration (Minutes)</string>
     <string name="word_shield_freeze_range_error">Freeze duration must be between 1 and 1440 minutes</string>
@@ -2350,7 +2347,7 @@
     <string name="waqfa_gate_header_with_count">%1$s · Attempt #%2$d today</string>
     <string name="waqfa_stats_summary_retreats">%d retreats this week</string>
     <string name="waqfa_stats_summary_dhikr">%d dhikr</string>
-    <string name="waqfa_reaction_exit_only_short">Exit only</string>
+    <string name="waqfa_reaction_exit_only_short">Close app only</string>
     <string name="waqfa_reaction_exit_and_freeze_short">Freeze %dm</string>
     <string name="waqfa_reaction_notify_only_short">Notify only</string>
     <string name="waqfa_dhikr_target_label_format">/ %1$d</string>
@@ -2747,7 +2744,6 @@
     <string name="ai_sensitivity_desc_balanced">Balances fast blurring with low false positives.</string>
     <string name="ai_sensitivity_desc_strict">Immediate, broader blurring at a stricter threshold.</string>
     <string name="ai_sensitivity_desc_quiet">Requires higher confidence to minimize accidental blurs.</string>
-    <string name="ai_diagnostics_title">Engine &amp; Accelerator Diagnostics</string>
     <string name="ai_diagnostics_backend_label">Active Backend</string>
     <string name="ai_diagnostics_capture_label">Capture Mode</string>
     <string name="ai_diagnostics_latency_label">Speed &amp; Latency</string>
@@ -3140,7 +3136,7 @@
     <string name="freeze_config_sheet_title">Auto-Freeze New Installs</string>
     <string name="freeze_config_sheet_subtitle">Choose which newly installed apps are frozen into Pending Approval.</string>
     <string name="freeze_mode_off">Off</string>
-    <string name="freeze_mode_all">All new apps (Zero-Trust)</string>
+    <string name="freeze_mode_all">All new apps</string>
     <string name="freeze_mode_custom">Specific categories or apps</string>
     <string name="freeze_section_categories">App categories</string>
     <string name="freeze_section_smart_detection">Smart auto-detection</string>
@@ -3441,7 +3437,7 @@
     <string name="app_sheet_waqfa_customize">Customize</string>
     <string name="app_sheet_section_advanced">Advanced Settings</string>
     <string name="app_sheet_hidden_browser_title">Hidden Browser Shield</string>
-    <string name="app_sheet_hidden_browser_subtitle">Block in-app browsers (WebView / Custom Tabs)</string>
+    <string name="app_sheet_hidden_browser_subtitle">Block in-app browsers and external links</string>
     <string name="app_sheet_badge_beta">Beta</string>
     <string name="app_sheet_copy_package_desc">Copy package name</string>
     <string name="app_sheet_package_copied">Package name copied</string>

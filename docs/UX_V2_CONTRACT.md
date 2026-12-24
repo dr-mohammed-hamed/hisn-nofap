@@ -1,3 +1,5 @@
+> **ARCHIVED (Historical UX V2 Record):** Superseded as of commit `841f1ba4` by [`docs/DESIGN_SYSTEM.md`](./DESIGN_SYSTEM.md) (v2.0 — Single Source of Truth). Do not treat this file as the active UI or terminology specification.
+
 # عقد تصميم تجربة المستخدم — حِصْن (UX V2 Contract — v1.1 Approved)
 
 مرجع القرارات المعتمدة نهائياً قبل بدء تنفيذ المراحل الثلاث (مبني على تدقيق commit `2bc9a1db` ودليل `docs/DESIGN_SYSTEM.md`).

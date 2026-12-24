@@ -30,6 +30,8 @@
 - [README.ar.md](README.ar.md): Full Arabic documentation mirror.
 - [ARCHITECTURE.md](ARCHITECTURE.md): Complete 26-package Android + Cloudflare + Firestore systems architecture.
 - [PROJECT_CONSTITUTION.md](PROJECT_CONSTITUTION.md): Engineering laws, security invariants, and code-size boundaries.
+- [AGENTS.md](AGENTS.md): Mandatory repository agent instructions and pre-commit verification gates.
+- [docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md): **Single Source of Truth (v2.0)** for UI tokens, typography, RTL rules, UX V2 interaction laws, unified Arabic glossary, and the 5 mandatory pre-commit `rg` audit gates. Read before any UI/XML/string edit.
 - [docs/LOCAL_AI_MODELS_SPEC_AND_BENCHMARKS.md](docs/LOCAL_AI_MODELS_SPEC_AND_BENCHMARKS.md): Vision AI model spec, channel decoding, KLT benchmarks (51.2 FPS stress test, 0.11 MB drift), and FMEA.
 - [docs/APP_POLICY_REGISTRY.md](docs/APP_POLICY_REGISTRY.md): Single Source of Truth (SSOT) 5-tier app policy registry.
 - [docs/device-owner-guide.md](docs/device-owner-guide.md): AOSP `DevicePolicyManagerService` analysis and 5 Device Owner activation paths.
