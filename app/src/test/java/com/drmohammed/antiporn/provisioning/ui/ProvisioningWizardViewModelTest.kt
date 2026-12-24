@@ -3,7 +3,12 @@ package com.drmohammed.antiporn.provisioning.ui
 import android.app.Application
 import com.drmohammed.antiporn.provisioning.engine.BlockingSecondaryUser
 import com.drmohammed.antiporn.provisioning.engine.BlockingUserCategory
+import com.drmohammed.antiporn.provisioning.engine.OemPermissionType
+import com.drmohammed.antiporn.provisioning.engine.OemPreFlightInspection
+import com.drmohammed.antiporn.provisioning.engine.OemPreFlightStatus
 import com.drmohammed.antiporn.provisioning.engine.PromotionResult
+import com.drmohammed.antiporn.provisioning.profiles.DeviceActivationProfile
+import com.drmohammed.antiporn.provisioning.profiles.OemFamily
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -759,6 +764,85 @@ class ProvisioningWizardViewModelTest {
             assertFalse(vm.uiState.value.isWirelessDebuggingEnabled)
             assertEquals(0, vm.uiState.value.discoveredConnectPort)
             assertFalse(vm.uiState.value.isFastPathReadyToActivate())
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `acknowledgeUnknownOemStep sets flag and toggleAlternativeMethods flips visibility flag`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val vm = createViewModel(scope)
+            assertFalse(vm.uiState.value.isOemUnknownAcknowledged)
+            assertFalse(vm.uiState.value.isAlternativeMethodsExpanded)
+
+            vm.acknowledgeUnknownOemStep()
+            assertTrue(vm.uiState.value.isOemUnknownAcknowledged)
+
+            vm.toggleAlternativeMethods()
+            assertTrue(vm.uiState.value.isAlternativeMethodsExpanded)
+
+            vm.toggleAlternativeMethods()
+            assertFalse(vm.uiState.value.isAlternativeMethodsExpanded)
+
+            vm.restoreChecklistFlags(oemUnknownAcknowledged = false, alternativeMethodsExpanded = true)
+            assertFalse(vm.uiState.value.isOemUnknownAcknowledged)
+            assertTrue(vm.uiState.value.isAlternativeMethodsExpanded)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `warmProfileAndPreFlight sets loaded flag, resets ack on NEEDS_ACTION and profile change, and survives errors`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val vm = createViewModel(scope)
+            val app = Application()
+            val samsungProfile = DeviceActivationProfile(
+                id = "samsung_oneui_7",
+                oemFamily = OemFamily.SAMSUNG,
+                displayName = "Samsung OneUI 7",
+                evidenceNote = "test"
+            )
+            val oplusProfile = DeviceActivationProfile(
+                id = "oplus_coloros_15",
+                oemFamily = OemFamily.OPLUS,
+                displayName = "ColorOS 15",
+                evidenceNote = "test"
+            )
+
+            vm.acknowledgeUnknownOemStep()
+            assertTrue(vm.uiState.value.isOemUnknownAcknowledged)
+            assertFalse(vm.uiState.value.isPreFlightLoaded)
+
+            vm.profileWarmProvider = {
+                samsungProfile to OemPreFlightInspection(OemPreFlightStatus.UNKNOWN, OemPermissionType.SAMSUNG_AUTO_BLOCKER)
+            }
+            vm.warmProfileAndPreFlight(app)
+            assertTrue(vm.uiState.value.isPreFlightLoaded)
+            assertEquals("samsung_oneui_7", vm.uiState.value.activationProfile.id)
+            assertTrue(vm.uiState.value.isOemUnknownAcknowledged)
+
+            vm.profileWarmProvider = {
+                oplusProfile to OemPreFlightInspection(OemPreFlightStatus.UNKNOWN, OemPermissionType.REALME_OPPO_PERMISSION_MONITORING)
+            }
+            vm.warmProfileAndPreFlight(app)
+            assertEquals("oplus_coloros_15", vm.uiState.value.activationProfile.id)
+            assertFalse(vm.uiState.value.isOemUnknownAcknowledged)
+
+            vm.acknowledgeUnknownOemStep()
+            vm.profileWarmProvider = {
+                oplusProfile to OemPreFlightInspection(OemPreFlightStatus.NEEDS_ACTION, OemPermissionType.REALME_OPPO_PERMISSION_MONITORING)
+            }
+            vm.warmProfileAndPreFlight(app)
+            assertFalse(vm.uiState.value.isOemUnknownAcknowledged)
+
+            vm.profileWarmProvider = { error("boom") }
+            vm.warmProfileAndPreFlight(app)
+            assertTrue(vm.uiState.value.isPreFlightLoaded)
+            assertEquals("oplus_coloros_15", vm.uiState.value.activationProfile.id)
         } finally {
             scope.cancel()
         }

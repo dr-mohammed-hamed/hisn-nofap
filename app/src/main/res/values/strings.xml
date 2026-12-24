@@ -3942,4 +3942,12 @@
     <string name="provisioning_oem_btn_jump_samsung_autoblocker">فتح إعدادات الأمان لإيقاف الحظر التلقائي</string>
     <string name="provisioning_oem_dialog_samsung_autoblocker_desc">تمنع «أداة الحظر التلقائي» (Auto Blocker) على أجهزة سامسونج تفعيل التصحيح اللاسلكي.\n\n١. افتح إعدادات الأمان والخصوصية.\n٢. اختر «أداة الحظر التلقائي» وأوقفها مؤقتاً.\n٣. ارجع إلى حِصن وأكمل التفعيل.</string>
     <string name="provisioning_oem_coloros6_manual_scroll_hint">في هذا الإصدار لا يدعم الهاتف التمرير التلقائي؛ مرّر لأسفل القائمة وفعّل «تعطيل مراقبة الإذن».</string>
+
+    <!-- Phase 2: Profile-Driven Single-Page Auto-Collapsing Checklist UI -->
+    <string name="provisioning_oem_btn_already_enabled">فعّلته بالفعل، إخفاء هذه الخطوة</string>
+    <string name="provisioning_btn_reopen_wireless_settings">فتح شاشة التصحيح اللاسلكي مرة أخرى</string>
+    <string name="provisioning_btn_show_alternatives">واجهت مشكلة؟ طرق بديلة للتفعيل (OTG / كمبيوتر)</string>
+    <string name="provisioning_btn_hide_alternatives">إخفاء الطرق البديلة</string>
+    <string name="provisioning_completed_steps_summary">تم تجهيز %1$d من %2$d خطوات تلقائياً — أكمل الخطوة المتبقية بالأسفل</string>
+    <string name="provisioning_completed_steps_all_ready">تم تجهيز كل الخطوات (%1$d من %2$d) تلقائياً — أدخل رمز الإقران بالأسفل</string>
 </resources>

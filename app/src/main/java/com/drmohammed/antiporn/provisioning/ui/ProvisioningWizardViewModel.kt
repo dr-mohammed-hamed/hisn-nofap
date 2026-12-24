@@ -14,12 +14,18 @@ import androidx.lifecycle.viewModelScope
 import com.drmohammed.antiporn.notification.registry.NotificationRegistry
 import com.drmohammed.antiporn.provisioning.engine.BlockingSecondaryUser
 import com.drmohammed.antiporn.provisioning.engine.DeviceOwnerPromoter
+import com.drmohammed.antiporn.provisioning.engine.OemPermissionMonitorHelper
 import com.drmohammed.antiporn.provisioning.engine.OemPermissionType
+import com.drmohammed.antiporn.provisioning.engine.OemPreFlightInspection
+import com.drmohammed.antiporn.provisioning.engine.OemPreFlightStatus
 import com.drmohammed.antiporn.provisioning.engine.PromotionFailureReason
 import com.drmohammed.antiporn.provisioning.engine.PromotionResult
 import com.drmohammed.antiporn.provisioning.engine.ProvisioningFreezeRecoveryStore
 import com.drmohammed.antiporn.provisioning.engine.UserRemovalTargetSnapshot
 import com.drmohammed.antiporn.provisioning.engine.WirelessAdbFlowMode
+import com.drmohammed.antiporn.provisioning.profiles.ActivationProfileRegistry
+import com.drmohammed.antiporn.provisioning.profiles.DeviceActivationProfile
+import com.drmohammed.antiporn.provisioning.profiles.specs.DefaultAospProfile
 import com.drmohammed.antiporn.provisioning.service.AdbPairingNotificationFactory
 import com.drmohammed.antiporn.provisioning.service.AdbPairingNotificationService
 import com.drmohammed.antiporn.telemetry.SafeDpmGateway
@@ -61,7 +67,13 @@ data class ProvisioningWizardUiState(
     val unsubmittedPortCaptureCount: Int = 0,
     val isSplitScreenEscalationDismissed: Boolean = false,
     val hasSavedPairingKey: Boolean = false,
-    val isWirelessDebuggingEnabled: Boolean = false
+    val isWirelessDebuggingEnabled: Boolean = false,
+    val isDevOptionsEnabled: Boolean = false,
+    val activationProfile: DeviceActivationProfile = DefaultAospProfile.profile,
+    val oemPreFlight: OemPreFlightInspection = OemPreFlightInspection(OemPreFlightStatus.NOT_APPLICABLE, null),
+    val isPreFlightLoaded: Boolean = false,
+    val isOemUnknownAcknowledged: Boolean = false,
+    val isAlternativeMethodsExpanded: Boolean = false
 ) {
     fun shouldSuggestSplitScreenFallback(): Boolean =
         unsubmittedPortCaptureCount >= 2 && !isPromoting && !isSplitScreenEscalationDismissed
@@ -190,8 +202,19 @@ class ProvisioningWizardViewModel(
         }
     }
 
+    @VisibleForTesting
+    internal var isDevOptionsEnabledCheck: (Context) -> Boolean = { ctx ->
+        ProvisioningDangerDialogHelper.isDevOptionsEnabled(ctx)
+    }
+
+    @VisibleForTesting
+    internal var profileWarmProvider: suspend (Context) -> Pair<DeviceActivationProfile, OemPreFlightInspection> = { ctx ->
+        ActivationProfileRegistry.warmProfileAsync(ctx) to OemPermissionMonitorHelper.inspect(ctx)
+    }
+
     private val keyStateSeq = AtomicLong(0L)
     private var readinessRefreshJob: Job? = null
+    private var profileWarmJob: Job? = null
     private var externalOutcomeKeyJob: Job? = null
 
     @VisibleForTesting
@@ -259,6 +282,14 @@ class ProvisioningWizardViewModel(
                 Timber.tag(TAG).w(e, "Failed checking wireless debugging state")
                 current.isWirelessDebuggingEnabled
             }
+            val devEnabled = try {
+                isDevOptionsEnabledCheck(appCtx)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "Failed checking developer options state")
+                current.isDevOptionsEnabled
+            }
             currentCoroutineContext().ensureActive()
             _uiState.update { state ->
                 val clearedPort = if (!wirelessEnabled) 0 else state.discoveredConnectPort
@@ -266,14 +297,60 @@ class ProvisioningWizardViewModel(
                     state.copy(
                         hasSavedPairingKey = hasKey,
                         isWirelessDebuggingEnabled = wirelessEnabled,
+                        isDevOptionsEnabled = devEnabled,
                         discoveredConnectPort = clearedPort
                     )
                 } else {
                     state.copy(
                         isWirelessDebuggingEnabled = wirelessEnabled,
+                        isDevOptionsEnabled = devEnabled,
                         discoveredConnectPort = clearedPort
                     )
                 }
+            }
+        }
+    }
+
+    fun acknowledgeUnknownOemStep() {
+        _uiState.update { it.copy(isOemUnknownAcknowledged = true) }
+    }
+
+    fun toggleAlternativeMethods() {
+        _uiState.update { it.copy(isAlternativeMethodsExpanded = !it.isAlternativeMethodsExpanded) }
+    }
+
+    fun restoreChecklistFlags(oemUnknownAcknowledged: Boolean, alternativeMethodsExpanded: Boolean) {
+        _uiState.update {
+            it.copy(
+                isOemUnknownAcknowledged = oemUnknownAcknowledged,
+                isAlternativeMethodsExpanded = alternativeMethodsExpanded
+            )
+        }
+    }
+
+    fun warmProfileAndPreFlight(context: Context) {
+        val appCtx = safeAppContext(context)
+        profileWarmJob?.cancel()
+        profileWarmJob = workScope.launch {
+            val (profile, inspection) = try {
+                withContext(ioDispatcher) {
+                    profileWarmProvider(appCtx)
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "Failed warming activation profile and OEM pre-flight state")
+                return@launch
+            }
+            _uiState.update { state ->
+                val resetAck = inspection.status == OemPreFlightStatus.NEEDS_ACTION ||
+                    (state.isPreFlightLoaded && state.activationProfile.id != profile.id)
+                state.copy(
+                    activationProfile = profile,
+                    oemPreFlight = inspection,
+                    isPreFlightLoaded = true,
+                    isOemUnknownAcknowledged = if (resetAck) false else state.isOemUnknownAcknowledged
+                )
             }
         }
     }

@@ -47,6 +47,7 @@ import com.drmohammed.antiporn.provisioning.service.AdbPairingOutcomeDispatcher
 import com.drmohammed.antiporn.provisioning.service.ConnectRecoveryStore
 import com.drmohammed.antiporn.ui.guide.FeatureGuideBottomSheet
 import com.google.android.material.color.MaterialColors
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -69,6 +70,7 @@ class SilentActivationUpgradeActivity : AppCompatActivity() {
     private var hasNotifPermissionRequested: Boolean = false
     private var permissionMonitorObserver: ContentObserver? = null
     private var adbWifiObserver: ContentObserver? = null
+    private var oemObserverSetupJob: Job? = null
     private var resumeReconcileJob: Job? = null
     private val devOptionsHandler = SilentUpgradeDevOptionsHandler(::finishWithSuccessResult)
 
@@ -831,38 +833,57 @@ class SilentActivationUpgradeActivity : AppCompatActivity() {
 
     private fun registerPermissionMonitorObserver() {
         val resolver = contentResolver ?: return
-        if (permissionMonitorObserver == null) {
-            val gates = ActivationProfileRegistry.currentProfile(this).preFlightGates
-            val observableSecureKeys = gates.flatMap { it.observableSecureKeys }
-            val observableGlobalKeys = gates.flatMap { it.observableGlobalKeys }
-            if (observableSecureKeys.isNotEmpty() || observableGlobalKeys.isNotEmpty()) {
-                val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
-                    override fun onChange(selfChange: Boolean) {
-                        if (isFinishing || isDestroyed || !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
-                        viewModel.refreshOemPreFlight(this@SilentActivationUpgradeActivity)
+        if (permissionMonitorObserver == null && oemObserverSetupJob?.isActive != true) {
+            val appCtx = applicationContext ?: this
+            oemObserverSetupJob = lifecycleScope.launch {
+                try {
+                    val profile = ActivationProfileRegistry.warmProfileAsync(appCtx)
+                    if (isFinishing || isDestroyed ||
+                        !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) ||
+                        permissionMonitorObserver != null
+                    ) {
+                        return@launch
                     }
-                }
-                var registered = false
-                observableSecureKeys.forEach { key ->
-                    val uri = Settings.Secure.getUriFor(key) ?: return@forEach
-                    try {
-                        resolver.registerContentObserver(uri, false, observer)
-                        registered = true
-                    } catch (e: Exception) {
-                        Timber.tag(TAG).w(e, "Failed registering secure observer for %s", key)
+                    val gates = profile.preFlightGates
+                    val observableSecureKeys = gates.flatMap { it.observableSecureKeys }
+                    val observableGlobalKeys = gates.flatMap { it.observableGlobalKeys }
+                    if (observableSecureKeys.isEmpty() && observableGlobalKeys.isEmpty()) {
+                        return@launch
                     }
-                }
-                observableGlobalKeys.forEach { key ->
-                    val uri = Settings.Global.getUriFor(key) ?: return@forEach
-                    try {
-                        resolver.registerContentObserver(uri, false, observer)
-                        registered = true
-                    } catch (e: Exception) {
-                        Timber.tag(TAG).w(e, "Failed registering global observer for %s", key)
+                    val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+                        override fun onChange(selfChange: Boolean) {
+                            if (isFinishing || isDestroyed || !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
+                            viewModel.refreshOemPreFlight(this@SilentActivationUpgradeActivity)
+                        }
                     }
-                }
-                if (registered) {
-                    permissionMonitorObserver = observer
+                    var registered = false
+                    observableSecureKeys.forEach { key ->
+                        val uri = Settings.Secure.getUriFor(key) ?: return@forEach
+                        try {
+                            resolver.registerContentObserver(uri, false, observer)
+                            registered = true
+                        } catch (e: Exception) {
+                            Timber.tag(TAG).w(e, "Failed registering secure observer for %s", key)
+                        }
+                    }
+                    observableGlobalKeys.forEach { key ->
+                        val uri = Settings.Global.getUriFor(key) ?: return@forEach
+                        try {
+                            resolver.registerContentObserver(uri, false, observer)
+                            registered = true
+                        } catch (e: Exception) {
+                            Timber.tag(TAG).w(e, "Failed registering global observer for %s", key)
+                        }
+                    }
+                    if (registered) {
+                        permissionMonitorObserver = observer
+                    }
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (e: Exception) {
+                    Timber.tag(TAG).w(e, "Failed warming profile for permission monitor observer")
+                } finally {
+                    oemObserverSetupJob = null
                 }
             }
         }
@@ -886,6 +907,8 @@ class SilentActivationUpgradeActivity : AppCompatActivity() {
     }
 
     private fun unregisterPermissionMonitorObserver() {
+        oemObserverSetupJob?.cancel()
+        oemObserverSetupJob = null
         permissionMonitorObserver?.let { observer ->
             try {
                 contentResolver?.unregisterContentObserver(observer)

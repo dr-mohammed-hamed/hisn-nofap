@@ -117,7 +117,7 @@ internal class ProvisioningWizardGuidanceHelper(
     }
 
     fun applyOemWarnings(context: Context, warnings: List<OemProvisioningHelper.OemWarning>) {
-        val primary = warnings.getOrNull(0)
+        val primary = warnings.firstOrNull { !isPermissionMonitorWarning(it) }
         primaryWarning = primary
         hasLoadedWarnings = true
         if (primary != null) {
@@ -133,8 +133,7 @@ internal class ProvisioningWizardGuidanceHelper(
             cardOemWarning.visibility = View.GONE
         }
         btnOemWarningJump?.visibility = View.GONE
-
-        val secondary = warnings.getOrNull(1)
+        val secondary = warnings.firstOrNull(::isPermissionMonitorWarning)
         secondaryWarning = secondary
         if (secondary != null) {
             cardOemPermissionWarning.visibility = View.VISIBLE
@@ -149,7 +148,6 @@ internal class ProvisioningWizardGuidanceHelper(
             cardOemPermissionWarning.visibility = View.GONE
         }
         btnOemPermissionJump?.visibility = View.GONE
-
         applyPreFlightStatus(context, context as? AppCompatActivity)
     }
 
@@ -347,20 +345,11 @@ internal class ProvisioningWizardGuidanceHelper(
     private fun isPermissionMonitorWarning(warning: OemProvisioningHelper.OemWarning?): Boolean =
         warning?.titleRes == R.string.oem_realme_oppo_title || warning?.titleRes == R.string.oem_xiaomi_title
 
-    private fun resolvePrimaryWarningColor(context: Context, isCritical: Boolean): Int =
-        if (isCritical) {
-            MaterialColors.getColor(
-                context,
-                androidx.appcompat.R.attr.colorError,
-                ContextCompat.getColor(context, R.color.status_red)
-            )
-        } else {
-            MaterialColors.getColor(
-                context,
-                androidx.appcompat.R.attr.colorPrimary,
-                ContextCompat.getColor(context, R.color.md_theme_light_primary)
-            )
-        }
+    private fun resolvePrimaryWarningColor(context: Context, isCritical: Boolean): Int {
+        val attr = if (isCritical) androidx.appcompat.R.attr.colorError else androidx.appcompat.R.attr.colorPrimary
+        val fallback = if (isCritical) R.color.status_red else R.color.md_theme_light_primary
+        return MaterialColors.getColor(context, attr, ContextCompat.getColor(context, fallback))
+    }
 
     fun openExternalUrl(context: Context, @StringRes urlRes: Int) {
         try {

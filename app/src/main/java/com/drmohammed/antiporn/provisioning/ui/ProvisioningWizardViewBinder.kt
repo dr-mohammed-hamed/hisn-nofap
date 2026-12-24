@@ -19,6 +19,9 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.provisioning.engine.NotificationReadiness
 import com.drmohammed.antiporn.provisioning.engine.ProvisioningNotificationHealthChecker
@@ -39,7 +42,9 @@ internal data class WizardClickCallbacks(
     val onToggleManualPorts: () -> Unit,
     val onPairAndActivate: (code: String) -> Unit,
     val onFastPathAction: () -> Unit,
-    val onTestHeadsUpNotification: (() -> Unit)? = null
+    val onTestHeadsUpNotification: (() -> Unit)? = null,
+    val onAcknowledgeUnknownOemStep: () -> Unit = {},
+    val onToggleAlternativeMethods: () -> Unit = {}
 )
 
 /**
@@ -133,6 +138,13 @@ internal class ProvisioningWizardViewBinder {
     private lateinit var btnPairAndActivate: MaterialButton
 
     private var layoutStepper: View? = null
+    private var cardStep1: View? = null
+    private var cardCompletedSummary: View? = null
+    private var tvCompletedStepsSummary: TextView? = null
+    private var btnOemPermissionAckDone: MaterialButton? = null
+    private var btnStep3ReopenWireless: MaterialButton? = null
+    private var btnToggleAlternativeMethods: MaterialButton? = null
+    private var layoutAlternativeMethodsContainer: View? = null
     private var cardLegacyPureSite: View? = null
     private var btnOpenPureSite: View? = null
     private lateinit var inputSyncHelper: ProvisioningWizardInputSyncHelper
@@ -141,6 +153,7 @@ internal class ProvisioningWizardViewBinder {
     private var wasConnectRecovery = false
     private var oemSettingsObserver: ContentObserver? = null
     private var adbWifiObserver: ContentObserver? = null
+    private var oemObserverSetupJob: Job? = null
 
     fun bindViews(
         activity: AppCompatActivity,
@@ -248,6 +261,13 @@ internal class ProvisioningWizardViewBinder {
         btnCopyWebAdbLink = activity.findViewById(R.id.btnCopyWebAdbLink)
         btnOpenWebAdb = activity.findViewById(R.id.btnOpenWebAdb)
         layoutStepper = activity.findViewById(R.id.layoutStepper)
+        cardStep1 = activity.findViewById(R.id.cardStep1)
+        cardCompletedSummary = activity.findViewById(R.id.cardCompletedSummary)
+        tvCompletedStepsSummary = activity.findViewById(R.id.tvCompletedStepsSummary)
+        btnOemPermissionAckDone = activity.findViewById(R.id.btnOemPermissionAckDone)
+        btnStep3ReopenWireless = activity.findViewById(R.id.btnStep3ReopenWireless)
+        btnToggleAlternativeMethods = activity.findViewById(R.id.btnToggleAlternativeMethods)
+        layoutAlternativeMethodsContainer = activity.findViewById(R.id.layoutAlternativeMethodsContainer)
         cardLegacyPureSite = activity.findViewById(R.id.cardLegacyPureSite)
         btnOpenPureSite = activity.findViewById(R.id.btnOpenPureSite)
 
@@ -332,6 +352,9 @@ internal class ProvisioningWizardViewBinder {
         btnSplitPairAndActivate.setOnClickListener { callbacks.onPairAndActivate(currentPairingCode(isSplit = true)) }
         btnFastPathActivate.setOnClickListener { callbacks.onFastPathAction() }
         btnSplitFastPathActivate.setOnClickListener { callbacks.onFastPathAction() }
+        btnOemPermissionAckDone?.setOnClickListener { callbacks.onAcknowledgeUnknownOemStep() }
+        btnStep3ReopenWireless?.setOnClickListener { callbacks.onOpenDevOptions() }
+        btnToggleAlternativeMethods?.setOnClickListener { callbacks.onToggleAlternativeMethods() }
     }
 
     fun focusPairingCodeInput() {
@@ -356,6 +379,48 @@ internal class ProvisioningWizardViewBinder {
 
     fun updateNotificationHealth(context: Context, readiness: NotificationReadiness) {
         guidanceHelper.updateNotificationHealth(readiness)
+    }
+
+    fun applyChecklistPlan(context: Context, plan: WizardChecklistPlan) {
+        cardWifiWarning.visibility = if (plan.showWifiCard) View.VISIBLE else View.GONE
+        cardNotificationHealthWarning.visibility = if (plan.showNotificationHealthCard) View.VISIBLE else View.GONE
+        cardStep1?.visibility = if (plan.showLegacyAccountsCard) View.VISIBLE else View.GONE
+        cardStep2.visibility = if (plan.showDevOptionsCard) View.VISIBLE else View.GONE
+        cardStep3.visibility = if (plan.showWirelessPairingCard) View.VISIBLE else View.GONE
+        btnStep3ReopenWireless?.visibility =
+            if (!plan.showDevOptionsCard && plan.showWirelessPairingCard) View.VISIBLE else View.GONE
+        btnOemPermissionAckDone?.visibility = if (plan.showOemManualAckButton) View.VISIBLE else View.GONE
+        if (plan.isPreFlightLoaded) {
+            if (!plan.showOemPreFlightCard) {
+                cardOemPermissionWarning.visibility = View.GONE
+            } else if (!tvOemPermissionWarningTitle.text.isNullOrEmpty()) {
+                cardOemPermissionWarning.visibility = View.VISIBLE
+            }
+        }
+        layoutAlternativeMethodsContainer?.visibility =
+            if (plan.showAlternativeMethodsSection) View.VISIBLE else View.GONE
+        btnToggleAlternativeMethods?.visibility =
+            if (plan.autoExpandAlternativesForUsbOnly) View.GONE else View.VISIBLE
+        btnToggleAlternativeMethods?.setText(
+            if (plan.showAlternativeMethodsSection) R.string.provisioning_btn_hide_alternatives
+            else R.string.provisioning_btn_show_alternatives
+        )
+        cardCompletedSummary?.visibility = if (plan.showCompletedSummaryChip) View.VISIBLE else View.GONE
+        if (plan.showCompletedSummaryChip) {
+            val summaryRes = if (plan.isAllCoreStepsComplete) {
+                R.string.provisioning_completed_steps_all_ready
+            } else {
+                R.string.provisioning_completed_steps_summary
+            }
+            tvCompletedStepsSummary?.text = context.getString(
+                summaryRes,
+                plan.completedStepCount,
+                plan.totalCoreStepCount
+            )
+        }
+        if (plan.isSplitScreenPreferred && !cardXiaomiSplitHint.isVisible) {
+            cardNotificationTip.visibility = if (plan.showProactiveSplitScreenHint) View.VISIBLE else View.GONE
+        }
     }
 
     fun updateDevOptionsStatus(context: Context, devEnabled: Boolean, effectivePortFound: Boolean) {
@@ -515,43 +580,67 @@ internal class ProvisioningWizardViewBinder {
         guidanceHelper.refreshOemPreFlightStatus(activity)
     }
 
-    fun startOemSettingsObserver(activity: AppCompatActivity, onAdbWifiChanged: () -> Unit = {}) {
+    fun startOemSettingsObserver(
+        activity: AppCompatActivity,
+        onOemSettingsChanged: () -> Unit = {},
+        onAdbWifiChanged: () -> Unit = {}
+    ) {
         val resolver = activity.contentResolver ?: return
-        if (oemSettingsObserver == null) {
-            val gates = ActivationProfileRegistry.currentProfile(activity).preFlightGates
-            val observableSecureKeys = gates.flatMap { it.observableSecureKeys }
-            val observableGlobalKeys = gates.flatMap { it.observableGlobalKeys }
-            if (observableSecureKeys.isNotEmpty() || observableGlobalKeys.isNotEmpty()) {
-                val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
-                    override fun onChange(selfChange: Boolean) {
-                        if (!activity.isFinishing && !activity.isDestroyed &&
-                            activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
-                        ) {
-                            refreshOemPreFlightStatus(activity)
+        if (oemSettingsObserver == null && oemObserverSetupJob?.isActive != true) {
+            val appCtx = activity.applicationContext ?: activity
+            oemObserverSetupJob = activity.lifecycleScope.launch {
+                try {
+                    val profile = ActivationProfileRegistry.warmProfileAsync(appCtx)
+                    if (activity.isFinishing || activity.isDestroyed ||
+                        !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) ||
+                        oemSettingsObserver != null
+                    ) {
+                        return@launch
+                    }
+                    val gates = profile.preFlightGates
+                    val observableSecureKeys = gates.flatMap { it.observableSecureKeys }
+                    val observableGlobalKeys = gates.flatMap { it.observableGlobalKeys }
+                    if (observableSecureKeys.isEmpty() && observableGlobalKeys.isEmpty()) {
+                        return@launch
+                    }
+                    val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+                        override fun onChange(selfChange: Boolean) {
+                            if (!activity.isFinishing && !activity.isDestroyed &&
+                                activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+                            ) {
+                                refreshOemPreFlightStatus(activity)
+                                onOemSettingsChanged()
+                            }
                         }
                     }
-                }
-                var registered = false
-                observableSecureKeys.forEach { key ->
-                    val uri = Settings.Secure.getUriFor(key) ?: return@forEach
-                    try {
-                        resolver.registerContentObserver(uri, false, observer)
-                        registered = true
-                    } catch (e: Exception) {
-                        Timber.tag("AntiPorn_WizBinder").d(e, "Failed registering secure observer for %s", key)
+                    var registered = false
+                    observableSecureKeys.forEach { key ->
+                        val uri = Settings.Secure.getUriFor(key) ?: return@forEach
+                        try {
+                            resolver.registerContentObserver(uri, false, observer)
+                            registered = true
+                        } catch (e: Exception) {
+                            Timber.tag("AntiPorn_WizBinder").d(e, "Failed registering secure observer for %s", key)
+                        }
                     }
-                }
-                observableGlobalKeys.forEach { key ->
-                    val uri = Settings.Global.getUriFor(key) ?: return@forEach
-                    try {
-                        resolver.registerContentObserver(uri, false, observer)
-                        registered = true
-                    } catch (e: Exception) {
-                        Timber.tag("AntiPorn_WizBinder").d(e, "Failed registering global observer for %s", key)
+                    observableGlobalKeys.forEach { key ->
+                        val uri = Settings.Global.getUriFor(key) ?: return@forEach
+                        try {
+                            resolver.registerContentObserver(uri, false, observer)
+                            registered = true
+                        } catch (e: Exception) {
+                            Timber.tag("AntiPorn_WizBinder").d(e, "Failed registering global observer for %s", key)
+                        }
                     }
-                }
-                if (registered) {
-                    oemSettingsObserver = observer
+                    if (registered) {
+                        oemSettingsObserver = observer
+                    }
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (e: Exception) {
+                    Timber.tag("AntiPorn_WizBinder").w(e, "Failed warming profile for OEM observer")
+                } finally {
+                    oemObserverSetupJob = null
                 }
             }
         }
@@ -578,6 +667,8 @@ internal class ProvisioningWizardViewBinder {
     }
 
     fun stopOemSettingsObserver(activity: AppCompatActivity) {
+        oemObserverSetupJob?.cancel()
+        oemObserverSetupJob = null
         val resolver = activity.contentResolver
         oemSettingsObserver?.let { observer ->
             oemSettingsObserver = null
@@ -606,6 +697,8 @@ internal class ProvisioningWizardViewBinder {
             layoutStepper?.visibility = View.GONE
             cardStep2.visibility = View.GONE
             cardStep3.visibility = View.GONE
+            layoutAlternativeMethodsContainer?.visibility = View.VISIBLE
+            btnToggleAlternativeMethods?.visibility = View.GONE
             cardLegacyPureSite?.visibility = View.VISIBLE
             btnOpenPureSite?.setOnClickListener {
                 guidanceHelper.openExternalUrl(it.context, R.string.provisioning_webadb_url)

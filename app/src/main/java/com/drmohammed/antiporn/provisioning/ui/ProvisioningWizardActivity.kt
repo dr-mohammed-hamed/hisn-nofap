@@ -184,7 +184,7 @@ class ProvisioningWizardActivity : AppCompatActivity() {
         setupListeners()
         observeViewModel()
         viewBinder.setupOemGuidance(this)
-        viewBinder.refreshOemPreFlightStatus(this)
+        viewModel.warmProfileAndPreFlight(this)
         viewBinder.setupLegacyPureSite()
         coachBridge.bindHeaderChip(findViewById(R.id.chipCoachBubble))
         coachPipController.registerReceivers()
@@ -195,6 +195,10 @@ class ProvisioningWizardActivity : AppCompatActivity() {
             postSuccessHandler.restoreState(savedInstanceState)
             if (savedInstanceState.getBoolean(KEY_AUTO_DISCOVERY_EXHAUSTED, false)) viewModel.setAutoDiscoveryExhausted(true)
             if (savedInstanceState.getBoolean(KEY_MANUAL_PORT_EXPANDED, false)) viewModel.setManualPortExpanded(true)
+            viewModel.restoreChecklistFlags(
+                oemUnknownAcknowledged = savedInstanceState.getBoolean(KEY_OEM_UNKNOWN_ACK, false),
+                alternativeMethodsExpanded = savedInstanceState.getBoolean(KEY_ALTERNATIVES_EXPANDED, false)
+            )
             recoveryCoordinator.restoreState(savedInstanceState)
             outcomeDialogs.restoreState(savedInstanceState, this, ::executeRetryAlreadyPaired, coachBridge::askAiForError)
         }
@@ -262,6 +266,8 @@ class ProvisioningWizardActivity : AppCompatActivity() {
         }
         outState.putBoolean(KEY_AUTO_DISCOVERY_EXHAUSTED, state.isAutoDiscoveryExhausted)
         outState.putBoolean(KEY_MANUAL_PORT_EXPANDED, state.isManualPortExpanded)
+        outState.putBoolean(KEY_OEM_UNKNOWN_ACK, state.isOemUnknownAcknowledged)
+        outState.putBoolean(KEY_ALTERNATIVES_EXPANDED, state.isAlternativeMethodsExpanded)
         outState.putBoolean(KEY_HAS_AUTO_LAUNCHED_ADJACENT, hasAutoLaunchedAdjacent)
         postSuccessHandler.saveState(outState)
         outcomeDialogs.saveState(outState)
@@ -319,7 +325,9 @@ class ProvisioningWizardActivity : AppCompatActivity() {
                         } else onOpenDevOptionsClicked(requireWifi = false)
                     }
                 },
-                onTestHeadsUpNotification = ::onTestHeadsUpNotificationClicked
+                onTestHeadsUpNotification = ::onTestHeadsUpNotificationClicked,
+                onAcknowledgeUnknownOemStep = { viewModel.acknowledgeUnknownOemStep() },
+                onToggleAlternativeMethods = { viewModel.toggleAlternativeMethods() }
             )
         )
     }
@@ -390,7 +398,8 @@ class ProvisioningWizardActivity : AppCompatActivity() {
                 }
                 launch {
                     viewModel.uiState.collect { state ->
-                        viewBinder.renderPromotionUi(this@ProvisioningWizardActivity, state, isDevOptionsEnabled())
+                        viewBinder.renderPromotionUi(this@ProvisioningWizardActivity, state, state.isDevOptionsEnabled)
+                        applyChecklistPlan(state)
                         syncAutoDiscoveryEscalation(state)
                         validateInputs()
                     }
@@ -662,6 +671,7 @@ class ProvisioningWizardActivity : AppCompatActivity() {
         if (isFinishing || isDestroyed) return
         isWifiValid = isValid
         viewBinder.updateWifiWarning(isValid)
+        applyChecklistPlan()
         syncAutoDiscoveryEscalation(viewModel.uiState.value)
         syncCoachState()
         validateInputs()
@@ -726,7 +736,11 @@ class ProvisioningWizardActivity : AppCompatActivity() {
         isWifiValid = wifiWatcher.isWifiConnectedAndValidated()
         viewBinder.updateWifiWarning(isWifiValid)
         wifiWatcher.startWatching()
-        viewBinder.startOemSettingsObserver(this) { viewModel.refreshPairingReadiness(this) }
+        viewBinder.startOemSettingsObserver(
+            activity = this,
+            onOemSettingsChanged = { viewModel.warmProfileAndPreFlight(this) },
+            onAdbWifiChanged = { viewModel.refreshPairingReadiness(this) }
+        )
     }
 
     override fun onResume() {
@@ -759,10 +773,11 @@ class ProvisioningWizardActivity : AppCompatActivity() {
         viewModel.updateUnsubmittedPortCaptureCount(AdbPairingNotificationService.unsubmittedPortCaptureCount)
         refreshNotificationHealthBanner()
         viewModel.refreshPairingReadiness(this)
+        viewModel.warmProfileAndPreFlight(this)
         viewBinder.setupOemGuidance(this)
-        viewBinder.refreshOemPreFlightStatus(this)
         viewBinder.updateDevOptionsStatus(this, isDevOptionsEnabled(), viewModel.uiState.value.effectivePairingPort() > 0)
         viewBinder.updateRadarUi(this, viewModel.uiState.value)
+        applyChecklistPlan()
         validateInputs()
         outcomeDialogs.reconcilePendingStickyOutcome(
             activity = this,
@@ -816,6 +831,28 @@ class ProvisioningWizardActivity : AppCompatActivity() {
         val snapshot = ProvisioningNotificationHealthChecker.inspect(this)
         lastNotifDiagnostic = snapshot
         viewBinder.updateNotificationHealth(this, snapshot.readiness)
+        applyChecklistPlan()
+    }
+
+    private fun applyChecklistPlan(state: ProvisioningWizardUiState = viewModel.uiState.value) {
+        val isNotifReady = (lastNotifDiagnostic?.readiness ?: NotificationReadiness.Ready) is NotificationReadiness.Ready
+        val plan = WizardChecklistPlanner.plan(
+            WizardChecklistInput(
+                profile = state.activationProfile,
+                isWifiConnected = isWifiValid,
+                isDevOptionsEnabled = state.isDevOptionsEnabled,
+                isWirelessDebuggingEnabled = state.isWirelessDebuggingEnabled,
+                isPairingPortFound = state.effectivePairingPort() > 0,
+                isNotificationReady = isNotifReady,
+                oemPreFlight = state.oemPreFlight,
+                isOemUnknownAcknowledged = state.isOemUnknownAcknowledged,
+                isAlternativeMethodsExpanded = state.isAlternativeMethodsExpanded,
+                isConnectRecovery = state.isConnectRecovery,
+                isFastPathReady = state.isFastPathReadyToActivate(),
+                isPreFlightLoaded = state.isPreFlightLoaded
+            )
+        )
+        viewBinder.applyChecklistPlan(this, plan)
     }
 
     private fun onFixNotificationSettingsClicked() {
@@ -966,6 +1003,8 @@ class ProvisioningWizardActivity : AppCompatActivity() {
         private const val KEY_PENDING_BLOCKING_USERS_JSON = "key_pending_blocking_users_json"
         private const val KEY_AUTO_DISCOVERY_EXHAUSTED = "key_auto_discovery_exhausted"
         private const val KEY_MANUAL_PORT_EXPANDED = "key_manual_port_expanded"
+        private const val KEY_OEM_UNKNOWN_ACK = "key_oem_unknown_ack"
+        private const val KEY_ALTERNATIVES_EXPANDED = "key_alternatives_expanded"
         private const val KEY_HAS_AUTO_LAUNCHED_ADJACENT = "key_has_auto_launched_adjacent"
         private const val DANGER_ACTION_NONE = "danger_action_none"
         private const val DANGER_ACTION_DEV_OPTIONS = "danger_action_dev_options"

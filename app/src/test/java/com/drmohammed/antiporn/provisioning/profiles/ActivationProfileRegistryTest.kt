@@ -4,6 +4,7 @@ import com.drmohammed.antiporn.provisioning.profiles.specs.HonorHuaweiProfiles
 import com.drmohammed.antiporn.provisioning.profiles.specs.OplusProfiles
 import com.drmohammed.antiporn.provisioning.profiles.specs.SamsungProfiles
 import com.drmohammed.antiporn.provisioning.profiles.specs.XiaomiProfiles
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -273,5 +274,30 @@ class ActivationProfileRegistryTest {
         )
         assertEquals("samsung_oneui_legacy", profile.id)
         assertFalse(profile.checksSamsungAutoBlocker)
+    }
+
+    @Test
+    fun warmProfileAsync_returnsTestProfileOverrideAndCachesWithoutSettingsVersion() = runBlocking {
+        val fakeContext = android.content.ContextWrapper(null)
+
+        val overrideProfile = DeviceActivationProfile(
+            id = "override_test",
+            oemFamily = OemFamily.SAMSUNG,
+            displayName = "Override Test",
+            evidenceNote = "Unit test override"
+        )
+        ActivationProfileRegistry.testProfileOverride = overrideProfile
+        assertEquals("override_test", ActivationProfileRegistry.warmProfileAsync(fakeContext).id)
+
+        ActivationProfileRegistry.resetForTesting()
+        val coldNoContextProfile = ActivationProfileRegistry.currentProfile(null)
+        assertTrue(coldNoContextProfile.id.isNotEmpty())
+
+        val firstWarm = ActivationProfileRegistry.warmProfileAsync(fakeContext)
+        val secondWarm = ActivationProfileRegistry.warmProfileAsync(fakeContext)
+        assertTrue(firstWarm.id.isNotEmpty())
+        assertEquals(firstWarm.id, secondWarm.id)
+        assertEquals(firstWarm.id, ActivationProfileRegistry.currentProfile().id)
+        assertEquals(firstWarm.id, ActivationProfileRegistry.currentProfile(fakeContext).id)
     }
 }

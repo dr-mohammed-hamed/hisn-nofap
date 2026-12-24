@@ -238,6 +238,47 @@
             </LinearLayout>
         </LinearLayout>
 
+        <!-- Completed Steps Summary Chip (auto-shown once >= 1 core step is complete) -->
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/cardCompletedSummary"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/hisn_space_md"
+            android:visibility="gone"
+            app:cardBackgroundColor="?attr/colorSuccessContainer"
+            app:cardCornerRadius="@dimen/hisn_radius_md"
+            app:cardElevation="0dp"
+            app:strokeColor="?attr/colorSuccess"
+            app:strokeWidth="1dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="@dimen/hisn_space_sm"
+                android:paddingVertical="@dimen/hisn_space_xs">
+
+                <ImageView
+                    android:layout_width="@dimen/hisn_icon_sm"
+                    android:layout_height="@dimen/hisn_icon_sm"
+                    android:layout_marginEnd="@dimen/hisn_space_xs"
+                    android:src="@drawable/ic_check_small"
+                    app:tint="?attr/colorSuccess"
+                    tools:ignore="ContentDescription" />
+
+                <TextView
+                    android:id="@+id/tvCompletedStepsSummary"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:maxLines="2"
+                    android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
+                    android:textColor="?attr/colorOnSuccessContainer" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
         <!-- Reassuring Zero-Account Banner -->
         <com.google.android.material.card.MaterialCardView
             android:id="@+id/cardReassuringBanner"
@@ -551,54 +592,19 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="12dp"
                     android:visibility="gone" />
-            </LinearLayout>
-        </com.google.android.material.card.MaterialCardView>
-
-
-
-        <!-- Legacy Android 7-10 PureSite Card -->
-        <com.google.android.material.card.MaterialCardView
-            android:id="@+id/cardLegacyPureSite"
-            style="@style/Widget.Hisn.Card.Surface"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:visibility="gone"
-            app:cardCornerRadius="20dp"
-            app:strokeColor="?attr/colorPrimary"
-            app:strokeWidth="1.5dp">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:padding="16dp">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/provisioning_legacy_title"
-                    android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
-                    android:textColor="?attr/colorPrimary" />
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:lineSpacingExtra="3dp"
-                    android:text="@string/provisioning_legacy_desc"
-                    android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
-                    android:textColor="?attr/colorOnSurfaceVariant" />
 
                 <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnOpenPureSite"
-                    style="@style/Widget.Hisn.Button.Primary"
+                    android:id="@+id/btnOemPermissionAckDone"
+                    style="@style/Widget.Hisn.Button.Text"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:text="@string/provisioning_btn_open_puresite" />
+                    android:layout_marginTop="@dimen/hisn_space_xxs"
+                    android:text="@string/provisioning_oem_btn_already_enabled"
+                    android:visibility="gone" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
+
+
 
         <!-- Step 1: Accounts Pre-flight Guard (Archived / Replaced by Zero-Account Engine) -->
         <com.google.android.material.card.MaterialCardView
@@ -816,6 +822,15 @@
                         android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
                         android:textColor="@color/status_orange" />
                 </LinearLayout>
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnStep3ReopenWireless"
+                    style="@style/Widget.Hisn.Button.Text"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/hisn_space_xxs"
+                    android:text="@string/provisioning_btn_reopen_wireless_settings"
+                    android:visibility="gone" />
 
                 <!-- Pro-Tip Callout Card (Non-Xiaomi Devices) -->
                 <LinearLayout
@@ -1131,6 +1146,22 @@
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
+        <!-- Collapsible Alternative Activation Methods (OTG / WebADB / Legacy PureSite) -->
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnToggleAlternativeMethods"
+            style="@style/Widget.Hisn.Button.Outlined"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/hisn_space_md"
+            android:text="@string/provisioning_btn_show_alternatives" />
+
+        <LinearLayout
+            android:id="@+id/layoutAlternativeMethodsContainer"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:visibility="gone">
+
         <!-- Informational OTG Guidance Card -->
         <com.google.android.material.card.MaterialCardView
             android:id="@+id/cardOtg"
@@ -1237,6 +1268,52 @@
                 </LinearLayout>
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
+
+        <!-- Legacy Android 7-10 PureSite Card -->
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/cardLegacyPureSite"
+            style="@style/Widget.Hisn.Card.Surface"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:visibility="gone"
+            app:cardCornerRadius="20dp"
+            app:strokeColor="?attr/colorPrimary"
+            app:strokeWidth="1.5dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="16dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/provisioning_legacy_title"
+                    android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
+                    android:textColor="?attr/colorPrimary" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:lineSpacingExtra="3dp"
+                    android:text="@string/provisioning_legacy_desc"
+                    android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+                    android:textColor="?attr/colorOnSurfaceVariant" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnOpenPureSite"
+                    style="@style/Widget.Hisn.Button.Primary"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:text="@string/provisioning_btn_open_puresite" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        </LinearLayout> <!-- End layoutAlternativeMethodsContainer -->
 
         </LinearLayout> <!-- End layoutStandardWizard -->
 

@@ -3616,4 +3616,12 @@
     <string name="provisioning_oem_btn_jump_samsung_autoblocker">Open Security Settings for Auto Blocker</string>
     <string name="provisioning_oem_dialog_samsung_autoblocker_desc">Samsung Auto Blocker blocks Wireless Debugging on this device.\n\n1. Open Security &amp; Privacy settings.\n2. Select Auto Blocker and turn it off temporarily.\n3. Return to Hisn and retry.</string>
     <string name="provisioning_oem_coloros6_manual_scroll_hint">This system version does not support auto-scroll. Scroll to the bottom and enable \"Disable Permission Monitoring\".</string>
+
+    <!-- Phase 2: Profile-Driven Single-Page Auto-Collapsing Checklist UI -->
+    <string name="provisioning_oem_btn_already_enabled">I\'ve enabled it, hide this step</string>
+    <string name="provisioning_btn_reopen_wireless_settings">Reopen Wireless Debugging Settings</string>
+    <string name="provisioning_btn_show_alternatives">Having trouble? Alternative activation methods</string>
+    <string name="provisioning_btn_hide_alternatives">Hide alternative methods</string>
+    <string name="provisioning_completed_steps_summary">%1$d of %2$d steps ready automatically — complete the remaining step below</string>
+    <string name="provisioning_completed_steps_all_ready">All %1$d of %2$d steps ready automatically — enter the pairing code below</string>
 </resources>

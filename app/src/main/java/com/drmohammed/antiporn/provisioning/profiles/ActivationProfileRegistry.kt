@@ -70,6 +70,30 @@ object ActivationProfileRegistry {
         }
     }
 
+    suspend fun warmProfileAsync(context: Context): DeviceActivationProfile {
+        testProfileOverride?.let { return it }
+        val appCtx = runCatching { context.applicationContext }.getOrNull() ?: context
+        val existing = cachedEntry
+        if (existing != null && existing.collectedWithContext) {
+            return existing.profile
+        }
+        val freshFp = DeviceFingerprintCollector.collectAsync(appCtx)
+        val resolved = resolve(freshFp)
+        synchronized(cacheLock) {
+            testProfileOverride?.let { return it }
+            val current = cachedEntry
+            if (current != null && current.collectedWithContext) {
+                return current.profile
+            }
+            cachedEntry = CachedEntry(
+                fingerprint = freshFp,
+                profile = resolved,
+                collectedWithContext = true
+            )
+        }
+        return resolved
+    }
+
     fun currentFingerprint(context: Context? = null): DeviceFingerprint =
         getOrCollect(context).fingerprint
 
