@@ -155,6 +155,24 @@ class AdminReceiver : DeviceAdminReceiver() {
             Timber.tag(TAG).i("Promotion active; deferring AdminReceiver enforcement to AdbPostPromotionVerifier.")
             return
         }
+        val isMainThread = runCatching {
+            android.os.Looper.myLooper() == android.os.Looper.getMainLooper()
+        }.getOrDefault(false)
+        if (!isMainThread) {
+            try {
+                com.drmohammed.antiporn.core.engine.SelfPackageHealingGuard.healSelfBlocking(
+                    context = appContext,
+                    trigger = if (isBootCompleted) "admin_boot" else "admin_enforce",
+                    refreshBranding = false
+                )
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                Timber.tag(TAG).e(e, "Error executing SelfPackageHealingGuard in AdminReceiver")
+            }
+        } else {
+            Timber.tag(TAG).w("Skipping blocking SelfPackageHealingGuard on main thread in AdminReceiver fallback")
+        }
         if (isBootCompleted) {
             try {
                 com.drmohammed.antiporn.provisioning.engine.SetupStateRecoveryGuard.repairIfStuck(appContext)

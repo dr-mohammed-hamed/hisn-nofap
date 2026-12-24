@@ -670,6 +670,74 @@ class TelemetryAndGatewayTest {
     }
 
     @Test
+    fun testSafeDpmPackageBridge_blocksSelfSuspendAndSelfHide_allowsSelfHeal() {
+        val executedMetadata = mutableListOf<Pair<String, String?>>()
+        val succeedingBridge = object : SafeDpmPackageBridge {
+            override suspend fun <T> execute(
+                context: Context,
+                tag: String,
+                actionName: String,
+                metadata: String?,
+                requireDeviceOwner: Boolean,
+                recordSuccess: Boolean,
+                action: (dpm: android.app.admin.DevicePolicyManager, admin: android.content.ComponentName) -> T
+            ): DpmExecutionResult<T> = executeBlocking(
+                context, tag, actionName, metadata, requireDeviceOwner, recordSuccess, action
+            )
+
+            @Suppress("UNCHECKED_CAST")
+            override fun <T> executeBlocking(
+                context: Context,
+                tag: String,
+                actionName: String,
+                metadata: String?,
+                requireDeviceOwner: Boolean,
+                recordSuccess: Boolean,
+                action: (dpm: android.app.admin.DevicePolicyManager, admin: android.content.ComponentName) -> T
+            ): DpmExecutionResult<T> {
+                executedMetadata.add(actionName to metadata)
+                val data: Any = when (actionName) {
+                    "setPackagesSuspended", "setPackagesSuspendedBlocking" -> emptyArray<String>()
+                    else -> true
+                }
+                return DpmExecutionResult.Success(data as T, executionTimeMs = 1L, actionName = actionName)
+            }
+        }
+
+        val selfPkg = "com.drmohammed.antiporn"
+        val fakeCtx = object : ContextWrapper(null) {
+            override fun getApplicationContext(): Context = this
+            override fun getPackageName(): String = selfPkg
+            override fun getSystemService(name: String): Any? = null
+        }
+
+        // 1. Suspending only self must fail without touching DPM
+        val soloSuspend = succeedingBridge.setPackagesSuspendedBlocking(fakeCtx, arrayOf(selfPkg), true)
+        assertFalse(soloSuspend.isSuccess)
+        assertTrue(executedMetadata.isEmpty())
+
+        // 2. Mixed batch strips self from DPM target count and reports self in failed array
+        val mixedSuspend = succeedingBridge.setPackagesSuspendedBlocking(fakeCtx, arrayOf("com.a", selfPkg), true)
+        assertTrue(mixedSuspend.isSuccess)
+        assertEquals(listOf(selfPkg), mixedSuspend.getOrNull()?.toList())
+        assertEquals("setPackagesSuspendedBlocking" to "suspended=true, count=1", executedMetadata.last())
+
+        // 3. Unsuspending self IS allowed (required for self-healing)
+        val selfUnsuspend = succeedingBridge.setPackagesSuspendedBlocking(fakeCtx, arrayOf(selfPkg), false)
+        assertTrue(selfUnsuspend.isSuccess)
+        assertEquals("setPackagesSuspendedBlocking" to "suspended=false, count=1", executedMetadata.last())
+
+        // 4. Hiding self or suspending with message is blocked; unhiding self IS allowed
+        val hideCountBefore = executedMetadata.size
+        assertFalse(succeedingBridge.setApplicationHiddenBlocking(fakeCtx, selfPkg, true).isSuccess)
+        assertFalse(succeedingBridge.setPackageSuspendedWithMessageBlocking(fakeCtx, selfPkg, "msg").isSuccess)
+        assertEquals(hideCountBefore, executedMetadata.size)
+
+        assertTrue(succeedingBridge.setApplicationHiddenBlocking(fakeCtx, selfPkg, false).isSuccess)
+        assertEquals("setApplicationHiddenBlocking" to "pkg=$selfPkg, hidden=false", executedMetadata.last())
+    }
+
+    @Test
     fun testSetAlwaysOnVpnPackage_lockdownFalse_stripsBypassedPackages() {
         var passedBypassedPackages: Set<String>? = null
         var passedLockdown: Boolean? = null

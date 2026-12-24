@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.Environment
 import android.provider.Settings
 import androidx.annotation.VisibleForTesting
+import com.drmohammed.antiporn.core.engine.SelfPackageStateInspector
 import timber.log.Timber
 
 /**
@@ -26,7 +27,13 @@ data class DeviceEnterpriseHealthSnapshot(
     val dpmHiddenPackages: List<String>,
     val suspendedPackages: List<String>,
     val disabledSystemPackages: List<String>,
-    val packageReadErrors: Int = 0
+    val packageReadErrors: Int = 0,
+    val selfDpmSuspended: Boolean = false,
+    val selfFlagSuspended: Boolean = false,
+    val selfDpmHidden: Boolean = false,
+    val selfMainActivityDisabled: Boolean = false,
+    val hasShortSupportMessage: Boolean? = null,
+    val selfAppDisabled: Boolean = false
 ) {
     fun formatProvisioningStateLine(): String {
         val warn = if (userSetupComplete == 0 || deviceProvisioned == 0) "[WARN] " else ""
@@ -61,6 +68,23 @@ data class DeviceEnterpriseHealthSnapshot(
         return if (packageReadErrors > 0) "$base ; readErrors=$packageReadErrors" else base
     }
 
+    fun formatSelfHealthLine(): String? {
+        val supportMissing = hasShortSupportMessage == false
+        if (!selfDpmSuspended && !selfFlagSuspended && !selfDpmHidden &&
+            !selfMainActivityDisabled && !selfAppDisabled && !supportMissing
+        ) {
+            return null
+        }
+        val supportLabel = when (hasShortSupportMessage) {
+            true -> "SET"
+            false -> "MISSING"
+            null -> "unknown"
+        }
+        val base = "[WARN] selfDpmSuspended=$selfDpmSuspended, selfFlagSuspended=$selfFlagSuspended, " +
+            "selfDpmHidden=$selfDpmHidden, mainActivityDisabled=$selfMainActivityDisabled, shortSupportMsg=$supportLabel"
+        return if (selfAppDisabled) "$base, selfAppDisabled=true" else base
+    }
+
     private fun formatBucket(label: String, items: List<String>, cap: Int): String {
         if (items.isEmpty()) return "$label=0"
         val shown = items.take(cap).joinToString(", ")
@@ -83,7 +107,8 @@ object DeviceEnterpriseHealthDiagnostics {
         val isEnabled: Boolean,
         val isInstalledForUser: Boolean,
         val isDpmHidden: Boolean,
-        val isDpmSuspended: Boolean
+        val isDpmSuspended: Boolean,
+        val isFlagSuspended: Boolean = false
     )
 
     fun capture(
@@ -112,6 +137,8 @@ object DeviceEnterpriseHealthDiagnostics {
                     ?.filter { key -> bundle.getBoolean(key, false) }
                     ?.sorted()
                     .orEmpty()
+            }.onFailure { e ->
+                Timber.tag(TAG).w(e, "Failed reading active user restrictions for diagnostics")
             }.getOrDefault(emptyList())
         } else {
             emptyList()
@@ -125,9 +152,43 @@ object DeviceEnterpriseHealthDiagnostics {
 
         val defaultHome = resolveDefaultHomePackage(appContext.packageManager)
         val storageState = runCatching { Environment.getExternalStorageState() }
+            .onFailure { e ->
+                Timber.tag(TAG).d(e, "Failed reading external storage state")
+            }
             .getOrDefault("unknown")
 
-        val (rows, readErrors) = inspectInstalledPackages(appContext, isDo)
+        val (rows, initialReadErrors) = inspectInstalledPackages(appContext, isDo)
+        var readErrors = initialReadErrors
+        val selfPkg = appContext.packageName.orEmpty()
+        val selfRow = rows.firstOrNull { it.packageName == selfPkg }
+        val selfDpmSuspended = if (selfRow != null && !selfRow.isDpmHidden && selfRow.isInstalledForUser && selfRow.isEnabled) {
+            selfRow.isDpmSuspended
+        } else if (isDo && selfPkg.isNotBlank()) {
+            val res = SafeDpmGateway.isPackageSuspendedBlocking(appContext, selfPkg, recordSuccess = false)
+            if (!res.isSuccess) readErrors++
+            res.getOrNull() == true
+        } else {
+            false
+        }
+        val selfFlagSuspended = if (selfRow != null) {
+            selfRow.isFlagSuspended
+        } else {
+            val flagRead = SelfPackageStateInspector.isSelfFlagSuspended(appContext, selfPkg)
+            if (flagRead == null) readErrors++
+            flagRead == true
+        }
+        val mainState = SelfPackageStateInspector.getMainActivityEnabledState(appContext, selfPkg)
+        if (mainState == null && selfPkg.isNotBlank()) readErrors++
+        val selfMainDisabled = mainState != null && SelfPackageStateInspector.isDisabledState(mainState)
+        val appState = SelfPackageStateInspector.getApplicationEnabledState(appContext, selfPkg)
+        if (appState == null && selfPkg.isNotBlank()) readErrors++
+        val selfAppDisabled = appState != null && SelfPackageStateInspector.isDisabledState(appState)
+        val hasShortSupportMessage = if (isDo) {
+            val res = SafeDpmGateway.getShortSupportMessageBlocking(appContext, recordSuccess = false)
+            if (res.isSuccess) !res.getOrNull().isNullOrBlank() else null
+        } else {
+            null
+        }
         return buildSnapshot(
             userSetupComplete = setupComplete,
             deviceProvisioned = provisioned,
@@ -137,7 +198,13 @@ object DeviceEnterpriseHealthDiagnostics {
             externalStorageState = storageState,
             isCurfewActive = isCurfewActive,
             packages = rows,
-            packageReadErrors = readErrors
+            packageReadErrors = readErrors,
+            selfDpmSuspended = selfDpmSuspended,
+            selfFlagSuspended = selfFlagSuspended,
+            selfDpmHidden = selfRow?.isDpmHidden == true,
+            selfMainActivityDisabled = selfMainDisabled,
+            hasShortSupportMessage = hasShortSupportMessage,
+            selfAppDisabled = selfAppDisabled
         )
     }
 
@@ -151,7 +218,13 @@ object DeviceEnterpriseHealthDiagnostics {
         externalStorageState: String,
         isCurfewActive: Boolean,
         packages: List<PackageInspectionRow>,
-        packageReadErrors: Int = 0
+        packageReadErrors: Int = 0,
+        selfDpmSuspended: Boolean = false,
+        selfFlagSuspended: Boolean = false,
+        selfDpmHidden: Boolean = false,
+        selfMainActivityDisabled: Boolean = false,
+        hasShortSupportMessage: Boolean? = null,
+        selfAppDisabled: Boolean = false
     ): DeviceEnterpriseHealthSnapshot {
         val dpmHidden = mutableListOf<String>()
         val suspended = mutableListOf<String>()
@@ -180,7 +253,13 @@ object DeviceEnterpriseHealthDiagnostics {
             dpmHiddenPackages = dpmHidden.sorted(),
             suspendedPackages = suspended.sorted(),
             disabledSystemPackages = disabledSystem.sorted(),
-            packageReadErrors = packageReadErrors
+            packageReadErrors = packageReadErrors,
+            selfDpmSuspended = selfDpmSuspended,
+            selfFlagSuspended = selfFlagSuspended,
+            selfDpmHidden = selfDpmHidden,
+            selfMainActivityDisabled = selfMainActivityDisabled,
+            hasShortSupportMessage = hasShortSupportMessage,
+            selfAppDisabled = selfAppDisabled
         )
     }
 
@@ -194,6 +273,8 @@ object DeviceEnterpriseHealthDiagnostics {
                 pm.resolveActivity(homeIntent, PackageManager.MATCH_DEFAULT_ONLY)
             }
             resolved?.activityInfo?.packageName
+        }.onFailure { e ->
+            Timber.tag(TAG).d(e, "Failed resolving default home package")
         }.getOrNull()
     }
 
@@ -231,13 +312,16 @@ object DeviceEnterpriseHealthDiagnostics {
             } else {
                 false
             }
+            val isFlagSuspended = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N &&
+                (info.flags and ApplicationInfo.FLAG_SUSPENDED) != 0
             PackageInspectionRow(
                 packageName = pkg,
                 isSystem = isSystem,
                 isEnabled = info.enabled,
                 isInstalledForUser = isInstalled,
                 isDpmHidden = isDpmHidden,
-                isDpmSuspended = isDpmSuspended
+                isDpmSuspended = isDpmSuspended,
+                isFlagSuspended = isFlagSuspended
             )
         }
         return rows to readErrors

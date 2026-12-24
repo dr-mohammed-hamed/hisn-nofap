@@ -109,6 +109,7 @@ object DeviceOwnerTeardownManager {
                 // 0. انتظار انتهاء أي محرك أو حارس نشط قبل تفكيك القيود
                 policyRepo.awaitEnforcementIdleForTeardown()
                 ProtectionEngine.awaitIdleForTeardown()
+                SelfPackageHealingGuard.awaitIdleForTeardown()
                 CurfewEnforcer.awaitIdleForTeardown()
                 AccessibilityPolicyCoordinator.awaitIdleForTeardown()
 

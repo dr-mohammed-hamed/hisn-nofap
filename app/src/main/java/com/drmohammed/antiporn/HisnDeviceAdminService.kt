@@ -52,6 +52,18 @@ class HisnDeviceAdminService : DeviceAdminService() {
 
         isBound = true
 
+        // 0. Run self-package healing & Device Owner branding refresh immediately off Main Thread
+        val healingScope = (appContext as? AntiPornApplication)?.applicationScope
+        if (healingScope != null) {
+            com.drmohammed.antiporn.core.engine.SelfPackageHealingGuard.healSelfAsync(
+                context = appContext,
+                scope = healingScope,
+                trigger = "device_admin_service_create"
+            )
+        } else {
+            Timber.tag(TAG).w("Application scope unavailable; skipping async self-healing")
+        }
+
         // 1. Attach primary watchdog runtime
         ProtectionWatchdogRuntime.attach(
             context = appContext,

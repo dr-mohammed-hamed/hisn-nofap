@@ -113,7 +113,9 @@ internal object CurfewLifecycleHandler {
         val (appsOk, failedApps) = suspendPackagesChecked(context, toSuspend, suspend = true, label = "curfew target")
         var unmitigatedFailure = false
         for (failed in failedApps) {
-            if (CurfewLifecycleSupport.isSafeUnfreezableSystemApp(pm, failed, policySnapshot.customBlacklist)) {
+            if (failed == context.packageName) {
+                Timber.tag(TAG).w("Host package %s was protected from curfew suspension; skipping retry loop", failed)
+            } else if (CurfewLifecycleSupport.isSafeUnfreezableSystemApp(pm, failed, policySnapshot.customBlacklist)) {
                 unfreezableSystemPackages.add(failed)
                 Timber.tag(TAG).w("Package %s is unfreezable system/OEM app; cached", failed)
             } else {

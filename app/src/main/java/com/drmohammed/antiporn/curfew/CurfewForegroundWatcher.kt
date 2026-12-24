@@ -11,9 +11,9 @@ import android.util.Log
  * 
  * Background polling loop has been completely retired in favor of native Android Enterprise
  * DevicePolicyManager controls:
- * - [UserManager.DISALLOW_INSTALL_APPS] prevents all app store installations.
  * - [SafeDpmGateway.setPackagesSuspended] enforces instant, hardware-level suspension on Google Play Store
  *   and Google Search/Gemini UI during active curfew hours.
+ *   (Legacy `UserManager.DISALLOW_INSTALL_APPS` is intentionally cleared to keep Hisn OTA updates unblocked.)
  * 
  * Preserves public utility methods for unit tests and dashboard permission evaluation with 0 CPU overhead.
  */

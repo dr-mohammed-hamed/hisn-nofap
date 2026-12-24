@@ -13,6 +13,7 @@ import com.drmohammed.antiporn.telemetry.SafeDpmGateway
 import com.drmohammed.antiporn.data.repository.ApprovalRepository
 import com.drmohammed.antiporn.watchdog.ProtectionWatchdogRuntime
 import com.drmohammed.antiporn.watchdog.WatchdogOrchestrator
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import timber.log.Timber
@@ -61,6 +62,16 @@ class WatchdogHealthWorker(
 
             if (isDo && !isTeardown) {
                 Timber.tag(TAG).d("Running periodic Watchdog health sweep...")
+                try {
+                    com.drmohammed.antiporn.core.engine.SelfPackageHealingGuard.healSelfBlocking(
+                        context = applicationContext,
+                        trigger = "watchdog_health"
+                    )
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (e: Exception) {
+                    Timber.tag(TAG).e(e, "Non-fatal failure in SelfPackageHealingGuard during WatchdogHealthWorker sweep")
+                }
                 WatchdogOrchestrator.ensureActive(applicationContext)
 
                 if (!ProtectionWatchdogRuntime.isRunning) {
@@ -70,6 +81,8 @@ class WatchdogHealthWorker(
                 }
             }
             Result.success()
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (e: Exception) {
             Timber.tag(TAG).e(e, "Error during WatchdogHealthWorker execution")
             Result.success()

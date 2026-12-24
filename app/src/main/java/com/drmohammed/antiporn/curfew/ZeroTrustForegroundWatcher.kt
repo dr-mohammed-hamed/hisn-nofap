@@ -187,12 +187,16 @@ object ZeroTrustForegroundWatcher {
         if (!immediateTargetPackage.isNullOrBlank()) {
             if (!CurfewAppResolver.isSystemCriticalOrImmune(appContext, immediateTargetPackage)) {
                 try {
-                    com.drmohammed.antiporn.telemetry.SafeDpmGateway.setPackagesSuspendedBlocking(
+                    val res = com.drmohammed.antiporn.telemetry.SafeDpmGateway.setPackagesSuspendedBlocking(
                         appContext,
                         arrayOf(immediateTargetPackage),
                         true
                     )
-                    Log.i(TAG, "Evaluated immediate target package: enforced suspension on $immediateTargetPackage")
+                    if (res.isSuccess && res.getOrNull()?.contains(immediateTargetPackage) != true) {
+                        Log.i(TAG, "Evaluated immediate target package: enforced suspension on $immediateTargetPackage")
+                    } else {
+                        Log.w(TAG, "Immediate target suspension did not succeed for $immediateTargetPackage (isSuccess=${res.isSuccess})")
+                    }
                 } catch (e: Exception) {
                     Log.e(TAG, "Failed enforcing suspension on immediate target package $immediateTargetPackage", e)
                 }

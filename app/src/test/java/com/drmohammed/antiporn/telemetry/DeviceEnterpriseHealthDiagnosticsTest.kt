@@ -150,5 +150,44 @@ class DeviceEnterpriseHealthDiagnosticsTest {
             "dpmHidden=0 ; unexpectedSuspended=0 ; disabledSystem=0 ; readErrors=3",
             snapshot.formatPackageAnomaliesLine()
         )
+        assertEquals(null, snapshot.formatSelfHealthLine())
+    }
+
+    @Test
+    fun selfPackageAnomalies_surfaceWarningLineOnlyWhenUnhealthy() {
+        val healthy = DeviceEnterpriseHealthDiagnostics.buildSnapshot(
+            userSetupComplete = 1,
+            deviceProvisioned = 1,
+            activeUserRestrictions = emptyList(),
+            screenCaptureDisabled = false,
+            defaultHomePackage = "com.android.launcher",
+            externalStorageState = Environment.MEDIA_MOUNTED,
+            isCurfewActive = false,
+            packages = emptyList(),
+            hasShortSupportMessage = true
+        )
+        assertEquals(null, healthy.formatSelfHealthLine())
+
+        val unhealthy = healthy.copy(
+            selfDpmSuspended = true,
+            selfFlagSuspended = true,
+            hasShortSupportMessage = false
+        )
+        val line = unhealthy.formatSelfHealthLine()
+        assertEquals(
+            "[WARN] selfDpmSuspended=true, selfFlagSuspended=true, selfDpmHidden=false, mainActivityDisabled=false, shortSupportMsg=MISSING",
+            line
+        )
+
+        val unknownSupportMainDisabled = healthy.copy(
+            hasShortSupportMessage = null,
+            selfMainActivityDisabled = true,
+            selfDpmHidden = true,
+            selfAppDisabled = true
+        )
+        assertEquals(
+            "[WARN] selfDpmSuspended=false, selfFlagSuspended=false, selfDpmHidden=true, mainActivityDisabled=true, shortSupportMsg=unknown, selfAppDisabled=true",
+            unknownSupportMainDisabled.formatSelfHealthLine()
+        )
     }
 }

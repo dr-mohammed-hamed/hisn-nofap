@@ -10,6 +10,7 @@ import com.drmohammed.antiporn.data.repository.ApprovalRepository
 import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
 import com.drmohammed.antiporn.telemetry.SafeDpmGateway
+import com.drmohammed.antiporn.telemetry.SelfPackageDpmGuard
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -66,8 +67,13 @@ internal object AppSuspensionHandler {
         packageName: String,
         shieldId: String
     ): Boolean {
-        if (packageName == context.packageName || AppSuspensionShield.isImmune(packageName)) {
-            Log.w(TAG, "Immunity guard: Cannot freeze immune or self package ($packageName)")
+        val selfPkg = SelfPackageDpmGuard.resolveSelfPackageName(context)
+        if ((selfPkg != null && packageName.equals(selfPkg, ignoreCase = true)) || AppSuspensionShield.isImmune(packageName)) {
+            if (selfPkg != null && packageName.equals(selfPkg, ignoreCase = true)) {
+                SelfPackageDpmGuard.recordSelfProtectionBlock(context, "SELF_SUSPEND_BLOCKED", selfPkg)
+            } else {
+                Log.w(TAG, "Immunity guard: Cannot freeze immune package ($packageName)")
+            }
             return true
         }
         val pm = context.packageManager
@@ -103,15 +109,21 @@ internal object AppSuspensionHandler {
                     } catch (e: Exception) {
                         Log.w(TAG, "Could not unblock uninstall for $packageName", e)
                     }
-                    val failedPackages = dpm.setPackagesSuspended(admin, arrayOf(packageName), true)
-                    if (failedPackages?.contains(packageName) == true) {
+                    val suspendRes = SafeDpmGateway.setPackagesSuspendedBlocking(
+                        context = context,
+                        packages = arrayOf(packageName),
+                        suspended = true,
+                        tag = BlackBoxRecorder.TAG_SHIELD
+                    )
+                    val failedPackages = suspendRes.getOrNull()
+                    if (!suspendRes.isSuccess || failedPackages?.contains(packageName) == true) {
                         Log.w(TAG, "Failed to suspend package: $packageName")
                         BlackBoxRecorder.recordShield(
                             context = context,
                             shieldId = shieldId,
                             isSuccess = false,
                             details = "pkg=$packageName",
-                            error = "setPackagesSuspended rejected $packageName"
+                            error = if (!suspendRes.isSuccess) "DPM suspend call failed for $packageName" else "setPackagesSuspended rejected $packageName"
                         )
                         false
                     } else {

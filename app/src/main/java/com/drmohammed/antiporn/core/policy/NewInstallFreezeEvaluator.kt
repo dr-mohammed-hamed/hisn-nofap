@@ -44,13 +44,17 @@ object NewInstallFreezeEvaluator {
         isUnmanagedBrowserOverride: ((String) -> Boolean)? = null,
         isVpnAppOverride: ((String) -> Boolean)? = null
     ): Boolean {
+        val normalizedPkg = packageName.trim().lowercase()
+        if (normalizedPkg.isEmpty()) return false
+        val selfPkg = context?.let { runCatching { it.packageName }.getOrNull() }?.trim()?.lowercase()
+        if (normalizedPkg == selfPkg || AppPolicyRegistry.classify(normalizedPkg) == AppClassification.ALWAYS_IMMUNE) {
+            return false
+        }
         val norm = config.normalized()
         return when (norm.mode) {
             NewInstallFreezeMode.OFF -> false
             NewInstallFreezeMode.ALL -> true
             NewInstallFreezeMode.CUSTOM -> {
-                val normalizedPkg = packageName.trim().lowercase()
-                if (normalizedPkg.isEmpty()) return false
                 if (normalizedPkg in norm.customPackages) return true
                 if (NewInstallFreezeCatalog.matchesAnyCategory(normalizedPkg, norm.frozenCategories)) return true
                 if (norm.freezeUnmanagedBrowsers) {
@@ -249,6 +253,7 @@ object NewInstallFreezeEvaluator {
 
     internal fun resolveVpnPackages(context: Context): Set<String> {
         val pm = context.packageManager ?: return emptySet()
+        val selfPkg = runCatching { context.packageName }.getOrNull()?.trim()?.lowercase()
         val intent = Intent(VPN_SERVICE_ACTION)
         return runCatching {
             val flags = packageQueryFlags()
@@ -258,7 +263,9 @@ object NewInstallFreezeEvaluator {
                 @Suppress("DEPRECATION")
                 pm.queryIntentServices(intent, flags)
             }
-            services.mapNotNull { it.serviceInfo?.packageName?.trim()?.lowercase() }.toSet()
+            services.mapNotNull { it.serviceInfo?.packageName?.trim()?.lowercase() }
+                .filterNot { it == selfPkg || AppPolicyRegistry.classify(it) == AppClassification.ALWAYS_IMMUNE }
+                .toSet()
         }.onFailure {
             Timber.tag(TAG).w(it, "Failed batch-querying VPN services")
         }.getOrDefault(emptySet())

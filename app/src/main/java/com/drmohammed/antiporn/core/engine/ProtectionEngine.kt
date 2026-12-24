@@ -24,6 +24,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -413,7 +414,8 @@ object ProtectionEngine {
         applyDnsShieldBoundedFn: ((Context, Long, () -> Unit, (ShieldResult) -> Unit) -> ShieldResult)? = null,
         markInitialBaselineFn: (Context) -> Unit = { ProtectionTransitionGuard.markInitialEnforcementCompleted(it) },
         ensureWatchdogFn: (Context) -> Unit = { WatchdogOrchestrator.ensureActive(it) },
-        dnsWaitTimeoutMs: Long = DNS_APPLY_BOUNDED_WAIT_MS
+        dnsWaitTimeoutMs: Long = DNS_APPLY_BOUNDED_WAIT_MS,
+        prepareSelfAndBrandingFn: (Context) -> Unit = ::prepareSelfAndBrandingBlocking
     ): List<ShieldResult> {
         val appContext = context.applicationContext ?: context
         if (ProtectionTransitionGuard.isTeardownInProgress) {
@@ -423,6 +425,14 @@ object ProtectionEngine {
 
         activeSyncCount.incrementAndGet()
         try {
+            // Run self-healing and branding BEFORE acquiring the 15s ProtectionTransitionGuard token
+            // so waiting on healLock or branding Binder IPC cannot trip stuck-transition eviction.
+            if (!ProtectionTransitionGuard.isTeardownInProgress &&
+                !com.drmohammed.antiporn.provisioning.engine.DeviceOwnerPromoter.isPromotionActive &&
+                isDeviceOwnerFn(appContext)
+            ) {
+                prepareSelfAndBrandingFn(appContext)
+            }
             val localShields = shields.filter { it !== DnsShield }
             var notDeviceOwnerResult: List<ShieldResult>? = null
             val localResults = ProtectionTransitionGuard.runInternalTransition {
@@ -516,15 +526,26 @@ object ProtectionEngine {
         }
     }
 
+    private fun prepareSelfAndBrandingBlocking(appContext: Context) {
+        try {
+            SelfPackageHealingGuard.healSelfBlocking(
+                context = appContext,
+                trigger = "protection_engine",
+                refreshBranding = true
+            )
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Timber.tag(TAG).e(e, "Non-fatal failure in SelfPackageHealingGuard before shield sync")
+        }
+    }
+
     private fun applyLocalShieldsBlocking(
         appContext: Context,
         localShields: List<ProtectionShield>
     ): List<ShieldResult>? {
         val totalStartMs = SystemClock.elapsedRealtime()
         val timings = ArrayList<String>(localShields.size)
-        if (!ProtectionTransitionGuard.isTeardownInProgress) {
-            DeviceOwnerBrandingManager.applyBrandingBlocking(appContext)
-        }
         val dpmResult = com.drmohammed.antiporn.telemetry.SafeDpmGateway.executeRawBlocking(
             context = appContext,
             tag = com.drmohammed.antiporn.telemetry.BlackBoxRecorder.TAG_SHIELD,

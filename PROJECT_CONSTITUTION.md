@@ -82,7 +82,7 @@
   * البديل المعياري الإلزامي هو الاستفادة من إمكانيات نظام أندرويد الأصلية:
     1. تعليق التطبيقات غير المصرح بها فورياً عبر `dpm.setPackagesSuspended(admin, packages, true)`.
     2. إخفاء الحزم عبر `dpm.setApplicationHidden(admin, packageName, true)`.
-    3. قفل تنزيل التطبيقات أثناء حظر التجوال عبر `dpm.addUserRestriction(admin, UserManager.DISALLOW_INSTALL_APPS)`.
+    3. تعطيل متاجر التطبيقات والبحث أثناء حظر التجوال عبر تعليق الحزم (`setPackagesSuspended`) بدلاً من `UserManager.DISALLOW_INSTALL_APPS`، مع مسح أي قيود تثبيت/مصادر غير معروفة يتيمة (`DISALLOW_INSTALL_APPS` / `DISALLOW_INSTALL_UNKNOWN_SOURCES*`) تلقائياً لضمان عدم تعطل تحديثات APK المباشرة (OTA) لتطبيق «حِصْن».
 * أي مهام دورية في الخلفية يجب ألا تنزل عن حد الـ 15 دقيقة وتدار حصراً عبر **WorkManager**.
 
 ---

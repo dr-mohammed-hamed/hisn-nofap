@@ -321,6 +321,7 @@ internal object DeviceOwnerUnwindHelper {
             UserManager.DISALLOW_ADD_USER,
             UserManager.DISALLOW_APPS_CONTROL,
             UserManager.DISALLOW_INSTALL_APPS,
+            UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES,
             UserManager.DISALLOW_UNINSTALL_APPS,
             UserManager.DISALLOW_MODIFY_ACCOUNTS,
             UserManager.DISALLOW_NETWORK_RESET,
@@ -337,6 +338,7 @@ internal object DeviceOwnerUnwindHelper {
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             staticFallback.add(UserManager.DISALLOW_CONFIG_PRIVATE_DNS)
+            staticFallback.add(UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES_GLOBALLY)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             staticFallback.add(UserManager.DISALLOW_WIFI_TETHERING)

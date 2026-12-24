@@ -15,12 +15,14 @@ interface SafeDpmBrandingBridge : SafeDpmBaseGateway {
     fun setOrganizationNameBlocking(
         context: Context,
         title: CharSequence?,
-        tag: String = BlackBoxRecorder.TAG_DPM
+        tag: String = BlackBoxRecorder.TAG_DPM,
+        recordSuccess: Boolean = false
     ): DpmExecutionResult<Unit> = executeBlocking(
         context = context,
         tag = tag,
         actionName = "setOrganizationNameBlocking",
-        metadata = "cleared=${title == null}"
+        metadata = "cleared=${title == null}",
+        recordSuccess = recordSuccess
     ) { dpm, admin ->
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             dpm.setOrganizationName(admin, title)
@@ -30,12 +32,14 @@ interface SafeDpmBrandingBridge : SafeDpmBaseGateway {
     fun setDeviceOwnerLockScreenInfoBlocking(
         context: Context,
         info: CharSequence?,
-        tag: String = BlackBoxRecorder.TAG_DPM
+        tag: String = BlackBoxRecorder.TAG_DPM,
+        recordSuccess: Boolean = false
     ): DpmExecutionResult<Unit> = executeBlocking(
         context = context,
         tag = tag,
         actionName = "setDeviceOwnerLockScreenInfoBlocking",
-        metadata = "cleared=${info == null}"
+        metadata = "cleared=${info == null}",
+        recordSuccess = recordSuccess
     ) { dpm, admin ->
         dpm.setDeviceOwnerLockScreenInfo(admin, info)
     }
@@ -43,25 +47,42 @@ interface SafeDpmBrandingBridge : SafeDpmBaseGateway {
     fun setShortSupportMessageBlocking(
         context: Context,
         message: CharSequence?,
-        tag: String = BlackBoxRecorder.TAG_DPM
+        tag: String = BlackBoxRecorder.TAG_DPM,
+        recordSuccess: Boolean = false
     ): DpmExecutionResult<Unit> = executeBlocking(
         context = context,
         tag = tag,
         actionName = "setShortSupportMessageBlocking",
-        metadata = "cleared=${message == null}"
+        metadata = "cleared=${message == null}",
+        recordSuccess = recordSuccess
     ) { dpm, admin ->
         dpm.setShortSupportMessage(admin, message)
+    }
+
+    fun getShortSupportMessageBlocking(
+        context: Context,
+        tag: String = BlackBoxRecorder.TAG_DPM,
+        recordSuccess: Boolean = false
+    ): DpmExecutionResult<CharSequence?> = executeBlocking(
+        context = context,
+        tag = tag,
+        actionName = "getShortSupportMessageBlocking",
+        recordSuccess = recordSuccess
+    ) { dpm, admin ->
+        dpm.getShortSupportMessage(admin)
     }
 
     fun setLongSupportMessageBlocking(
         context: Context,
         message: CharSequence?,
-        tag: String = BlackBoxRecorder.TAG_DPM
+        tag: String = BlackBoxRecorder.TAG_DPM,
+        recordSuccess: Boolean = false
     ): DpmExecutionResult<Unit> = executeBlocking(
         context = context,
         tag = tag,
         actionName = "setLongSupportMessageBlocking",
-        metadata = "cleared=${message == null}"
+        metadata = "cleared=${message == null}",
+        recordSuccess = recordSuccess
     ) { dpm, admin ->
         dpm.setLongSupportMessage(admin, message)
     }

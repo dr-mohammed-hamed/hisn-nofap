@@ -6,47 +6,48 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
-import android.util.Log
 
 /**
  * Domain bridge providing type-safe Android Enterprise operations for application and package lifecycle management.
  */
 interface SafeDpmPackageBridge : SafeDpmBaseGateway {
 
+    /**
+     * Suspends or unsuspends [packages]. When suspending, the host package is always stripped:
+     * a solo host target returns [DpmExecutionResult.Failure], while a mixed batch executes
+     * on the remaining targets and reports the host package inside [DpmExecutionResult.Success.data].
+     */
     suspend fun setPackagesSuspended(
         context: Context,
         packages: Array<String>,
         suspended: Boolean,
         tag: String = BlackBoxRecorder.TAG_DPM
-    ): DpmExecutionResult<Array<String>> = execute(
-        context = context,
-        tag = tag,
-        actionName = "setPackagesSuspended",
-        metadata = "suspended=$suspended, count=${packages.size}"
-    ) { dpm, admin ->
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            dpm.setPackagesSuspended(admin, packages, suspended) ?: emptyArray()
-        } else {
-            emptyArray()
+    ): DpmExecutionResult<Array<String>> {
+        val (targets, blockedSelfPkg) = SelfPackageDpmGuard.sanitizeSuspendTargets(context, packages, suspended)
+        if (blockedSelfPkg != null && targets.isEmpty()) {
+            return SelfPackageDpmGuard.buildBlockedFailure("setPackagesSuspended", blockedSelfPkg)
         }
+        val result = execute(context, tag, "setPackagesSuspended", "suspended=$suspended, count=${targets.size}") { dpm, admin ->
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) (dpm.setPackagesSuspended(admin, targets, suspended) as Array<String>?) ?: emptyArray() else emptyArray()
+        }
+        return SelfPackageDpmGuard.mergeBlockedSelfResult(result, blockedSelfPkg)
     }
 
+    /** Blocking variant of [setPackagesSuspended] with identical host-protection semantics. */
     fun setPackagesSuspendedBlocking(
         context: Context,
         packages: Array<String>,
         suspended: Boolean,
         tag: String = BlackBoxRecorder.TAG_DPM
-    ): DpmExecutionResult<Array<String>> = executeBlocking(
-        context = context,
-        tag = tag,
-        actionName = "setPackagesSuspendedBlocking",
-        metadata = "suspended=$suspended, count=${packages.size}"
-    ) { dpm, admin ->
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            dpm.setPackagesSuspended(admin, packages, suspended) ?: emptyArray()
-        } else {
-            emptyArray()
+    ): DpmExecutionResult<Array<String>> {
+        val (targets, blockedSelfPkg) = SelfPackageDpmGuard.sanitizeSuspendTargets(context, packages, suspended)
+        if (blockedSelfPkg != null && targets.isEmpty()) {
+            return SelfPackageDpmGuard.buildBlockedFailure("setPackagesSuspendedBlocking", blockedSelfPkg)
         }
+        val result = executeBlocking(context, tag, "setPackagesSuspendedBlocking", "suspended=$suspended, count=${targets.size}") { dpm, admin ->
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) (dpm.setPackagesSuspended(admin, targets, suspended) as Array<String>?) ?: emptyArray() else emptyArray()
+        }
+        return SelfPackageDpmGuard.mergeBlockedSelfResult(result, blockedSelfPkg)
     }
 
     suspend fun isPackageSuspended(
@@ -92,13 +93,14 @@ interface SafeDpmPackageBridge : SafeDpmBaseGateway {
         packageName: String,
         hidden: Boolean,
         tag: String = BlackBoxRecorder.TAG_DPM
-    ): DpmExecutionResult<Boolean> = execute(
-        context = context,
-        tag = tag,
-        actionName = "setApplicationHidden",
-        metadata = "pkg=$packageName, hidden=$hidden"
-    ) { dpm, admin ->
-        dpm.setApplicationHidden(admin, packageName, hidden)
+    ): DpmExecutionResult<Boolean> {
+        val selfPkg = SelfPackageDpmGuard.resolveSelfPackageName(context)
+        if (hidden && selfPkg != null && packageName == selfPkg) {
+            return SelfPackageDpmGuard.selfBlockFailure(context, "SELF_HIDE_BLOCKED", "setApplicationHidden", selfPkg)
+        }
+        return execute(context, tag, "setApplicationHidden", "pkg=$packageName, hidden=$hidden") { dpm, admin ->
+            dpm.setApplicationHidden(admin, packageName, hidden)
+        }
     }
 
     fun setApplicationHiddenBlocking(
@@ -106,13 +108,14 @@ interface SafeDpmPackageBridge : SafeDpmBaseGateway {
         packageName: String,
         hidden: Boolean,
         tag: String = BlackBoxRecorder.TAG_DPM
-    ): DpmExecutionResult<Boolean> = executeBlocking(
-        context = context,
-        tag = tag,
-        actionName = "setApplicationHiddenBlocking",
-        metadata = "pkg=$packageName, hidden=$hidden"
-    ) { dpm, admin ->
-        dpm.setApplicationHidden(admin, packageName, hidden)
+    ): DpmExecutionResult<Boolean> {
+        val selfPkg = SelfPackageDpmGuard.resolveSelfPackageName(context)
+        if (hidden && selfPkg != null && packageName == selfPkg) {
+            return SelfPackageDpmGuard.selfBlockFailure(context, "SELF_HIDE_BLOCKED", "setApplicationHiddenBlocking", selfPkg)
+        }
+        return executeBlocking(context, tag, "setApplicationHiddenBlocking", "pkg=$packageName, hidden=$hidden") { dpm, admin ->
+            dpm.setApplicationHidden(admin, packageName, hidden)
+        }
     }
 
     suspend fun isApplicationHidden(
@@ -249,13 +252,14 @@ interface SafeDpmPackageBridge : SafeDpmBaseGateway {
         packageName: String,
         @Suppress("UNUSED_PARAMETER") message: String,
         tag: String = BlackBoxRecorder.TAG_DPM
-    ): DpmExecutionResult<Boolean> = execute(
-        context = context,
-        tag = tag,
-        actionName = "setPackageSuspendedWithMessage",
-        metadata = "pkg=$packageName"
-    ) { dpm, admin ->
-        setSinglePackageSuspended(dpm, admin, packageName)
+    ): DpmExecutionResult<Boolean> {
+        val selfPkg = SelfPackageDpmGuard.resolveSelfPackageName(context)
+        if (selfPkg != null && packageName == selfPkg) {
+            return SelfPackageDpmGuard.selfBlockFailure(context, "SELF_SUSPEND_BLOCKED", "setPackageSuspendedWithMessage", selfPkg)
+        }
+        return execute(context, tag, "setPackageSuspendedWithMessage", "pkg=$packageName") { dpm, admin ->
+            setSinglePackageSuspended(dpm, admin, packageName)
+        }
     }
 
     fun setPackageSuspendedWithMessageBlocking(
@@ -263,13 +267,14 @@ interface SafeDpmPackageBridge : SafeDpmBaseGateway {
         packageName: String,
         @Suppress("UNUSED_PARAMETER") message: String,
         tag: String = BlackBoxRecorder.TAG_DPM
-    ): DpmExecutionResult<Boolean> = executeBlocking(
-        context = context,
-        tag = tag,
-        actionName = "setPackageSuspendedWithMessageBlocking",
-        metadata = "pkg=$packageName"
-    ) { dpm, admin ->
-        setSinglePackageSuspended(dpm, admin, packageName)
+    ): DpmExecutionResult<Boolean> {
+        val selfPkg = SelfPackageDpmGuard.resolveSelfPackageName(context)
+        if (selfPkg != null && packageName == selfPkg) {
+            return SelfPackageDpmGuard.selfBlockFailure(context, "SELF_SUSPEND_BLOCKED", "setPackageSuspendedWithMessageBlocking", selfPkg)
+        }
+        return executeBlocking(context, tag, "setPackageSuspendedWithMessageBlocking", "pkg=$packageName") { dpm, admin ->
+            setSinglePackageSuspended(dpm, admin, packageName)
+        }
     }
 
     private fun setSinglePackageSuspended(

@@ -20,6 +20,7 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
 
 /**
  * AI-Targeted Telemetry & Diagnostic Report Generator.
@@ -521,19 +522,25 @@ object AiTelemetryReporter {
             sb.appendLine("| **Samsung KSP Status** | `${sanitizeMarkdownCell(kspDiag.formatKspStatusLine())}` |")
             sb.appendLine("| **Samsung Galaxy Store State** | `${sanitizeMarkdownCell(kspDiag.formatGalaxyStoreLine())}` |")
         }
-        val enterpriseHealth = runCatching {
+        val enterpriseHealth = try {
             DeviceEnterpriseHealthDiagnostics.capture(
                 context = appContext,
                 isCurfewActive = isEffectiveBlock
             )
-        }.onFailure { e ->
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
             Log.w(TAG, "Failed capturing enterprise health diagnostics", e)
-        }.getOrNull()
+            null
+        }
         if (enterpriseHealth != null) {
             sb.appendLine("| **Provisioning State** | `${sanitizeMarkdownCell(enterpriseHealth.formatProvisioningStateLine())}` |")
             sb.appendLine("| **Active DPM Restrictions** | `${sanitizeMarkdownCell(enterpriseHealth.formatRestrictionsLine())}` |")
             sb.appendLine("| **Launcher & Storage State** | `${sanitizeMarkdownCell(enterpriseHealth.formatLauncherAndStorageLine())}` |")
             sb.appendLine("| **Package Health Anomalies** | `${sanitizeMarkdownCell(enterpriseHealth.formatPackageAnomaliesLine())}` |")
+            enterpriseHealth.formatSelfHealthLine()?.let { selfHealthLine ->
+                sb.appendLine("| **Self Package Health** | `${sanitizeMarkdownCell(selfHealthLine)}` |")
+            }
         } else {
             sb.appendLine("| **Enterprise Health Diagnostics** | `READ_ERROR` |")
         }

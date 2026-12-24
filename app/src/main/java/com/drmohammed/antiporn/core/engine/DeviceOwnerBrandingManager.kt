@@ -51,7 +51,11 @@ object DeviceOwnerBrandingManager {
      * Safe to invoke from background threads (e.g. ProtectionEngine, AdminReceiver).
      */
     fun applyBrandingBlocking(context: Context) {
-        if (ProtectionTransitionGuard.isTeardownInProgress) return
+        val shouldAbort = {
+            ProtectionTransitionGuard.isTeardownInProgress ||
+                com.drmohammed.antiporn.provisioning.engine.DeviceOwnerPromoter.isPromotionActive
+        }
+        if (shouldAbort()) return
         val appContext = context.applicationContext ?: context
         val dpm = appContext.getSystemService(Context.DEVICE_POLICY_SERVICE) as? DevicePolicyManager ?: return
         val admin = SafeDpmGateway.getAdminComponent(appContext)
@@ -89,7 +93,12 @@ object DeviceOwnerBrandingManager {
                 SafeDpmGateway.setLongSupportMessageBlocking(appContext, message)
             }
         }
-        applyBrandingInternal(strings = strings, ops = ops, apiLevel = Build.VERSION.SDK_INT)
+        applyBrandingInternal(
+            strings = strings,
+            ops = ops,
+            apiLevel = Build.VERSION.SDK_INT,
+            shouldAbort = shouldAbort
+        )
     }
 
     /**
@@ -125,31 +134,38 @@ object DeviceOwnerBrandingManager {
     internal fun applyBrandingInternal(
         strings: BrandingStrings,
         ops: BrandingOperations,
-        apiLevel: Int
+        apiLevel: Int,
+        shouldAbort: () -> Boolean = { false }
     ) {
-        if (!ops.isDeviceOwner()) return
+        if (!ops.isDeviceOwner() || shouldAbort()) return
 
-        if (apiLevel >= Build.VERSION_CODES.O) {
+        if (apiLevel >= Build.VERSION_CODES.O && !shouldAbort()) {
             runSafely("setOrganizationName") {
                 if (ops.getOrganizationName()?.toString() != strings.organizationName) {
                     ops.setOrganizationName(strings.organizationName)
                 }
             }
         }
-        runSafely("setLockScreenInfo") {
-            if (ops.getLockScreenInfo()?.toString() != strings.lockScreenInfo) {
-                ops.setLockScreenInfo(strings.lockScreenInfo)
+        if (!shouldAbort()) {
+            runSafely("setLockScreenInfo") {
+                if (ops.getLockScreenInfo()?.toString() != strings.lockScreenInfo) {
+                    ops.setLockScreenInfo(strings.lockScreenInfo)
+                }
             }
         }
-        runSafely("setShortSupportMessage") {
-            val boundedShort = strings.shortSupportMessage.take(MAX_SHORT_SUPPORT_CHARS)
-            if (ops.getShortSupportMessage()?.toString() != boundedShort) {
-                ops.setShortSupportMessage(boundedShort)
+        if (!shouldAbort()) {
+            runSafely("setShortSupportMessage") {
+                val boundedShort = strings.shortSupportMessage.take(MAX_SHORT_SUPPORT_CHARS)
+                if (ops.getShortSupportMessage()?.toString() != boundedShort) {
+                    ops.setShortSupportMessage(boundedShort)
+                }
             }
         }
-        runSafely("setLongSupportMessage") {
-            if (ops.getLongSupportMessage()?.toString() != strings.longSupportMessage) {
-                ops.setLongSupportMessage(strings.longSupportMessage)
+        if (!shouldAbort()) {
+            runSafely("setLongSupportMessage") {
+                if (ops.getLongSupportMessage()?.toString() != strings.longSupportMessage) {
+                    ops.setLongSupportMessage(strings.longSupportMessage)
+                }
             }
         }
     }

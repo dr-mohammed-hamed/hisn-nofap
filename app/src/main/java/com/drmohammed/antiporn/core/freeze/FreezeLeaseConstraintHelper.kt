@@ -10,6 +10,7 @@ import com.drmohammed.antiporn.data.repository.ApprovalRepository
 import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.fortress.engine.EffectiveRestrictionResolver
 import com.drmohammed.antiporn.telemetry.SafeDpmGateway
+import com.drmohammed.antiporn.telemetry.SelfPackageDpmGuard
 import timber.log.Timber
 
 /**
@@ -86,6 +87,11 @@ internal object FreezeLeaseConstraintHelper {
     }
 
     fun suspendPackage(context: Context, packageName: String, suspend: Boolean): Boolean {
+        val selfPkg = SelfPackageDpmGuard.resolveSelfPackageName(context)
+        if (suspend && selfPkg != null && packageName == selfPkg) {
+            SelfPackageDpmGuard.recordSelfProtectionBlock(context, "SELF_SUSPEND_BLOCKED", selfPkg)
+            return false
+        }
         AppFreezeLeaseManager.dpmSuspendOverride?.let { return it(context, packageName, suspend) }
         if (!SafeDpmGateway.isDeviceOwner(context)) {
             Timber.tag(TAG).w("Device Owner missing; skipping setPackagesSuspended(%s, %s)", packageName, suspend)

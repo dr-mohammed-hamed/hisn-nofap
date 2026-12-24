@@ -166,4 +166,38 @@ class NewInstallFreezeEvaluatorTest {
         )
         assertEquals(NewInstallFreezeMode.ALL, mergedFromAll.mode)
     }
+
+    @Test
+    fun isPackageTargeted_neverTargetsHostPackageEvenUnderAllOrVpnCustomFreeze() {
+        val all = NewInstallFreezeConfig(mode = NewInstallFreezeMode.ALL)
+        val customVpn = NewInstallFreezeConfig(
+            mode = NewInstallFreezeMode.CUSTOM,
+            freezeVpnApps = true,
+            freezeUnmanagedBrowsers = true,
+            customPackages = setOf("com.drmohammed.antiporn")
+        )
+        val fakeCtx = object : android.content.ContextWrapper(null) {
+            override fun getPackageName(): String = "com.custom.hisn.flavor"
+        }
+
+        assertFalse(NewInstallFreezeEvaluator.isPackageTargeted(null, "com.drmohammed.antiporn", all))
+        assertFalse(
+            NewInstallFreezeEvaluator.isPackageTargeted(
+                context = null,
+                packageName = "com.drmohammed.antiporn",
+                config = customVpn,
+                isUnmanagedBrowserOverride = { true },
+                isVpnAppOverride = { true }
+            )
+        )
+        assertFalse(NewInstallFreezeEvaluator.isPackageTargeted(fakeCtx, "com.custom.hisn.flavor", all))
+        assertFalse(
+            NewInstallFreezeEvaluator.isPackageTargeted(
+                context = fakeCtx,
+                packageName = "com.custom.hisn.flavor",
+                config = customVpn.copy(customPackages = setOf("com.custom.hisn.flavor")),
+                isVpnAppOverride = { true }
+            )
+        )
+    }
 }

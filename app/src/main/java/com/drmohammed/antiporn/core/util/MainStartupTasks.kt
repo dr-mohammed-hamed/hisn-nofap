@@ -121,6 +121,12 @@ object MainStartupTasks {
                 ZeroTrustForegroundWatcher.syncWatcherState(application)
             }
             repairStuckSetupState(application)
+            runStartupStep("SelfPackageHealingGuard") {
+                com.drmohammed.antiporn.core.engine.SelfPackageHealingGuard.healSelfBlocking(
+                    context = application,
+                    trigger = "app_startup"
+                )
+            }
             runStartupStep("schedulePeriodicWorkers") {
                 schedulePeriodicWorkers(application)
             }
