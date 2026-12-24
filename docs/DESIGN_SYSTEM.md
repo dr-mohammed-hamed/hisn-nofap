@@ -265,16 +265,16 @@ Run all 5 gates from the repository root before any commit touching UI, layouts,
 
 ```bash
 # Gate 1 — No hardcoded Hex colors in layout XML (use ?attr/*)
-rg -n '#[0-9A-Fa-f]{6,8}' app/src/main/res/layout app/src/main/res/layout-land
+rg -n '#[0-9A-Fa-f]{6,8}' app/src/main/res/layout app/src/main/res/layout-land app/src/main/res/layout-w600dp-land
 
 # Gate 2 — No direct Tier-1 palette references in layouts or Kotlin/Java code
-rg -n 'hisn_palette_' app/src/main/res/layout app/src/main/res/layout-land app/src/main/java
+rg -n 'hisn_palette_' app/src/main/res/layout app/src/main/res/layout-land app/src/main/res/layout-w600dp-land app/src/main/java
 
 # Gate 3 — No hardcoded textSize or raw @font/tajawal in layout XML (use TextAppearance.Hisn.*)
-rg -n 'android:textSize=|@font/tajawal' app/src/main/res/layout app/src/main/res/layout-land
+rg -n 'android:textSize=|@font/tajawal' app/src/main/res/layout app/src/main/res/layout-land app/src/main/res/layout-w600dp-land
 
 # Gate 4 — No physical Left/Right attributes or gravity in layout XML (use Start/End for RTL)
-rg -n 'android:(layout_margin|padding|drawable|layout_alignParent|layout_to|layout_align)(Left|Right)|android:(gravity|layout_gravity|textAlignment)="[^"]*\b(left|right)\b' app/src/main/res/layout app/src/main/res/layout-land
+rg -n 'android:(layout_margin|padding|drawable|layout_alignParent|layout_to|layout_align)(Left|Right)|android:(gravity|layout_gravity|textAlignment)="[^"]*\b(left|right)\b' app/src/main/res/layout app/src/main/res/layout-land app/src/main/res/layout-w600dp-land
 
 # Gate 5 — No banned UX V2 Arabic/English jargon in Arabic string resources
 rg -n '(^|[^\p{Arabic}])(الوصي|الرقيب)([^\p{Arabic}]|$)|Strict Zero-Trust|\(AND\)|\(OR\)|Exit Only|حظر التجول الليلي' app/src/main/res/values/strings.xml app/src/main/res/values-ar/strings.xml

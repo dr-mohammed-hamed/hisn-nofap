@@ -162,7 +162,7 @@ class OptionLockRegistry internal constructor(
             if (!existing.activeLocks.all { it in rule.activeLocks }) {
                 return@synchronized false
             }
-            val currentCfg = existing.timeLockConfig!!
+            val currentCfg = existing.timeLockConfig ?: return@synchronized false
             val currentStatus = timeLockEvaluator.evaluate(currentCfg, nowTrusted, isTrusted, nowElapsed)
             val nextCfg = rule.timeLockConfig ?: return@synchronized false
             if (!nextCfg.isConfigured || nextCfg.accumulatedElapsedMs < 0L) return@synchronized false

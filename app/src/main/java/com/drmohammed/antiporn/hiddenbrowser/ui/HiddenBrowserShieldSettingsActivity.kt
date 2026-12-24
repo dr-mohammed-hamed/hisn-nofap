@@ -135,6 +135,18 @@ class HiddenBrowserShieldSettingsActivity : AppCompatActivity() {
             }
         )
         if (!isRemote) {
+            savedInstanceState?.getStringArrayList(KEY_AUTHORIZED_IN_DRAFT)?.let {
+                authorizedInDraft.addAll(it)
+            }
+            val savedSnapKeys = savedInstanceState?.getStringArrayList(KEY_AUTHORIZED_APPS_SNAP_KEYS)
+            val savedSnapModes = savedInstanceState?.getStringArrayList(KEY_AUTHORIZED_APPS_SNAP_MODES)
+            if (savedSnapKeys != null && savedSnapModes != null && savedSnapKeys.size == savedSnapModes.size) {
+                val restored = LinkedHashMap<String, HiddenBrowserBlockMode>(savedSnapKeys.size)
+                for (i in savedSnapKeys.indices) {
+                    restored[savedSnapKeys[i]] = HiddenBrowserBlockMode.fromString(savedSnapModes[i])
+                }
+                authorizedAppsSnapshot = restored
+            }
             optionLockHelper.observeLockStoreUpdates()
             optionLockHelper.registerSaveChainHandler(
                 REQ_UNLOCK_HB_SAVE,
@@ -329,11 +341,12 @@ class HiddenBrowserShieldSettingsActivity : AppCompatActivity() {
             mutableSetOf()
         }
         weakened.removeAll(authorizedInDraft)
+        val appsSnapshot = authorizedAppsSnapshot
         if (LockTargetIds.HB_APPS in weakened &&
             initial != null &&
-            authorizedAppsSnapshot != null &&
+            appsSnapshot != null &&
             LockTargetIds.HB_APPS !in PolicyWeakeningDiffEvaluator.evaluateHiddenBrowser(
-                initial.copy(appRules = authorizedAppsSnapshot!!),
+                initial.copy(appRules = appsSnapshot),
                 current
             )
         ) {
@@ -366,10 +379,11 @@ class HiddenBrowserShieldSettingsActivity : AppCompatActivity() {
                         initial,
                         candidateConfig
                     )
+                val appsSnapshot = authorizedAppsSnapshot
                 val coveredBySnapshot = initial != null &&
-                    authorizedAppsSnapshot != null &&
+                    appsSnapshot != null &&
                     LockTargetIds.HB_APPS !in PolicyWeakeningDiffEvaluator.evaluateHiddenBrowser(
-                        initial.copy(appRules = authorizedAppsSnapshot!!),
+                        initial.copy(appRules = appsSnapshot),
                         candidateConfig
                     )
                 val currentPolicy = readCurrentPolicyOrNull()
@@ -383,18 +397,35 @@ class HiddenBrowserShieldSettingsActivity : AppCompatActivity() {
                         section = SelfControlSection.HIDDEN_BROWSER_SHIELD,
                         requestKey = "req_hb_mode_$pkg"
                     ) {
-                        authorizedAppsSnapshot = candidate
                         viewModel.setAppBlockMode(pkg, mode)
+                        authorizedAppsSnapshot = viewModel.uiState.value.config.appRules.toMap()
                     }
                 } else {
                     viewModel.setAppBlockMode(pkg, mode)
+                    if (!weakened) {
+                        val updated = viewModel.uiState.value.config
+                        if (initial == null ||
+                            LockTargetIds.HB_APPS !in PolicyWeakeningDiffEvaluator.evaluateHiddenBrowser(initial, updated)
+                        ) {
+                            authorizedAppsSnapshot = null
+                        }
+                    }
                 }
             },
             onRemoveApp = { pkg ->
                 val initial = viewModel.getInitialConfig()
+                val currentRules = viewModel.uiState.value.config.appRules
+                val candidateConfig = viewModel.uiState.value.config.copy(appRules = currentRules - pkg)
                 val isInitialApp = initial?.appRules?.containsKey(pkg) == true
+                val appsSnapshot = authorizedAppsSnapshot
+                val coveredBySnapshot = initial != null &&
+                    appsSnapshot != null &&
+                    LockTargetIds.HB_APPS !in PolicyWeakeningDiffEvaluator.evaluateHiddenBrowser(
+                        initial.copy(appRules = appsSnapshot),
+                        candidateConfig
+                    )
                 val currentPolicy = readCurrentPolicyOrNull()
-                if (!isRemote && isInitialApp &&
+                if (!isRemote && isInitialApp && !coveredBySnapshot &&
                     lockStore.isTargetEffectivelyLocked(LockTargetIds.HB_APPS, currentPolicy)
                 ) {
                     optionLockHelper.interceptWeakeningAction(
@@ -475,6 +506,14 @@ class HiddenBrowserShieldSettingsActivity : AppCompatActivity() {
                     }
                 } else {
                     viewModel.applyPickedPackages(selected)
+                    if (!removedInitial) {
+                        val updated = viewModel.uiState.value.config
+                        if (initial == null ||
+                            LockTargetIds.HB_APPS !in PolicyWeakeningDiffEvaluator.evaluateHiddenBrowser(initial, updated)
+                        ) {
+                            authorizedAppsSnapshot = null
+                        }
+                    }
                 }
             }
         }
@@ -820,6 +859,14 @@ class HiddenBrowserShieldSettingsActivity : AppCompatActivity() {
         super.onSaveInstanceState(outState)
         if (::optionLockHelper.isInitialized && !isRemote) {
             optionLockHelper.exportPendingUnlocks(outState)
+            outState.putStringArrayList(KEY_AUTHORIZED_IN_DRAFT, ArrayList(authorizedInDraft))
+            authorizedAppsSnapshot?.let { snapshot ->
+                outState.putStringArrayList(KEY_AUTHORIZED_APPS_SNAP_KEYS, ArrayList(snapshot.keys))
+                outState.putStringArrayList(
+                    KEY_AUTHORIZED_APPS_SNAP_MODES,
+                    ArrayList(snapshot.values.map { it.name })
+                )
+            }
         }
         if (isRemote && ::guardianOptionLockHelper.isInitialized) {
             outState.putString(
@@ -840,6 +887,9 @@ class HiddenBrowserShieldSettingsActivity : AppCompatActivity() {
         private const val KEY_AWAITING_A11Y_RETURN = "key_awaiting_a11y_return"
         private const val KEY_CUSTOM_FREEZE_SELECTED = "key_custom_freeze_selected"
         private const val KEY_DRAFT_GUARDIAN_LOCKS_JSON = "key_draft_guardian_locks_json"
+        private const val KEY_AUTHORIZED_IN_DRAFT = "key_hb_authorized_in_draft"
+        private const val KEY_AUTHORIZED_APPS_SNAP_KEYS = "key_hb_authorized_apps_snap_keys"
+        private const val KEY_AUTHORIZED_APPS_SNAP_MODES = "key_hb_authorized_apps_snap_modes"
         private const val REQ_INACTIVE_SAVE_GUARD = "req_hidden_browser_inactive_save_guard"
         private const val TAG_INACTIVE_SAVE_GUARD = "tag_hidden_browser_inactive_save_guard"
         private const val REQ_DISCARD_CHANGES = "req_hb_discard_changes"

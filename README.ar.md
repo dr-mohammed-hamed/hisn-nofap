@@ -17,11 +17,11 @@
 </p>
 
 <p align="center">
-  <a href="version.json"><img src="https://img.shields.io/badge/Version-v1.99.6%20(Build%2060)-0D9488.svg?style=for-the-badge" alt="Version: v1.99.6" /></a>
+  <a href="version.json"><img src="https://img.shields.io/badge/Main-V2.0%20RC%20(v1.99.7--beta.7%20%7C%20Stable%20v1.99.6)-0D9488.svg?style=for-the-badge" alt="Version: V2.0 RC / Stable v1.99.6" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-blue.svg?style=for-the-badge&logo=gnu" alt="License: GPL-3.0" /></a>
   <a href="https://developer.android.com/about/versions/16"><img src="https://img.shields.io/badge/Platform-Android%207.0--16%20(API%2024--36)-brightgreen.svg?style=for-the-badge&logo=android" alt="Platform: Android" /></a>
   <a href="https://kotlinlang.org"><img src="https://img.shields.io/badge/Kotlin-2.4.10%20(KSP%202.2)-7F52FF.svg?style=for-the-badge&logo=kotlin" alt="Kotlin" /></a>
-  <a href="app/src/test/java"><img src="https://img.shields.io/badge/Tests-1%2C455%20Passing%20(163%20Suites)-success.svg?style=for-the-badge&logo=testinglibrary" alt="Automated Tests" /></a>
+  <a href="app/src/test/java"><img src="https://img.shields.io/badge/Tests-2%2C960%2B%20Android%20%2B%2035%20Worker%20Tests-success.svg?style=for-the-badge&logo=testinglibrary" alt="Automated Tests" /></a>
   <a href="docs/LOCAL_AI_MODELS_SPEC_AND_BENCHMARKS.md"><img src="https://img.shields.io/badge/Vision%20AI-100%25%20On--Device%20(LiteRT%20%2B%20KLT)-purple.svg?style=for-the-badge&logo=tensorflow" alt="Vision AI" /></a>
   <a href="ARCHITECTURE.md"><img src="https://img.shields.io/badge/Privacy-Zero--Cloud%20by%20Default-0284C7.svg?style=for-the-badge&logo=securityscorecard" alt="Privacy: Zero-Cloud by Default" /></a>
   <a href="docs/OTA_DISTRIBUTION.md"><img src="https://img.shields.io/badge/OTA-Cloudflare%20R2%20%7C%20v2%2Fv3%20Lineage-orange.svg?style=for-the-badge&logo=cloudflare" alt="OTA Distribution" /></a>
@@ -54,21 +54,24 @@
 
 | النظام الفرعي | القدرات والآليات الهندسية | الكود والتوثيق |
 | :--- | :--- | :--- |
-| **1. مالك الجهاز وADB اللاسلكي** | ترقية لاسلكية دون حاسوب أو حذف حسابات (`AdbMdnsDiscovery`، و`SPAKE2` مدمج مع تصفير الذاكرة، وتجميد 3 طبقات، ومحقق من 7 خطوات)، إضافة للتهيئة عبر QR. | [`provisioning/`](app/src/main/java/com/drmohammed/antiporn/provisioning), [دليل DO](docs/device-owner-guide.md) |
+| **1. مالك الجهاز، ملفات المصنّعين، والمرشد العائم** | ترقية لاسلكية دون حاسوب أو حذف حسابات (`AdbMdnsDiscovery`، و`SPAKE2` مع تصفير الذاكرة، وتجميد 3 طبقات، ومحقق 7 خطوات)، وسجل ملفات تفعيل لـ 7 عائلات مصنّعين (`ActivationProfileRegistry`)، وقائمة تفعيل تنطوي تلقائياً (`WizardChecklistPlanner`)، ومرشد صورة-داخل-صورة أصلي (`CoachPipController`) مع إشعارات الرد المباشر، والتهيئة عبر QR. | [`provisioning/`](app/src/main/java/com/drmohammed/antiporn/provisioning), [دليل DO](docs/device-owner-guide.md) |
 | **2. دروع النواة الستة والحارس** | `SystemTamperShield`, `DnsShield`, `VpnShield`, `CurfewShield`, `BrowserShield`, `AppSuspensionShield`، وخدمة `HisnDeviceAdminService` (`BIND_DEVICE_ADMIN`) و`DnsFastHealEngine` (1–3 مللي ثانية). | [`shields/`](app/src/main/java/com/drmohammed/antiporn/shields), [`watchdog/`](app/src/main/java/com/drmohammed/antiporn/watchdog) |
 | **3. محرك VPN وDNS الهجين** | قاعدة بيانات ثنائية `hisn_dns_filter.bin` (`MappedByteBuffer`, FNV-1a)، و30+ مسار DoH، وحقن `TCP RST` (RFC 9293) على منافذ `853/443/53`، وتبديل DoT/DoH ثلاثي المستويات، وSafeSearch. | [`core/network/`](app/src/main/java/com/drmohammed/antiporn/core/network), [`curfew/`](app/src/main/java/com/drmohammed/antiporn/curfew) |
 | **4. الرؤية الحاسوبية المحلية 100%** | نموذج `halalify_v2.tflite` (`YOLO26n-P2`, 2.85 MB) عبر LiteRT 1.4.0 GPU/XNNPACK، وتتبع `KltOpticalFlowTracker` (60 FPS)، والتقاط `takeScreenshotOfWindow` (أندرويد 14+)، و`FrameDifferencer` (0% CPU عند السكون). | [`ai/`](app/src/main/java/com/drmohammed/antiporn/ai), [مواصفة AI](docs/LOCAL_AI_MODELS_SPEC_AND_BENCHMARKS.md) |
-| **5. وضع الحصون (`Fortress`)** | إغلاق تركيز وطوارئ غير قابل للالتفاف بساعة مزدوجة (`elapsedRealtime` + `TrustedTime`) وتقاطع سياسات جبري (`EffectiveRestrictionResolver`). | [`fortress/`](app/src/main/java/com/drmohammed/antiporn/fortress) |
-| **6. قاطع الدائرة «وقفة» (`Waqfa`)** | بوابة نية ومؤقت قبل فتح التطبيقات المشتتة (`WaqfaGateActivity`) مع حدود جلسة وتبريد متصاعد. | [`waqfa/`](app/src/main/java/com/drmohammed/antiporn/waqfa) |
+| **5. وضع الحصون ووضع الكشك (`Fortress` & `Kiosk`)** | إغلاق تركيز وطوارئ غير قابل للالتفاف بساعة مزدوجة (`elapsedRealtime` + `TrustedTime`) وتقاطع سياسات جبري (`EffectiveRestrictionResolver`) مع وضع كشك قابل لإعادة الاستخدام (`HisnKioskController` / `HisnKioskHostActivity`) لقفل الجهاز على تطبيقات مسموحة فقط. | [`fortress/`](app/src/main/java/com/drmohammed/antiporn/fortress), [`core/kiosk/`](app/src/main/java/com/drmohammed/antiporn/core/kiosk) |
+| **6. قاطع الدائرة «وقفة» وعدّاد الذكر (`Waqfa`)** | بوابة نية ومؤقت قبل فتح التطبيقات المشتتة (`WaqfaGateActivity`) مع حدود جلسة وتبريد متصاعد، وعدّاد ذكر موجّه بضابط وتيرة وتنبيهات لمسية (`HisnHaptics`). | [`waqfa/`](app/src/main/java/com/drmohammed/antiporn/waqfa) |
 | **7. درع الصفحات (`PageShield`)** | رصد وحظر مقاطع YouTube Shorts وFacebook Reels داخل التطبيقات مع منع مصيدة زر الرجوع. | [`pageshield/`](app/src/main/java/com/drmohammed/antiporn/pageshield) |
 | **8. درع الكلمات (`WordShield`)** | مطابقة Aho-Corasick بزمن $O(n)$ مع تطبيع التشكيل والحروف العربية وحماية Scunthorpe عبر أشرطة العناوين والتطبيقات دون أي تسجيل للنصوص. | [`wordshield/`](app/src/main/java/com/drmohammed/antiporn/wordshield) |
 | **9. مؤقت التطبيقات (`AppTimer`)** | حصص يومية مدفوعة بالأحداث عبر `TrustedTimeProvider` (SNTP + `ELAPSED_REALTIME_WAKEUP` + `BOOT_COUNT`) ومعالجة فجوات UsageStats. | [`apptimer/`](app/src/main/java/com/drmohammed/antiporn/apptimer) |
 | **10. قفل التثبيتات الجديدة والمتصفحات** | `PackageChangeHandler` يجمّد أي تطبيق جديد تلقائياً حتى الموافقة؛ و`BrowserShield` يقفل التصفح الخفي والـ DoH الداخلي في متصفحات Chromium. | [`appmanager/`](app/src/main/java/com/drmohammed/antiporn/appmanager), [سجل السياسات](docs/APP_POLICY_REGISTRY.md) |
 | **11. تخفي البنوك والاتصالات (`Banking`)** | `BankingCloakManager` يخفي طبقة الوصول/التغطية مؤقتاً لتطبيقات البنوك (InstaPay، الأهلي، الراجحي...) مع استعادة مزدوجة الآمان وتمرير التطبيقات الصفرية. | [`banking/`](app/src/main/java/com/drmohammed/antiporn/banking) |
 | **12. تحصين 7 واجهات مصنّعين (OEMs)** | استعادة Galaxy Store على Samsung One UI 8.5+ / Knox 3.13+ (`KspPolicySchemaMapper`)، وحل Xiaomi Dual Apps وMIUI، ومنع Private Space في أندرويد 15/16. | [`kb_do_oem_guide.md`](cloudflare/ai-assistant-worker/kb/kb_do_oem_guide.md), [`kb_loopholes_catalog.md`](cloudflare/ai-assistant-worker/kb/kb_loopholes_catalog.md) |
-| **13. المساءلة والمزامنة السحابية** | صفر سحابة افتراضياً (`is_cloud_sync_enabled = false`). اقتران اختياري بشريك مساءلة واحد، و`firestore.rules` (498 سطراً) بمهل 24/48 ساعة وFCM صامت. | [`accountability/`](app/src/main/java/com/drmohammed/antiporn/accountability), [`firestore.rules`](firestore.rules) |
+| **13. المساءلة والمزامنة السحابية** | صفر سحابة افتراضياً (`is_cloud_sync_enabled = false`). اقتران اختياري بشريك مساءلة واحد، و`firestore.rules` (780 سطراً) بمهل 24/48 ساعة وFCM صامت. | [`accountability/`](app/src/main/java/com/drmohammed/antiporn/accountability), [`firestore.rules`](firestore.rules) |
 | **14. المساعد الذكي المدمج** | عامل Cloudflare عديم الحالة (`Gemini 2.5 Flash` + بديل، Zero-Log)، و4 طبقات حماية OWASP LLM، وتجاوز أزمات محلي، وقائمة بيضاء من 14 إجراء تنقل آمن. | [`assistant/`](app/src/main/java/com/drmohammed/antiporn/assistant), [`ai-assistant-worker`](cloudflare/ai-assistant-worker/README.md) |
-| **15. التحديثات الموقعة والتشخيص** | قنوات R2 + GitHub مع استئناف Range، والتحقق بـ SHA-256 وسلسلة توقيع `v2/v3`، وسجل `BlackBoxRecorder`، ورفع تقارير منقحة عبر `TelemetryRedactor`. | [`ota/`](app/src/main/java/com/drmohammed/antiporn/ota), [`telemetry/`](app/src/main/java/com/drmohammed/antiporn/telemetry) |
+| **15. التحديثات الموقعة والتشخيص** | توزيع مباشر موقّع عبر Cloudflare R2 وGitHub Releases (خارج متجر Google Play لتوافق صلاحيات Device Owner والتفعيل اللاسلكي)، واستئناف Range، والتحقق بـ SHA-256 وسلسلة توقيع `v2/v3`، وسجل `BlackBoxRecorder`، ورفع تقارير منقحة عبر `TelemetryRedactor`. | [`ota/`](app/src/main/java/com/drmohammed/antiporn/ota), [`telemetry/`](app/src/main/java/com/drmohammed/antiporn/telemetry) |
+| **16. نظام التصميم v2.0 وتجربة UX V2** | رموز ألوان دلالية `?attr/*`، ونظام خطوط `@style/TextAppearance.Hisn.*`، ودعم RTL منطقي صارم، وقاموس عربي موحّد، و5 بوابات تدقيق `rg` مفعّلة آلياً في الـ CI. | [`docs/DESIGN_SYSTEM.md`](docs/DESIGN_SYSTEM.md), [`AGENTS.md`](AGENTS.md) |
+
+> **ملاحظة حول التوزيع المباشر:** يُوزَّع تطبيق «حِصْن» مباشرةً عبر تحديثات **Cloudflare R2** الموقّعة و**GitHub Releases** (خارج متجر Google Play)، لأن تفعيل صلاحية مسؤول الجهاز (Device Owner) والترقية اللاسلكية دون حذف الحسابات تتطلب قدرات نظامية لا تتوافق مع سياسات متجر Play.
 
 ---
 
@@ -176,7 +179,7 @@
 
 ```mermaid
 graph TD
-    subgraph UI_Layer ["1. طبقة واجهة المستخدم (92 ملفاً)"]
+    subgraph UI_Layer ["1. طبقة واجهة المستخدم (UX V2 / DESIGN_SYSTEM v2.0)"]
         UI1["تبويبات التنقل الخمسة: الرئيسية، المساعد، الذاتي، الإشراف، الإعدادات"]
         UI2["بوابة وقفة الذهنية وإغلاقات الحصون"]
         UI3["ScreenBlurOverlayManager (TYPE_ACCESSIBILITY_OVERLAY)"]
@@ -209,11 +212,11 @@ graph TD
     subgraph OS_Kernel ["5. طبقة مالك الجهاز والتخزين المحلي"]
         DPM["DevicePolicyManager عبر SafeDpmGateway + HisnDeviceAdminService"]
         ADB_G["محدد الحفاظ الدائم على تصحيح أخطاء USB (ADB)"]
-        ROOM["Room 2.7.0 WAL (مخطط v9، 10 كيانات) + BlackBoxRecorder"]
+        ROOM["Room 2.7.0 WAL (مخطط v11، 11 كياناً، 9 DAOs) + BlackBoxRecorder"]
     end
 
     subgraph OptIn_Cloud ["6. الطبقة السحابية والحافة الاختيارية (صفر سحابة افتراضياً)"]
-        FS["Firebase Firestore (قواعد 498 سطراً) + FCM صامت"]
+        FS["Firebase Firestore (قواعد 780 سطراً) + FCM صامت"]
         AIW["Cloudflare AI Assistant Worker (Zero-Log + OWASP Guardrails)"]
         TEL["Cloudflare Telemetry Worker (تقارير منقحة على R2)"]
         R2["Cloudflare R2 OTA (تدوير مفاتيح v2/v3 Lineage)"]
@@ -376,13 +379,12 @@ adb shell pm enable com.google.android.gms
 
 | المقياس الهندسي (Engineering Metric) | القيمة الحالية المؤكدة | التفاصيل البرمجية والملاحظات |
 | :--- | :---: | :--- |
-| **إصدار المرجع الموثق** | **`v1.99.6` (`versionCode = 60`)** | ملف بيان الإصدار المستقر ([`version.json`](version.json)). |
-| **أسطر كود الإنتاج (Main)** | **115,208 سطراً برمجياً** | موزع على **465** ملفاً (`26` حزمة أندرويد + `spake2` المدمجة). |
-| **أجنحة الاختبار المؤتمتة** | **163 جناحاً + جناح instrumented** | **1,455** اختبار `@Test` (**46,275** سطر اختبار) تغطي الدروع، AI، الشبكة، والترحيل. |
-| **إجمالي أسطر Kotlin/Java** | **161,483 سطراً برمجياً** | تلتزم بدستور التطوير [`PROJECT_CONSTITUTION.md`](PROJECT_CONSTITUTION.md) (حظر `!!` وحد 400 سطر/ملف). |
-| **البنية السحابية والحافة** | **عاملا Cloudflare Workers + Firestore** | `ai-assistant-worker` و`telemetry-worker` وملف [`firestore.rules`](firestore.rules) (498 سطراً). |
+| **إصدار الفرع الرئيسي / القناة المستقرة** | **`v1.99.7-beta.7` (`versionCode = 67`، مرشح V2.0)** | نسخة التطوير الحالية على `main`، بينما يتتبع [`version.json`](version.json) الإصدار المستقر المنشور حالياً (`v1.99.6`). |
+| **حجم كود الإنتاج والواجهات** | **`+780` ملف Kotlin/Java و`+130` تخطيط XML** | موزعة على حزم أندرويد معيارية + `spake2` المدمجة، ملتزمة بـ [`PROJECT_CONSTITUTION.md`](PROJECT_CONSTITUTION.md) (صفر `!!`) و[`docs/DESIGN_SYSTEM.md`](docs/DESIGN_SYSTEM.md) v2.0. |
+| **أجنحة الاختبار المؤتمتة** | **`+320` جناح أندرويد + `2` جناح لـ Cloudflare** | **`+2,960`** اختبار `@Test` في أندرويد + **`35`** اختباراً لخوادم Cloudflare تغطي الدروع، AI، الشبكة، التهيئة، والترحيل. |
+| **البنية السحابية والحافة** | **عاملا Cloudflare Workers + Firestore** | `ai-assistant-worker` و`telemetry-worker` وملف [`firestore.rules`](firestore.rules) مع تشغيل اختبارات Node 20+ تلقائياً في الـ CI. |
 | **إصدار أندرويد المستهدف** | **Android 16 (API 36)** | متوافق تراجعياً حتى Android 7.0 (API 24 - Nougat). |
-| **المكتبات وبيئة التشغيل** | **Kotlin 2.4.10 / AGP 9.0.1 / KSP 2.2.0** | **Koin 3.5.6**، **Jetpack Room 2.7.0** (WAL, v9, 10 كيانات)، **LiteRT 1.4.0**، **WorkManager 2.9.1**. |
+| **المكتبات وبيئة التشغيل** | **Kotlin 2.4.10 / AGP 9.0.1 / KSP 2.2.0** | **Koin 3.5.6**، **Jetpack Room 2.7.0** (WAL، **المخطط `v11`**، **11 كياناً**، **9 DAOs**)، **LiteRT 1.4.0**، **WorkManager 2.9.1**. |
 
 ---
 
@@ -402,6 +404,8 @@ adb shell pm enable com.google.android.gms
   إعدادات البقاء نشطاً وتجاوز قيود البطارية لـ Samsung وXiaomi وOPPO/Realme وHuawei وVivo وTranssion وAOSP.
 * 🤖 **[عامل المساعد الذكي (cloudflare/ai-assistant-worker/README.md)](cloudflare/ai-assistant-worker/README.md):**  
   عامل Cloudflare عديم الحالة (`Gemini 2.5 Flash` + بديل، Zero-Log) مع 4 طبقات حماية OWASP LLM.
+* 🎨 **[دليل نظام التصميم v2.0 وحوكمة الواجهة (docs/DESIGN_SYSTEM.md)](docs/DESIGN_SYSTEM.md) و[AGENTS.md](AGENTS.md):**  
+  المصدر الوحيد للحقيقة لرموز الألوان والخطوط وقواعد RTL والقاموس العربي الموحّد وبوابات `rg` الخمس الإلزامية.
 * 📜 **[دستور التطوير الهندسي (PROJECT_CONSTITUTION.md)](PROJECT_CONSTITUTION.md) و[اتفاقية المساهمة (CLA.md)](CLA.md):**  
   القوانين الهندسية الملزمة (الحفاظ الدائم على ADB، حظر `!!`، عزل `SafeDpmGateway`).
 * 📱 **[المرجع الهندسي لتفعيل Device Owner دون حذف الحسابات (device-owner-guide.md)](docs/device-owner-guide.md):**  
@@ -438,8 +442,8 @@ adb shell pm enable com.google.android.gms
    ./gradlew testDebugUnitTest
    ```
 
-### بوابة التحقق من الأمان في الـ CI (Zero Leaks Gate)
-يتضمن مسار التكامل المستمر ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) فحصاً دستورياً صارماً يمنع دمج أي كود يحتوي على ملفات المفاتيح الإنتاجية (`antiporn-release.jks`) أو ملفات التكوين الحساسة (`local.properties`).
+### بوابات الجودة ومنع التسريب في الـ CI
+يتضمن مسار التكامل المستمر ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) فحصاً دستورياً صارماً يمنع دمج أي كود يحتوي على ملفات المفاتيح الإنتاجية (`antiporn-release.jks`) أو ملفات التكوين الحساسة (`local.properties`)، كما يفرض تلقائياً بوابات التصميم الخمس (`rg`)، وتطابق ملفات النصوص العربية، وحظر `!!` في كود الإنتاج، وفحص `lintDebug`، واختبارات أندرويد وخوادم Cloudflare Workers على Node 20+.
 
 ---
 

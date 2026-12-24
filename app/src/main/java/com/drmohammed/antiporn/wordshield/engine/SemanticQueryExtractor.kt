@@ -168,7 +168,8 @@ object SemanticQueryExtractor {
                                 rootScanner(root, targetSb)
                             } else if (!scannedTargetWindow &&
                                 browserFallbackSb.length < MAX_COMBINED_CHARS &&
-                                isKnownOrInstalledBrowser(rootPkg!!) &&
+                                rootPkg != null &&
+                                isKnownOrInstalledBrowser(rootPkg) &&
                                 isWindowActiveProvider(root)
                             ) {
                                 scannedBrowserFallback = true
@@ -190,7 +191,7 @@ object SemanticQueryExtractor {
                     val rootPkg = rootPackageProvider(root)
                     if (!shouldAbort() &&
                         isAllowedNonExcludedPackage(rootPkg, ownPackageName) &&
-                        (rootPkg == packageName || isKnownOrInstalledBrowser(rootPkg!!))
+                        (rootPkg == packageName || (rootPkg != null && isKnownOrInstalledBrowser(rootPkg)))
                     ) {
                         rootScanner(root, sb)
                     }

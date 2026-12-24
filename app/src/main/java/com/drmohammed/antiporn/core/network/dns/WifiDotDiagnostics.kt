@@ -50,7 +50,8 @@ internal object WifiDotDiagnostics {
                     try {
                         put(hosts[index], future.get())
                     } catch (e: ExecutionException) {
-                        if (e.cause is CancellationException) throw e.cause!!
+                        val cause = e.cause
+                        if (cause is CancellationException) throw cause
                         // A missing result is inconclusive. Never treat it as a working candidate.
                     }
                 }
@@ -91,7 +92,8 @@ internal object WifiDotDiagnostics {
             } catch (_: TimeoutException) {
                 break
             } catch (e: ExecutionException) {
-                if (e.cause is CancellationException) throw e.cause!!
+                val cause = e.cause
+                if (cause is CancellationException) throw cause
                 if (host == primary) break
             } catch (e: InterruptedException) {
                 Thread.currentThread().interrupt()

@@ -92,16 +92,18 @@ internal class WardPolicyPermissionBackoffGuard(
 
     fun recordPermissionDenied(wardUid: String): Long {
         if (wardUid.isBlank()) return 0L
-        val now = elapsedRealtimeMs()
-        val updated = states.compute(wardUid) { _, existing ->
+        var appliedDelayMs = 0L
+        states.compute(wardUid) { _, existing ->
+            val now = elapsedRealtimeMs()
             val nextCount = (existing?.failureCount ?: 0) + 1
             val delayMs = backoffDelayMs(nextCount)
+            appliedDelayMs = delayMs
             BackoffState(
                 failureCount = nextCount,
                 blockedUntilElapsedMs = now + delayMs
             )
-        }!!
-        return updated.blockedUntilElapsedMs - now
+        } ?: return 0L
+        return appliedDelayMs
     }
 
     fun clear(wardUid: String? = null) {

@@ -17,11 +17,11 @@
 </p>
 
 <p align="center">
-  <a href="version.json"><img src="https://img.shields.io/badge/Version-v1.99.6%20(Build%2060)-0D9488.svg?style=for-the-badge" alt="Version: v1.99.6" /></a>
+  <a href="version.json"><img src="https://img.shields.io/badge/Main-V2.0%20RC%20(v1.99.7--beta.7%20%7C%20Stable%20v1.99.6)-0D9488.svg?style=for-the-badge" alt="Version: V2.0 RC / Stable v1.99.6" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-blue.svg?style=for-the-badge&logo=gnu" alt="License: GPL-3.0" /></a>
   <a href="https://developer.android.com/about/versions/16"><img src="https://img.shields.io/badge/Platform-Android%207.0--16%20(API%2024--36)-brightgreen.svg?style=for-the-badge&logo=android" alt="Platform: Android" /></a>
   <a href="https://kotlinlang.org"><img src="https://img.shields.io/badge/Kotlin-2.4.10%20(KSP%202.2)-7F52FF.svg?style=for-the-badge&logo=kotlin" alt="Kotlin" /></a>
-  <a href="app/src/test/java"><img src="https://img.shields.io/badge/Tests-1%2C455%20Passing%20(163%20Suites)-success.svg?style=for-the-badge&logo=testinglibrary" alt="Automated Tests" /></a>
+  <a href="app/src/test/java"><img src="https://img.shields.io/badge/Tests-2%2C960%2B%20Android%20%2B%2035%20Worker%20Tests-success.svg?style=for-the-badge&logo=testinglibrary" alt="Automated Tests" /></a>
   <a href="docs/LOCAL_AI_MODELS_SPEC_AND_BENCHMARKS.md"><img src="https://img.shields.io/badge/Vision%20AI-100%25%20On--Device%20(LiteRT%20%2B%20KLT)-purple.svg?style=for-the-badge&logo=tensorflow" alt="Vision AI" /></a>
   <a href="ARCHITECTURE.md"><img src="https://img.shields.io/badge/Privacy-Zero--Cloud%20by%20Default-0284C7.svg?style=for-the-badge&logo=securityscorecard" alt="Privacy: Zero-Cloud by Default" /></a>
   <a href="docs/OTA_DISTRIBUTION.md"><img src="https://img.shields.io/badge/OTA-Cloudflare%20R2%20%7C%20v2%2Fv3%20Lineage-orange.svg?style=for-the-badge&logo=cloudflare" alt="OTA Distribution" /></a>
@@ -53,21 +53,24 @@
 
 | Subsystem | Key Capabilities & Mechanisms | Code & Deep Docs |
 | :--- | :--- | :--- |
-| **1. Device Owner & Wireless ADB** | PC-less, zero-account-loss Wireless ADB promotion (`AdbMdnsDiscovery`, in-tree `SPAKE2` with memory zeroization, 3-layer account freeze, 7-step verifier), plus Enterprise QR/OOBE. | [`provisioning/`](app/src/main/java/com/drmohammed/antiporn/provisioning), [DO Guide](docs/device-owner-guide.md) |
+| **1. Device Owner, OEM Profiles & PiP Coach** | PC-less, zero-account-loss Wireless ADB (`AdbMdnsDiscovery`, in-tree `SPAKE2` with memory zeroization, 3-layer account freeze, 7-step verifier), declarative 7-OEM `ActivationProfileRegistry`, auto-collapsing `WizardChecklistPlanner`, native PiP `CoachPipController` + direct-reply notifications, and Enterprise QR/OOBE. | [`provisioning/`](app/src/main/java/com/drmohammed/antiporn/provisioning), [DO Guide](docs/device-owner-guide.md) |
 | **2. 6 Kernel Shields & Watchdog** | `SystemTamperShield`, `DnsShield`, `VpnShield`, `CurfewShield`, `BrowserShield`, `AppSuspensionShield`, `HisnDeviceAdminService` (`BIND_DEVICE_ADMIN`), and `DnsFastHealEngine` (1–3ms). | [`shields/`](app/src/main/java/com/drmohammed/antiporn/shields), [`watchdog/`](app/src/main/java/com/drmohammed/antiporn/watchdog) |
 | **3. Hybrid Zero-Alloc VPN & DNS** | Memory-mapped `hisn_dns_filter.bin` (`MappedByteBuffer`, 64-bit FNV-1a), 30+ DoH sinkholes, RFC 9293 `TCP RST` on ports `853/443/53`, 3-tier DoT/DoH failover, SafeSearch & YouTube Restricted. | [`core/network/`](app/src/main/java/com/drmohammed/antiporn/core/network), [`curfew/`](app/src/main/java/com/drmohammed/antiporn/curfew) |
 | **4. 100% On-Device Vision AI** | `halalify_v2.tflite` (`YOLO26n-P2`, 2.85 MB) via LiteRT 1.4.0 GPU/XNNPACK (Zero-GC), 5-level `KltOpticalFlowTracker` (60 FPS), Android 14+ `takeScreenshotOfWindow`, `FrameDifferencer` (0% static CPU). | [`ai/`](app/src/main/java/com/drmohammed/antiporn/ai), [AI Spec](docs/LOCAL_AI_MODELS_SPEC_AND_BENCHMARKS.md) |
-| **5. Fortress Mode** | Non-bypassable emergency & custom focus lockdowns with dual-clock (`elapsedRealtime` + `TrustedTime`) tamper resistance and set-algebra policy intersection (`EffectiveRestrictionResolver`). | [`fortress/`](app/src/main/java/com/drmohammed/antiporn/fortress) |
-| **6. Waqfa Circuit Breaker** | Mindful intent-and-timer gate before opening distracting apps (`WaqfaGateActivity`, timed session limits, escalating cooldowns). | [`waqfa/`](app/src/main/java/com/drmohammed/antiporn/waqfa) |
+| **5. Fortress & Reusable Kiosk Mode** | Non-bypassable emergency & custom focus lockdowns with dual-clock (`elapsedRealtime` + `TrustedTime`), set-algebra policy intersection (`EffectiveRestrictionResolver`), and allow-list Kiosk lockdown (`HisnKioskController` / `HisnKioskHostActivity`). | [`fortress/`](app/src/main/java/com/drmohammed/antiporn/fortress), [`core/kiosk/`](app/src/main/java/com/drmohammed/antiporn/core/kiosk) |
+| **6. Waqfa Circuit Breaker & Dhikr Mode** | Mindful intent-and-timer gate before opening distracting apps (`WaqfaGateActivity`), timed session limits, escalating cooldowns, and guided dhikr counter with pacing guard & `HisnHaptics`. | [`waqfa/`](app/src/main/java/com/drmohammed/antiporn/waqfa) |
 | **7. PageShield** | In-app detection and blocking of addictive short-form feeds (YouTube Shorts & Facebook Reels) with backstack-trap protection. | [`pageshield/`](app/src/main/java/com/drmohammed/antiporn/pageshield) |
 | **8. WordShield** | $O(n)$ immutable Aho-Corasick matcher with Arabic diacritic/letter normalization and Scunthorpe protection across browser URL bars and chosen apps; zero text logging. | [`wordshield/`](app/src/main/java/com/drmohammed/antiporn/wordshield) |
 | **9. AppTimer** | Event-driven daily app quotas with `TrustedTimeProvider` (SNTP quorum + `ELAPSED_REALTIME_WAKEUP` + `BOOT_COUNT`) and UsageStats gap healing. | [`apptimer/`](app/src/main/java/com/drmohammed/antiporn/apptimer) |
 | **10. Zero-Trust New-Install & Browsers** | `PackageChangeHandler` freezes newly installed APKs until approved; `BrowserShield` locks Incognito, SafeSearch, and built-in DoH across Chromium browsers. | [`appmanager/`](app/src/main/java/com/drmohammed/antiporn/appmanager), [Policy Registry](docs/APP_POLICY_REGISTRY.md) |
 | **11. Safe Banking & Telecom Bypass** | `BankingCloakManager` temporarily cloaks A11y/overlays for Egyptian/GCC banking apps (InstaPay, NBE, CIB, etc.) with dual fail-safe restore + zero-rated carrier VPN bypass. | [`banking/`](app/src/main/java/com/drmohammed/antiporn/banking) |
 | **12. 7-OEM Hardening** | Samsung One UI 8.5+ / Knox 3.13+ Galaxy Store restoration (`KspPolicySchemaMapper`), Xiaomi Dual Apps & MIUI process-killer resilience, Android 15/16 Private Space block. | [`kb_do_oem_guide.md`](cloudflare/ai-assistant-worker/kb/kb_do_oem_guide.md), [`kb_loopholes_catalog.md`](cloudflare/ai-assistant-worker/kb/kb_loopholes_catalog.md) |
-| **13. Accountability & Cloud Sync** | Zero-Cloud by Default (`is_cloud_sync_enabled = false`). Opt-in single-guardian lock, 498-line `firestore.rules` (24h/48h server cooldowns), remote teardown/unlock, silent FCM. | [`accountability/`](app/src/main/java/com/drmohammed/antiporn/accountability), [`firestore.rules`](firestore.rules) |
+| **13. Accountability & Cloud Sync** | Zero-Cloud by Default (`is_cloud_sync_enabled = false`). Opt-in single-guardian lock, 780-line `firestore.rules` (24h/48h server cooldowns), remote teardown/unlock, silent FCM. | [`accountability/`](app/src/main/java/com/drmohammed/antiporn/accountability), [`firestore.rules`](firestore.rules) |
 | **14. In-App AI Assistant** | Stateless Cloudflare Worker (`Gemini 2.5 Flash` + failover, Zero-Log), 4-layer OWASP LLM guardrails, offline crisis override, 14-action Zero-Agency whitelist. | [`assistant/`](app/src/main/java/com/drmohammed/antiporn/assistant), [`ai-assistant-worker`](cloudflare/ai-assistant-worker/README.md) |
-| **15. Signed OTA & Diagnostics** | Dual-channel R2 + GitHub OTA with HTTP Range resume, SHA-256 + `v2/v3` signing lineage, Room WAL `BlackBoxRecorder`, opt-in `TelemetryRedactor`. | [`ota/`](app/src/main/java/com/drmohammed/antiporn/ota), [`telemetry/`](app/src/main/java/com/drmohammed/antiporn/telemetry) |
+| **15. Signed OTA & Diagnostics** | Direct signed distribution via Cloudflare R2 OTA + GitHub Releases (outside Google Play, required for Device Owner & zero-account-loss Wireless ADB), HTTP Range resume, SHA-256 + `v2/v3` signing lineage, Room WAL `BlackBoxRecorder`, opt-in `TelemetryRedactor`. | [`ota/`](app/src/main/java/com/drmohammed/antiporn/ota), [`telemetry/`](app/src/main/java/com/drmohammed/antiporn/telemetry) |
+| **16. UX V2 & Design System v2.0** | Semantic `?attr/*` tokens, `@style/TextAppearance.Hisn.*` typography, strict RTL logical properties, unified Arabic glossary, and 5 CI-enforced `rg` audit gates. | [`docs/DESIGN_SYSTEM.md`](docs/DESIGN_SYSTEM.md), [`AGENTS.md`](AGENTS.md) |
+
+> **Direct Distribution Note:** Hisn is distributed directly via signed **Cloudflare R2 OTA** and **GitHub Releases** (outside Google Play) because Device Owner provisioning and zero-account-loss Wireless ADB setup rely on system-level capabilities incompatible with Play Store policies.
 
 ---
 
@@ -135,7 +138,7 @@ Hisn follows Clean Architecture with strict modular boundaries between Presentat
 
 ```mermaid
 graph TD
-    subgraph UI_Layer ["1. Presentation & UX Layer (92 Files)"]
+    subgraph UI_Layer ["1. Presentation & UX Layer (UX V2 / DESIGN_SYSTEM v2.0)"]
         UI1["5-Tab Navigation: Home, AI Assistant, Self-Control, Accountability, Settings"]
         UI2["Waqfa Mindful Gate & Fortress Lockdowns"]
         UI3["ScreenBlurOverlayManager (TYPE_ACCESSIBILITY_OVERLAY)"]
@@ -168,11 +171,11 @@ graph TD
     subgraph OS_Kernel ["5. AOSP Device Owner & Local Persistence"]
         DPM["DevicePolicyManager via SafeDpmGateway + HisnDeviceAdminService"]
         ADB_G["Permanent USB Debugging Preservation Invariant"]
-        ROOM["Room 2.7.0 WAL (Schema v9, 10 Entities) + BlackBoxRecorder"]
+        ROOM["Room 2.7.0 WAL (Schema v11, 11 Entities, 9 DAOs) + BlackBoxRecorder"]
     end
 
     subgraph OptIn_Cloud ["6. Opt-In Cloud & Edge Layer (Zero-Cloud by Default)"]
-        FS["Firebase Firestore (498-line Rules) + Silent FCM"]
+        FS["Firebase Firestore (780-line Rules) + Silent FCM"]
         AIW["Cloudflare AI Assistant Worker (Zero-Log, OWASP Guardrails)"]
         TEL["Cloudflare Telemetry Worker (Redacted R2)"]
         R2["Cloudflare R2 OTA (v2/v3 Signing Lineage)"]
@@ -334,13 +337,12 @@ The codebase is continuously audited and verified against rigorous static and dy
 
 | Engineering Metric | Current Verified Value | Architecture Notes |
 | :--- | :---: | :--- |
-| **Release Version** | **`v1.99.6` (`versionCode = 60`)** | Verified baseline release manifest ([`version.json`](version.json)). |
-| **Main Kotlin/Java Source Code** | **115,208 LOC** | Production code across **465** files (`26` Android packages + in-tree `spake2`). |
-| **Automated Test Suites** | **163 Unit Suites + 1 Instrumented** | **1,455** `@Test` cases (**46,275** test LOC) covering shields, AI, DNS/VPN, DB migrations, and UI. |
-| **Total Kotlin/Java Footprint** | **161,483 LOC** | Enforces Clean Code, SOLID, `PROJECT_CONSTITUTION.md` (`!!` banned, max 400 LOC/file target). |
-| **Cloud & Edge Infrastructure** | **2 Cloudflare Workers + Firestore** | `ai-assistant-worker`, `telemetry-worker`, and `498`-line [`firestore.rules`](firestore.rules). |
+| **Main Branch / Stable Channel** | **`v1.99.7-beta.7` (`versionCode = 67`, V2.0 RC)** | Active `main` baseline; stable OTA manifest ([`version.json`](version.json)) tracks the current public release (`v1.99.6`). |
+| **Production Codebase Footprint** | **`780+` Kotlin/Java files & `130+` XML layouts** | Modular Android packages + in-tree `spake2`, governed by [`PROJECT_CONSTITUTION.md`](PROJECT_CONSTITUTION.md) (zero `!!` force-unwraps) and [`docs/DESIGN_SYSTEM.md`](docs/DESIGN_SYSTEM.md) v2.0. |
+| **Automated Test Suites** | **`320+` Android Suites + `2` Worker Suites** | **`2,960+`** Android `@Test` cases + **`35`** Cloudflare Worker tests covering shields, AI, DNS/VPN, DB migrations, provisioning, and UI logic. |
+| **Cloud & Edge Infrastructure** | **2 Cloudflare Workers + Firestore** | `ai-assistant-worker`, `telemetry-worker`, and [`firestore.rules`](firestore.rules) with CI-verified Node 20+ test suites. |
 | **Target Android Environment** | **Android 16 (API 36)** | Fully backward compatible down to Android 7.0 (API 24 - Nougat). |
-| **Core Libraries & Runtime** | **Kotlin 2.4.10 / AGP 9.0.1 / KSP 2.2.0** | **Koin 3.5.6**, **Jetpack Room 2.7.0** (WAL, v9, 10 entities), **LiteRT 1.4.0**, **WorkManager 2.9.1**. |
+| **Core Libraries & Runtime** | **Kotlin 2.4.10 / AGP 9.0.1 / KSP 2.2.0** | **Koin 3.5.6**, **Jetpack Room 2.7.0** (WAL, **schema `v11`**, **11 entities**, **9 DAOs**), **LiteRT 1.4.0**, **WorkManager 2.9.1**. |
 
 ---
 
@@ -360,6 +362,8 @@ Comprehensive documentation is indexed across [`docs/`](docs/README.md), [`ARCHI
   Manufacturer-specific hardening for Samsung, Xiaomi, OPPO/Realme, Huawei, Vivo, Transsion, and Stock Android.
 * 🤖 **[In-App AI Assistant Worker (cloudflare/ai-assistant-worker/README.md)](cloudflare/ai-assistant-worker/README.md):**  
   Stateless Zero-Log Cloudflare Worker (`Gemini 2.5 Flash` + failover) with 4-layer OWASP LLM guardrails.
+* 🎨 **[Design System v2.0 & UX Governance (docs/DESIGN_SYSTEM.md)](docs/DESIGN_SYSTEM.md) & [AGENTS.md](AGENTS.md):**  
+  Single Source of Truth for semantic tokens, typography, RTL layout rules, unified Arabic glossary, and the 5 CI-enforced `rg` audit gates.
 * 📜 **[Project Engineering Constitution (PROJECT_CONSTITUTION.md)](PROJECT_CONSTITUTION.md) & [CLA.md](CLA.md):**  
   Immutable security laws (permanent ADB, `!!` ban, `SafeDpmGateway` isolation) and contributor license agreement.
 * 📱 **[AOSP Device Owner Bypass Guide (device-owner-guide.md)](docs/device-owner-guide.md):**  
@@ -396,8 +400,8 @@ Comprehensive documentation is indexed across [`docs/`](docs/README.md), [`ARCHI
    ./gradlew testDebugUnitTest
    ```
 
-### CI Zero-Leak Gate
-Our GitHub Actions pipeline ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) enforces strict constitutional checks preventing any pull request from merging if release keystores (`antiporn-release.jks`) or environment properties (`local.properties`) are tracked.
+### CI Quality & Zero-Leak Gates
+Our GitHub Actions pipeline ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) enforces strict constitutional and Design System v2.0 gates on every push and pull request: zero secret leaks (`antiporn-release.jks`, `local.properties`, `HISN_CONTEXT.md`), all 5 `rg` Design System gates, Arabic `strings.xml` parity, zero Kotlin `!!` force-unwraps, Android `lintDebug`, full unit test execution, and Node 20+ Cloudflare Worker test suites.
 
 ---
 

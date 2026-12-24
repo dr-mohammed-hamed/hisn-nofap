@@ -10,6 +10,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   build-and-test:
     name: Build & Verify Test Suites
@@ -27,7 +30,7 @@ jobs:
           java-version: '17'
 
       - name: Setup Gradle Cache
-        uses: gradle/actions/setup-gradle@v3
+        uses: gradle/actions/setup-gradle@v4
 
       - name: Grant Execute Permission for Gradlew
         run: chmod +x gradlew
@@ -46,11 +49,80 @@ jobs:
           fi
           echo "Constitutional check passed: 0 secret leaks detected."
 
+      - name: Enforce Design System v2.0 Gates, Arabic Parity & Zero Force-Unwraps
+        run: |
+          if ! command -v rg >/dev/null 2>&1; then
+            sudo apt-get update && sudo apt-get install -y ripgrep
+          fi
+
+          run_zero_match_gate() {
+            local name="$1"
+            shift
+            echo "Running $name..."
+            if rg -n "$@"; then
+              echo "FAILED: $name found forbidden matches above."
+              exit 1
+            else
+              status=$?
+              if [ "$status" -ne 1 ]; then
+                echo "ERROR: $name exited with unexpected code $status."
+                exit "$status"
+              fi
+            fi
+          }
+
+          run_zero_match_gate "Gate 1 (No Hex in layouts)" '#[0-9A-Fa-f]{6,8}' app/src/main/res/layout app/src/main/res/layout-land app/src/main/res/layout-w600dp-land
+          run_zero_match_gate "Gate 2 (No hisn_palette_)" 'hisn_palette_' app/src/main/res/layout app/src/main/res/layout-land app/src/main/res/layout-w600dp-land app/src/main/java
+          run_zero_match_gate "Gate 3 (No textSize/@font/tajawal)" 'android:textSize=|@font/tajawal' app/src/main/res/layout app/src/main/res/layout-land app/src/main/res/layout-w600dp-land
+          run_zero_match_gate "Gate 4 (No physical Left/Right)" 'android:(layout_margin|padding|drawable|layout_alignParent|layout_to|layout_align)(Left|Right)|android:(gravity|layout_gravity|textAlignment)="[^"]*\b(left|right)\b' app/src/main/res/layout app/src/main/res/layout-land app/src/main/res/layout-w600dp-land
+          run_zero_match_gate "Gate 5 (No banned UX V2 jargon)" '(^|[^\p{Arabic}])(الوصي|الرقيب)([^\p{Arabic}]|$)|Strict Zero-Trust|\(AND\)|\(OR\)|Exit Only|حظر التجول الليلي' app/src/main/res/values/strings.xml app/src/main/res/values-ar/strings.xml
+
+          echo "Checking Arabic string parity..."
+          diff -q app/src/main/res/values/strings.xml app/src/main/res/values-ar/strings.xml
+
+          echo "Checking Zero Kotlin force-unwraps (!!)..."
+          if RG_OUT=$(rg -n '!!' app/src/main/java --glob '*.kt'); then
+            if FORCE_UNWRAPS=$(printf '%s\n' "$RG_OUT" | rg -v '^.+?:\d+:\s*(//|/\*|\*(\s|$))'); then
+              :
+            else
+              status=$?
+              if [ "$status" -ne 1 ]; then
+                echo "ERROR: force-unwrap filter exited with unexpected code $status."
+                exit "$status"
+              fi
+              FORCE_UNWRAPS=""
+            fi
+          else
+            status=$?
+            if [ "$status" -ne 1 ]; then
+              echo "ERROR: force-unwrap check exited with unexpected code $status."
+              exit "$status"
+            fi
+            FORCE_UNWRAPS=""
+          fi
+          if [ -n "$FORCE_UNWRAPS" ]; then
+            echo "FAILED: Forbidden Kotlin force-unwrap (!!) found:"
+            echo "$FORCE_UNWRAPS"
+            exit 1
+          fi
+          echo "All 5 Design System gates, Arabic parity, and zero force-unwrap checks passed."
+
       - name: Assemble Debug APK
         run: ./gradlew assembleDebug --no-daemon --stacktrace
 
       - name: Run Automated Unit Test Suites
         run: ./gradlew testDebugUnitTest --no-daemon --stacktrace
+
+      - name: Run Android Lint
+        run: ./gradlew lintDebug --no-daemon --stacktrace
+
+      - name: Upload Lint Report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lint-report-debug
+          path: app/build/reports/lint-results-debug.html
+          retention-days: 7
 
       - name: Upload Test Results
         if: always()
@@ -59,3 +131,24 @@ jobs:
           name: unit-test-results
           path: app/build/reports/tests/testDebugUnitTest/
           retention-days: 7
+
+  cloudflare-workers-test:
+    name: Test Cloudflare Workers
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout Source Code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Run Telemetry Worker Tests
+        working-directory: cloudflare/telemetry-worker
+        run: node --test
+
+      - name: Run AI Assistant Worker Tests
+        working-directory: cloudflare/ai-assistant-worker
+        run: node --test

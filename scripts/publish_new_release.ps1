@@ -39,6 +39,9 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+$repoRoot = Split-Path -Parent $PSScriptRoot
+Push-Location $repoRoot
+try {
 
 function Invoke-StableFcmBroadcast {
     if ($SkipFcmNotify) {
@@ -116,11 +119,47 @@ if ($NewVersionCode -gt 0 -or -not [string]::IsNullOrWhiteSpace($NewVersionName)
 
 # 2. Build Release APK with Gradle
 Write-Host "[2/5] Compiling and packaging release APK via Gradle..." -ForegroundColor Green
-& .\gradlew.bat assembleRelease
+& .\gradlew.bat assembleRelease -PallowUnsignedReleaseForRotation=true
 if ($LASTEXITCODE -ne 0) {
     Write-Host "Gradle build failed!" -ForegroundColor Red
     exit 1
 }
+
+# 2b. Archive R8 mapping.txt outside Git (.secrets/mappings/ is gitignored)
+$mappingSource = Join-Path $repoRoot "app\build\outputs\mapping\release\mapping.txt"
+$gradleFullPath = Join-Path $repoRoot $gradleFile
+if (-not (Test-Path $mappingSource)) {
+    Write-Host "Error: R8 mapping file not found at $mappingSource!" -ForegroundColor Red
+    exit 1
+}
+$gradleText = Get-Content $gradleFullPath -Raw
+$resolvedVersionName = if (-not [string]::IsNullOrWhiteSpace($NewVersionName)) {
+    $NewVersionName
+} elseif ($gradleText -match '(?m)^\s*versionName\s*=\s*"([^"]+)"') {
+    $Matches[1]
+} else {
+    "unknown"
+}
+if ($resolvedVersionName -notmatch '^[A-Za-z0-9._-]+$') {
+    throw "Invalid versionName for mapping archive filename: '$resolvedVersionName'"
+}
+$resolvedVersionCode = if ($NewVersionCode -gt 0) {
+    $NewVersionCode
+} elseif ($gradleText -match '(?m)^\s*versionCode\s*=\s*(\d+)') {
+    $Matches[1]
+} else {
+    "0"
+}
+$mappingsDir = Join-Path $PSScriptRoot "..\.secrets\mappings"
+New-Item -ItemType Directory -Path $mappingsDir -Force | Out-Null
+$mappingArchive = Join-Path $mappingsDir "mapping-v${resolvedVersionName}-b${resolvedVersionCode}.txt"
+if (Test-Path $mappingArchive) {
+    $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
+    $mappingArchive = Join-Path $mappingsDir "mapping-v${resolvedVersionName}-b${resolvedVersionCode}-${stamp}.txt"
+    Write-Host "   -> Existing mapping preserved; archiving new mapping as: $mappingArchive" -ForegroundColor Yellow
+}
+Copy-Item -Path $mappingSource -Destination $mappingArchive -Force
+Write-Host "   -> Archived R8 mapping outside Git: $mappingArchive" -ForegroundColor Cyan
 
 # 3. Sign APK with v2/v3 Lineage Rotation
 Write-Host "[3/5] Signing APK with official v2/v3 Lineage Rotation..." -ForegroundColor Green
@@ -135,10 +174,14 @@ if ([string]::IsNullOrWhiteSpace($env:RELEASE_KEYSTORE_PASSWORD)) {
     $env:RELEASE_KEYSTORE_PASSWORD = [System.Runtime.InteropServices.Marshal]::PtrToStringAuto($bstr)
     [System.Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr)
 }
-& powershell -ExecutionPolicy Bypass -File scripts\sign_rotated_release.ps1
-if ($LASTEXITCODE -ne 0) {
-    Write-Host "Signing failed!" -ForegroundColor Red
-    exit 1
+try {
+    & powershell -ExecutionPolicy Bypass -File scripts\sign_rotated_release.ps1
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "Signing failed!" -ForegroundColor Red
+        exit 1
+    }
+} finally {
+    Remove-Item Env:RELEASE_KEYSTORE_PASSWORD -ErrorAction SilentlyContinue
 }
 
 $rotatedApk = "app\build\outputs\apk\release\app-release-rotated.apk"
@@ -199,4 +242,7 @@ if ($PublishToGitHub) {
         Write-Host "GitHub Release publishing failed!" -ForegroundColor Red
         exit 1
     }
+}
+} finally {
+    Pop-Location
 }

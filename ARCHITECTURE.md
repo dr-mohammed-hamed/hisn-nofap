@@ -1,8 +1,9 @@
 # Hisn (`hisn-nofap`) — Systems Architecture Blueprint
 
-> **Baseline Version:** `v1.99.6` (`versionCode = 60`, `minSdk = 24`, `targetSdk = 36` / Android 7.0–16)  
-> **Codebase Footprint:** `465` production Kotlin/Java files (`115,208 LOC`) across `26` modular Android packages + in-tree `spake2`, backed by `163` unit test suites + `1` instrumented suite (`1,455` `@Test` cases; `161,483` total Kotlin/Java LOC).  
-> **Core Stack:** Kotlin `2.4.10`, AGP `9.0.1`, KSP `2.2.0-2.0.2`, Koin `3.5.6`, Jetpack Room `2.7.0` (WAL, schema v9), LiteRT `1.4.0` (GPU Delegate + XNNPACK), WorkManager `2.9.1`, Firebase BOM `33.10.0` (opt-in), Cloudflare Workers + R2.
+> **Baseline Version:** `v1.99.7-beta.7` (`versionCode = 67`, V2.0 Release Candidate; stable OTA manifest in `version.json`: `v1.99.6`; `minSdk = 24`, `targetSdk = 36` / Android 7.0–16)  
+> **Codebase Footprint:** `780+` production Kotlin/Java files across modular Android packages + in-tree `spake2`, `130+` XML layouts, backed by `320+` Android unit test suites (`2,960+` `@Test` cases) + `2` Cloudflare Worker test suites (`35` tests).  
+> **Core Stack:** Kotlin `2.4.10`, AGP `9.0.1`, KSP `2.2.0-2.0.2`, Koin `3.5.6`, Jetpack Room `2.7.0` (WAL, schema `v11`, `11` entities, `9` DAOs), LiteRT `1.4.0` (GPU Delegate + XNNPACK), WorkManager `2.9.1`, Firebase BOM `33.10.0` (opt-in), Cloudflare Workers (Node `>=20`) + R2.
+> **Design Governance:** UX V2 & [`docs/DESIGN_SYSTEM.md`](docs/DESIGN_SYSTEM.md) v2.0 + [`AGENTS.md`](AGENTS.md) (5 CI-enforced `rg` audit gates + Arabic string parity + zero Kotlin `!!`).
 
 ---
 
@@ -10,12 +11,12 @@
 
 ```mermaid
 flowchart TB
-    subgraph L1["1. Presentation & UI Layer (92 Files)"]
-        UI["5-Tab Navigation: Home, AI Assistant, Self-Control, Accountability, Settings<br/>(ui/, ViewModels, StateFlow, SafeBankingLauncher, ProvisioningWizard)"]
+    subgraph L1["1. Presentation & UI Layer (UX V2 / DESIGN_SYSTEM v2.0)"]
+        UI["5-Tab Navigation: Home, AI Assistant, Self-Control, Accountability, Settings<br/>(ui/, ViewModels, StateFlow, SafeBankingLauncher, ProvisioningWizard + PiP Coach)"]
     end
 
     subgraph L2["2. Domain & Behavioral Defense Engines"]
-        BEH["Fortress (Dual-Clock + EffectiveRestrictionResolver) · Waqfa (Intent Gate)<br/>AppTimer (TrustedTimeProvider) · PageShield (Shorts/Reels) · WordShield (Aho-Corasick)<br/>BankingCloakManager · TelecomZeroRatedBypassManager · QrLock"]
+        BEH["Fortress + Reusable Kiosk (HisnKioskController) · Waqfa (Intent Gate + Dhikr Counter & Haptics)<br/>AppTimer (TrustedTimeProvider) · PageShield (Shorts/Reels) · WordShield (Aho-Corasick)<br/>BankingCloakManager · TelecomZeroRatedBypassManager · QrLock"]
     end
 
     subgraph L3["3. Kernel Shields & Hybrid Network / VPN Layer"]
@@ -28,7 +29,7 @@ flowchart TB
     end
 
     subgraph L5["5. OS Gateway, Local Persistence & Opt-In Cloud / Edge Layer"]
-        OS["AOSP DevicePolicyManager via SafeDpmGateway · Room 2.7.0 WAL (antiporn_guard.db v9, 10 entities)<br/>BlackBoxRecorder (5,000-row ring) · AndroidKeyStore AES/GCM"]
+        OS["AOSP DevicePolicyManager via SafeDpmGateway · Room 2.7.0 WAL (antiporn_guard.db v11, 11 entities, 9 DAOs)<br/>BlackBoxRecorder (5,000-row ring) · AndroidKeyStore AES/GCM"]
         CLD["Zero-Cloud by Default (is_cloud_sync_enabled = false)<br/>Opt-In: Firebase Firestore (firestore.rules) + Silent FCM<br/>Cloudflare AI Assistant Worker (Zero-Log, OWASP Guardrails) · Telemetry Worker (R2) · R2 OTA (v2/v3 Lineage)"]
     end
 
@@ -43,7 +44,7 @@ flowchart TB
 
 ---
 
-## 2. 26-Package Android Module Directory
+## 2. Modular Android Package Directory
 
 All Android application code resides under `app/src/main/java/com/drmohammed/antiporn/` (plus the in-tree `io.github.rhythmache.spake2` package):
 
@@ -52,26 +53,31 @@ All Android application code resides under `app/src/main/java/com/drmohammed/ant
 | `accessibility/` | `HisnAccessibilityService`, `OnDemandA11yController` (Zero-Accessibility-When-Unused standby), strict password-node exclusion. |
 | `accountability/` | Guardian/Ward pairing, `GuardianApprovalsHubActivity`, `RemoteAppManagerActivity`, `GuardianSelfControlSettingsActivity`, 24h/48h cooldowns. |
 | `ai/` | 100% on-device Vision AI: `halalify_v2.tflite` (`YOLO26n-P2`), LiteRT GPU/XNNPACK runner, `FrameDifferencer`, `KltOpticalFlowTracker`, `ScreenBlurOverlayManager`. |
+| `analytics/` | Local usage analytics (`DeviceDailyMetricsEntity`, `UsageAnalyticsRepository`, `DeviceUnlockTracker`, `ScreenTimeSummary`) and app-group management (`AppGroupsActivity`). |
 | `appmanager/` | `AppPolicyRegistry` (SSOT 5-tier hierarchy), `PackageChangeHandler` (Zero-Trust new-install lock), pending-apps approval flow. |
+| `appschedule/` | Per-app recurring schedule enforcement (`AppScheduleCoordinator`, `AppScheduleAlarmScheduler`, `AppScheduleAlarmReceiver`, `AppScheduleWindowMath`). |
 | `apptimer/` | Event-driven daily app quotas (`AppDailyUsageEntity`), UsageStats gap healing, `TrustedTimeProvider` enforcement. |
 | `assistant/` | In-app AI Assistant client, offline crisis override, prompt-injection sanitization, 14-action Zero-Agency navigation whitelist. |
 | `banking/` | `BankingCloakManager` (temporary A11y/overlay cloak for InstaPay/GCC banks with dual fail-safe restore) & `TelecomZeroRatedBypassManager`. |
+| `browserguard/` | Unmanaged browser URL guard (`UnmanagedBrowserUrlGuardModule`, `UnmanagedBrowserUrlEvaluator`, `UnmanagedBrowserEnforcementHelper`, `UnmanagedBrowserReactionExecutor`). |
 | `cloud/` | `CloudSyncManager` (Zero-Cloud by Default), Firebase Firestore & Auth integration, silent FCM policy push & tamper alerts. |
-| `core/` | Shared primitives, `TrustedTimeProvider`, `EffectiveRestrictionResolver`, and `core/network/` (`BinaryDomainFilter`, `DnsPolicyEvaluator`, `TcpRstPacketBuilder`). |
+| `core/` | Shared primitives, `TrustedTimeProvider`, `EffectiveRestrictionResolver`, `core/kiosk/` (`HisnKioskController`, `HisnKioskHostActivity`), and `core/network/` (`BinaryDomainFilter`, `DnsPolicyEvaluator`, `TcpRstPacketBuilder`). |
 | `curfew/` | Weekday/weekend curfew scheduling (`ALLOW_LIST` / `BLOCK_LIST`), `CurfewVpnTunnelHandler`, VPN blackhole mode. |
-| `data/` | Jetpack Room `2.7.0` (`antiporn_guard.db` v9, WAL, 10 entities, 8 DAOs, lossless migrations v3→v9), scoped `SharedPreferences`. |
+| `data/` | Jetpack Room `2.7.0` (`antiporn_guard.db` `v11`, WAL, `11` entities, `9` DAOs, lossless migrations), scoped `SharedPreferences`. |
 | `di/` | Koin `3.5.6` dependency injection modules (`AppModule.kt`). |
-| `fortress/` | Non-bypassable focus/emergency lockdowns using dual-clock (`elapsedRealtime` + `TrustedTime`) and set-algebra policy intersection. |
+| `fortress/` | Non-bypassable focus/emergency lockdowns using dual-clock (`elapsedRealtime` + `TrustedTime`), set-algebra policy intersection, and allow-list Kiosk lockdown integration. |
+| `hiddenbrowser/` | Hidden in-app browser shield (`HiddenBrowserDetector`, `HiddenBrowserShieldAccessibilityModule`, `HiddenBrowserReactionExecutor`) targeting embedded WebViews and Custom Tabs. |
 | `notification/` | Notification channels, tamper alerts, pairing/approval alerts, and `RemoteInput` Wireless ADB pairing notifications. |
 | `ota/` | `OtaRepository`, `OtaIntegrityVerifier` (HTTP Range resume, mandatory SHA-256 + v2/v3 signing lineage verification, silent DO install). |
 | `pageshield/` | `PageShieldAccessibilityHook`, `PageShieldRegistry`, `PageShieldFreezeStore` — in-app blocking of YouTube Shorts & Facebook Reels. |
-| `provisioning/` | Wireless ADB promotion (`AdbMdnsDiscovery`, `AdbPromotionExecutor` with embedded `SetupStateHelper` DEX, 3-layer account freeze, 7-step verifier), Enterprise QR/OOBE, `DeviceOwnerTeardownManager`. |
+| `provisioning/` | Wireless ADB promotion (`AdbMdnsDiscovery`, `AdbPromotionExecutor` with embedded `SetupStateHelper` DEX, 3-layer account freeze, 7-step verifier), declarative 7-OEM `ActivationProfileRegistry` (`provisioning/profiles/`), auto-collapsing `WizardChecklistPlanner` (`provisioning/ui/`), native PiP `CoachPipController` + direct-reply notifications (`provisioning/coach/pip/`), Enterprise QR/OOBE, and `DeviceOwnerTeardownManager`. |
 | `services/` | `HisnDeviceAdminReceiver`, `HisnDeviceAdminService` (zero-notification foreground priority via `BIND_DEVICE_ADMIN`), `DnsWatchdogService`. |
 | `shields/` | 6 modular kernel shields: `SystemTamperShield`, `DnsShield`, `VpnShield`, `CurfewShield`, `BrowserShield`, `AppSuspensionShield`. |
 | `telemetry/` | `SafeDpmGateway`, `UnsuspendSafetyGuard`, `BlackBoxRecorder` (5,000-row Room WAL ring), `TelemetryRedactor`, `TelemetryCloudUploader`. |
-| `ui/` | 92 UI files covering 5 bottom tabs, `ProvisioningWizardActivity`, `QrExportDialog`, `QrScannerBottomSheet`, `ActiveShieldsBottomSheet`. |
+| `telegramlink/` | Telegram deep-link routing and enforcement (`TelegramLinkRouterActivity`, `TelegramLinkAccessibilityModule`, `TelegramLinkPolicyEvaluator`, `TelegramClientResolver`). |
+| `ui/` | UX V2 screens (`docs/DESIGN_SYSTEM.md` v2.0) covering 5 bottom tabs, `ProvisioningWizardActivity`, `QrExportDialog`, `QrScannerBottomSheet`, `ActiveShieldsBottomSheet`. |
 | `waqf/` | Waqf / community support screens and R2 distribution links. |
-| `waqfa/` | `WaqfaSettingsActivity`, `WaqfaGateActivity` — mindful intent-and-timer circuit breaker before distracting apps. |
+| `waqfa/` | `WaqfaSettingsActivity`, `WaqfaGateActivity` — mindful intent-and-timer circuit breaker before distracting apps, plus guided dhikr mode with pacing guard and `HisnHaptics`. |
 | `watchdog/` | `WatchdogOrchestrator`, `PrivateDnsDriftWatcher`, `DnsFastHealEngine` (1–3ms heal), `VpnProcessResilienceGuard`. |
 | `wordshield/` | `WordAhoCorasickMatcher` ($O(n)$ immutable), `WordTextNormalizer` (Arabic diacritics/letters + Scunthorpe protection), `BrowserUrlBarExtractor`, `WordShieldReactionExecutor`. |
 | `work/` | WorkManager `2.9.1` periodic tasks (`CloudSyncWorker`, usage sync, OTA checks). |
@@ -133,7 +139,7 @@ All visual content inspection executes locally with zero cloud frame uploads:
 
 ## 7. Cloud, Edge & Distribution Architecture
 
-- **Firebase Accountability (`firestore.rules` — 498 lines):** Enforces single-guardian lock per ward, monotonic tightening of guardian floor limits, server-clock 24h/48h deactivation/breakout cooldowns, and Zero-Trust new-install approval workflows.
+- **Firebase Accountability (`firestore.rules`):** Enforces single-guardian lock per ward, monotonic tightening of guardian floor limits, server-clock 24h/48h deactivation/breakout cooldowns, and Zero-Trust new-install approval workflows.
 - **AI Assistant Worker (`cloudflare/ai-assistant-worker/`):** Stateless Cloudflare Worker (`Gemini 2.5 Flash` + OpenAI-compatible failover, Zero-Log, implicit KB caching over 5 Markdown KB docs) protected by 4-layer OWASP LLM guardrails (offline crisis override, prompt-injection sanitization, output command/URL redaction, 14-action Zero-Agency whitelist).
 - **Telemetry Worker (`cloudflare/telemetry-worker/`):** Accepts opt-in redacted Markdown diagnostic reports from `TelemetryRedactor` + `TelemetryCloudUploader`, storing them in Cloudflare R2 under an `HSN-XXXX` reference code.
 - **Independent OTA (`ota/`, `docs/OTA_DISTRIBUTION.md`):** Dual-channel (`stable` / `beta`) Cloudflare R2 + GitHub distribution using `version.json`, HTTP Range resume, mandatory SHA-256 verification, APK `v2/v3` signing key rotation (`lineage`), and silent DO installation (deferred while `BankingCloakManager` is active).
@@ -142,6 +148,6 @@ All visual content inspection executes locally with zero cloud frame uploads:
 
 ## 8. Persistence & Concurrency Model
 
-- **Jetpack Room `2.7.0` (`antiporn_guard.db`):** Schema `v9` in WAL mode with `10` entities and `8` DAOs, lossless migrations (`v3 → v9`), and `BlackBoxRecorder` (5,000-row diagnostic ring buffer).
+- **Jetpack Room `2.7.0` (`antiporn_guard.db`):** Schema `v11` in WAL mode with `11` entities and `9` DAOs, lossless migrations, and `BlackBoxRecorder` (5,000-row diagnostic ring buffer).
 - **Preferences & Hardware-Backed Keys:** Scoped `SharedPreferences` (no Jetpack DataStore) for lightweight flags; `AndroidKeyStore` AES/GCM encryption for QR delay-lock payloads.
 - **Concurrency:** Coroutines (`1.10.1`) with injected `@ApplicationScope`, `viewModelScope`/`lifecycleScope`, `goAsync()` in `BroadcastReceiver`s, and `WorkManager 2.9.1` for periodic tasks (`>= 15m`, zero fast-polling loops).

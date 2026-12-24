@@ -126,6 +126,12 @@ class WordShieldSettingsActivity : AppCompatActivity() {
             }
         )
         if (!isRemote) {
+            savedInstanceState?.getStringArrayList(KEY_AUTHORIZED_IN_DRAFT)?.let {
+                authorizedInDraft.addAll(it)
+            }
+            savedInstanceState?.getStringArrayList(KEY_AUTHORIZED_WORDS_SNAPSHOT)?.let {
+                authorizedWordsSnapshot = it.toSet()
+            }
             optionLockHelper.observeLockStoreUpdates()
             optionLockHelper.registerSaveChainHandler(
                 REQ_UNLOCK_WS_SAVE,
@@ -333,9 +339,10 @@ class WordShieldSettingsActivity : AppCompatActivity() {
         }
         weakened.removeAll(authorizedInDraft)
         val currentNormalizedWords = normalizedWordSet(current.blockedWords)
+        val wordsSnapshot = authorizedWordsSnapshot
         if (LockTargetIds.WS_WORDS in weakened &&
-            authorizedWordsSnapshot != null &&
-            currentNormalizedWords.containsAll(authorizedWordsSnapshot!!)
+            wordsSnapshot != null &&
+            currentNormalizedWords.containsAll(wordsSnapshot)
         ) {
             weakened.remove(LockTargetIds.WS_WORDS)
         }
@@ -363,8 +370,9 @@ class WordShieldSettingsActivity : AppCompatActivity() {
             val normWord = word.trim().lowercase(Locale.ROOT)
             val isInitialWord = initial?.blockedWords?.any { it.trim().lowercase(Locale.ROOT) == normWord } == true
             val candidateWords = normalizedWordSet(viewModel.uiState.value.config.blockedWords) - normWord
-            val coveredBySnapshot = authorizedWordsSnapshot != null &&
-                candidateWords.containsAll(authorizedWordsSnapshot!!)
+            val wordsSnapshot = authorizedWordsSnapshot
+            val coveredBySnapshot = wordsSnapshot != null &&
+                candidateWords.containsAll(wordsSnapshot)
             val currentPolicy = readCurrentPolicyOrNull()
             if (!isRemote &&
                 isInitialWord &&
@@ -838,6 +846,10 @@ class WordShieldSettingsActivity : AppCompatActivity() {
         super.onSaveInstanceState(outState)
         if (::optionLockHelper.isInitialized && !isRemote) {
             optionLockHelper.exportPendingUnlocks(outState)
+            outState.putStringArrayList(KEY_AUTHORIZED_IN_DRAFT, ArrayList(authorizedInDraft))
+            authorizedWordsSnapshot?.let { snapshot ->
+                outState.putStringArrayList(KEY_AUTHORIZED_WORDS_SNAPSHOT, ArrayList(snapshot))
+            }
         }
         if (isRemote && ::guardianOptionLockHelper.isInitialized) {
             outState.putString(
@@ -857,6 +869,8 @@ class WordShieldSettingsActivity : AppCompatActivity() {
         private const val KEY_AWAITING_A11Y_RETURN = "key_awaiting_a11y_return"
         private const val KEY_CUSTOM_FREEZE_SELECTED = "key_custom_freeze_selected"
         private const val KEY_DRAFT_GUARDIAN_LOCKS_JSON = "key_draft_guardian_locks_json"
+        private const val KEY_AUTHORIZED_IN_DRAFT = "key_ws_authorized_in_draft"
+        private const val KEY_AUTHORIZED_WORDS_SNAPSHOT = "key_ws_authorized_words_snapshot"
         private const val REQ_INACTIVE_SAVE_GUARD = "req_word_shield_inactive_save_guard"
         private const val TAG_INACTIVE_SAVE_GUARD = "tag_word_shield_inactive_save_guard"
         private const val REQ_DISCARD_CHANGES = "req_word_shield_discard_changes"

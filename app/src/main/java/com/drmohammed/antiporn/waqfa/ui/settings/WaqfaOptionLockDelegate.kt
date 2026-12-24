@@ -70,6 +70,12 @@ internal class WaqfaOptionLockDelegate(
         onSaveChainAllowed: () -> Unit
     ) {
         if (isRemote) return
+        savedInstanceState?.getStringArrayList(KEY_AUTHORIZED_IN_DRAFT)?.let {
+            authorizedInDraft.addAll(it)
+        }
+        savedInstanceState?.getStringArrayList(KEY_AUTHORIZED_APPS_SNAPSHOT)?.let {
+            authorizedAppsSnapshot = it.toSet()
+        }
         optionLockHelper.observeLockStoreUpdates()
         optionLockHelper.registerSaveChainHandler(
             REQ_UNLOCK_WAQFA_SAVE,
@@ -82,6 +88,10 @@ internal class WaqfaOptionLockDelegate(
     fun exportPendingUnlocks(outState: Bundle) {
         if (!isRemote) {
             optionLockHelper.exportPendingUnlocks(outState)
+            outState.putStringArrayList(KEY_AUTHORIZED_IN_DRAFT, ArrayList(authorizedInDraft))
+            authorizedAppsSnapshot?.let { snapshot ->
+                outState.putStringArrayList(KEY_AUTHORIZED_APPS_SNAPSHOT, ArrayList(snapshot))
+            }
         }
     }
 
@@ -178,8 +188,9 @@ internal class WaqfaOptionLockDelegate(
     ) {
         val appsWeakened = !isRemote && initialConfig != null &&
             initialConfig.targetPackages.any { it !in targets }
-        val coveredBySnapshot = authorizedAppsSnapshot != null &&
-            targets.containsAll(authorizedAppsSnapshot!!)
+        val appsSnapshot = authorizedAppsSnapshot
+        val coveredBySnapshot = appsSnapshot != null &&
+            targets.containsAll(appsSnapshot)
         val currentPolicy = PolicyRepository.getInstance(activity.applicationContext).getCurrentPolicy()
         if (appsWeakened && !coveredBySnapshot &&
             lockStore.isTargetEffectivelyLocked(LockTargetIds.WAQFA_APPS, currentPolicy)
@@ -211,9 +222,10 @@ internal class WaqfaOptionLockDelegate(
         }
         val weakened = PolicyWeakeningDiffEvaluator.evaluateWaqfa(initialConfig, currentConfig).toMutableSet()
         weakened.removeAll(authorizedInDraft)
+        val appsSnapshot = authorizedAppsSnapshot
         if (LockTargetIds.WAQFA_APPS in weakened &&
-            authorizedAppsSnapshot != null &&
-            currentConfig.targetPackages.containsAll(authorizedAppsSnapshot!!)
+            appsSnapshot != null &&
+            currentConfig.targetPackages.containsAll(appsSnapshot)
         ) {
             weakened.remove(LockTargetIds.WAQFA_APPS)
         }
@@ -237,5 +249,7 @@ internal class WaqfaOptionLockDelegate(
         const val REQ_UNLOCK_WAQFA_CUSTOM_DUR = "req_waqfa_unlock_custom_dur"
         const val REQ_UNLOCK_WAQFA_OPEN_SESSION = "req_waqfa_unlock_open_session"
         const val REQ_UNLOCK_WAQFA_SAVE = "req_waqfa_unlock_save"
+        private const val KEY_AUTHORIZED_IN_DRAFT = "key_waqfa_authorized_in_draft"
+        private const val KEY_AUTHORIZED_APPS_SNAPSHOT = "key_waqfa_authorized_apps_snapshot"
     }
 }

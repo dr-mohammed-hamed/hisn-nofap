@@ -5,9 +5,13 @@
 
 ---
 
-## 🏛️ المرجع الإلزامي: دستور المشروع الهندسي
-قبل البدء في كتابة أي سطر برمجي، **يجب قراءة [دستور المشروع الهندسي (PROJECT_CONSTITUTION.md)](PROJECT_CONSTITUTION.md) والالتزام الصارم ببنوده**.  
-أي Pull Request يخرق أحد بنود الدستور (مثل استخدام `!!` أو تسريب أسرار أو استخدام `Thread.sleep` على الـ Main Thread) سيتم رفضه آلياً.
+## 🏛️ المرجع الإلزامي: دستور المشروع الهندسي وحوكمة التصميم
+قبل البدء في كتابة أي سطر برمجي، **يجب قراءة والالتزام الصارم بـ**:
+1. **[دستور المشروع الهندسي (PROJECT_CONSTITUTION.md)](PROJECT_CONSTITUTION.md)**
+2. **[تعليمات المستودع الإلزامية (AGENTS.md)](AGENTS.md)**
+3. **[دليل نظام التصميم v2.0 (docs/DESIGN_SYSTEM.md)](docs/DESIGN_SYSTEM.md)** *(إلزامي قبل أي تعديل في الواجهة أو الـ XML أو النصوص)*
+
+أي Pull Request يخرق أحد بنود الدستور أو بوابات التصميم (مثل استخدام `!!` أو تسريب أسرار أو عدم تطابق ملفات النصوص العربية أو خرق قواعد RTL والألوان الدلالية أو فشل `lintDebug`/الاختبارات) سيتم رفضه آلياً في الـ CI، كما يجب تجنّب أي عمليات ثقيلة أو حجب (`Thread.sleep`) على المسار الرئيسي يدوياً أثناء المراجعة.
 
 ---
 
@@ -44,10 +48,16 @@ cd hisn-nofap
 ./gradlew assembleDebug
 ```
 
-### 3. تشغيل حزمة الاختبارات المؤتمتة
-يجب أن تجتاز جميع اختبارات الوحدات (Unit Tests) بنسبة 100%:
+### 3. تشغيل حزمة الاختبارات والفحوصات الإلزامية
+يجب أن تجتاز جميع الاختبارات وبوابات الجودة قبل فتح طلب الدمج:
 ```bash
-./gradlew testDebugUnitTest
+# 1. بوابات نظام التصميم v2.0 الخمس (راجع docs/DESIGN_SYSTEM.md §6 — يجب أن تعيد 0 نتائج)
+# 2. تطابق ملفات النصوص العربية (يجب أن ينجح دون فروقات)
+# على Linux/macOS/Git Bash (وعلى PowerShell استخدم: (Get-FileHash app/src/main/res/values/strings.xml).Hash -eq (Get-FileHash app/src/main/res/values-ar/strings.xml).Hash)
+diff -q app/src/main/res/values/strings.xml app/src/main/res/values-ar/strings.xml
+
+# 3. فحص Android Lint واختبارات الوحدات
+./gradlew lintDebug testDebugUnitTest
 ```
 
 ---
@@ -63,7 +73,7 @@ cd hisn-nofap
 
 ## 📬 إرسال طلبات الدمج (Submitting a Pull Request)
 1. أنشئ فرعاً جديداً لتعديلك: `git checkout -b feature/your-feature-name` أو `fix/your-fix-name`.
-2. تأكد من نجاح أمر `./gradlew testDebugUnitTest` محلياً.
+2. تأكد من نجاح بوابات `rg` الخمس في [`docs/DESIGN_SYSTEM.md`](docs/DESIGN_SYSTEM.md) (§6)، وتطابق `strings.xml` العربية (`diff -q app/src/main/res/values/strings.xml app/src/main/res/values-ar/strings.xml` في Bash/Git Bash)، وأمر `./gradlew lintDebug testDebugUnitTest` محلياً.
 3. التزم بتنسيق رسائل الـ Commit القياسية (Conventional Commits)، مثل:
    - `feat(curfew): add adaptive nap schedule`
    - `fix(dns): prevent opportunistic fallback on vpn drop`
