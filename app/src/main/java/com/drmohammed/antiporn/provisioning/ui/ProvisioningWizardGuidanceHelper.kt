@@ -52,7 +52,8 @@ internal class ProvisioningWizardGuidanceHelper(
     private val tvOemPermissionWarningDesc: TextView,
     private val ivOemPermissionWarningIcon: ImageView?,
     private val btnOemPermissionJump: MaterialButton?,
-    private val onBeforeOpenPermissionMonitor: () -> Unit = {}
+    private val onBeforeOpenPermissionMonitor: () -> Unit = {},
+    private val onGuidanceApplied: () -> Unit = {}
 ) {
 
     private var primaryWarning: OemProvisioningHelper.OemWarning? = null
@@ -188,65 +189,69 @@ internal class ProvisioningWizardGuidanceHelper(
         inspection: OemPreFlightInspection,
         devEnabled: Boolean
     ) {
-        if (inspection.oemType == OemPermissionType.SAMSUNG_AUTO_BLOCKER) {
-            if (inspection.status == OemPreFlightStatus.NEEDS_ACTION) {
-                val tintColor = resolvePrimaryWarningColor(context, isCritical = true)
-                cardOemPermissionWarning.visibility = View.VISIBLE
-                tvOemPermissionWarningTitle.setText(R.string.provisioning_oem_samsung_autoblocker_title)
-                tvOemPermissionWarningDesc.setText(R.string.provisioning_oem_samsung_autoblocker_desc)
-                cardOemPermissionWarning.strokeColor = tintColor
-                tvOemPermissionWarningTitle.setTextColor(tintColor)
-                ivOemPermissionWarningIcon?.setImageResource(R.drawable.ic_warning_amber)
-                ivOemPermissionWarningIcon?.setColorFilter(tintColor)
-                if (activity != null) {
-                    btnOemPermissionJump?.setText(R.string.provisioning_oem_btn_jump_samsung_autoblocker)
-                    btnOemPermissionJump?.visibility = View.VISIBLE
-                    btnOemPermissionJump?.setOnClickListener {
-                        if (!activity.isFinishing && !activity.isDestroyed) {
-                            onBeforeOpenPermissionMonitor()
-                            OemDeveloperSettingNavigator.openSamsungAutoBlockerOrSecuritySettings(activity)
+        try {
+            if (inspection.oemType == OemPermissionType.SAMSUNG_AUTO_BLOCKER) {
+                if (inspection.status == OemPreFlightStatus.NEEDS_ACTION) {
+                    val tintColor = resolvePrimaryWarningColor(context, isCritical = true)
+                    cardOemPermissionWarning.visibility = View.VISIBLE
+                    tvOemPermissionWarningTitle.setText(R.string.provisioning_oem_samsung_autoblocker_title)
+                    tvOemPermissionWarningDesc.setText(R.string.provisioning_oem_samsung_autoblocker_desc)
+                    cardOemPermissionWarning.strokeColor = tintColor
+                    tvOemPermissionWarningTitle.setTextColor(tintColor)
+                    ivOemPermissionWarningIcon?.setImageResource(R.drawable.ic_warning_amber)
+                    ivOemPermissionWarningIcon?.setColorFilter(tintColor)
+                    if (activity != null) {
+                        btnOemPermissionJump?.setText(R.string.provisioning_oem_btn_jump_samsung_autoblocker)
+                        btnOemPermissionJump?.visibility = View.VISIBLE
+                        btnOemPermissionJump?.setOnClickListener {
+                            if (!activity.isFinishing && !activity.isDestroyed) {
+                                onBeforeOpenPermissionMonitor()
+                                OemDeveloperSettingNavigator.openSamsungAutoBlockerOrSecuritySettings(activity)
+                            }
                         }
+                    } else {
+                        btnOemPermissionJump?.visibility = View.GONE
                     }
                 } else {
+                    cardOemPermissionWarning.visibility = View.GONE
                     btnOemPermissionJump?.visibility = View.GONE
                 }
-            } else {
-                cardOemPermissionWarning.visibility = View.GONE
-                btnOemPermissionJump?.visibility = View.GONE
+                return
             }
-            return
-        }
 
-        primaryWarning?.takeIf(::isPermissionMonitorWarning)?.let { primary ->
-            applyPermissionCardState(
-                context = context,
-                activity = activity,
-                warning = primary,
-                card = cardOemWarning,
-                titleView = tvOemWarningTitle,
-                descView = tvOemWarningDesc,
-                iconView = ivOemWarningIcon,
-                jumpButton = btnOemWarningJump,
-                defaultColor = resolvePrimaryWarningColor(context, primary.isCritical),
-                inspection = inspection,
-                devEnabled = devEnabled
-            )
-        }
+            primaryWarning?.takeIf(::isPermissionMonitorWarning)?.let { primary ->
+                applyPermissionCardState(
+                    context = context,
+                    activity = activity,
+                    warning = primary,
+                    card = cardOemWarning,
+                    titleView = tvOemWarningTitle,
+                    descView = tvOemWarningDesc,
+                    iconView = ivOemWarningIcon,
+                    jumpButton = btnOemWarningJump,
+                    defaultColor = resolvePrimaryWarningColor(context, primary.isCritical),
+                    inspection = inspection,
+                    devEnabled = devEnabled
+                )
+            }
 
-        secondaryWarning?.takeIf(::isPermissionMonitorWarning)?.let { secondary ->
-            applyPermissionCardState(
-                context = context,
-                activity = activity,
-                warning = secondary,
-                card = cardOemPermissionWarning,
-                titleView = tvOemPermissionWarningTitle,
-                descView = tvOemPermissionWarningDesc,
-                iconView = ivOemPermissionWarningIcon,
-                jumpButton = btnOemPermissionJump,
-                defaultColor = ContextCompat.getColor(context, R.color.status_orange),
-                inspection = inspection,
-                devEnabled = devEnabled
-            )
+            secondaryWarning?.takeIf(::isPermissionMonitorWarning)?.let { secondary ->
+                applyPermissionCardState(
+                    context = context,
+                    activity = activity,
+                    warning = secondary,
+                    card = cardOemPermissionWarning,
+                    titleView = tvOemPermissionWarningTitle,
+                    descView = tvOemPermissionWarningDesc,
+                    iconView = ivOemPermissionWarningIcon,
+                    jumpButton = btnOemPermissionJump,
+                    defaultColor = ContextCompat.getColor(context, R.color.status_orange),
+                    inspection = inspection,
+                    devEnabled = devEnabled
+                )
+            }
+        } finally {
+            onGuidanceApplied()
         }
     }
 

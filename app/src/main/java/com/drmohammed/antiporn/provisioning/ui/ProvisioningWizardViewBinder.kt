@@ -151,6 +151,7 @@ internal class ProvisioningWizardViewBinder {
     private lateinit var guidanceHelper: ProvisioningWizardGuidanceHelper
     private lateinit var statusRenderer: ProvisioningWizardStatusRenderer
     private var wasConnectRecovery = false
+    private var lastChecklistPlan: WizardChecklistPlan? = null
     private var oemSettingsObserver: ContentObserver? = null
     private var adbWifiObserver: ContentObserver? = null
     private var oemObserverSetupJob: Job? = null
@@ -299,7 +300,8 @@ internal class ProvisioningWizardViewBinder {
             tvOemPermissionWarningDesc = tvOemPermissionWarningDesc,
             ivOemPermissionWarningIcon = ivOemPermissionWarningIcon,
             btnOemPermissionJump = btnOemPermissionJump,
-            onBeforeOpenPermissionMonitor = onBeforeOpenPermissionMonitor
+            onBeforeOpenPermissionMonitor = onBeforeOpenPermissionMonitor,
+            onGuidanceApplied = ::reapplyOemPermissionVisibility
         )
         statusRenderer = ProvisioningWizardStatusRenderer(
             step1Circle = step1Circle,
@@ -382,6 +384,7 @@ internal class ProvisioningWizardViewBinder {
     }
 
     fun applyChecklistPlan(context: Context, plan: WizardChecklistPlan) {
+        lastChecklistPlan = plan
         cardWifiWarning.visibility = if (plan.showWifiCard) View.VISIBLE else View.GONE
         cardNotificationHealthWarning.visibility = if (plan.showNotificationHealthCard) View.VISIBLE else View.GONE
         cardStep1?.visibility = if (plan.showLegacyAccountsCard) View.VISIBLE else View.GONE
@@ -389,14 +392,7 @@ internal class ProvisioningWizardViewBinder {
         cardStep3.visibility = if (plan.showWirelessPairingCard) View.VISIBLE else View.GONE
         btnStep3ReopenWireless?.visibility =
             if (!plan.showDevOptionsCard && plan.showWirelessPairingCard) View.VISIBLE else View.GONE
-        btnOemPermissionAckDone?.visibility = if (plan.showOemManualAckButton) View.VISIBLE else View.GONE
-        if (plan.isPreFlightLoaded) {
-            if (!plan.showOemPreFlightCard) {
-                cardOemPermissionWarning.visibility = View.GONE
-            } else if (!tvOemPermissionWarningTitle.text.isNullOrEmpty()) {
-                cardOemPermissionWarning.visibility = View.VISIBLE
-            }
-        }
+        reapplyOemPermissionVisibility()
         layoutAlternativeMethodsContainer?.visibility =
             if (plan.showAlternativeMethodsSection) View.VISIBLE else View.GONE
         btnToggleAlternativeMethods?.visibility =
@@ -420,6 +416,18 @@ internal class ProvisioningWizardViewBinder {
         }
         if (plan.isSplitScreenPreferred && !cardXiaomiSplitHint.isVisible) {
             cardNotificationTip.visibility = if (plan.showProactiveSplitScreenHint) View.VISIBLE else View.GONE
+        }
+    }
+
+    private fun reapplyOemPermissionVisibility() {
+        val plan = lastChecklistPlan ?: return
+        btnOemPermissionAckDone?.visibility = if (plan.showOemManualAckButton) View.VISIBLE else View.GONE
+        if (plan.isPreFlightLoaded) {
+            if (!plan.showOemPreFlightCard) {
+                cardOemPermissionWarning.visibility = View.GONE
+            } else if (!tvOemPermissionWarningTitle.text.isNullOrEmpty()) {
+                cardOemPermissionWarning.visibility = View.VISIBLE
+            }
         }
     }
 
