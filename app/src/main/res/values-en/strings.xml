@@ -142,16 +142,18 @@
 
     <!-- In-App Provisioning Wizard Strings -->
     <string name="provisioning_wizard_title">Maximum Protection Setup Wizard</string>
+    <string name="provisioning_wizard_title_short">Maximum Protection Setup</string>
     <string name="provisioning_wizard_subtitle">Activate Full Protection directly on your phone without a PC.</string>
 
     <!-- Stepper Navigation -->
     <string name="stepper_number_1">1</string>
     <string name="stepper_number_2">2</string>
-    <string name="stepper_step_1">1. Wireless</string>
+    <string name="stepper_step_1">1. Prepare Device</string>
     <string name="stepper_step_2">2. Pairing &amp; Activate</string>
 
     <string name="provisioning_zero_account_banner_title">Automatic Account Handling</string>
     <string name="provisioning_zero_account_banner_desc">On most devices, Hisn handles account restrictions automatically; your Google, WhatsApp, and Telegram accounts remain safe without deletion.</string>
+    <string name="provisioning_zero_account_compact_note">Your accounts (Google &amp; WhatsApp) stay safe without deletion.</string>
 
     <string name="provisioning_legacy_title">Android 7 to 10 Devices</string>
     <string name="provisioning_legacy_desc">Because Android 10 and below do not support on-device Wireless Debugging pairing, please connect your phone via USB cable to our web installer (hisn.uk) to activate in 1 click without removing accounts.</string>
@@ -172,7 +174,9 @@
     <string name="dialog_enable_dev_desc">1. We will open the \"About Phone\" screen.\n2. Tap rapidly 7 times on \"Build Number\".\n3. Enter your screen lock PIN if prompted.\n4. Once \"You are now a developer!\" appears, tap back to return here.</string>
     <string name="dialog_enable_dev_btn_open">Open \"About Phone\" Now</string>
     <string name="provisioning_step3_title">Step 2: Enter Pairing Code &amp; Activate</string>
-    <string name="provisioning_radar_waiting">Radar searching for wireless pairing signal...</string>
+    <string name="provisioning_step3_guide_title">Final step: Get the pairing code</string>
+    <string name="provisioning_step3_guide_steps">1. Tap the button below to open Wireless Debugging.\n2. Tap \"Pair device with pairing code\".\n3. Stay there — type the 6 digits in the top notification.</string>
+    <string name="provisioning_radar_waiting">Waiting for the pairing code dialog in Settings...</string>
     <string name="provisioning_radar_port_found">Captured port automatically (%1$d)</string>
     <string name="provisioning_input_hint">Enter 6-digit code here</string>
     <string name="provisioning_btn_pair_and_activate">Confirm &amp; Activate Maximum Protection</string>
@@ -3630,7 +3634,9 @@
 
     <!-- Phase 2: Profile-Driven Single-Page Auto-Collapsing Checklist UI -->
     <string name="provisioning_oem_btn_already_enabled">I\'ve enabled it, hide this step</string>
-    <string name="provisioning_btn_reopen_wireless_settings">Reopen Wireless Debugging Settings</string>
+    <string name="provisioning_btn_reopen_wireless_settings">Open Wireless Debugging for Code</string>
+    <string name="provisioning_btn_manual_code_toggle">Enter code manually or test notification</string>
+    <string name="provisioning_btn_manual_code_hide">Hide manual entry</string>
     <string name="provisioning_btn_show_alternatives">Having trouble? Alternative activation methods</string>
     <string name="provisioning_btn_hide_alternatives">Hide alternative methods</string>
     <string name="provisioning_completed_steps_summary">%1$d of %2$d steps ready automatically — complete the remaining step below</string>

@@ -28,10 +28,15 @@ internal class ProvisioningWizardStatusRenderer(
     private val tvRadarStatus: TextView,
     private val ivRadarIcon: ImageView,
     private val tvSplitRadarStatus: TextView,
-    private val ivSplitRadarIcon: ImageView
+    private val ivSplitRadarIcon: ImageView,
+    private val layoutRadarPill: View? = null
 ) {
 
-    fun updateStepperUi(context: Context, portsDiscovered: Boolean) {
+    fun updateStepperUi(
+        context: Context,
+        portsDiscovered: Boolean,
+        isWirelessStepDone: Boolean = false
+    ) {
         val colorPrimary = MaterialColors.getColor(
             context,
             androidx.appcompat.R.attr.colorPrimary,
@@ -52,29 +57,50 @@ internal class ProvisioningWizardStatusRenderer(
             com.google.android.material.R.attr.colorOutlineVariant,
             ContextCompat.getColor(context, R.color.md_theme_light_outlineVariant)
         )
-        val colorGreen = ContextCompat.getColor(context, R.color.status_green)
+        val colorGreen = MaterialColors.getColor(
+            context,
+            R.attr.colorSuccess,
+            ContextCompat.getColor(context, R.color.status_green)
+        )
+        val step1Done = isWirelessStepDone || portsDiscovered
 
         step1Circle.setBackgroundResource(
-            if (portsDiscovered) R.drawable.bg_stepper_circle_done else R.drawable.bg_stepper_circle_active
+            if (step1Done) R.drawable.bg_stepper_circle_done else R.drawable.bg_stepper_circle_active
         )
-        step1Number.visibility = if (portsDiscovered) View.GONE else View.VISIBLE
-        step1Check.visibility = if (portsDiscovered) View.VISIBLE else View.GONE
-        step1Label.setTextColor(if (portsDiscovered) colorGreen else colorPrimary)
-        stepperLine1.setBackgroundColor(if (portsDiscovered) colorGreen else colorOutlineVariant)
-        cardStep2.strokeColor = if (portsDiscovered) colorGreen else colorPrimary
+        step1Number.visibility = if (step1Done) View.GONE else View.VISIBLE
+        step1Check.visibility = if (step1Done) View.VISIBLE else View.GONE
+        step1Label.setTextColor(if (step1Done) colorGreen else colorPrimary)
+        stepperLine1.setBackgroundColor(if (step1Done) colorGreen else colorOutlineVariant)
+        cardStep2.strokeColor = if (step1Done) colorGreen else colorPrimary
 
         step2Circle.setBackgroundResource(
-            if (portsDiscovered) R.drawable.bg_stepper_circle_active else R.drawable.bg_stepper_circle_inactive
+            if (step1Done) R.drawable.bg_stepper_circle_active else R.drawable.bg_stepper_circle_inactive
         )
-        step2Number.setTextColor(if (portsDiscovered) colorOnPrimary else colorOnSurfaceVariant)
-        step2Label.setTextColor(if (portsDiscovered) colorPrimary else colorOnSurfaceVariant)
-        cardStep3.strokeColor = if (portsDiscovered) colorPrimary else colorOutlineVariant
+        step2Number.setTextColor(if (step1Done) colorOnPrimary else colorOnSurfaceVariant)
+        step2Label.setTextColor(if (step1Done) colorPrimary else colorOnSurfaceVariant)
+        cardStep3.strokeColor = if (step1Done) colorPrimary else colorOutlineVariant
     }
 
     fun updateRadarUi(context: Context, state: ProvisioningWizardUiState) {
-        val colorGreen = ContextCompat.getColor(context, R.color.status_green)
-        val colorOrange = ContextCompat.getColor(context, R.color.status_orange)
+        val colorGreen = MaterialColors.getColor(
+            context,
+            R.attr.colorSuccess,
+            ContextCompat.getColor(context, R.color.status_green)
+        )
+        val colorOrange = MaterialColors.getColor(
+            context,
+            R.attr.colorCaution,
+            ContextCompat.getColor(context, R.color.status_orange)
+        )
         val effectivePort = state.effectivePairingPort()
+        val isWirelessStepDone = state.isDevOptionsEnabled &&
+            (state.isWirelessDebuggingEnabled || effectivePort > 0)
+        val hasActionableStatus = state.isConnectRecovery ||
+            state.resumeConnectDiscoveryAttempt != null ||
+            state.connectDiscoveryAttempt in 1..2 ||
+            effectivePort in 1..65535
+        layoutRadarPill?.visibility = if (hasActionableStatus) View.VISIBLE else View.GONE
+
         val (text, color) = when {
             state.isConnectRecovery -> context.getString(R.string.provisioning_connect_recovery_hint) to colorOrange
             state.resumeConnectDiscoveryAttempt != null -> {
@@ -96,7 +122,7 @@ internal class ProvisioningWizardStatusRenderer(
         }
         applyRadarStatus(tvRadarStatus, ivRadarIcon, text, color)
         applyRadarStatus(tvSplitRadarStatus, ivSplitRadarIcon, text, color)
-        updateStepperUi(context, effectivePort > 0)
+        updateStepperUi(context, effectivePort > 0, isWirelessStepDone)
     }
 
     private fun applyRadarStatus(statusView: TextView, iconView: ImageView, text: CharSequence, color: Int) {

@@ -40,7 +40,10 @@ internal data class WizardChecklistPlan(
     val completedStepCount: Int,
     val totalCoreStepCount: Int,
     val showCompletedSummaryChip: Boolean,
-    val isAllCoreStepsComplete: Boolean
+    val isAllCoreStepsComplete: Boolean,
+    val isStep1Complete: Boolean = false,
+    val showManualPairingInputsByDefault: Boolean = false,
+    val emphasizeSplitScreenAsPrimary: Boolean = false
 )
 
 /**
@@ -118,6 +121,10 @@ internal object WizardChecklistPlanner {
             }
         }
 
+        val allCoreComplete = supportsWireless && completed >= totalCore
+        val isXiaomiFamily = profile.oemFamily == com.drmohammed.antiporn.provisioning.profiles.OemFamily.XIAOMI
+        val showManualByDefault = input.isPairingPortFound || input.isConnectRecovery
+
         return WizardChecklistPlan(
             showWifiCard = showWifi,
             showNotificationHealthCard = showNotifHealth,
@@ -133,8 +140,12 @@ internal object WizardChecklistPlanner {
             autoExpandAlternativesForUsbOnly = usbOnly,
             completedStepCount = completed,
             totalCoreStepCount = totalCore,
-            showCompletedSummaryChip = supportsWireless && completed > 0,
-            isAllCoreStepsComplete = supportsWireless && completed >= totalCore
+            // Hide the duplicate summary banner once all core steps are done because Stepper shows checkmark 1 -> 2.
+            showCompletedSummaryChip = supportsWireless && completed > 0 && !allCoreComplete,
+            isAllCoreStepsComplete = allCoreComplete,
+            isStep1Complete = supportsWireless && wirelessStepDone,
+            showManualPairingInputsByDefault = showManualByDefault,
+            emphasizeSplitScreenAsPrimary = supportsWireless && (isSplitPreferred || isXiaomiFamily)
         )
     }
 }

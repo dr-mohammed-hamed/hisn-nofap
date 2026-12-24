@@ -44,7 +44,8 @@ internal data class WizardClickCallbacks(
     val onFastPathAction: () -> Unit,
     val onTestHeadsUpNotification: (() -> Unit)? = null,
     val onAcknowledgeUnknownOemStep: () -> Unit = {},
-    val onToggleAlternativeMethods: () -> Unit = {}
+    val onToggleAlternativeMethods: () -> Unit = {},
+    val onNavigateBack: () -> Unit = {}
 )
 
 /**
@@ -143,6 +144,12 @@ internal class ProvisioningWizardViewBinder {
     private var tvCompletedStepsSummary: TextView? = null
     private var btnOemPermissionAckDone: MaterialButton? = null
     private var btnStep3ReopenWireless: MaterialButton? = null
+    private var btnStep3ReopenWirelessSecondary: MaterialButton? = null
+    private var layoutRadarPill: View? = null
+    private var layoutStep3GuideSteps: View? = null
+    private var btnToggleManualPairingSection: MaterialButton? = null
+    private var layoutManualPairingSection: View? = null
+    private var toolbarWizard: com.google.android.material.appbar.MaterialToolbar? = null
     private var btnToggleAlternativeMethods: MaterialButton? = null
     private var layoutAlternativeMethodsContainer: View? = null
     private var cardLegacyPureSite: View? = null
@@ -151,6 +158,9 @@ internal class ProvisioningWizardViewBinder {
     private lateinit var guidanceHelper: ProvisioningWizardGuidanceHelper
     private lateinit var statusRenderer: ProvisioningWizardStatusRenderer
     private var wasConnectRecovery = false
+    private var isManualPairingSectionExpanded = false
+    private var isFastPathCardVisible = false
+    private var isResumeConnectDiscoveryActive = false
     private var lastChecklistPlan: WizardChecklistPlan? = null
     private var oemSettingsObserver: ContentObserver? = null
     private var adbWifiObserver: ContentObserver? = null
@@ -163,6 +173,20 @@ internal class ProvisioningWizardViewBinder {
         onManualPortErrorsChanged: (pairingInvalid: Boolean, connectInvalid: Boolean) -> Unit = { _, _ -> },
         onBeforeOpenPermissionMonitor: () -> Unit = {}
     ) {
+        toolbarWizard = activity.findViewById(R.id.toolbarWizard)
+        toolbarWizard?.let { tb ->
+            val baseStart = tb.paddingStart
+            val baseTop = tb.paddingTop
+            val baseEnd = tb.paddingEnd
+            val baseBottom = tb.paddingBottom
+            ViewCompat.setOnApplyWindowInsetsListener(tb) { view, windowInsets ->
+                val insets = windowInsets.getInsets(
+                    WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+                )
+                view.setPaddingRelative(baseStart + insets.left, baseTop + insets.top, baseEnd + insets.right, baseBottom)
+                windowInsets
+            }
+        }
         scrollWizard = activity.findViewById(R.id.scrollWizard)
         scrollWizard?.let { scrollView ->
             val baseL = scrollView.paddingLeft
@@ -175,7 +199,7 @@ internal class ProvisioningWizardViewBinder {
                         WindowInsetsCompat.Type.displayCutout() or
                         WindowInsetsCompat.Type.ime()
                 )
-                view.setPadding(baseL + insets.left, baseT + insets.top, baseR + insets.right, baseB + insets.bottom)
+                view.setPadding(baseL + insets.left, baseT, baseR + insets.right, baseB + insets.bottom)
                 windowInsets
             }
         }
@@ -267,6 +291,11 @@ internal class ProvisioningWizardViewBinder {
         tvCompletedStepsSummary = activity.findViewById(R.id.tvCompletedStepsSummary)
         btnOemPermissionAckDone = activity.findViewById(R.id.btnOemPermissionAckDone)
         btnStep3ReopenWireless = activity.findViewById(R.id.btnStep3ReopenWireless)
+        btnStep3ReopenWirelessSecondary = activity.findViewById(R.id.btnStep3ReopenWirelessSecondary)
+        layoutRadarPill = activity.findViewById(R.id.layoutRadarPill)
+        layoutStep3GuideSteps = activity.findViewById(R.id.layoutStep3GuideSteps)
+        btnToggleManualPairingSection = activity.findViewById(R.id.btnToggleManualPairingSection)
+        layoutManualPairingSection = activity.findViewById(R.id.layoutManualPairingSection)
         btnToggleAlternativeMethods = activity.findViewById(R.id.btnToggleAlternativeMethods)
         layoutAlternativeMethodsContainer = activity.findViewById(R.id.layoutAlternativeMethodsContainer)
         cardLegacyPureSite = activity.findViewById(R.id.cardLegacyPureSite)
@@ -317,7 +346,8 @@ internal class ProvisioningWizardViewBinder {
             tvRadarStatus = tvRadarStatus,
             ivRadarIcon = ivRadarIcon,
             tvSplitRadarStatus = tvSplitRadarStatus,
-            ivSplitRadarIcon = ivSplitRadarIcon
+            ivSplitRadarIcon = ivSplitRadarIcon,
+            layoutRadarPill = layoutRadarPill
         )
         inputSyncHelper.bind(activity, onCodeChanged, onManualPortsChanged, onManualPortErrorsChanged)
     }
@@ -355,11 +385,28 @@ internal class ProvisioningWizardViewBinder {
         btnFastPathActivate.setOnClickListener { callbacks.onFastPathAction() }
         btnSplitFastPathActivate.setOnClickListener { callbacks.onFastPathAction() }
         btnOemPermissionAckDone?.setOnClickListener { callbacks.onAcknowledgeUnknownOemStep() }
+        toolbarWizard?.setNavigationOnClickListener { callbacks.onNavigateBack() }
         btnStep3ReopenWireless?.setOnClickListener { callbacks.onOpenDevOptions() }
+        btnStep3ReopenWirelessSecondary?.setOnClickListener { callbacks.onOpenDevOptions() }
+        btnToggleManualPairingSection?.setOnClickListener {
+            isManualPairingSectionExpanded = !isManualPairingSectionExpanded
+            applyManualSectionVisibility(lastChecklistPlan)
+        }
         btnToggleAlternativeMethods?.setOnClickListener { callbacks.onToggleAlternativeMethods() }
     }
 
+    fun isManualSectionExpanded(): Boolean = isManualPairingSectionExpanded
+
+    fun setManualSectionExpanded(expanded: Boolean) {
+        isManualPairingSectionExpanded = expanded
+        applyManualSectionVisibility(lastChecklistPlan)
+    }
+
     fun focusPairingCodeInput() {
+        if (!layoutSplitScreenMode.isVisible && !isManualPairingSectionExpanded) {
+            isManualPairingSectionExpanded = true
+            applyManualSectionVisibility(lastChecklistPlan)
+        }
         val target = if (layoutSplitScreenMode.isVisible) etSplitPairingCode else etPairingCode
         target.requestFocus()
         scrollWizard?.post {
@@ -390,8 +437,21 @@ internal class ProvisioningWizardViewBinder {
         cardStep1?.visibility = if (plan.showLegacyAccountsCard) View.VISIBLE else View.GONE
         cardStep2.visibility = if (plan.showDevOptionsCard) View.VISIBLE else View.GONE
         cardStep3.visibility = if (plan.showWirelessPairingCard) View.VISIBLE else View.GONE
-        btnStep3ReopenWireless?.visibility =
-            if (!plan.showDevOptionsCard && plan.showWirelessPairingCard) View.VISIBLE else View.GONE
+        val showReopenAndGuide = !plan.showDevOptionsCard &&
+            plan.showWirelessPairingCard &&
+            !plan.showManualPairingInputsByDefault &&
+            !isFastPathCardVisible &&
+            !isResumeConnectDiscoveryActive
+        val preferSplit = plan.emphasizeSplitScreenAsPrimary
+        btnStep3ReopenWireless?.visibility = if (showReopenAndGuide && !preferSplit) View.VISIBLE else View.GONE
+        btnStep3ReopenWirelessSecondary?.visibility = if (showReopenAndGuide && preferSplit) View.VISIBLE else View.GONE
+        layoutStep3GuideSteps?.visibility =
+            if (plan.showWirelessPairingCard && !plan.showManualPairingInputsByDefault && !isFastPathCardVisible && !isResumeConnectDiscoveryActive) {
+                View.VISIBLE
+            } else {
+                View.GONE
+            }
+        applyManualSectionVisibility(plan)
         reapplyOemPermissionVisibility()
         layoutAlternativeMethodsContainer?.visibility =
             if (plan.showAlternativeMethodsSection) View.VISIBLE else View.GONE
@@ -414,9 +474,23 @@ internal class ProvisioningWizardViewBinder {
                 plan.totalCoreStepCount
             )
         }
-        if (plan.isSplitScreenPreferred && !cardXiaomiSplitHint.isVisible) {
+        if (!plan.showWirelessPairingCard) {
+            cardNotificationTip.visibility = View.GONE
+        } else if (plan.isSplitScreenPreferred && !cardXiaomiSplitHint.isVisible) {
             cardNotificationTip.visibility = if (plan.showProactiveSplitScreenHint) View.VISIBLE else View.GONE
         }
+    }
+
+    private fun applyManualSectionVisibility(plan: WizardChecklistPlan?) {
+        val forceShow = plan?.showManualPairingInputsByDefault == true || isResumeConnectDiscoveryActive
+        val showSection = forceShow || isManualPairingSectionExpanded
+        layoutManualPairingSection?.visibility = if (showSection) View.VISIBLE else View.GONE
+        val showToggle = plan?.showWirelessPairingCard != false && !forceShow
+        btnToggleManualPairingSection?.visibility = if (showToggle) View.VISIBLE else View.GONE
+        btnToggleManualPairingSection?.setText(
+            if (isManualPairingSectionExpanded) R.string.provisioning_btn_manual_code_hide
+            else R.string.provisioning_btn_manual_code_toggle
+        )
     }
 
     private fun reapplyOemPermissionVisibility() {
@@ -431,14 +505,23 @@ internal class ProvisioningWizardViewBinder {
         }
     }
 
-    fun updateDevOptionsStatus(context: Context, devEnabled: Boolean, effectivePortFound: Boolean) {
+    fun updateDevOptionsStatus(
+        context: Context,
+        devEnabled: Boolean,
+        effectivePortFound: Boolean,
+        isWirelessStepDone: Boolean = false
+    ) {
         btnOpenDevOptions.setText(if (devEnabled) R.string.provisioning_btn_open_dev_options else R.string.provisioning_btn_enable_dev_options)
         tvStep2Desc.setText(if (devEnabled) R.string.provisioning_step2_desc else R.string.provisioning_step2_desc_disabled)
-        updateStepperUi(context, effectivePortFound)
+        updateStepperUi(context, effectivePortFound, isWirelessStepDone)
     }
 
-    fun updateStepperUi(context: Context, portsDiscovered: Boolean) {
-        statusRenderer.updateStepperUi(context, portsDiscovered)
+    fun updateStepperUi(
+        context: Context,
+        portsDiscovered: Boolean,
+        isWirelessStepDone: Boolean = false
+    ) {
+        statusRenderer.updateStepperUi(context, portsDiscovered, isWirelessStepDone)
     }
 
     fun renderPromotionUi(context: Context, state: ProvisioningWizardUiState, isDevOptionsEnabled: Boolean = true) {
@@ -493,10 +576,16 @@ internal class ProvisioningWizardViewBinder {
             if (state.shouldSuggestSplitScreenFallback()) View.VISIBLE else View.GONE
 
         val showFastPath = state.shouldShowFastPathCard()
+        isFastPathCardVisible = showFastPath
+        isResumeConnectDiscoveryActive = state.resumeConnectDiscoveryAttempt != null
         val fastPathVis = if (showFastPath) View.VISIBLE else View.GONE
         layoutFastPath.visibility = fastPathVis
         layoutSplitFastPath.visibility = fastPathVis
         if (showFastPath) {
+            // Avoid competing primary buttons when Fast-Path card is active.
+            btnStep3ReopenWireless?.visibility = View.GONE
+            btnStep3ReopenWirelessSecondary?.visibility = View.GONE
+            layoutStep3GuideSteps?.visibility = View.GONE
             val isReady = state.isFastPathReadyToActivate()
             val descRes = when {
                 isReady -> R.string.provisioning_fast_path_desc_ready
@@ -705,6 +794,7 @@ internal class ProvisioningWizardViewBinder {
             layoutStepper?.visibility = View.GONE
             cardStep2.visibility = View.GONE
             cardStep3.visibility = View.GONE
+            cardNotificationTip.visibility = View.GONE
             layoutAlternativeMethodsContainer?.visibility = View.VISIBLE
             btnToggleAlternativeMethods?.visibility = View.GONE
             cardLegacyPureSite?.visibility = View.VISIBLE

@@ -667,17 +667,19 @@
 
     <!-- In-App Provisioning Wizard Strings -->
     <string name="provisioning_wizard_title">معالج تفعيل الحماية القصوى</string>
+    <string name="provisioning_wizard_title_short">تفعيل الحماية القصوى</string>
 
     <string name="provisioning_wizard_subtitle">فعّل الحماية الكاملة على جهازك مباشرةً بدون كمبيوتر.</string>
 
     <!-- Stepper Navigation (2-Step Zero-Account Flow) -->
     <string name="stepper_number_1">1</string>
     <string name="stepper_number_2">2</string>
-    <string name="stepper_step_1">1. اللاسلكي</string>
+    <string name="stepper_step_1">1. تجهيز الجهاز</string>
     <string name="stepper_step_2">2. الاقتران والتفعيل</string>
 
     <string name="provisioning_zero_account_banner_title">التعامل التلقائي مع الحسابات</string>
     <string name="provisioning_zero_account_banner_desc">في معظم الأجهزة، يتعامل حِصْن مع قيود الحسابات تلقائياً؛ حساباتك (Google وواتساب وتيليجرام) تبقى محفوظة دون حذف.</string>
+    <string name="provisioning_zero_account_compact_note">حساباتك (Google وواتساب) آمنة ولن تُحذف.</string>
 
     <string name="provisioning_legacy_title">هواتف أندرويد 7 إلى 10</string>
     <string name="provisioning_legacy_desc">نظراً لأن أندرويد 10 فما دون لا يدعم التصحيح اللاسلكي برمز إقران، يمكنك التفعيل بنقرة واحدة عبر كابل USB من موقع التثبيت (hisn.uk) دون حذف أي حساب.</string>
@@ -707,8 +709,10 @@
     <string name="dialog_enable_dev_btn_open">الانتقال إلى \"حول الهاتف\" الآن</string>
 
     <string name="provisioning_step3_title">الخطوة 2: إدخال رمز الاقتران والتفعيل</string>
+    <string name="provisioning_step3_guide_title">الخطوة الأخيرة: احصل على رمز الاقتران</string>
+    <string name="provisioning_step3_guide_steps">1. اضغط الزر بالأسفل لفتح التصحيح اللاسلكي.\n2. اضغط على «إقران الجهاز برمز الإقران».\n3. لا تغادر — اكتب الـ 6 أرقام في الإشعار الذي سيظهر بالأعلى.</string>
 
-    <string name="provisioning_radar_waiting">الرادار يبحث عن إشارة الاقتران اللاسلكي...</string>
+    <string name="provisioning_radar_waiting">بانتظار فتح نافذة رمز الاقتران في الإعدادات...</string>
 
     <string name="provisioning_radar_port_found">تم التقاط المنفذ تلقائياً (%1$d)</string>
 
@@ -3956,7 +3960,9 @@
 
     <!-- Phase 2: Profile-Driven Single-Page Auto-Collapsing Checklist UI -->
     <string name="provisioning_oem_btn_already_enabled">فعّلته بالفعل، إخفاء هذه الخطوة</string>
-    <string name="provisioning_btn_reopen_wireless_settings">فتح شاشة التصحيح اللاسلكي مرة أخرى</string>
+    <string name="provisioning_btn_reopen_wireless_settings">افتح التصحيح اللاسلكي لإظهار الرمز</string>
+    <string name="provisioning_btn_manual_code_toggle">إدخال الرمز يدوياً أو اختبار الإشعار</string>
+    <string name="provisioning_btn_manual_code_hide">إخفاء الإدخال اليدوي</string>
     <string name="provisioning_btn_show_alternatives">واجهت مشكلة؟ طرق بديلة للتفعيل (OTG / كمبيوتر)</string>
     <string name="provisioning_btn_hide_alternatives">إخفاء الطرق البديلة</string>
     <string name="provisioning_completed_steps_summary">تم تجهيز %1$d من %2$d خطوات تلقائياً — أكمل الخطوة المتبقية بالأسفل</string>

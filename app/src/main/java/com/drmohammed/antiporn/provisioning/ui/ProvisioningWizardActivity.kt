@@ -17,6 +17,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import com.drmohammed.antiporn.MainActivity
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.core.engine.ProtectionEngine
 import com.drmohammed.antiporn.provisioning.coach.data.ActivationCoachRepository
@@ -195,6 +196,7 @@ class ProvisioningWizardActivity : AppCompatActivity() {
             postSuccessHandler.restoreState(savedInstanceState)
             if (savedInstanceState.getBoolean(KEY_AUTO_DISCOVERY_EXHAUSTED, false)) viewModel.setAutoDiscoveryExhausted(true)
             if (savedInstanceState.getBoolean(KEY_MANUAL_PORT_EXPANDED, false)) viewModel.setManualPortExpanded(true)
+            if (savedInstanceState.getBoolean(KEY_MANUAL_SECTION_EXPANDED, false)) viewBinder.setManualSectionExpanded(true)
             viewModel.restoreChecklistFlags(
                 oemUnknownAcknowledged = savedInstanceState.getBoolean(KEY_OEM_UNKNOWN_ACK, false),
                 alternativeMethodsExpanded = savedInstanceState.getBoolean(KEY_ALTERNATIVES_EXPANDED, false)
@@ -266,6 +268,7 @@ class ProvisioningWizardActivity : AppCompatActivity() {
         }
         outState.putBoolean(KEY_AUTO_DISCOVERY_EXHAUSTED, state.isAutoDiscoveryExhausted)
         outState.putBoolean(KEY_MANUAL_PORT_EXPANDED, state.isManualPortExpanded)
+        outState.putBoolean(KEY_MANUAL_SECTION_EXPANDED, viewBinder.isManualSectionExpanded())
         outState.putBoolean(KEY_OEM_UNKNOWN_ACK, state.isOemUnknownAcknowledged)
         outState.putBoolean(KEY_ALTERNATIVES_EXPANDED, state.isAlternativeMethodsExpanded)
         outState.putBoolean(KEY_HAS_AUTO_LAUNCHED_ADJACENT, hasAutoLaunchedAdjacent)
@@ -327,9 +330,23 @@ class ProvisioningWizardActivity : AppCompatActivity() {
                 },
                 onTestHeadsUpNotification = ::onTestHeadsUpNotificationClicked,
                 onAcknowledgeUnknownOemStep = { viewModel.acknowledgeUnknownOemStep() },
-                onToggleAlternativeMethods = { viewModel.toggleAlternativeMethods() }
+                onToggleAlternativeMethods = { viewModel.toggleAlternativeMethods() },
+                onNavigateBack = ::onNavigateBackClicked
             )
         )
+    }
+
+    private fun onNavigateBackClicked() {
+        if (isTaskRoot) {
+            startActivity(
+                Intent(this, MainActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                }
+            )
+            finish()
+        } else {
+            onBackPressedDispatcher.onBackPressed()
+        }
     }
 
     private fun onTestHeadsUpNotificationClicked() {
@@ -775,7 +792,12 @@ class ProvisioningWizardActivity : AppCompatActivity() {
         viewModel.refreshPairingReadiness(this)
         viewModel.warmProfileAndPreFlight(this)
         viewBinder.setupOemGuidance(this)
-        viewBinder.updateDevOptionsStatus(this, isDevOptionsEnabled(), viewModel.uiState.value.effectivePairingPort() > 0)
+        viewBinder.updateDevOptionsStatus(
+            this,
+            isDevOptionsEnabled(),
+            viewModel.uiState.value.effectivePairingPort() > 0,
+            isWirelessStepDone = isDevOptionsEnabled() && viewModel.uiState.value.isWirelessDebuggingEnabled
+        )
         viewBinder.updateRadarUi(this, viewModel.uiState.value)
         applyChecklistPlan()
         validateInputs()
@@ -818,7 +840,7 @@ class ProvisioningWizardActivity : AppCompatActivity() {
 
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
-        coachPipController.onPictureInPictureModeChanged(isInPictureInPictureMode, findViewById(R.id.scrollWizard), null)
+        coachPipController.onPictureInPictureModeChanged(isInPictureInPictureMode, findViewById(R.id.layoutWizardContent), null)
     }
 
     override fun onMultiWindowModeChanged(isInMultiWindowMode: Boolean, newConfig: Configuration) {
@@ -1003,6 +1025,7 @@ class ProvisioningWizardActivity : AppCompatActivity() {
         private const val KEY_PENDING_BLOCKING_USERS_JSON = "key_pending_blocking_users_json"
         private const val KEY_AUTO_DISCOVERY_EXHAUSTED = "key_auto_discovery_exhausted"
         private const val KEY_MANUAL_PORT_EXPANDED = "key_manual_port_expanded"
+        private const val KEY_MANUAL_SECTION_EXPANDED = "key_manual_section_expanded"
         private const val KEY_OEM_UNKNOWN_ACK = "key_oem_unknown_ack"
         private const val KEY_ALTERNATIVES_EXPANDED = "key_alternatives_expanded"
         private const val KEY_HAS_AUTO_LAUNCHED_ADJACENT = "key_has_auto_launched_adjacent"

@@ -7,10 +7,54 @@
     android:layout_height="match_parent"
     android:background="?attr/colorSurface">
 
+<LinearLayout
+    android:id="@+id/layoutWizardContent"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="?attr/colorSurface"
+    android:orientation="vertical">
+
+    <com.google.android.material.appbar.MaterialToolbar
+        android:id="@+id/toolbarWizard"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:minHeight="?attr/actionBarSize"
+        android:background="?attr/colorSurface"
+        app:navigationContentDescription="@string/btn_back"
+        app:navigationIcon="@drawable/ic_arrow_back"
+        app:navigationIconTint="?attr/colorOnSurface"
+        app:title="@string/provisioning_wizard_title_short"
+        app:titleTextAppearance="@style/TextAppearance.Hisn.TitleMedium"
+        app:titleTextColor="?attr/colorOnSurface">
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/chipCoachBubble"
+            style="@style/Widget.Material3.Button.TonalButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="end|center_vertical"
+            android:layout_marginEnd="@dimen/hisn_space_xs"
+            android:checkable="true"
+            android:ellipsize="end"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:maxLines="1"
+            android:minHeight="48dp"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
+            android:text="@string/coach_chip_pip_on"
+            android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
+            app:cornerRadius="18dp"
+            app:icon="@drawable/ic_check_small"
+            app:iconPadding="4dp"
+            app:iconSize="16dp" />
+    </com.google.android.material.appbar.MaterialToolbar>
+
 <ScrollView
     android:id="@+id/scrollWizard"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
+    android:layout_height="0dp"
+    android:layout_weight="1"
     android:background="?attr/colorSurface"
     android:clipToPadding="false"
     android:fillViewport="true">
@@ -28,60 +72,15 @@
             android:layout_height="wrap_content"
             android:orientation="vertical"
             android:paddingHorizontal="20dp"
-            android:paddingTop="24dp"
+            android:paddingTop="8dp"
             android:paddingBottom="32dp">
-
-        <!-- Header -->
-        <TextView
-            android:id="@+id/tvWizardTitle"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/provisioning_wizard_title"
-            android:textAppearance="@style/TextAppearance.Hisn.DisplayMedium"
-            android:textColor="?attr/colorOnSurface" />
-
-        <TextView
-            android:id="@+id/tvWizardSubtitle"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:lineSpacingExtra="3dp"
-            android:text="@string/provisioning_wizard_subtitle"
-            android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
-            android:textColor="?attr/colorOnSurfaceVariant" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:gravity="start|center_vertical"
-            android:orientation="horizontal">
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/chipCoachBubble"
-                style="@style/Widget.Material3.Button.TonalButton"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:checkable="true"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
-                android:minHeight="48dp"
-                android:paddingStart="14dp"
-                android:paddingEnd="14dp"
-                android:text="@string/coach_chip_pip_on"
-                android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
-                app:cornerRadius="18dp"
-                app:icon="@drawable/ic_check_small"
-                app:iconPadding="6dp"
-                app:iconSize="16dp" />
-        </LinearLayout>
 
         <!-- Horizontal Stepper Header -->
         <LinearLayout
             android:id="@+id/layoutStepper"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
+            android:layout_marginTop="4dp"
             android:layout_marginBottom="4dp"
             android:orientation="vertical">
 
@@ -276,64 +275,6 @@
                     android:maxLines="2"
                     android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
                     android:textColor="?attr/colorOnSuccessContainer" />
-            </LinearLayout>
-        </com.google.android.material.card.MaterialCardView>
-
-        <!-- Reassuring Zero-Account Banner -->
-        <com.google.android.material.card.MaterialCardView
-            android:id="@+id/cardReassuringBanner"
-            style="@style/Widget.Hisn.Card.Surface"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            app:cardCornerRadius="16dp"
-            app:strokeColor="@color/status_green"
-            app:strokeWidth="1.5dp">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:padding="14dp">
-
-                <FrameLayout
-                    android:layout_width="32dp"
-                    android:layout_height="32dp"
-                    android:layout_marginEnd="12dp"
-                    android:background="@drawable/bg_stepper_circle_done">
-
-                    <ImageView
-                        android:layout_width="18dp"
-                        android:layout_height="18dp"
-                        android:layout_gravity="center"
-                        android:src="@drawable/ic_check_small"
-                        app:tint="@android:color/white"
-                        tools:ignore="ContentDescription" />
-                </FrameLayout>
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:orientation="vertical">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/provisioning_zero_account_banner_title"
-                        android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
-                        android:textColor="@color/status_green" />
-
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="3dp"
-                        android:lineSpacingExtra="2dp"
-                        android:text="@string/provisioning_zero_account_banner_desc"
-                        android:textAppearance="@style/TextAppearance.Hisn.Caption"
-                        android:textColor="?attr/colorOnSurfaceVariant" />
-                </LinearLayout>
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
@@ -794,7 +735,7 @@
                     android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
                     android:textColor="?attr/colorOnSurface" />
 
-                <!-- Radar Status Pill Container -->
+                <!-- Radar Status Pill Container (shown when port captured or recovery active) -->
                 <LinearLayout
                     android:id="@+id/layoutRadarPill"
                     android:layout_width="match_parent"
@@ -802,7 +743,8 @@
                     android:layout_marginTop="12dp"
                     android:background="@drawable/bg_radar_status_pill"
                     android:gravity="center_vertical"
-                    android:orientation="horizontal">
+                    android:orientation="horizontal"
+                    android:visibility="gone">
 
                     <ImageView
                         android:id="@+id/ivRadarIcon"
@@ -810,7 +752,7 @@
                         android:layout_height="20dp"
                         android:layout_marginEnd="8dp"
                         android:src="@drawable/ic_wifi_tethering"
-                        app:tint="@color/status_green"
+                        app:tint="?attr/colorSuccess"
                         tools:ignore="ContentDescription" />
 
                     <TextView
@@ -820,63 +762,56 @@
                         android:layout_weight="1"
                         android:text="@string/provisioning_radar_waiting"
                         android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
-                        android:textColor="@color/status_orange" />
+                        android:textColor="?attr/colorCaution" />
                 </LinearLayout>
 
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnStep3ReopenWireless"
-                    style="@style/Widget.Hisn.Button.Text"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="@dimen/hisn_space_xxs"
-                    android:text="@string/provisioning_btn_reopen_wireless_settings"
-                    android:visibility="gone" />
-
-                <!-- Pro-Tip Callout Card (Non-Xiaomi Devices) -->
+                <!-- Clear 3-step plain-language guidance shown when waiting to open Settings -->
                 <LinearLayout
-                    android:id="@+id/cardNotificationTip"
+                    android:id="@+id/layoutStep3GuideSteps"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:background="@drawable/bg_tip_callout"
+                    android:layout_marginTop="10dp"
                     android:orientation="vertical">
 
                     <TextView
-                        android:id="@+id/tvTipNotificationTitle"
+                        android:id="@+id/tvStep3GuideTitle"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="@string/provisioning_tip_notification_title"
-                        android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
-                        android:textColor="?attr/colorOnSecondaryContainer" />
+                        android:text="@string/provisioning_step3_guide_title"
+                        android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
+                        android:textColor="?attr/colorOnSurface" />
 
                     <TextView
-                        android:id="@+id/tvTipNotificationBody"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:lineSpacingExtra="2dp"
-                        android:text="@string/provisioning_tip_notification_body"
-                        android:textAppearance="@style/TextAppearance.Hisn.Caption"
-                        android:textColor="?attr/colorOnSecondaryContainer" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnTrySplitScreen"
-                        style="@style/Widget.Hisn.Button.Tonal"
+                        android:id="@+id/tvStep3GuideSteps"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
-                        android:text="@string/provisioning_btn_try_split_screen"
-                        android:textAppearance="@style/TextAppearance.Hisn.LabelSmall" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnTestHeadsUpNotif"
-                        style="@style/Widget.Hisn.Button.Outlined"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:text="@string/provisioning_btn_test_heads_up"
-                        android:textAppearance="@style/TextAppearance.Hisn.LabelSmall" />
+                        android:lineSpacingExtra="5dp"
+                        android:text="@string/provisioning_step3_guide_steps"
+                        android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
+                        android:textColor="?attr/colorOnSurfaceVariant" />
                 </LinearLayout>
+
+                <!-- Primary CTA to open Wireless Debugging (standard non-Xiaomi/Vivo flow) -->
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnStep3ReopenWireless"
+                    style="@style/Widget.Hisn.Button.Primary"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:minHeight="54dp"
+                    android:text="@string/provisioning_btn_reopen_wireless_settings"
+                    android:visibility="gone" />
+
+                <!-- Secondary Outlined CTA shown on Xiaomi/Vivo where split-screen is primary -->
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnStep3ReopenWirelessSecondary"
+                    style="@style/Widget.Hisn.Button.Outlined"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="@string/provisioning_btn_reopen_wireless_settings"
+                    android:visibility="gone" />
 
                 <!-- Smart Split-Screen Callout Card (Xiaomi / MIUI / HyperOS) -->
                 <LinearLayout
@@ -914,14 +849,15 @@
                         android:lineSpacingExtra="2dp"
                         android:text="@string/provisioning_xiaomi_security_reminder"
                         android:textAppearance="@style/TextAppearance.Hisn.Overline"
-                        android:textColor="@color/status_orange" />
+                        android:textColor="?attr/colorCaution" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnStartXiaomiSplit"
-                        style="@style/Widget.Hisn.Button.Tonal"
+                        style="@style/Widget.Hisn.Button.Primary"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
+                        android:layout_marginTop="10dp"
+                        android:minHeight="52dp"
                         android:text="@string/provisioning_btn_start_split" />
                 </LinearLayout>
 
@@ -1022,13 +958,32 @@
                         android:text="@string/provisioning_fast_path_btn_activate" />
                 </LinearLayout>
 
+                <!-- Toggle to expand manual 6-digit input & notification test when no live port exists -->
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnToggleManualPairingSection"
+                    style="@style/Widget.Hisn.Button.Text"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="@string/provisioning_btn_manual_code_toggle"
+                    android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
+                    android:visibility="gone" />
+
+                <!-- Collapsible Manual 6-digit Code Input & Test Notification Section -->
+                <LinearLayout
+                    android:id="@+id/layoutManualPairingSection"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
                 <!-- Manual 6-digit Code Input Fallback -->
                 <com.google.android.material.textfield.TextInputLayout
                     android:id="@+id/tilPairingCode"
                     style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="14dp"
+                    android:layout_marginTop="10dp"
                     app:boxCornerRadiusBottomEnd="12dp"
                     app:boxCornerRadiusBottomStart="12dp"
                     app:boxCornerRadiusTopEnd="12dp"
@@ -1143,6 +1098,68 @@
                     android:layout_marginTop="14dp"
                     android:enabled="false"
                     android:text="@string/provisioning_btn_pair_and_activate" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnTestHeadsUpNotif"
+                    style="@style/Widget.Hisn.Button.Text"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="@string/provisioning_btn_test_heads_up"
+                    android:textAppearance="@style/TextAppearance.Hisn.LabelSmall" />
+                </LinearLayout>
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <!-- Clean Single Split-Screen Alternative Button (Non-Xiaomi Devices) -->
+        <LinearLayout
+            android:id="@+id/cardNotificationTip"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/hisn_space_sm"
+            android:orientation="vertical">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnTrySplitScreen"
+                style="@style/Widget.Hisn.Button.Outlined"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/provisioning_btn_try_split_screen" />
+        </LinearLayout>
+
+        <!-- Compact Calm Reassurance Footer Row -->
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/cardReassuringBanner"
+            style="@style/Widget.Hisn.Card.Subtle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/hisn_space_sm">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="@dimen/hisn_space_sm"
+                android:paddingVertical="@dimen/hisn_space_xs">
+
+                <ImageView
+                    android:layout_width="@dimen/hisn_icon_sm"
+                    android:layout_height="@dimen/hisn_icon_sm"
+                    android:layout_marginEnd="@dimen/hisn_space_xs"
+                    android:src="@drawable/ic_check_small"
+                    app:tint="?attr/colorSuccess"
+                    tools:ignore="ContentDescription" />
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:maxLines="2"
+                    android:text="@string/provisioning_zero_account_compact_note"
+                    android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+                    android:textColor="?attr/colorOnSurfaceVariant" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
@@ -1562,6 +1579,8 @@
 
     </LinearLayout> <!-- End layoutMainContainer -->
 </ScrollView>
+
+</LinearLayout> <!-- End layoutWizardContent -->
 
 <include
     android:id="@+id/layoutCoachPip"

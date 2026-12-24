@@ -280,9 +280,7 @@ class ActivationCoachRepository(
                 }
             }
             val cleaned = ANY_ACTION_TAG_REGEX.replace(rawReply, "")
-                .replace(Regex("[ \\t]+\\n"), "\n")
-                .replace(Regex("\\n{3,}"), "\n\n")
-                .trim()
+                .let(CoachReplyTextFormatter::formatForDisplay)
             return CoachReply(
                 cleanText = cleaned,
                 action = firstAction,

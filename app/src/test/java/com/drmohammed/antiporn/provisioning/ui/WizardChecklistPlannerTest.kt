@@ -208,8 +208,10 @@ class WizardChecklistPlannerTest {
         assertFalse(plan.showDevOptionsCard)
         assertFalse(plan.showWifiCard)
         assertTrue(plan.showWirelessPairingCard)
-        assertTrue(plan.showCompletedSummaryChip)
+        assertFalse("Duplicate summary chip must stay hidden when all core steps are complete", plan.showCompletedSummaryChip)
         assertTrue(plan.isAllCoreStepsComplete)
+        assertTrue("Stepper step 1 must show completed once wireless debugging is ON", plan.isStep1Complete)
+        assertFalse("Manual pairing section stays collapsed while no live pairing port exists", plan.showManualPairingInputsByDefault)
         assertEquals(2, plan.completedStepCount)
         assertEquals(2, plan.totalCoreStepCount)
     }
@@ -240,6 +242,7 @@ class WizardChecklistPlannerTest {
             )
         )
         assertTrue(plan.showProactiveSplitScreenHint)
+        assertTrue(plan.emphasizeSplitScreenAsPrimary)
         assertFalse(plan.showAlternativeMethodsSection)
         assertFalse(plan.autoExpandAlternativesForUsbOnly)
     }
@@ -457,5 +460,30 @@ class WizardChecklistPlannerTest {
         )
         assertFalse(plan.showOemPreFlightCard)
         assertEquals(3, plan.totalCoreStepCount)
+        assertTrue(plan.emphasizeSplitScreenAsPrimary)
+    }
+
+    @Test
+    fun pairingPortDiscovered_autoExpandsManualPairingInputs() {
+        val profile = resolveProfile(manufacturer = "Google", model = "Pixel 8", sdkInt = 34)
+        val plan = WizardChecklistPlanner.plan(
+            WizardChecklistInput(
+                profile = profile,
+                isWifiConnected = true,
+                isDevOptionsEnabled = true,
+                isWirelessDebuggingEnabled = true,
+                isPairingPortFound = true,
+                isNotificationReady = true,
+                oemPreFlight = OemPreFlightInspection(OemPreFlightStatus.NOT_APPLICABLE, null),
+                isOemUnknownAcknowledged = false,
+                isAlternativeMethodsExpanded = false,
+                isConnectRecovery = false,
+                isFastPathReady = false,
+                sdkInt = 34
+            )
+        )
+        assertTrue(plan.isStep1Complete)
+        assertTrue(plan.showManualPairingInputsByDefault)
+        assertFalse(plan.emphasizeSplitScreenAsPrimary)
     }
 }

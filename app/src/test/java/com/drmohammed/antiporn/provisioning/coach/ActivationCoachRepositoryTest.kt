@@ -26,7 +26,7 @@ class ActivationCoachRepositoryTest {
 
         assertEquals(CoachAction.OPEN_WIRELESS_DEBUGGING, parsed.action)
         assertFalse(parsed.cleanText.contains("[[ACTION:"))
-        assertEquals("افتح خيارات المطور ثم فعّل التصحيح اللاسلكي.", parsed.cleanText)
+        assertEquals("\u200Fافتح خيارات المطور ثم فعّل التصحيح اللاسلكي.", parsed.cleanText)
         assertTrue(parsed.usedWebSearch)
         assertEquals(7, parsed.remainingToday)
     }
@@ -38,7 +38,7 @@ class ActivationCoachRepositoryTest {
         val parsed = ActivationCoachRepository.parseCoachReply(raw)
 
         assertNull(parsed.action)
-        assertEquals("جرّب إعادة فتح الإعدادات.", parsed.cleanText)
+        assertEquals("\u200Fجرّب إعادة فتح الإعدادات.", parsed.cleanText)
         assertFalse(parsed.usedWebSearch)
         assertNull(parsed.remainingToday)
     }
@@ -50,7 +50,7 @@ class ActivationCoachRepositoryTest {
         val parsed = ActivationCoachRepository.parseCoachReply(raw)
 
         assertEquals(CoachAction.OPEN_PERMISSION_MONITOR, parsed.action)
-        assertEquals("خطوة سريعة", parsed.cleanText)
+        assertEquals("\u200Fخطوة سريعة", parsed.cleanText)
     }
 
     @Test
@@ -60,6 +60,17 @@ class ActivationCoachRepositoryTest {
         val parsed = ActivationCoachRepository.parseCoachReply(raw)
 
         assertEquals(CoachAction.OPEN_PAIRING_KEYPAD, parsed.action)
-        assertEquals("سطر 1\n\nسطر 2", parsed.cleanText)
+        assertEquals("\u200Fسطر 1\n\n\u200Fسطر 2", parsed.cleanText)
+    }
+
+    @Test
+    fun parseCoachReply_stripsMarkdownAndIsolatesEnglishLabels() {
+        val raw = "**اضغط على \"Pair device with pairing code\"**\n[[ACTION:COACH_OPEN_WIRELESS_DEBUGGING]]"
+        val parsed = ActivationCoachRepository.parseCoachReply(raw)
+
+        assertEquals(CoachAction.OPEN_WIRELESS_DEBUGGING, parsed.action)
+        assertFalse(parsed.cleanText.contains("**"))
+        assertTrue(parsed.cleanText.startsWith("\u200F"))
+        assertTrue(parsed.cleanText.contains("\u2066\"Pair device with pairing code\"\u2069"))
     }
 }

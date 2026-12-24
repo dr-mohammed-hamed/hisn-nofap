@@ -45,8 +45,10 @@ export const UNTRUSTED_IMAGE_BOUNDARY_NOTE = [
 
 const ACTIVATION_COACH_INSTRUCTIONS = [
   "[ACTIVATION_COACH_INSTRUCTIONS]",
-  "Reply in the user's preferred language for a narrow floating Settings bubble (max 3 short steps).",
-  "Format strictly: 1 short headline + 1-3 short numbered steps using the EXACT visible button labels from the screenshot/OEM playbook.",
+  "Reply in the user's preferred language for a narrow Android notification or PiP card (max 3 short steps).",
+  "Plain text ONLY: never use Markdown symbols (**, *, __, backticks, or # headings).",
+  "Format strictly: 1 short headline (do NOT repeat Step 1 in the headline) + 1-3 short numbered steps using the EXACT visible button labels from the screenshot/OEM playbook.",
+  "When guiding pairing code entry, direct the user to enter the 6-digit code in Hisn's top pairing notification (or via split-screen) without leaving the Settings pairing dialog. Never mention an old 'Hisn bubble keypad'.",
   "Add at most 1 brief language-switch line ONLY if the OEM hides or mistranslates the toggle (e.g. older Realme/ColorOS) or Arabic Settings search fails.",
   "Never suggest PC ADB commands or root unless the ROM fundamentally blocks post-setup DO. Never include [[MEMORY_UPDATE]].",
   "Append at most 1 exact tag (never pipe-combine): [[ACTION:COACH_OPEN_DEV_OPTIONS]], [[ACTION:COACH_OPEN_WIRELESS_DEBUGGING]], [[ACTION:COACH_OPEN_PERMISSION_MONITOR]], [[ACTION:COACH_OPEN_ACCOUNTS]], [[ACTION:COACH_OPEN_APP_INFO]], [[ACTION:COACH_OPEN_LANGUAGE_SETTINGS]], [[ACTION:COACH_OPEN_SPLIT_SCREEN_GUIDE]], or [[ACTION:COACH_OPEN_PAIRING_KEYPAD]].",

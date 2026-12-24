@@ -17,6 +17,7 @@ import com.drmohammed.antiporn.MainActivity
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.notification.manager.NotificationPrivacyHelper
 import com.drmohammed.antiporn.notification.registry.NotificationRegistry
+import com.drmohammed.antiporn.provisioning.coach.data.CoachReplyTextFormatter
 import com.drmohammed.antiporn.provisioning.engine.OemProvisioningHelper
 import com.drmohammed.antiporn.provisioning.engine.ProvisioningAckStore
 import com.drmohammed.antiporn.provisioning.engine.WirelessAdbFlowMode
@@ -246,7 +247,8 @@ internal object AdbPairingNotificationFactory {
     }
 
     fun buildCoachAiReplyNotification(context: Context, replyText: String): Notification {
-        val cleanText = replyText.trim().ifBlank { context.getString(R.string.coach_notif_reply_error) }
+        val cleanText = CoachReplyTextFormatter.formatForDisplay(replyText)
+            .ifBlank { context.getString(R.string.coach_notif_reply_error) }
         return NotificationCompat.Builder(context, AdbPairingNotificationService.CHANNEL_ID_HEADS_UP)
             .setSmallIcon(R.drawable.ic_shield_device_owner)
             .setContentTitle(context.getString(R.string.coach_notif_reply_title))

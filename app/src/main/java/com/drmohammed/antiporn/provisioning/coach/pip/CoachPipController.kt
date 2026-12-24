@@ -43,6 +43,7 @@ class CoachPipController(
     private var isArmedForSettings: Boolean = false
     private var isReceiverRegistered: Boolean = false
     private var lastRenderedProjectionActive: Boolean? = null
+    private var lastRenderedHasPairingPort: Boolean? = null
     private val actionReceiver = CoachPipActionReceiver()
 
     private val pipCard: MaterialCardView? = pipView as? MaterialCardView
@@ -163,8 +164,11 @@ class CoachPipController(
             tvBadge?.setTextColor(onPrimaryContainer)
         }
 
-        if (lastRenderedProjectionActive != state.isMediaProjectionActive) {
+        if (lastRenderedProjectionActive != state.isMediaProjectionActive ||
+            lastRenderedHasPairingPort != state.hasPairingPort
+        ) {
             lastRenderedProjectionActive = state.isMediaProjectionActive
+            lastRenderedHasPairingPort = state.hasPairingPort
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && activity.isInPictureInPictureMode) {
                 updatePipParams()
             }
@@ -214,14 +218,24 @@ class CoachPipController(
 
     @RequiresApi(Build.VERSION_CODES.O)
     private fun buildRemoteActions(): List<RemoteAction> {
-        val askLabel = activity.getString(R.string.coach_pip_action_ask_ai)
-        val askIntent = buildAskAiPendingIntent()
-        val askAction = RemoteAction(
-            Icon.createWithResource(activity, R.drawable.ic_pip_ai_help),
-            askLabel,
-            askLabel,
-            askIntent
+        val actions = mutableListOf<RemoteAction>()
+        val state = stateStore.state.value
+        val showAskAi = CoachPipPolicy.shouldShowAskAiAction(
+            hasPairingPort = state.hasPairingPort,
+            isMediaProjectionActive = CoachScreenCaptureService.isSessionActive() || state.isMediaProjectionActive
         )
+        if (showAskAi) {
+            val askLabel = activity.getString(R.string.coach_pip_action_ask_ai)
+            val askIntent = buildAskAiPendingIntent()
+            actions.add(
+                RemoteAction(
+                    Icon.createWithResource(activity, R.drawable.ic_pip_ai_help),
+                    askLabel,
+                    askLabel,
+                    askIntent
+                )
+            )
+        }
 
         val reopenLabel = activity.getString(R.string.coach_pip_action_reopen_notif)
         val reopenIntent = PendingIntent.getBroadcast(
@@ -230,14 +244,16 @@ class CoachPipController(
             Intent(CoachPipActionReceiver.ACTION_PIP_REOPEN_NOTIF).setPackage(activity.packageName),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val reopenAction = RemoteAction(
-            Icon.createWithResource(activity, R.drawable.ic_pip_reopen_notif),
-            reopenLabel,
-            reopenLabel,
-            reopenIntent
+        actions.add(
+            RemoteAction(
+                Icon.createWithResource(activity, R.drawable.ic_pip_reopen_notif),
+                reopenLabel,
+                reopenLabel,
+                reopenIntent
+            )
         )
 
-        return listOf(askAction, reopenAction)
+        return actions
     }
 
     private fun buildAskAiPendingIntent(): PendingIntent {
