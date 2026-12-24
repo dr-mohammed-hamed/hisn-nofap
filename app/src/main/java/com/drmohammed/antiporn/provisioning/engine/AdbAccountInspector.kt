@@ -694,7 +694,11 @@ internal object AdbAccountInspector {
         return buildList {
             if (OemProvisioningHelper.isSamsung()) add("com.osp.app.signin")
             if (OemProvisioningHelper.isXiaomi()) add("com.xiaomi.account")
-            if (OemProvisioningHelper.isRealmeOrOppo()) addAll(listOf("com.heytap.usercenter", "com.oplus.account", "com.oneplus.account"))
+            if (OemProvisioningHelper.isRealmeOrOppo() ||
+                m.contains("realme") || m.contains("oppo") || m.contains("oneplus")
+            ) {
+                addAll(listOf("com.heytap.usercenter", "com.oplus.account", "com.oneplus.account"))
+            }
             if (m.contains("huawei")) add("com.huawei.hwid")
             if (m.contains("honor")) add("com.hihonor.id")
             if (m.contains("vivo") || m.contains("iqoo")) add("com.bbk.account")

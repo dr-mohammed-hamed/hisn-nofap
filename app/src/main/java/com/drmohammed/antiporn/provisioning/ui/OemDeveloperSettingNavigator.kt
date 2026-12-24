@@ -10,7 +10,12 @@ import androidx.annotation.VisibleForTesting
 import androidx.appcompat.app.AppCompatActivity
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.provisioning.engine.OemPermissionType
-import com.drmohammed.antiporn.provisioning.engine.OemProvisioningHelper
+import com.drmohammed.antiporn.provisioning.profiles.ActivationProfileRegistry
+import com.drmohammed.antiporn.provisioning.profiles.DeviceActivationProfile
+import com.drmohammed.antiporn.provisioning.profiles.OemFamily
+import com.drmohammed.antiporn.provisioning.profiles.specs.HonorHuaweiProfiles
+import com.drmohammed.antiporn.provisioning.profiles.specs.OplusProfiles
+import com.drmohammed.antiporn.provisioning.profiles.specs.XiaomiProfiles
 import timber.log.Timber
 
 /**
@@ -22,9 +27,14 @@ object OemDeveloperSettingNavigator {
 
     private const val TAG = "AntiPorn_DevNav"
 
-    const val KEY_DISABLE_PERMISSION_MONITOR = "disable_permission_monitor"
+    const val KEY_OPLUS_PROHIBIT_MONITOR = OplusProfiles.KEY_OPLUS_PROHIBIT_MONITOR
+    const val KEY_XIAOMI_ADB_INPUT = XiaomiProfiles.KEY_XIAOMI_ADB_INPUT
+    const val KEY_XIAOMI_ADB_INSTALL = XiaomiProfiles.KEY_XIAOMI_ADB_INSTALL
+    const val KEY_HONOR_WIRELESS_DEBUGGING = HonorHuaweiProfiles.KEY_HONOR_WIRELESS_DEBUGGING
+    const val KEY_HUAWEI_ALLOW_CHARGING_ADB = HonorHuaweiProfiles.KEY_ALLOW_CHARGING_ADB
+    const val KEY_HUAWEI_ADB_INSTALL_CONFIRM = HonorHuaweiProfiles.KEY_ADB_INSTALL_NEED_CONFIRM
     const val KEY_TOGGLE_ADB_WIRELESS = "toggle_adb_wireless"
-    const val KEY_XIAOMI_ENABLE_ADB = "enable_adb"
+    const val EXTRA_OPLUS_CATEGORY_HIGHLIGHTED = OplusProfiles.EXTRA_OPLUS_CATEGORY_HIGHLIGHTED
 
     private const val EXTRA_FRAGMENT_ARGS_KEY = ":settings:fragment_args_key"
     private const val EXTRA_SHOW_FRAGMENT_ARGS = ":settings:show_fragment_args"
@@ -35,30 +45,39 @@ object OemDeveloperSettingNavigator {
 
     internal fun resolvePermissionMonitorKey(
         oemType: OemPermissionType? = null,
-        isXiaomiDevice: Boolean = OemProvisioningHelper.isXiaomi()
-    ): String = when {
-        oemType == OemPermissionType.XIAOMI_SECURITY_SETTINGS -> KEY_XIAOMI_ENABLE_ADB
-        oemType == null && isXiaomiDevice -> KEY_XIAOMI_ENABLE_ADB
-        else -> KEY_DISABLE_PERMISSION_MONITOR
+        profile: DeviceActivationProfile = ActivationProfileRegistry.currentProfile()
+    ): String? = when (oemType) {
+        OemPermissionType.XIAOMI_SECURITY_SETTINGS -> KEY_XIAOMI_ADB_INPUT
+        OemPermissionType.REALME_OPPO_PERMISSION_MONITORING -> KEY_OPLUS_PROHIBIT_MONITOR
+        OemPermissionType.SAMSUNG_AUTO_BLOCKER -> null
+        null -> profile.primaryPermissionGate?.highlightKey
+            ?: if (profile.oemFamily == OemFamily.XIAOMI) KEY_XIAOMI_ADB_INPUT else null
     }
+
+    internal fun resolveWirelessDebuggingKeys(
+        profile: DeviceActivationProfile = ActivationProfileRegistry.currentProfile()
+    ): List<String> = profile.navigation.wirelessDebuggingKeys
 
     @VisibleForTesting
     internal data class HighlightedDevOptionsSpec(
         val action: String,
         val flags: Int,
-        val preferenceKey: String
+        val preferenceKey: String,
+        val extraBooleans: Map<String, Boolean> = emptyMap()
     )
 
     @VisibleForTesting
     internal fun buildHighlightedDevOptionsSpec(
         preferenceKey: String,
-        inMultiWindow: Boolean
+        inMultiWindow: Boolean,
+        extraBooleans: Map<String, Boolean> = emptyMap()
     ): HighlightedDevOptionsSpec {
         val adjacentFlag = if (inMultiWindow) Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT else 0
         return HighlightedDevOptionsSpec(
             action = Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS,
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or adjacentFlag,
-            preferenceKey = preferenceKey
+            preferenceKey = preferenceKey,
+            extraBooleans = extraBooleans
         )
     }
 
@@ -83,13 +102,18 @@ object OemDeveloperSettingNavigator {
         )
     }
 
-    fun buildHighlightedDevOptionsIntent(preferenceKey: String, inMultiWindow: Boolean): Intent {
-        val spec = buildHighlightedDevOptionsSpec(preferenceKey, inMultiWindow)
+    fun buildHighlightedDevOptionsIntent(
+        preferenceKey: String,
+        inMultiWindow: Boolean,
+        extraBooleans: Map<String, Boolean> = emptyMap()
+    ): Intent {
+        val spec = buildHighlightedDevOptionsSpec(preferenceKey, inMultiWindow, extraBooleans)
         val args = Bundle().apply { putString(EXTRA_FRAGMENT_ARGS_KEY, spec.preferenceKey) }
         return Intent(spec.action).apply {
             flags = spec.flags
             putExtra(EXTRA_FRAGMENT_ARGS_KEY, spec.preferenceKey)
             putExtra(EXTRA_SHOW_FRAGMENT_ARGS, args)
+            spec.extraBooleans.forEach { (key, value) -> putExtra(key, value) }
         }
     }
 
@@ -98,21 +122,66 @@ object OemDeveloperSettingNavigator {
         oemType: OemPermissionType? = null
     ) {
         if (!isActivityActive(activity)) return
+        val profile = ActivationProfileRegistry.currentProfile(activity)
+        if (oemType == OemPermissionType.SAMSUNG_AUTO_BLOCKER ||
+            (oemType == null && profile.checksSamsungAutoBlocker)
+        ) {
+            openSamsungAutoBlockerOrSecuritySettings(activity)
+            return
+        }
         val inMultiWindow = readMultiWindowMode(activity)
-        val preferenceKey = resolvePermissionMonitorKey(oemType)
-        val candidates = listOf(
-            buildHighlightedDevOptionsIntent(preferenceKey, inMultiWindow),
-            buildPlainDevOptionsIntent(inMultiWindow),
-            buildSettingsFallbackIntent(inMultiWindow)
-        )
+        if (!profile.navigation.supportsHighlightNavigation) {
+            // Transient Toast survives immediately navigating away to system Settings.
+            Toast.makeText(
+                activity.applicationContext,
+                R.string.provisioning_oem_coloros6_manual_scroll_hint,
+                Toast.LENGTH_LONG
+            ).show()
+            launchSettingsCandidates(
+                activity,
+                listOf(
+                    buildPlainDevOptionsIntent(inMultiWindow),
+                    buildSettingsFallbackIntent(inMultiWindow)
+                )
+            )
+            return
+        }
+        val preferenceKey = resolvePermissionMonitorKey(oemType, profile)
+        val candidates = buildList {
+            if (preferenceKey != null) {
+                add(
+                    buildHighlightedDevOptionsIntent(
+                        preferenceKey = preferenceKey,
+                        inMultiWindow = inMultiWindow,
+                        extraBooleans = profile.navigation.extraHighlightBooleans
+                    )
+                )
+            }
+            add(buildPlainDevOptionsIntent(inMultiWindow))
+            add(buildSettingsFallbackIntent(inMultiWindow))
+        }
         launchSettingsCandidates(activity, candidates)
+    }
+
+    fun openSamsungAutoBlockerOrSecuritySettings(activity: AppCompatActivity) {
+        if (!isActivityActive(activity)) return
+        val inMultiWindow = readMultiWindowMode(activity)
+        val adjacentFlag = if (inMultiWindow) Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT else 0
+        val securityIntent = Intent(Settings.ACTION_SECURITY_SETTINGS).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or adjacentFlag
+        }
+        launchSettingsCandidates(
+            activity,
+            listOf(securityIntent, buildSettingsFallbackIntent(inMultiWindow))
+        )
     }
 
     fun openWirelessDebuggingHighlighted(activity: AppCompatActivity) {
         if (!isActivityActive(activity)) return
         val inMultiWindow = readMultiWindowMode(activity)
+        val profile = ActivationProfileRegistry.currentProfile(activity)
         val candidates = mutableListOf<Intent>()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && profile.navigation.supportsQsTileWirelessShortcut) {
             val tileSpec = buildWirelessDebuggingTileSpec(inMultiWindow)
             candidates.add(
                 Intent(tileSpec.action).apply {
@@ -125,7 +194,9 @@ object OemDeveloperSettingNavigator {
                 }
             )
         }
-        candidates.add(buildHighlightedDevOptionsIntent(KEY_TOGGLE_ADB_WIRELESS, inMultiWindow))
+        resolveWirelessDebuggingKeys(profile).firstOrNull()?.let { key ->
+            candidates.add(buildHighlightedDevOptionsIntent(key, inMultiWindow))
+        }
         candidates.add(buildPlainDevOptionsIntent(inMultiWindow))
         candidates.add(buildSettingsFallbackIntent(inMultiWindow))
 
@@ -134,11 +205,14 @@ object OemDeveloperSettingNavigator {
 
     fun openWirelessDebuggingAdjacent(activity: AppCompatActivity) {
         if (!isActivityActive(activity)) return
-        val candidates = listOf(
-            buildHighlightedDevOptionsIntent(KEY_TOGGLE_ADB_WIRELESS, inMultiWindow = true),
-            buildPlainDevOptionsIntent(inMultiWindow = true),
-            buildSettingsFallbackIntent(inMultiWindow = true)
-        )
+        val profile = ActivationProfileRegistry.currentProfile(activity)
+        val candidates = buildList {
+            resolveWirelessDebuggingKeys(profile).firstOrNull()?.let { key ->
+                add(buildHighlightedDevOptionsIntent(key, inMultiWindow = true))
+            }
+            add(buildPlainDevOptionsIntent(inMultiWindow = true))
+            add(buildSettingsFallbackIntent(inMultiWindow = true))
+        }
         launchSettingsCandidates(activity, candidates)
     }
 

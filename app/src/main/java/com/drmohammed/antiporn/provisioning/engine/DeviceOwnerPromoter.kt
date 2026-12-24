@@ -28,7 +28,11 @@ import java.io.File
 /**
  * OEM-specific ADB permission toggle required before Device Owner promotion can proceed.
  */
-enum class OemPermissionType { XIAOMI_SECURITY_SETTINGS, REALME_OPPO_PERMISSION_MONITORING }
+enum class OemPermissionType {
+    XIAOMI_SECURITY_SETTINGS,
+    REALME_OPPO_PERMISSION_MONITORING,
+    SAMSUNG_AUTO_BLOCKER
+}
 
 enum class PromotionFailureReason {
     OTHER,

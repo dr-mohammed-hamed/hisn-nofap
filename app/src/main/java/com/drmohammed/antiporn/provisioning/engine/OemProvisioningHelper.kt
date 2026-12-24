@@ -10,6 +10,8 @@ import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.core.engine.SecondaryProfileDetector
 import com.drmohammed.antiporn.core.engine.SecondaryProfileRiskClassifier
 import com.drmohammed.antiporn.core.engine.SecondaryProfileRiskResult
+import com.drmohammed.antiporn.provisioning.profiles.ActivationProfileRegistry
+import com.drmohammed.antiporn.provisioning.profiles.OemFamily
 import com.drmohammed.antiporn.telemetry.SafeDpmGateway
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -30,29 +32,31 @@ object OemProvisioningHelper {
     val manufacturer: String get() = Build.MANUFACTURER?.lowercase(Locale.ROOT) ?: ""
     val brand: String get() = Build.BRAND?.lowercase(Locale.ROOT) ?: ""
 
-    fun isXiaomi(): Boolean {
-        val m = manufacturer
-        val b = brand
-        if (m.contains("xiaomi") || m.contains("redmi") || m.contains("poco") ||
-            b.contains("xiaomi") || b.contains("redmi") || b.contains("poco")
-        ) {
-            return true
-        }
-        return try {
-            val propClass = Class.forName("android.os.SystemProperties")
-            val getMethod = propClass.getMethod("get", String::class.java)
-            val miuiVersion = getMethod.invoke(null, "ro.miui.ui.version.name") as? String
-            miuiVersion?.isNotBlank() == true
-        } catch (e: Exception) {
-            Timber.tag(TAG).d(e, "MIUI SystemProperties property check skipped or unavailable")
-            false
-        }
-    }
+    fun isXiaomi(): Boolean =
+        ActivationProfileRegistry.currentProfile().oemFamily == OemFamily.XIAOMI
 
-    fun isSamsung(): Boolean = manufacturer.contains("samsung")
+    fun isSamsung(): Boolean =
+        ActivationProfileRegistry.currentProfile().oemFamily == OemFamily.SAMSUNG
 
-    fun isRealmeOrOppo(): Boolean =
-        manufacturer.contains("realme") || manufacturer.contains("oppo") || manufacturer.contains("oneplus")
+    fun isRealmeOrOppo(context: Context?): Boolean =
+        ActivationProfileRegistry.currentProfile(context).requiresOplusPermissionMonitor
+
+    fun isRealmeOrOppo(): Boolean = isRealmeOrOppo(null)
+
+    fun isHonor(): Boolean =
+        ActivationProfileRegistry.currentProfile().oemFamily == OemFamily.HONOR
+
+    fun isHuawei(): Boolean =
+        ActivationProfileRegistry.currentProfile().oemFamily == OemFamily.HUAWEI
+
+    fun isTranssion(): Boolean =
+        ActivationProfileRegistry.currentProfile().oemFamily == OemFamily.TRANSSION
+
+    fun isVivoOrIqoo(): Boolean =
+        ActivationProfileRegistry.currentProfile().oemFamily == OemFamily.VIVO_IQOO
+
+    fun supportsOplusHighlight(context: Context? = null): Boolean =
+        ActivationProfileRegistry.currentProfile(context).navigation.supportsHighlightNavigation
 
     /**
      * Checks if secondary users, work profiles, Samsung Knox Secure Folder,

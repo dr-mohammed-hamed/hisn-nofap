@@ -22,6 +22,7 @@ import androidx.lifecycle.lifecycleScope
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.provisioning.engine.NotificationReadiness
 import com.drmohammed.antiporn.provisioning.engine.ProvisioningNotificationHealthChecker
+import com.drmohammed.antiporn.provisioning.profiles.ActivationProfileRegistry
 import com.drmohammed.antiporn.provisioning.receiver.PairingCodeReceiver
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
@@ -517,8 +518,10 @@ internal class ProvisioningWizardViewBinder {
     fun startOemSettingsObserver(activity: AppCompatActivity, onAdbWifiChanged: () -> Unit = {}) {
         val resolver = activity.contentResolver ?: return
         if (oemSettingsObserver == null) {
-            val uri = Settings.Global.getUriFor(OemDeveloperSettingNavigator.KEY_DISABLE_PERMISSION_MONITOR)
-            if (uri != null) {
+            val gates = ActivationProfileRegistry.currentProfile(activity).preFlightGates
+            val observableSecureKeys = gates.flatMap { it.observableSecureKeys }
+            val observableGlobalKeys = gates.flatMap { it.observableGlobalKeys }
+            if (observableSecureKeys.isNotEmpty() || observableGlobalKeys.isNotEmpty()) {
                 val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
                     override fun onChange(selfChange: Boolean) {
                         if (!activity.isFinishing && !activity.isDestroyed &&
@@ -528,11 +531,27 @@ internal class ProvisioningWizardViewBinder {
                         }
                     }
                 }
-                try {
-                    resolver.registerContentObserver(uri, false, observer)
+                var registered = false
+                observableSecureKeys.forEach { key ->
+                    val uri = Settings.Secure.getUriFor(key) ?: return@forEach
+                    try {
+                        resolver.registerContentObserver(uri, false, observer)
+                        registered = true
+                    } catch (e: Exception) {
+                        Timber.tag("AntiPorn_WizBinder").d(e, "Failed registering secure observer for %s", key)
+                    }
+                }
+                observableGlobalKeys.forEach { key ->
+                    val uri = Settings.Global.getUriFor(key) ?: return@forEach
+                    try {
+                        resolver.registerContentObserver(uri, false, observer)
+                        registered = true
+                    } catch (e: Exception) {
+                        Timber.tag("AntiPorn_WizBinder").d(e, "Failed registering global observer for %s", key)
+                    }
+                }
+                if (registered) {
                     oemSettingsObserver = observer
-                } catch (e: Exception) {
-                    Timber.tag("AntiPorn_WizBinder").d(e, "Failed registering OEM settings observer")
                 }
             }
         }

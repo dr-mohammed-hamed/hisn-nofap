@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import com.drmohammed.antiporn.provisioning.coach.model.CoachAction
+import com.drmohammed.antiporn.provisioning.profiles.ActivationProfileRegistry
 import com.drmohammed.antiporn.provisioning.ui.OemDeveloperSettingNavigator
 import com.drmohammed.antiporn.provisioning.ui.ProvisioningWizardActivity
 import timber.log.Timber
@@ -37,26 +38,44 @@ object CoachActionExecutor {
             )
             CoachAction.OPEN_WIRELESS_DEBUGGING -> launchFirstAvailable(
                 context = context,
-                candidates = listOf(
-                    OemDeveloperSettingNavigator.buildHighlightedDevOptionsIntent(
-                        OemDeveloperSettingNavigator.KEY_TOGGLE_ADB_WIRELESS,
-                        inMultiWindow = false
-                    ),
-                    Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS),
-                    Intent(Settings.ACTION_SETTINGS)
-                )
+                candidates = buildList {
+                    OemDeveloperSettingNavigator.resolveWirelessDebuggingKeys(
+                        ActivationProfileRegistry.currentProfile(context)
+                    ).firstOrNull()?.let { key ->
+                        add(
+                            OemDeveloperSettingNavigator.buildHighlightedDevOptionsIntent(
+                                key,
+                                inMultiWindow = false
+                            )
+                        )
+                    }
+                    add(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
+                    add(Intent(Settings.ACTION_SETTINGS))
+                }
             )
-            CoachAction.OPEN_PERMISSION_MONITOR -> launchFirstAvailable(
-                context = context,
-                candidates = listOf(
-                    OemDeveloperSettingNavigator.buildHighlightedDevOptionsIntent(
-                        OemDeveloperSettingNavigator.resolvePermissionMonitorKey(),
-                        inMultiWindow = false
-                    ),
-                    Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS),
-                    Intent(Settings.ACTION_SETTINGS)
-                )
-            )
+            CoachAction.OPEN_PERMISSION_MONITOR -> {
+                val profile = ActivationProfileRegistry.currentProfile(context)
+                val candidates = buildList {
+                    if (profile.checksSamsungAutoBlocker) {
+                        add(Intent(Settings.ACTION_SECURITY_SETTINGS))
+                    } else {
+                        if (profile.navigation.supportsHighlightNavigation) {
+                            OemDeveloperSettingNavigator.resolvePermissionMonitorKey(profile = profile)?.let { key ->
+                                add(
+                                    OemDeveloperSettingNavigator.buildHighlightedDevOptionsIntent(
+                                        key,
+                                        inMultiWindow = false,
+                                        extraBooleans = profile.navigation.extraHighlightBooleans
+                                    )
+                                )
+                            }
+                        }
+                        add(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
+                    }
+                    add(Intent(Settings.ACTION_SETTINGS))
+                }
+                launchFirstAvailable(context = context, candidates = candidates)
+            }
             CoachAction.OPEN_ACCOUNTS -> launchFirstAvailable(
                 context = context,
                 candidates = listOf(

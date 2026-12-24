@@ -33,6 +33,7 @@ import com.drmohammed.antiporn.accessibility.control.AccessibilitySelfActivator
 import com.drmohammed.antiporn.accessibility.ui.AccessibilityActivationOutcome
 import com.drmohammed.antiporn.databinding.ActivitySilentActivationUpgradeBinding
 import com.drmohammed.antiporn.provisioning.engine.DeviceOwnerPromoter
+import com.drmohammed.antiporn.provisioning.profiles.ActivationProfileRegistry
 import com.drmohammed.antiporn.provisioning.engine.OemPermissionType
 import com.drmohammed.antiporn.provisioning.engine.OemPreFlightStatus
 import com.drmohammed.antiporn.provisioning.engine.OemProvisioningHelper
@@ -489,10 +490,17 @@ class SilentActivationUpgradeActivity : AppCompatActivity() {
 
     private fun renderOemPreStepCard(state: SilentUpgradeUiState) {
         val preFlight = state.oemPreFlight
+        val isSamsungAutoBlocker = preFlight.oemType == OemPermissionType.SAMSUNG_AUTO_BLOCKER
         // W09: Never show two contradictory OEM cards simultaneously.
-        val showPreStep = state.oemGuidance == null &&
-            state.isDeveloperOptionsEnabled &&
-            preFlight.status != OemPreFlightStatus.NOT_APPLICABLE
+        // Samsung Auto Blocker blocks Wireless Debugging even before Developer Options is enabled;
+        // once turned OFF (READY), auto-collapse the card cleanly.
+        val showPreStep = if (isSamsungAutoBlocker) {
+            state.oemGuidance == null && preFlight.status == OemPreFlightStatus.NEEDS_ACTION
+        } else {
+            state.oemGuidance == null &&
+                state.isDeveloperOptionsEnabled &&
+                preFlight.status != OemPreFlightStatus.NOT_APPLICABLE
+        }
         binding.cardOemPreStep.isVisible = showPreStep
         if (!showPreStep) return
 
@@ -507,7 +515,11 @@ class SilentActivationUpgradeActivity : AppCompatActivity() {
             MaterialColors.getColor(binding.cardOemPreStep, bgColorAttr)
         )
 
-        if (isReady) {
+        if (isSamsungAutoBlocker) {
+            binding.tvOemPreStepTitle.setText(R.string.provisioning_oem_samsung_autoblocker_title)
+            binding.tvOemPreStepDesc.setText(R.string.provisioning_oem_samsung_autoblocker_desc)
+            binding.btnJumpToPermissionMonitor.setText(R.string.provisioning_oem_btn_jump_samsung_autoblocker)
+        } else if (isReady) {
             binding.tvOemPreStepReady.setText(
                 if (isXiaomi) R.string.silent_upgrade_prestep_xiaomi_ready
                 else R.string.silent_upgrade_prestep_realme_ready
@@ -556,9 +568,14 @@ class SilentActivationUpgradeActivity : AppCompatActivity() {
                 R.string.silent_upgrade_btn_about_phone
             }
         )
-        val preStepActive = state.oemGuidance == null &&
-            state.isDeveloperOptionsEnabled &&
-            state.oemPreFlight.status != OemPreFlightStatus.NOT_APPLICABLE
+        val isSamsungAutoBlocker = state.oemPreFlight.oemType == OemPermissionType.SAMSUNG_AUTO_BLOCKER
+        val preStepActive = if (isSamsungAutoBlocker) {
+            state.oemGuidance == null && state.oemPreFlight.status == OemPreFlightStatus.NEEDS_ACTION
+        } else {
+            state.oemGuidance == null &&
+                state.isDeveloperOptionsEnabled &&
+                state.oemPreFlight.status != OemPreFlightStatus.NOT_APPLICABLE
+        }
         when {
             preStepActive -> binding.tvStep1OemHint.isVisible = false
             OemProvisioningHelper.isXiaomi() -> {
@@ -581,6 +598,15 @@ class SilentActivationUpgradeActivity : AppCompatActivity() {
             return
         }
         binding.cardOemPermission.isVisible = true
+        val isSamsungAutoBlocker = oemType == OemPermissionType.SAMSUNG_AUTO_BLOCKER
+        binding.tvOemPermissionTitle.setText(
+            if (isSamsungAutoBlocker) R.string.provisioning_oem_samsung_autoblocker_title
+            else R.string.silent_upgrade_oem_card_title
+        )
+        binding.btnOemOpenDevOptions.setText(
+            if (isSamsungAutoBlocker) R.string.provisioning_oem_btn_jump_samsung_autoblocker
+            else R.string.silent_upgrade_btn_open_dev_options
+        )
         binding.tvOemPermissionDesc.setText(
             when (oemType) {
                 OemPermissionType.XIAOMI_SECURITY_SETTINGS -> R.string.silent_upgrade_oem_card_xiaomi_desc
@@ -591,6 +617,7 @@ class SilentActivationUpgradeActivity : AppCompatActivity() {
                         R.string.silent_upgrade_oem_card_realme_desc
                     }
                 }
+                OemPermissionType.SAMSUNG_AUTO_BLOCKER -> R.string.provisioning_oem_dialog_samsung_autoblocker_desc
             }
         )
         binding.btnOemRetryNow.isEnabled = !state.isPromoting
@@ -805,19 +832,37 @@ class SilentActivationUpgradeActivity : AppCompatActivity() {
     private fun registerPermissionMonitorObserver() {
         val resolver = contentResolver ?: return
         if (permissionMonitorObserver == null) {
-            val uri = Settings.Global.getUriFor(OemDeveloperSettingNavigator.KEY_DISABLE_PERMISSION_MONITOR)
-            if (uri != null) {
+            val gates = ActivationProfileRegistry.currentProfile(this).preFlightGates
+            val observableSecureKeys = gates.flatMap { it.observableSecureKeys }
+            val observableGlobalKeys = gates.flatMap { it.observableGlobalKeys }
+            if (observableSecureKeys.isNotEmpty() || observableGlobalKeys.isNotEmpty()) {
                 val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
                     override fun onChange(selfChange: Boolean) {
                         if (isFinishing || isDestroyed || !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
                         viewModel.refreshOemPreFlight(this@SilentActivationUpgradeActivity)
                     }
                 }
-                try {
-                    resolver.registerContentObserver(uri, false, observer)
+                var registered = false
+                observableSecureKeys.forEach { key ->
+                    val uri = Settings.Secure.getUriFor(key) ?: return@forEach
+                    try {
+                        resolver.registerContentObserver(uri, false, observer)
+                        registered = true
+                    } catch (e: Exception) {
+                        Timber.tag(TAG).w(e, "Failed registering secure observer for %s", key)
+                    }
+                }
+                observableGlobalKeys.forEach { key ->
+                    val uri = Settings.Global.getUriFor(key) ?: return@forEach
+                    try {
+                        resolver.registerContentObserver(uri, false, observer)
+                        registered = true
+                    } catch (e: Exception) {
+                        Timber.tag(TAG).w(e, "Failed registering global observer for %s", key)
+                    }
+                }
+                if (registered) {
                     permissionMonitorObserver = observer
-                } catch (e: Exception) {
-                    Timber.tag(TAG).w(e, "Failed registering permission monitor ContentObserver")
                 }
             }
         }

@@ -48,26 +48,40 @@ internal class ProvisioningOemPermissionDialogHelper {
                 } else {
                     R.string.provisioning_oem_dialog_realme_desc
                 }
+            OemPermissionType.SAMSUNG_AUTO_BLOCKER -> R.string.provisioning_oem_dialog_samsung_autoblocker_desc
         }
         val errorCode = when (oemType) {
             OemPermissionType.XIAOMI_SECURITY_SETTINGS -> CoachErrorCode.XIAOMI_SECURITY_SETTINGS
             OemPermissionType.REALME_OPPO_PERMISSION_MONITORING -> CoachErrorCode.OPPO_PERMISSION_MONITOR
+            OemPermissionType.SAMSUNG_AUTO_BLOCKER -> CoachErrorCode.NONE
+        }
+
+        val isSamsungAutoBlocker = oemType == OemPermissionType.SAMSUNG_AUTO_BLOCKER
+        val titleRes = if (isSamsungAutoBlocker) {
+            R.string.provisioning_oem_samsung_autoblocker_title
+        } else {
+            R.string.provisioning_oem_dialog_title
+        }
+        val neutralBtnRes = if (isSamsungAutoBlocker) {
+            R.string.provisioning_oem_btn_jump_samsung_autoblocker
+        } else {
+            R.string.provisioning_oem_btn_open_dev_options
         }
 
         val builder = MaterialAlertDialogBuilder(activity)
-            .setTitle(R.string.provisioning_oem_dialog_title)
+            .setTitle(titleRes)
             .setMessage(messageRes)
             .setPositiveButton(R.string.provisioning_oem_btn_retry_now) { _, _ ->
                 if (!activity.isFinishing && !activity.isDestroyed) {
                     onRetryNow()
                 }
             }
-            .setNeutralButton(R.string.provisioning_oem_btn_open_dev_options, null)
+            .setNeutralButton(neutralBtnRes, null)
             .setNegativeButton(R.string.btn_back, null)
             .setCancelable(true)
 
         val dialog = builder.create()
-        if (onAskAiForError != null) {
+        if (onAskAiForError != null && errorCode != CoachErrorCode.NONE) {
             dialog.setView(
                 buildCoachAskAiFooter(activity) {
                     onAskAiForError(errorCode)

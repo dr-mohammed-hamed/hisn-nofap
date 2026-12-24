@@ -35,9 +35,11 @@ object SplitScreenGuideDialogHelper {
 
     fun show(activity: AppCompatActivity) {
         if (activity.isFinishing || activity.isDestroyed) return
+        val m = OemProvisioningHelper.manufacturer
         val msgRes = resolveGuideMessageRes(
             isXiaomi = OemProvisioningHelper.isXiaomi(),
-            isRealmeOrOppo = OemProvisioningHelper.isRealmeOrOppo(),
+            isRealmeOrOppo = OemProvisioningHelper.isRealmeOrOppo() ||
+                m.contains("realme") || m.contains("oppo") || m.contains("oneplus"),
             isSamsung = OemProvisioningHelper.isSamsung()
         )
         activity.supportFragmentManager.showSafely(TAG_SPLIT_SCREEN_GUIDE) {

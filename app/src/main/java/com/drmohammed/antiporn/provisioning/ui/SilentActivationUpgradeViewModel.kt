@@ -250,6 +250,8 @@ class SilentActivationUpgradeViewModel(
         oemRefreshJob = workScope.launch(ioDispatcher) {
             val preFlight = try {
                 oemPreFlightInspector(appCtx)
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (e: Exception) {
                 Timber.tag(TAG).w(e, "Failed refreshing OEM pre-flight state")
                 return@launch

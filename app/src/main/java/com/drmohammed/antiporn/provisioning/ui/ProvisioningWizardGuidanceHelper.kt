@@ -26,8 +26,10 @@ import com.google.android.material.card.MaterialCardView
 import com.google.android.material.color.MaterialColors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import timber.log.Timber
 
 /**
@@ -55,7 +57,9 @@ internal class ProvisioningWizardGuidanceHelper(
 
     private var primaryWarning: OemProvisioningHelper.OemWarning? = null
     private var secondaryWarning: OemProvisioningHelper.OemWarning? = null
+    private var hasLoadedWarnings: Boolean = false
     private var oemGuidanceJob: Job? = null
+    private var preFlightJob: Job? = null
 
     fun updateNotificationHealth(readiness: NotificationReadiness) {
         when (readiness) {
@@ -115,6 +119,7 @@ internal class ProvisioningWizardGuidanceHelper(
     fun applyOemWarnings(context: Context, warnings: List<OemProvisioningHelper.OemWarning>) {
         val primary = warnings.getOrNull(0)
         primaryWarning = primary
+        hasLoadedWarnings = true
         if (primary != null) {
             cardOemWarning.visibility = View.VISIBLE
             tvOemWarningTitle.setText(primary.titleRes)
@@ -150,16 +155,69 @@ internal class ProvisioningWizardGuidanceHelper(
 
     fun refreshOemPreFlightStatus(activity: AppCompatActivity) {
         if (oemGuidanceJob?.isActive == true) return
-        if (primaryWarning == null && secondaryWarning == null) {
+        if (!hasLoadedWarnings) {
             setupOemGuidance(activity)
             return
         }
-        applyPreFlightStatus(activity, activity)
+        val appCtx = activity.applicationContext ?: activity
+        preFlightJob?.cancel()
+        preFlightJob = activity.lifecycleScope.launch {
+            val (inspection, devEnabled) = try {
+                withContext(Dispatchers.IO) {
+                    OemPermissionMonitorHelper.inspect(appCtx) to
+                        ProvisioningDangerDialogHelper.isDevOptionsEnabled(appCtx)
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "Failed refreshing OEM pre-flight state")
+                return@launch
+            }
+            if (activity.isFinishing || activity.isDestroyed) return@launch
+            renderPreFlightStatus(activity, activity, inspection, devEnabled)
+        }
     }
 
     private fun applyPreFlightStatus(context: Context, activity: AppCompatActivity?) {
         val inspection = OemPermissionMonitorHelper.inspect(context)
         val devEnabled = ProvisioningDangerDialogHelper.isDevOptionsEnabled(context)
+        renderPreFlightStatus(context, activity, inspection, devEnabled)
+    }
+
+    private fun renderPreFlightStatus(
+        context: Context,
+        activity: AppCompatActivity?,
+        inspection: OemPreFlightInspection,
+        devEnabled: Boolean
+    ) {
+        if (inspection.oemType == OemPermissionType.SAMSUNG_AUTO_BLOCKER) {
+            if (inspection.status == OemPreFlightStatus.NEEDS_ACTION) {
+                val tintColor = resolvePrimaryWarningColor(context, isCritical = true)
+                cardOemPermissionWarning.visibility = View.VISIBLE
+                tvOemPermissionWarningTitle.setText(R.string.provisioning_oem_samsung_autoblocker_title)
+                tvOemPermissionWarningDesc.setText(R.string.provisioning_oem_samsung_autoblocker_desc)
+                cardOemPermissionWarning.strokeColor = tintColor
+                tvOemPermissionWarningTitle.setTextColor(tintColor)
+                ivOemPermissionWarningIcon?.setImageResource(R.drawable.ic_warning_amber)
+                ivOemPermissionWarningIcon?.setColorFilter(tintColor)
+                if (activity != null) {
+                    btnOemPermissionJump?.setText(R.string.provisioning_oem_btn_jump_samsung_autoblocker)
+                    btnOemPermissionJump?.visibility = View.VISIBLE
+                    btnOemPermissionJump?.setOnClickListener {
+                        if (!activity.isFinishing && !activity.isDestroyed) {
+                            onBeforeOpenPermissionMonitor()
+                            OemDeveloperSettingNavigator.openSamsungAutoBlockerOrSecuritySettings(activity)
+                        }
+                    }
+                } else {
+                    btnOemPermissionJump?.visibility = View.GONE
+                }
+            } else {
+                cardOemPermissionWarning.visibility = View.GONE
+                btnOemPermissionJump?.visibility = View.GONE
+            }
+            return
+        }
 
         primaryWarning?.takeIf(::isPermissionMonitorWarning)?.let { primary ->
             applyPermissionCardState(

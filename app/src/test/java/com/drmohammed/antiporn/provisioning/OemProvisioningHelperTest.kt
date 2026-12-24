@@ -6,6 +6,10 @@ import android.os.UserHandle
 import android.os.UserManager
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.provisioning.engine.OemProvisioningHelper
+import com.drmohammed.antiporn.provisioning.profiles.ActivationProfileRegistry
+import com.drmohammed.antiporn.provisioning.profiles.DeviceActivationProfile
+import com.drmohammed.antiporn.provisioning.profiles.DeviceFingerprintCollector
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -15,6 +19,11 @@ import org.junit.Test
 import sun.misc.Unsafe
 
 class OemProvisioningHelperTest {
+
+    @After
+    fun tearDown() {
+        ActivationProfileRegistry.resetForTesting()
+    }
 
     private fun createUserHandle(): UserHandle {
         val field = Unsafe::class.java.getDeclaredField("theUnsafe")
@@ -427,5 +436,53 @@ class OemProvisioningHelperTest {
             isHighRisk = false
         )
         assertTrue("Samsung must remain strict even for BenignClonesOnly", samsungHasConflict)
+    }
+
+    @Test
+    fun testIsRealmeOrOppo_delegatesToActivationProfileRegistry() {
+        val realmeUnisoc = ActivationProfileRegistry.resolve(
+            DeviceFingerprintCollector.collect(
+                context = null,
+                manufacturer = "realme",
+                model = "RMX3760",
+                sdkInt = 33,
+                socManufacturer = "Spreadtrum",
+                propReader = { key -> if (key == "ro.board.platform") "ums9230" else null },
+                settingsVersionProvider = { "13" },
+                totalRamMbProvider = { 4096 }
+            )
+        )
+        ActivationProfileRegistry.testProfileOverride = realmeUnisoc
+        assertFalse(OemProvisioningHelper.isRealmeOrOppo())
+
+        val oos11 = ActivationProfileRegistry.resolve(
+            DeviceFingerprintCollector.collect(
+                context = null,
+                manufacturer = "OnePlus",
+                model = "GM1903",
+                sdkInt = 30,
+                socManufacturer = "qualcomm",
+                propReader = { null },
+                settingsVersionProvider = { "11" },
+                totalRamMbProvider = { 8192 }
+            )
+        )
+        ActivationProfileRegistry.testProfileOverride = oos11
+        assertFalse(OemProvisioningHelper.isRealmeOrOppo())
+
+        val colorOs15: DeviceActivationProfile = ActivationProfileRegistry.resolve(
+            DeviceFingerprintCollector.collect(
+                context = null,
+                manufacturer = "OPPO",
+                model = "PHY110",
+                sdkInt = 35,
+                socManufacturer = "qualcomm",
+                propReader = { key -> if (key == "ro.build.version.oplusrom") "V15.0.0" else null },
+                settingsVersionProvider = { "15.001.0" },
+                totalRamMbProvider = { 12288 }
+            )
+        )
+        ActivationProfileRegistry.testProfileOverride = colorOs15
+        assertTrue(OemProvisioningHelper.isRealmeOrOppo())
     }
 }
