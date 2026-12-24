@@ -27,7 +27,9 @@ data class A11yEventSnapshot(
     val epoch: Long,
     val runWordShield: Boolean = true,
     val runHiddenBrowser: Boolean = true,
-    val runUnmanagedBrowserGuard: Boolean = true
+    val runUnmanagedBrowserGuard: Boolean = true,
+    val runPageShield: Boolean = false,
+    val runTelegramLink: Boolean = false
 )
 
 /**

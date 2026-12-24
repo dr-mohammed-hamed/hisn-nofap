@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.view.accessibility.AccessibilityWindowInfo
 import com.drmohammed.antiporn.accessibility.filter.TransientWindowEventFilter
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -127,5 +128,64 @@ class TransientWindowEventFilterTest {
                 className = "com.drmohammed.antiporn.MainActivity"
             )
         )
+    }
+
+    @Test
+    fun matchingApplicationWindow_doesNotInvokeLazyRootPackageProvider() {
+        val ownPkg = "com.drmohammed.antiporn"
+        val filter = TransientWindowEventFilter(createDummyContext(ownPkg))
+        var providerCalls = 0
+        val matchingWindow = TransientWindowEventFilter.WindowSnapshot(
+            id = 77,
+            type = AccessibilityWindowInfo.TYPE_APPLICATION,
+            isFocused = true,
+            title = "YouTube",
+            rootPackageProvider = {
+                providerCalls++
+                "com.google.android.youtube"
+            }
+        )
+
+        val ignored = filter.isNonApplicationOrSelfOverlayEventInternal(
+            windowsProvider = { listOf(matchingWindow) },
+            windowId = 77,
+            eventText = null,
+            packageName = "com.google.android.youtube",
+            className = "com.google.android.youtube.HomeActivity"
+        )
+
+        assertFalse(ignored)
+        assertEquals(0, providerCalls)
+    }
+
+    @Test
+    fun selfNonActivityFallback_invokesLazyRootPackageProvider() {
+        val ownPkg = "com.drmohammed.antiporn"
+        val filter = TransientWindowEventFilter(createDummyContext(ownPkg))
+        var providerCalls = 0
+        val youtubeFocusedWindow = TransientWindowEventFilter.WindowSnapshot(
+            id = 99,
+            type = AccessibilityWindowInfo.TYPE_APPLICATION,
+            isFocused = true,
+            title = "YouTube",
+            rootPackageProvider = {
+                providerCalls++
+                "com.google.android.youtube"
+            }
+        )
+
+        val ignored = filter.isNonApplicationOrSelfOverlayEventInternal(
+            windowsProvider = { listOf(youtubeFocusedWindow) },
+            windowId = 555,
+            eventText = null,
+            packageName = ownPkg,
+            className = "android.app.Dialog"
+        )
+
+        assertTrue(ignored)
+        assertEquals(1, providerCalls)
+        // Verify memoization on subsequent calls
+        assertEquals("com.google.android.youtube", youtubeFocusedWindow.resolveRootPackageName())
+        assertEquals(1, providerCalls)
     }
 }

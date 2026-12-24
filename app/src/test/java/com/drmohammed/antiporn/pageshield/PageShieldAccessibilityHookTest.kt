@@ -9,7 +9,10 @@ import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.pageshield.engine.PageShieldAccessibilityHook
 import com.drmohammed.antiporn.pageshield.model.AppPageShieldPolicy
 import com.drmohammed.antiporn.pageshield.model.PageShieldConfig
+import com.drmohammed.antiporn.pageshield.registry.ActivityClassStrategy
+import com.drmohammed.antiporn.pageshield.registry.CompositePageStrategy
 import com.drmohammed.antiporn.pageshield.registry.PageShieldRegistry
+import com.drmohammed.antiporn.pageshield.registry.StrategyOperator
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import org.junit.After
@@ -458,5 +461,172 @@ class PageShieldAccessibilityHookTest {
         assertEquals(1, reactionCalls)
         assertEquals(PageShieldRegistry.PAGE_YOUTUBE_SHORTS, lastReactionPageId)
         assertNull("Delayed retry must not retain the original AccessibilityEvent", lastRetryEvent)
+    }
+
+    @Test
+    fun evaluateFromBackground_abortsImmediatelyWhenIsStillValidFalse() {
+        val harness = createHarness(provideActiveService = true)
+        harness.hook.updateConfig(youtubeEnabledConfig())
+        harness.detectedResult = true
+
+        val result = harness.hook.evaluateFromBackground(
+            service = harness.service,
+            packageName = PageShieldRegistry.PACKAGE_YOUTUBE,
+            className = "com.google.android.apps.youtube.app.watchwhile.WatchWhileActivity",
+            scheduleRetryIfAbsent = true,
+            bypassThrottle = true,
+            isStillValid = { false }
+        )
+
+        assertEquals(ModuleDispatchResult.IGNORED, result)
+        assertEquals(0, harness.detectorCalls)
+        assertEquals(0, harness.reactionCalls)
+    }
+
+    @Test
+    fun activityClassStrategy_detectsTargetUsingPrimitiveClassNameWithoutEvent() {
+        val strategy = ActivityClassStrategy(setOf("com.example.TargetReelsActivity"))
+        val service = object : AccessibilityService() {
+            override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+            override fun onInterrupt() {}
+        }
+
+        assertTrue(
+            strategy.isPageDetected(
+                service = service,
+                event = null,
+                screenWidth = 1080,
+                screenHeight = 2400,
+                className = "com.example.TargetReelsActivity"
+            )
+        )
+        assertFalse(
+            strategy.isPageDetected(
+                service = service,
+                event = null,
+                screenWidth = 1080,
+                screenHeight = 2400,
+                className = "com.example.HomeActivity"
+            )
+        )
+        assertFalse(
+            strategy.isPageDetected(
+                service = service,
+                event = null,
+                screenWidth = 1080,
+                screenHeight = 2400,
+                className = null
+            )
+        )
+    }
+
+    @Test
+    fun evaluateFromBackground_detectsMatchWithBypassThrottleAndNoEvent() {
+        val harness = createHarness(provideActiveService = true)
+        harness.hook.updateConfig(youtubeEnabledConfig())
+        harness.detectedResult = true
+
+        val result = harness.hook.evaluateFromBackground(
+            service = harness.service,
+            packageName = PageShieldRegistry.PACKAGE_YOUTUBE,
+            className = "com.example.ShortsActivity",
+            scheduleRetryIfAbsent = false,
+            bypassThrottle = true,
+            isStillValid = { true }
+        )
+
+        assertEquals(ModuleDispatchResult.ACTION_TAKEN, result)
+        assertEquals(1, harness.detectorCalls)
+        assertEquals(1, harness.reactionCalls)
+        assertEquals(PageShieldRegistry.PAGE_YOUTUBE_SHORTS, harness.lastReactionPageId)
+    }
+
+    @Test
+    fun evaluateSettledContent_runsWithinLeadingThrottleWindowWithoutCollision() {
+        val harness = createHarness(provideActiveService = true)
+        harness.hook.updateConfig(youtubeEnabledConfig())
+        harness.detectedResult = false
+
+        val leading = harness.hook.evaluateFromBackground(
+            service = harness.service,
+            packageName = PageShieldRegistry.PACKAGE_YOUTUBE,
+            className = null,
+            scheduleRetryIfAbsent = false,
+            bypassThrottle = false,
+            isStillValid = { true }
+        )
+        assertEquals(ModuleDispatchResult.OBSERVED, leading)
+        assertEquals(1, harness.detectorCalls)
+
+        // Advance only 280ms (< 300ms leading throttle) and simulate render completing before flush.
+        harness.nowMs += 280L
+        harness.detectedResult = true
+        val settled = harness.hook.evaluateSettledContent(
+            service = harness.service,
+            packageName = PageShieldRegistry.PACKAGE_YOUTUBE,
+            className = "com.example.ShortsActivity",
+            isStillValid = { true }
+        )
+
+        assertEquals(ModuleDispatchResult.ACTION_TAKEN, settled)
+        assertEquals(2, harness.detectorCalls)
+        assertEquals(1, harness.reactionCalls)
+    }
+
+    @Test
+    fun evaluateFromBackground_abortsReactionWhenInvalidatedDuringDetection() {
+        var isValid = true
+        var detectorCalls = 0
+        var reactionCalls = 0
+        val service = object : AccessibilityService() {
+            override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+            override fun onInterrupt() {}
+        }
+        val hook = PageShieldAccessibilityHook(
+            activeServiceProvider = { service },
+            refreshCapabilitiesCallback = {},
+            clockMs = { 10_000L },
+            eventPackageNameProvider = { PageShieldRegistry.PACKAGE_YOUTUBE },
+            isPasswordEventProvider = { false },
+            pageDetector = { _, _, _, _, _, _ ->
+                detectorCalls++
+                isValid = false
+                true
+            },
+            reactionExecutor = { _, _, _, _ -> reactionCalls++ },
+            displaySizeProvider = { 1080 to 2400 }
+        )
+        createdHooks.add(hook)
+        hook.updateConfig(youtubeEnabledConfig())
+
+        val result = hook.evaluateFromBackground(
+            service = service,
+            packageName = PageShieldRegistry.PACKAGE_YOUTUBE,
+            scheduleRetryIfAbsent = false,
+            bypassThrottle = true,
+            isStillValid = { isValid }
+        )
+
+        assertEquals(ModuleDispatchResult.OBSERVED, result)
+        assertEquals(1, detectorCalls)
+        assertEquals(0, reactionCalls)
+    }
+
+    @Test
+    fun compositePageStrategy_forwardsClassNameWhenEventIsNull() {
+        val primary = ActivityClassStrategy(setOf("TargetActivity"))
+        val secondary = ActivityClassStrategy(setOf("ExcludedActivity"))
+        val service = object : AccessibilityService() {
+            override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+            override fun onInterrupt() {}
+        }
+
+        val anyStrategy = CompositePageStrategy(primary, secondary, StrategyOperator.ANY)
+        assertTrue(anyStrategy.isPageDetected(service, null, 1080, 2400, "com.example.TargetActivity"))
+        assertFalse(anyStrategy.isPageDetected(service, null, 1080, 2400, "com.example.HomeActivity"))
+
+        val excludeStrategy = CompositePageStrategy(primary, secondary, StrategyOperator.EXCLUDE)
+        assertTrue(excludeStrategy.isPageDetected(service, null, 1080, 2400, "com.example.TargetActivity"))
+        assertFalse(excludeStrategy.isPageDetected(service, null, 1080, 2400, "com.example.ExcludedActivity"))
     }
 }

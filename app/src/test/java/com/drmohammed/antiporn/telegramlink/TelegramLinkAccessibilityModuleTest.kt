@@ -175,4 +175,62 @@ class TelegramLinkAccessibilityModuleTest {
         )
         assertEquals(0, launchedUris.size)
     }
+
+    @Test
+    fun evaluateFromBackground_abortsImmediatelyWhenIsStillValidFalse() {
+        var urlBarCalls = 0
+        val module = TelegramLinkAccessibilityModule(
+            clockMs = { fakeClockMs },
+            browserChecker = { _, pkg -> pkg == "com.android.chrome" },
+            urlBarExtractor = { _, _ ->
+                urlBarCalls++
+                "https://t.me/hisn_org"
+            },
+            launcher = { _, tgUri, _ ->
+                launchedUris.add(tgUri)
+                true
+            }
+        )
+        module.onPolicyUpdated(DevicePolicyBundle(isTelegramWebBlocked = true))
+
+        val result = module.evaluateFromBackground(
+            service = dummyService(),
+            packageName = "com.android.chrome",
+            isStillValid = { false }
+        )
+
+        assertEquals(ModuleDispatchResult.IGNORED, result)
+        assertEquals(0, urlBarCalls)
+        assertEquals(0, launchedUris.size)
+    }
+
+    @Test
+    fun evaluateFromBackground_abortsLaunchWhenInvalidatedDuringUrlExtraction() {
+        var isValid = true
+        var urlBarCalls = 0
+        val module = TelegramLinkAccessibilityModule(
+            clockMs = { fakeClockMs },
+            browserChecker = { _, pkg -> pkg == "com.android.chrome" },
+            urlBarExtractor = { _, _ ->
+                urlBarCalls++
+                isValid = false
+                "https://t.me/hisn_org"
+            },
+            launcher = { _, tgUri, _ ->
+                launchedUris.add(tgUri)
+                true
+            }
+        )
+        module.onPolicyUpdated(DevicePolicyBundle(isTelegramWebBlocked = true))
+
+        val result = module.evaluateFromBackground(
+            service = dummyService(),
+            packageName = "com.android.chrome",
+            isStillValid = { isValid }
+        )
+
+        assertEquals(ModuleDispatchResult.IGNORED, result)
+        assertEquals(1, urlBarCalls)
+        assertEquals(0, launchedUris.size)
+    }
 }

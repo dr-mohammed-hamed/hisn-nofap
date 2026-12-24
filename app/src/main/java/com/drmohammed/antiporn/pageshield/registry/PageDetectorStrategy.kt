@@ -25,6 +25,14 @@ interface PageDetectorStrategy {
         screenWidth: Int,
         screenHeight: Int
     ): Boolean
+
+    fun isPageDetected(
+        service: AccessibilityService,
+        event: AccessibilityEvent?,
+        screenWidth: Int,
+        screenHeight: Int,
+        className: String?
+    ): Boolean = isPageDetected(service, event, screenWidth, screenHeight)
 }
 
 /**
@@ -40,10 +48,19 @@ class ActivityClassStrategy(
         event: AccessibilityEvent?,
         screenWidth: Int,
         screenHeight: Int
+    ): Boolean = isPageDetected(service, event, screenWidth, screenHeight, className = null)
+
+    override fun isPageDetected(
+        service: AccessibilityService,
+        event: AccessibilityEvent?,
+        screenWidth: Int,
+        screenHeight: Int,
+        className: String?
     ): Boolean {
-        val className = event?.className?.toString() ?: return false
+        val resolvedClassName = className ?: event?.className?.toString() ?: return false
         return targetClassNames.any { target ->
-            className.equals(target, ignoreCase = true) || className.endsWith(target, ignoreCase = true)
+            resolvedClassName.equals(target, ignoreCase = true) ||
+                resolvedClassName.endsWith(target, ignoreCase = true)
         }
     }
 }
@@ -209,19 +226,27 @@ class CompositePageStrategy(
         event: AccessibilityEvent?,
         screenWidth: Int,
         screenHeight: Int
+    ): Boolean = isPageDetected(service, event, screenWidth, screenHeight, className = null)
+
+    override fun isPageDetected(
+        service: AccessibilityService,
+        event: AccessibilityEvent?,
+        screenWidth: Int,
+        screenHeight: Int,
+        className: String?
     ): Boolean {
         return when (operator) {
             StrategyOperator.ANY -> {
-                primary.isPageDetected(service, event, screenWidth, screenHeight) ||
-                    secondary.isPageDetected(service, event, screenWidth, screenHeight)
+                primary.isPageDetected(service, event, screenWidth, screenHeight, className) ||
+                    secondary.isPageDetected(service, event, screenWidth, screenHeight, className)
             }
             StrategyOperator.ALL -> {
-                primary.isPageDetected(service, event, screenWidth, screenHeight) &&
-                    secondary.isPageDetected(service, event, screenWidth, screenHeight)
+                primary.isPageDetected(service, event, screenWidth, screenHeight, className) &&
+                    secondary.isPageDetected(service, event, screenWidth, screenHeight, className)
             }
             StrategyOperator.EXCLUDE -> {
-                primary.isPageDetected(service, event, screenWidth, screenHeight) &&
-                    !secondary.isPageDetected(service, event, screenWidth, screenHeight)
+                primary.isPageDetected(service, event, screenWidth, screenHeight, className) &&
+                    !secondary.isPageDetected(service, event, screenWidth, screenHeight, className)
             }
         }
     }

@@ -78,6 +78,7 @@ class SelfControlFragment : Fragment() {
     private var lastRenderedInFlightApprovals: Set<String> = emptySet()
     private var lastTileClickTime = 0L
     private var lastLockFlowClickElapsedMs = 0L
+    private var previewBannerJob: Job? = null
 
     private val subScreenLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -99,10 +100,17 @@ class SelfControlFragment : Fragment() {
     }
 
     private fun updatePreviewBanner() {
-        val b = _binding ?: return
-        val ctx = context ?: return
-        val isPreviewMode = !com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.isDeviceOwner(ctx)
-        b.cardSelfControlPreviewBanner.isVisible = isPreviewMode
+        val appCtx = context?.applicationContext ?: return
+        val vLifecycle = viewLifecycleOwnerLiveData.value ?: return
+        previewBannerJob?.cancel()
+        previewBannerJob = vLifecycle.lifecycleScope.launch {
+            val isPreviewMode = withContext(Dispatchers.IO) {
+                !com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.isDeviceOwner(appCtx)
+            }
+            val b = _binding ?: return@launch
+            if (!isAdded) return@launch
+            b.cardSelfControlPreviewBanner.isVisible = isPreviewMode
+        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -666,6 +674,8 @@ class SelfControlFragment : Fragment() {
     }
 
     override fun onDestroyView() {
+        previewBannerJob?.cancel()
+        previewBannerJob = null
         pendingApprovalsJob?.cancel()
         pendingApprovalsJob = null
         flushDeferredRejectionsAndDismissUndo()

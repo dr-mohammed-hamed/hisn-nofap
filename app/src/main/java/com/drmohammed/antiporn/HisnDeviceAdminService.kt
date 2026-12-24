@@ -12,7 +12,11 @@ import com.drmohammed.antiporn.notification.registry.NotificationRegistry
 import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
 import com.drmohammed.antiporn.watchdog.ProtectionWatchdogRuntime
 import com.drmohammed.antiporn.watchdog.WatchdogOrchestrator
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import timber.log.Timber
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Official Google Android Enterprise [DeviceAdminService] implementation (API 26+).
@@ -31,6 +35,8 @@ class HisnDeviceAdminService : DeviceAdminService() {
         @Volatile
         var isBound: Boolean = false
             private set
+
+        private val legacyChannelCleaned = AtomicBoolean(false)
     }
 
     override fun onCreate() {
@@ -54,7 +60,11 @@ class HisnDeviceAdminService : DeviceAdminService() {
         com.drmohammed.antiporn.curfew.CurfewVpnStateCoordinator.syncForegroundPresentation()
         val requiredVpnMode = com.drmohammed.antiporn.curfew.CurfewBlackholeVpnService.evaluateRequiredMode(appContext)
         if (requiredVpnMode == com.drmohammed.antiporn.curfew.CurfewBlackholeVpnService.VpnMode.DNS_FILTERING_ONLY) {
-            if (com.drmohammed.antiporn.curfew.CurfewVpnStateCoordinator.canRunDnsVpnSilently(appContext)) {
+            if (com.drmohammed.antiporn.curfew.CurfewVpnStateCoordinator.canRunDnsVpnSilently(
+                    context = appContext,
+                    isDeviceOwnerProvider = { true }
+                )
+            ) {
                 com.drmohammed.antiporn.curfew.SilentVpnBindingController.bindIfNeeded(appContext)
             } else {
                 com.drmohammed.antiporn.curfew.CurfewBlackholeVpnService.start(appContext)
@@ -64,7 +74,12 @@ class HisnDeviceAdminService : DeviceAdminService() {
         // 2. Seamless OTA Migration / Fallback cleanup:
         // If legacy DnsWatchdogService is running with an active notification, stop it immediately
         // unless Background Keep-Alive FGS is required for idle VPN mode.
-        if (WatchdogOrchestrator.shouldRunKeepAliveWatchdogFgs(appContext)) {
+        if (WatchdogOrchestrator.shouldRunKeepAliveWatchdogFgs(
+                context = appContext,
+                isDeviceOwnerProvider = { true },
+                requiredVpnModeProvider = { requiredVpnMode }
+            )
+        ) {
             if (!DnsWatchdogService.isRunning) {
                 WatchdogOrchestrator.startKeepAliveFgs(appContext)
             }
@@ -77,12 +92,21 @@ class HisnDeviceAdminService : DeviceAdminService() {
             }
         }
 
-        // 3. Post-OTA cleanup: delete legacy watchdog notification channel if it exists
-        try {
-            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-            nm?.deleteNotificationChannel(NotificationRegistry.CHANNEL_ID_WATCHDOG)
-        } catch (e: Exception) {
-            Timber.tag(TAG).w(e, "Error deleting legacy watchdog notification channel")
+        // 3. Post-OTA cleanup: delete legacy watchdog notification channel if it exists (once per process)
+        val appScope = (appContext as? AntiPornApplication)?.applicationScope
+        if (appScope != null && legacyChannelCleaned.compareAndSet(false, true)) {
+            appScope.launch(Dispatchers.IO) {
+                try {
+                    val nm = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                    nm?.deleteNotificationChannel(NotificationRegistry.CHANNEL_ID_WATCHDOG)
+                } catch (e: CancellationException) {
+                    legacyChannelCleaned.set(false)
+                    throw e
+                } catch (e: Exception) {
+                    legacyChannelCleaned.set(false)
+                    Timber.tag(TAG).w(e, "Error deleting legacy watchdog notification channel")
+                }
+            }
         }
 
         // 4. Record successful binding in Black Box Flight Recorder

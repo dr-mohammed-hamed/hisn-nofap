@@ -16,6 +16,8 @@ import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.databinding.BottomSheetOptionLockConfigBinding
+import com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate
+import com.drmohammed.antiporn.ui.common.HisnFeedback
 import com.drmohammed.antiporn.ui.common.HisnHaptics
 import com.drmohammed.antiporn.ui.common.applyBottomSheetInsets
 import com.drmohammed.antiporn.ui.common.configureLandscapeFriendlySheet
@@ -37,8 +39,11 @@ import com.drmohammed.antiporn.ui.control.gate.model.TimeLockVaultConfig
 import com.drmohammed.antiporn.ui.control.gate.model.WillpowerWindowConfig
 import com.drmohammed.antiporn.ui.control.qr.QrExportDialog
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.koin.android.ext.android.inject
 import java.util.concurrent.TimeUnit
 
@@ -230,22 +235,51 @@ class OptionLockConfigBottomSheet : BottomSheetDialogFragment() {
             handleSaveClicked(applyToAdvisoryToo = true)
         }
         binding.btnInspectCancelDelay.setOnClickListener {
-            if (!passDelayActionDebounce()) return@setOnClickListener
-            val ctx = context ?: return@setOnClickListener
+            if (!passDelayActionDebounce() || isSubmitting) return@setOnClickListener
             HisnHaptics.confirm(it)
-            lockStore.cancelDelayedUnlock(targetId)
-            Toast.makeText(ctx, R.string.lock_sheet_delay_cancelled_toast, Toast.LENGTH_SHORT).show()
-            emitChanged()
-            renderCurrentMode()
+            isSubmitting = true
+            setMutationsEnabled(false)
+            viewLifecycleOwner.lifecycleScope.launch {
+                try {
+                    withContext(Dispatchers.IO + NonCancellable) {
+                        lockStore.cancelDelayedUnlock(targetId)
+                    }
+                    if (!isAdded) return@launch
+                    emitChanged()
+                    if (_binding == null) return@launch
+                    HisnFeedback.show(binding.root, R.string.lock_sheet_delay_cancelled_toast, HisnFeedback.Severity.INFO)
+                    renderCurrentMode()
+                } finally {
+                    isSubmitting = false
+                    if (isAdded && _binding != null) {
+                        setMutationsEnabled(true)
+                    }
+                }
+            }
         }
         binding.btnInspectStartDelay.setOnClickListener {
-            if (!passDelayActionDebounce()) return@setOnClickListener
-            val ctx = context ?: return@setOnClickListener
+            if (!passDelayActionDebounce() || isSubmitting) return@setOnClickListener
             HisnHaptics.confirm(it)
-            if (lockStore.requestDelayedUnlock(targetId)) {
-                Toast.makeText(ctx, R.string.lock_sheet_delay_started_toast, Toast.LENGTH_SHORT).show()
-                emitChanged()
-                renderCurrentMode()
+            isSubmitting = true
+            setMutationsEnabled(false)
+            viewLifecycleOwner.lifecycleScope.launch {
+                try {
+                    val started = withContext(Dispatchers.IO + NonCancellable) {
+                        lockStore.requestDelayedUnlock(targetId)
+                    }
+                    if (!isAdded) return@launch
+                    if (started) {
+                        emitChanged()
+                        if (_binding == null) return@launch
+                        HisnFeedback.show(binding.root, R.string.lock_sheet_delay_started_toast, HisnFeedback.Severity.SUCCESS)
+                        renderCurrentMode()
+                    }
+                } finally {
+                    isSubmitting = false
+                    if (isAdded && _binding != null) {
+                        setMutationsEnabled(true)
+                    }
+                }
             }
         }
         binding.btnInspectExtendTimeLock.setOnClickListener {
@@ -334,20 +368,37 @@ class OptionLockConfigBottomSheet : BottomSheetDialogFragment() {
         }
 
         childFragmentManager.setFragmentResultListener(REQ_EXTEND_TIMELOCK, viewLifecycleOwner) { _, bundle ->
-            if (!isAdded || _binding == null) return@setFragmentResultListener
+            if (!isAdded || _binding == null || isSubmitting) return@setFragmentResultListener
             val ctx = context ?: return@setFragmentResultListener
             if (bundle.getBoolean(TimeLockVaultConfigDialog.RESULT_KEY_CANCELLED, false)) return@setFragmentResultListener
             val durationMs = bundle.getLong(TimeLockVaultConfigDialog.RESULT_KEY_DURATION_MS, 0L)
             if (durationMs <= 0L) return@setFragmentResultListener
-            val nowTrusted = TrustedTimeProvider.currentTimeMillis(ctx)
-            val isTrusted = TrustedTimeProvider.isTrusted() && nowTrusted > 0L
-            val targetUnlock = if (isTrusted) nowTrusted + durationMs else 0L
-            if (lockStore.extendTimeLockForTarget(targetId, targetUnlock, durationMs)) {
-                Toast.makeText(ctx, R.string.lock_sheet_timelock_extended_toast, Toast.LENGTH_SHORT).show()
-                emitChanged()
-                renderCurrentMode()
-            } else {
-                Toast.makeText(ctx, R.string.lock_timelock_extend_rejected, Toast.LENGTH_SHORT).show()
+            val appCtx = ctx.applicationContext ?: ctx
+            isSubmitting = true
+            setMutationsEnabled(false)
+            viewLifecycleOwner.lifecycleScope.launch {
+                try {
+                    val extended = withContext(Dispatchers.IO + NonCancellable) {
+                        val nowTrusted = TrustedTimeProvider.currentTimeMillis(appCtx)
+                        val isTrusted = TrustedTimeProvider.isTrusted() && nowTrusted > 0L
+                        val targetUnlock = if (isTrusted) nowTrusted + durationMs else 0L
+                        lockStore.extendTimeLockForTarget(targetId, targetUnlock, durationMs)
+                    }
+                    if (!isAdded) return@launch
+                    if (extended) {
+                        emitChanged()
+                        if (_binding == null) return@launch
+                        HisnFeedback.show(binding.root, R.string.lock_sheet_timelock_extended_toast, HisnFeedback.Severity.SUCCESS)
+                        renderCurrentMode()
+                    } else if (_binding != null) {
+                        HisnFeedback.show(binding.root, R.string.lock_timelock_extend_rejected, HisnFeedback.Severity.WARNING)
+                    }
+                } finally {
+                    isSubmitting = false
+                    if (isAdded && _binding != null) {
+                        setMutationsEnabled(true)
+                    }
+                }
             }
         }
     }
@@ -526,39 +577,69 @@ class OptionLockConfigBottomSheet : BottomSheetDialogFragment() {
             return
         }
 
+        val appCtx = ctx.applicationContext ?: ctx
+        val policy = currentPolicy()
         val rule = buildRuleFromDraft()
-        if (!lockStore.setRuleFor(targetId, rule)) {
-            isSubmitting = false
-            val host = activity
-            if (host != null && !com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.isDeviceOwner(host)) {
-                com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.requireDeviceOwnerOrPrompt(host)
-            } else {
-                Toast.makeText(ctx, R.string.lock_sheet_save_failed_toast, Toast.LENGTH_SHORT).show()
-            }
-            return
-        }
+        setMutationsEnabled(false)
 
-        if (applyToAdvisoryToo) {
-            val policy = currentPolicy()
-            val companions = LockTargetIds.advisoryLoopholeTargetsFor(targetId)
-                .filter { !lockStore.isTargetEffectivelyLocked(it, policy) }
-            companions.forEach { companionId ->
-                lockStore.setRuleFor(companionId, rule)
-            }
-            if (companions.isNotEmpty()) {
-                Toast.makeText(
-                    ctx,
-                    getString(R.string.lock_sheet_advisory_applied, companions.size),
-                    Toast.LENGTH_SHORT
-                ).show()
-            }
-        } else {
-            Toast.makeText(ctx, R.string.lock_sheet_saved_toast, Toast.LENGTH_SHORT).show()
-        }
+        viewLifecycleOwner.lifecycleScope.launch {
+            var completedAndDismissed = false
+            try {
+                val (saved, isDo, appliedCompanions) = withContext(Dispatchers.IO + NonCancellable) {
+                    val ok = lockStore.setRuleFor(targetId, rule)
+                    if (!ok) {
+                        val deviceOwner = DeviceOwnerSaveGate.isDeviceOwner(appCtx)
+                        Triple(false, deviceOwner, 0)
+                    } else {
+                        var applied = 0
+                        if (applyToAdvisoryToo) {
+                            LockTargetIds.advisoryLoopholeTargetsFor(targetId)
+                                .filter { !lockStore.isTargetEffectivelyLocked(it, policy) }
+                                .forEach { companionId ->
+                                    if (lockStore.setRuleFor(companionId, rule)) {
+                                        applied++
+                                    }
+                                }
+                        }
+                        Triple(true, true, applied)
+                    }
+                }
+                if (!isAdded) return@launch
+                if (!saved) {
+                    if (_binding == null) return@launch
+                    val host = activity
+                    if (host != null && !isDo) {
+                        DeviceOwnerSaveGate.requireDeviceOwnerOrPrompt(host)
+                    } else {
+                        HisnFeedback.show(binding.root, R.string.lock_sheet_save_failed_toast, HisnFeedback.Severity.ERROR)
+                    }
+                    return@launch
+                }
 
-        HisnHaptics.confirm(binding.root)
-        emitChanged()
-        dismissAllowingStateLoss()
+                completedAndDismissed = true
+                emitChanged()
+                if (applyToAdvisoryToo) {
+                    if (appliedCompanions > 0) {
+                        Toast.makeText(
+                            appCtx,
+                            getString(R.string.lock_sheet_advisory_applied, appliedCompanions),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                } else {
+                    Toast.makeText(appCtx, R.string.lock_sheet_saved_toast, Toast.LENGTH_SHORT).show()
+                }
+                _binding?.let { HisnHaptics.confirm(it.root) }
+                dismissAllowingStateLoss()
+            } finally {
+                if (!completedAndDismissed) {
+                    isSubmitting = false
+                    if (isAdded && _binding != null) {
+                        setMutationsEnabled(true)
+                    }
+                }
+            }
+        }
     }
 
     private fun handleRemoveClicked() {
@@ -573,26 +654,62 @@ class OptionLockConfigBottomSheet : BottomSheetDialogFragment() {
             return
         }
         isSubmitting = true
-        val removed = lockStore.removeRuleFor(targetId)
-        if (removed) {
-            HisnHaptics.confirm(binding.root)
-            Toast.makeText(ctx, R.string.lock_sheet_removed_toast, Toast.LENGTH_SHORT).show()
-            emitChanged()
-            dismissAllowingStateLoss()
-        } else {
-            isSubmitting = false
-            val host = activity
-            if (host != null && !com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.isDeviceOwner(host)) {
-                com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.requireDeviceOwnerOrPrompt(host)
-            } else {
-                val msgRes = if (SelfControlLockType.GUARDIAN_APPROVAL in lockStore.getRuleFor(targetId).activeLocks) {
-                    R.string.lock_sheet_guardian_locked_note
-                } else {
-                    R.string.lock_sheet_timelock_locked_note
+        val appCtx = ctx.applicationContext ?: ctx
+        setMutationsEnabled(false)
+
+        viewLifecycleOwner.lifecycleScope.launch {
+            var completedAndDismissed = false
+            try {
+                val (removed, isDo, hasGuardianLock) = withContext(Dispatchers.IO + NonCancellable) {
+                    val ok = lockStore.removeRuleFor(targetId)
+                    if (ok) {
+                        Triple(true, true, false)
+                    } else {
+                        val deviceOwner = DeviceOwnerSaveGate.isDeviceOwner(appCtx)
+                        val guardianLocked = SelfControlLockType.GUARDIAN_APPROVAL in lockStore.getRuleFor(targetId).activeLocks
+                        Triple(false, deviceOwner, guardianLocked)
+                    }
                 }
-                Toast.makeText(ctx, msgRes, Toast.LENGTH_SHORT).show()
+                if (!isAdded) return@launch
+                if (removed) {
+                    completedAndDismissed = true
+                    emitChanged()
+                    _binding?.let { HisnHaptics.confirm(it.root) }
+                    Toast.makeText(appCtx, R.string.lock_sheet_removed_toast, Toast.LENGTH_SHORT).show()
+                    dismissAllowingStateLoss()
+                } else {
+                    if (_binding == null) return@launch
+                    val host = activity
+                    if (host != null && !isDo) {
+                        DeviceOwnerSaveGate.requireDeviceOwnerOrPrompt(host)
+                    } else {
+                        val msgRes = if (hasGuardianLock) {
+                            R.string.lock_sheet_guardian_locked_note
+                        } else {
+                            R.string.lock_sheet_timelock_locked_note
+                        }
+                        HisnFeedback.show(binding.root, msgRes, HisnFeedback.Severity.WARNING)
+                    }
+                }
+            } finally {
+                if (!completedAndDismissed) {
+                    isSubmitting = false
+                    if (isAdded && _binding != null) {
+                        setMutationsEnabled(true)
+                    }
+                }
             }
         }
+    }
+
+    private fun setMutationsEnabled(enabled: Boolean) {
+        val b = _binding ?: return
+        b.btnSheetSave.isEnabled = enabled
+        b.btnSheetRemove.isEnabled = enabled
+        b.btnSmartAdvisoryApply.isEnabled = enabled
+        b.btnInspectStartDelay.isEnabled = enabled
+        b.btnInspectCancelDelay.isEnabled = enabled
+        b.btnInspectExtendTimeLock.isEnabled = enabled
     }
 
     private fun buildRuleFromDraft(): TargetLockRule {

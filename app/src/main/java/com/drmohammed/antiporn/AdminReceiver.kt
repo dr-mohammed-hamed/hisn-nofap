@@ -3,7 +3,7 @@ package com.drmohammed.antiporn
 import android.app.admin.DeviceAdminReceiver
 import android.content.Context
 import android.content.Intent
-import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import timber.log.Timber
@@ -23,12 +23,7 @@ class AdminReceiver : DeviceAdminReceiver() {
             return
         }
         Timber.tag(TAG).i("Device Admin / Owner enabled. Enforcing DNS and security policies...")
-        try {
-            com.drmohammed.antiporn.data.repository.ApprovalRepository.getInstance(appContext).recordDeviceOwnerEnabledTimestamp()
-        } catch (e: Exception) {
-            Timber.tag(TAG).e(e, "Error recording DO enabled timestamp in onEnabled")
-        }
-        enforcePoliciesAsync(appContext)
+        enforcePoliciesAsync(appContext, recordDoEnabledTimestamp = true)
     }
 
     override fun onProfileProvisioningComplete(context: Context, intent: Intent) {
@@ -46,12 +41,7 @@ class AdminReceiver : DeviceAdminReceiver() {
             return
         }
         Timber.tag(TAG).i("Profile provisioning complete (Device Owner verified). Enforcing DNS and security policies...")
-        try {
-            com.drmohammed.antiporn.data.repository.ApprovalRepository.getInstance(appContext).recordDeviceOwnerEnabledTimestamp()
-        } catch (e: Exception) {
-            Timber.tag(TAG).e(e, "Error recording DO enabled timestamp in onProfileProvisioningComplete")
-        }
-        enforcePoliciesAsync(appContext)
+        enforcePoliciesAsync(appContext, recordDoEnabledTimestamp = true)
 
         // Bootstrap MainActivity as a fallback strictly for legacy Android versions (Android 11 and below)
         // ONLY if EnterpriseProvisioningActivity is not actively handling the OOBE compliance flow
@@ -105,57 +95,128 @@ class AdminReceiver : DeviceAdminReceiver() {
         return context.getString(R.string.admin_disable_warning)
     }
 
-    private fun enforcePoliciesAsync(context: Context, isBootCompleted: Boolean = false) {
+    private fun enforcePoliciesAsync(
+        context: Context,
+        isBootCompleted: Boolean = false,
+        recordDoEnabledTimestamp: Boolean = false
+    ) {
         val appContext = context.applicationContext ?: context
-        val pendingResult = goAsync()
-        CoroutineScope(Dispatchers.IO).launch {
-            try {
-                if (com.drmohammed.antiporn.provisioning.engine.DeviceOwnerPromoter.isPromotionActive) {
-                    Timber.tag(TAG).i("Promotion active; deferring AdminReceiver enforcement to AdbPostPromotionVerifier.")
-                    return@launch
-                }
-                if (isBootCompleted) {
+        val pendingResult = try {
+            goAsync()
+        } catch (e: RuntimeException) {
+            Timber.tag(TAG).d(e, "goAsync() unavailable in AdminReceiver.enforcePoliciesAsync")
+            null
+        }
+        val appScope = (appContext as? AntiPornApplication)?.applicationScope
+        if (pendingResult != null && appScope != null) {
+            appScope.launch(Dispatchers.IO) {
+                try {
+                    executeEnforcePolicies(appContext, isBootCompleted, recordDoEnabledTimestamp)
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (e: Exception) {
+                    Timber.tag(TAG).e(e, "Error applying policies in AdminReceiver")
+                } finally {
                     try {
-                        com.drmohammed.antiporn.provisioning.engine.SetupStateRecoveryGuard.repairIfStuck(appContext)
+                        pendingResult.finish()
                     } catch (e: Exception) {
-                        Timber.tag(TAG).w(e, "Setup state recovery failed on BOOT_COMPLETED")
+                        Timber.tag(TAG).w(e, "Error finishing PendingResult in AdminReceiver")
                     }
                 }
-                try {
-                    com.drmohammed.antiporn.data.repository.PolicyRepository.getInstance(appContext).startFirestoreSync()
-                } catch (e: Exception) {
-                    Timber.tag(TAG).e(e, "Error initiating PolicyRepository sync in AdminReceiver")
-                }
-                try {
-                    com.drmohammed.antiporn.data.repository.ApprovalRepository.getInstance(appContext).syncZeroTrustBaselineAndReconcileAsync()
-                } catch (e: Exception) {
-                    Timber.tag(TAG).e(e, "Error initiating syncZeroTrustBaselineAndReconcileAsync in AdminReceiver")
-                }
-                try {
-                    com.drmohammed.antiporn.core.engine.SystemAppsHealingManager.healPreInstalledStoresSafely(appContext)
-                } catch (e: Exception) {
-                    Timber.tag(TAG).e(e, "Error executing SystemAppsHealingManager in AdminReceiver")
-                }
-                com.drmohammed.antiporn.data.repository.ApprovalRepository.getInstance(appContext).ensureInitialBaselineSeeded()
-                com.drmohammed.antiporn.core.engine.ProtectionEngine.applyAllSync(appContext)
+            }
+        } else {
+            try {
+                executeEnforcePolicies(appContext, isBootCompleted, recordDoEnabledTimestamp)
             } catch (e: Exception) {
                 Timber.tag(TAG).e(e, "Error applying policies in AdminReceiver")
             } finally {
-                pendingResult?.finish()
+                try {
+                    pendingResult?.finish()
+                } catch (e: Exception) {
+                    Timber.tag(TAG).w(e, "Error finishing PendingResult in AdminReceiver")
+                }
             }
         }
     }
 
+    private fun executeEnforcePolicies(
+        appContext: Context,
+        isBootCompleted: Boolean,
+        recordDoEnabledTimestamp: Boolean
+    ) {
+        if (recordDoEnabledTimestamp) {
+            try {
+                com.drmohammed.antiporn.data.repository.ApprovalRepository.getInstance(appContext).recordDeviceOwnerEnabledTimestamp()
+            } catch (e: Exception) {
+                Timber.tag(TAG).e(e, "Error recording DO enabled timestamp in AdminReceiver")
+            }
+        }
+        if (com.drmohammed.antiporn.provisioning.engine.DeviceOwnerPromoter.isPromotionActive) {
+            Timber.tag(TAG).i("Promotion active; deferring AdminReceiver enforcement to AdbPostPromotionVerifier.")
+            return
+        }
+        if (isBootCompleted) {
+            try {
+                com.drmohammed.antiporn.provisioning.engine.SetupStateRecoveryGuard.repairIfStuck(appContext)
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "Setup state recovery failed on BOOT_COMPLETED")
+            }
+        }
+        try {
+            com.drmohammed.antiporn.data.repository.PolicyRepository.getInstance(appContext).startFirestoreSync()
+        } catch (e: Exception) {
+            Timber.tag(TAG).e(e, "Error initiating PolicyRepository sync in AdminReceiver")
+        }
+        try {
+            com.drmohammed.antiporn.data.repository.ApprovalRepository.getInstance(appContext).syncZeroTrustBaselineAndReconcileAsync()
+        } catch (e: Exception) {
+            Timber.tag(TAG).e(e, "Error initiating syncZeroTrustBaselineAndReconcileAsync in AdminReceiver")
+        }
+        try {
+            com.drmohammed.antiporn.core.engine.SystemAppsHealingManager.healPreInstalledStoresSafely(appContext)
+        } catch (e: Exception) {
+            Timber.tag(TAG).e(e, "Error executing SystemAppsHealingManager in AdminReceiver")
+        }
+        com.drmohammed.antiporn.data.repository.ApprovalRepository.getInstance(appContext).ensureInitialBaselineSeeded()
+        com.drmohammed.antiporn.core.engine.ProtectionEngine.applyAllSync(appContext)
+    }
+
     private fun refreshBrandingAsync(context: Context) {
         val appContext = context.applicationContext ?: context
-        val pendingResult = goAsync()
-        CoroutineScope(Dispatchers.IO).launch {
+        val pendingResult = try {
+            goAsync()
+        } catch (e: RuntimeException) {
+            Timber.tag(TAG).d(e, "goAsync() unavailable in AdminReceiver.refreshBrandingAsync")
+            null
+        }
+        val appScope = (appContext as? AntiPornApplication)?.applicationScope
+        if (pendingResult != null && appScope != null) {
+            appScope.launch(Dispatchers.IO) {
+                try {
+                    com.drmohammed.antiporn.core.engine.DeviceOwnerBrandingManager.applyBrandingBlocking(appContext)
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (e: Exception) {
+                    Timber.tag(TAG).w(e, "Error refreshing Device Owner branding on locale change")
+                } finally {
+                    try {
+                        pendingResult.finish()
+                    } catch (e: Exception) {
+                        Timber.tag(TAG).w(e, "Error finishing PendingResult in AdminReceiver branding")
+                    }
+                }
+            }
+        } else {
             try {
                 com.drmohammed.antiporn.core.engine.DeviceOwnerBrandingManager.applyBrandingBlocking(appContext)
             } catch (e: Exception) {
                 Timber.tag(TAG).w(e, "Error refreshing Device Owner branding on locale change")
             } finally {
-                pendingResult?.finish()
+                try {
+                    pendingResult?.finish()
+                } catch (e: Exception) {
+                    Timber.tag(TAG).w(e, "Error finishing PendingResult in AdminReceiver branding")
+                }
             }
         }
     }

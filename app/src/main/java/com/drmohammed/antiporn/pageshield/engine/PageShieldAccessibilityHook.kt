@@ -34,14 +34,7 @@ class PageShieldAccessibilityHook internal constructor(
     private val clockMs: () -> Long = { defaultElapsedRealtime() },
     private val eventPackageNameProvider: (AccessibilityEvent) -> String? = { it.packageName?.toString() },
     private val isPasswordEventProvider: (AccessibilityEvent) -> Boolean = { it.isPassword },
-    private val pageDetector: (AccessibilityService, AccessibilityEvent?, String, String, Int, Int) -> Boolean = { service, event, packageName, pageId, width, height ->
-        PageShieldRegistry.findPage(packageName, pageId)?.detectorStrategy?.isPageDetected(
-            service = service,
-            event = event,
-            screenWidth = width,
-            screenHeight = height
-        ) == true
-    },
+    private val pageDetector: (AccessibilityService, AccessibilityEvent?, String, String, Int, Int) -> Boolean = DEFAULT_PAGE_DETECTOR,
     private val reactionExecutor: (AccessibilityService, String, String, AppPageShieldPolicy) -> Unit = { service, packageName, pageId, policy ->
         PageShieldReactionExecutor.executeReaction(service, packageName, pageId, policy)
     },
@@ -129,6 +122,22 @@ class PageShieldAccessibilityHook internal constructor(
         pendingRetryJobs.clear()
     }
 
+    fun hasActiveRulesForPackage(packageName: String): Boolean =
+        cachedConfig.hasActiveRulesForPackage(packageName)
+
+    fun onForegroundStateReset(packageName: String) {
+        currentForegroundPackage = packageName
+        val hasRules = cachedConfig.hasActiveRulesForPackage(packageName)
+        val iterator = pendingRetryJobs.entries.iterator()
+        while (iterator.hasNext()) {
+            val (pkg, job) = iterator.next()
+            if (pkg != packageName || !hasRules) {
+                job.cancel()
+                iterator.remove()
+            }
+        }
+    }
+
     override fun onForegroundChanged(
         service: AccessibilityService,
         packageName: String,
@@ -170,13 +179,12 @@ class PageShieldAccessibilityHook internal constructor(
         return evaluatePackageEvents(service, event, packageName)
     }
 
-    /**
-     * Evaluates settled coalesced `TYPE_WINDOW_CONTENT_CHANGED` events on the background
-     * dispatcher so pages finishing render inside the coalesce window are never starved.
-     */
-    fun evaluateSettledContent(
+    fun evaluateFromBackground(
         service: AccessibilityService,
         packageName: String,
+        className: String? = null,
+        scheduleRetryIfAbsent: Boolean = false,
+        bypassThrottle: Boolean = false,
         isStillValid: () -> Boolean = { true }
     ): ModuleDispatchResult {
         if (!isStillValid() || packageName.isBlank()) return ModuleDispatchResult.IGNORED
@@ -189,12 +197,67 @@ class PageShieldAccessibilityHook internal constructor(
         if (lastTrigger != null && now - lastTrigger < POST_TRIGGER_COOLDOWN_MS) {
             return ModuleDispatchResult.OBSERVED
         }
-        if (!eventThrottle.shouldAllow(THROTTLE_KEY, THROTTLE_INTERVAL_MS)) {
+        if (!bypassThrottle && !eventThrottle.shouldAllow(THROTTLE_KEY, THROTTLE_INTERVAL_MS)) {
             return ModuleDispatchResult.OBSERVED
         }
         val (width, height) = displaySizeProvider(service) ?: return ModuleDispatchResult.IGNORED
         if (!isStillValid()) return ModuleDispatchResult.IGNORED
-        if (checkAndExecuteMatch(service, null, packageName, policy, width, height)) {
+        if (checkAndExecuteMatch(
+                service = service,
+                event = null,
+                packageName = packageName,
+                policy = policy,
+                screenWidth = width,
+                screenHeight = height,
+                className = className,
+                isStillValid = isStillValid
+            )
+        ) {
+            pendingRetryJobs.remove(packageName)?.cancel()
+            return ModuleDispatchResult.ACTION_TAKEN
+        }
+        if (scheduleRetryIfAbsent && isStillValid()) {
+            scheduleAsyncRetry(service, packageName, isStillValid)
+        }
+        return ModuleDispatchResult.OBSERVED
+    }
+
+    /**
+     * Evaluates settled coalesced `TYPE_WINDOW_CONTENT_CHANGED` events on the background
+     * dispatcher so pages finishing render inside the coalesce window are never starved.
+     */
+    fun evaluateSettledContent(
+        service: AccessibilityService,
+        packageName: String,
+        className: String? = null,
+        isStillValid: () -> Boolean = { true }
+    ): ModuleDispatchResult {
+        if (!isStillValid() || packageName.isBlank()) return ModuleDispatchResult.IGNORED
+        val config = cachedConfig
+        if (!config.hasActiveRulesForPackage(packageName)) return ModuleDispatchResult.IGNORED
+        val policy = config.policyForPackage(packageName) ?: return ModuleDispatchResult.IGNORED
+
+        val now = clockMs()
+        val lastTrigger = lastTriggerTime[packageName]
+        if (lastTrigger != null && now - lastTrigger < POST_TRIGGER_COOLDOWN_MS) {
+            return ModuleDispatchResult.OBSERVED
+        }
+        if (!eventThrottle.shouldAllow(SETTLED_THROTTLE_KEY, THROTTLE_INTERVAL_MS)) {
+            return ModuleDispatchResult.OBSERVED
+        }
+        val (width, height) = displaySizeProvider(service) ?: return ModuleDispatchResult.IGNORED
+        if (!isStillValid()) return ModuleDispatchResult.IGNORED
+        if (checkAndExecuteMatch(
+                service = service,
+                event = null,
+                packageName = packageName,
+                policy = policy,
+                screenWidth = width,
+                screenHeight = height,
+                className = className,
+                isStillValid = isStillValid
+            )
+        ) {
             pendingRetryJobs.remove(packageName)?.cancel()
             return ModuleDispatchResult.ACTION_TAKEN
         }
@@ -222,11 +285,21 @@ class PageShieldAccessibilityHook internal constructor(
             return ModuleDispatchResult.ACTION_TAKEN
         }
 
-        // 2. Incremental Retry after 150ms for asynchronous UI rendering (without retaining AccessibilityNodeInfo)
+        // 2. Incremental Retry after 150ms for asynchronous UI rendering (without retaining AccessibilityEvent)
+        scheduleAsyncRetry(service, packageName) { true }
+
+        return ModuleDispatchResult.OBSERVED
+    }
+
+    private fun scheduleAsyncRetry(
+        service: AccessibilityService,
+        packageName: String,
+        isStillValid: () -> Boolean
+    ) {
         val retryJob = hookScope.launch {
             try {
                 delay(150L)
-                if (currentForegroundPackage == packageName && activeServiceProvider() === service) {
+                if (isStillValid() && currentForegroundPackage == packageName && activeServiceProvider() === service) {
                     val freshConfig = cachedConfig
                     if (freshConfig.hasActiveRulesForPackage(packageName)) {
                         val freshPolicy = freshConfig.policyForPackage(packageName)
@@ -238,7 +311,8 @@ class PageShieldAccessibilityHook internal constructor(
                                 packageName = packageName,
                                 policy = freshPolicy,
                                 screenWidth = retrySize.first,
-                                screenHeight = retrySize.second
+                                screenHeight = retrySize.second,
+                                isStillValid = isStillValid
                             )
                         }
                     }
@@ -253,8 +327,6 @@ class PageShieldAccessibilityHook internal constructor(
         retryJob.invokeOnCompletion {
             pendingRetryJobs.remove(packageName, retryJob)
         }
-
-        return ModuleDispatchResult.OBSERVED
     }
 
     private fun checkAndExecuteMatch(
@@ -263,7 +335,9 @@ class PageShieldAccessibilityHook internal constructor(
         packageName: String,
         policy: AppPageShieldPolicy,
         screenWidth: Int,
-        screenHeight: Int
+        screenHeight: Int,
+        className: String? = null,
+        isStillValid: () -> Boolean = { true }
     ): Boolean {
         val now = clockMs()
         val lastTrigger = lastTriggerTime[packageName]
@@ -272,9 +346,21 @@ class PageShieldAccessibilityHook internal constructor(
         }
 
         for (pageId in policy.enabledPageIds) {
-            val detected = pageDetector(service, event, packageName, pageId, screenWidth, screenHeight)
+            if (!isStillValid()) return false
+            val detected = if (className != null && pageDetector === DEFAULT_PAGE_DETECTOR) {
+                PageShieldRegistry.findPage(packageName, pageId)?.detectorStrategy?.isPageDetected(
+                    service = service,
+                    event = event,
+                    screenWidth = screenWidth,
+                    screenHeight = screenHeight,
+                    className = className
+                ) == true
+            } else {
+                pageDetector(service, event, packageName, pageId, screenWidth, screenHeight)
+            }
 
             if (detected) {
+                if (!isStillValid()) return false
                 var claimed = false
                 val triggerNow = clockMs()
                 lastTriggerTime.compute(packageName) { _, existing ->
@@ -300,9 +386,19 @@ class PageShieldAccessibilityHook internal constructor(
         const val MODULE_ID = "page_shield"
         private const val TAG = "AntiPorn_PageShieldHook"
         private const val THROTTLE_KEY = "page_shield_event"
+        private const val SETTLED_THROTTLE_KEY = "page_shield_settled"
         private const val THROTTLE_INTERVAL_MS = 300L
         private const val POST_TRIGGER_COOLDOWN_MS = 1200L
         private val clockFallbackLogged = AtomicBoolean(false)
+        private val DEFAULT_PAGE_DETECTOR: (AccessibilityService, AccessibilityEvent?, String, String, Int, Int) -> Boolean =
+            { service, event, packageName, pageId, width, height ->
+                PageShieldRegistry.findPage(packageName, pageId)?.detectorStrategy?.isPageDetected(
+                    service = service,
+                    event = event,
+                    screenWidth = width,
+                    screenHeight = height
+                ) == true
+            }
 
         private fun defaultElapsedRealtime(): Long {
             return try {

@@ -5,7 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.os.Build
-import android.util.Log
+import com.drmohammed.antiporn.AntiPornApplication
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.ota.installer.OtaInstallCompletionTracker
 import com.drmohammed.antiporn.ota.installer.OtaInteractiveFallbackHelper
@@ -18,9 +18,11 @@ import com.drmohammed.antiporn.notification.model.NotificationCategory
 import com.drmohammed.antiporn.notification.registry.NotificationRegistry
 import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import timber.log.Timber
 import java.io.File
 
 /**
@@ -84,34 +86,56 @@ class OtaInstallReceiver : BroadcastReceiver() {
 
         when (status) {
             PackageInstaller.STATUS_SUCCESS -> {
-                Log.i(TAG, "OTA Self-update installed successfully")
-                val appContext = context.applicationContext
-                val pendingResult = goAsync()
-                CoroutineScope(Dispatchers.IO).launch {
-                    try {
-                        OtaInstallCompletionTracker.markInstallCompletedIfNeeded(
-                            context = appContext,
-                            source = OtaInstallCompletionTracker.SOURCE_INSTALL_RECEIVER,
-                            apkPathOverride = apkPath,
-                            showSystemNotificationOverride = shouldShowResultNotifications
-                        )
-                        PreOtaVpnSafeShutdownCoordinator.restoreVpnAfterOtaIfNeeded(
-                            appContext,
-                            "OTA_INSTALL_RECEIVER_SUCCESS"
-                        )
-                        statusListener?.onInstallSuccess()
-                        notifyInternalResult(appContext, status, message)
-                    } catch (ce: CancellationException) {
-                        throw ce
-                    } catch (e: Exception) {
-                        Log.e(TAG, "Error handling STATUS_SUCCESS in OtaInstallReceiver", e)
-                    } finally {
-                        pendingResult.finish()
+                Timber.tag(TAG).i("OTA Self-update installed successfully")
+                val appContext = context.applicationContext ?: context
+                val pendingResult = try {
+                    goAsync()
+                } catch (e: RuntimeException) {
+                    Timber.tag(TAG).d(e, "goAsync() unavailable in OtaInstallReceiver STATUS_SUCCESS")
+                    null
+                }
+                val appScope = (appContext as? AntiPornApplication)?.applicationScope
+                if (pendingResult != null && appScope != null) {
+                    appScope.launch(Dispatchers.IO) {
+                        try {
+                            executeSuccessWork(appContext, apkPath, shouldShowResultNotifications)
+                            withContext(Dispatchers.Main.immediate) {
+                                runCatching { statusListener?.onInstallSuccess() }
+                                    .onFailure { Timber.tag(TAG).w(it, "statusListener.onInstallSuccess failed") }
+                            }
+                            notifyInternalResult(appContext, status, message)
+                        } catch (ce: CancellationException) {
+                            throw ce
+                        } catch (e: Exception) {
+                            Timber.tag(TAG).e(e, "Error handling STATUS_SUCCESS in OtaInstallReceiver")
+                        } finally {
+                            finishPendingResultSafely(pendingResult)
+                        }
                     }
+                } else if (pendingResult != null) {
+                    kotlin.concurrent.thread(name = "OtaInstallSuccessFallback", isDaemon = true) {
+                        try {
+                            runBlocking {
+                                executeSuccessWork(appContext, apkPath, shouldShowResultNotifications)
+                            }
+                            runCatching { statusListener?.onInstallSuccess() }
+                                .onFailure { Timber.tag(TAG).w(it, "statusListener.onInstallSuccess failed") }
+                            notifyInternalResult(appContext, status, message)
+                        } catch (e: Exception) {
+                            Timber.tag(TAG).e(e, "Error handling STATUS_SUCCESS in OtaInstallReceiver fallback")
+                        } finally {
+                            finishPendingResultSafely(pendingResult)
+                        }
+                    }
+                } else {
+                    Timber.tag(TAG).w("Skipping blocking OTA STATUS_SUCCESS cleanup because goAsync() returned null")
+                    runCatching { statusListener?.onInstallSuccess() }
+                        .onFailure { Timber.tag(TAG).w(it, "statusListener.onInstallSuccess failed") }
+                    notifyInternalResult(appContext, status, message)
                 }
             }
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
-                Log.i(TAG, "User confirmation required (fallback mode)")
+                Timber.tag(TAG).i("User confirmation required (fallback mode)")
                 runCatching {
                     BlackBoxRecorder.recordOta(
                         context = context,
@@ -119,7 +143,7 @@ class OtaInstallReceiver : BroadcastReceiver() {
                         isSuccess = true,
                         metadata = "version=${versionName.orEmpty()}"
                     )
-                }.onFailure { Log.w(TAG, "Failed recording OTA blackbox event", it) }
+                }.onFailure { Timber.tag(TAG).w(it, "Failed recording OTA blackbox event") }
 
                 val confirmIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
@@ -140,88 +164,204 @@ class OtaInstallReceiver : BroadcastReceiver() {
                     statusListener?.onPendingUserAction(confirmIntent, versionName)
                     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
                         runCatching { context.startActivity(confirmIntent) }
-                            .onFailure { Log.w(TAG, "Failed launching confirmation intent: ${it.message}") }
+                            .onFailure { Timber.tag(TAG).w("Failed launching confirmation intent: %s", it.message) }
                     }
                 } else {
-                    Log.e(TAG, "STATUS_PENDING_USER_ACTION received but Intent.EXTRA_INTENT is null")
+                    Timber.tag(TAG).e("STATUS_PENDING_USER_ACTION received but Intent.EXTRA_INTENT is null")
                     statusListener?.onPendingUserAction()
                 }
                 notifyInternalResult(context, status, message)
             }
             else -> {
-                Log.e(TAG, "OTA installation failed with status $status (legacy=$legacyStatus): $cleanMessage")
-                OtaNotificationManager.cancelNotification(context)
-                runCatching {
-                    BlackBoxRecorder.recordOta(
-                        context = context,
-                        actionName = "INSTALL_FAILURE",
-                        isSuccess = false,
-                        errorDetails = cleanMessage ?: "status=$status",
-                        metadata = "status=$status, legacyStatus=$legacyStatus, version=${versionName.orEmpty()}"
-                    )
-                }.onFailure { Log.w(TAG, "Failed recording OTA blackbox event", it) }
-                val failureBody = if (cleanMessage != null) {
-                    context.getString(R.string.notif_ota_fail_msg_with_reason, status, cleanMessage.take(140))
-                } else {
-                    context.getString(R.string.notif_ota_fail_msg, status)
-                }
-                try {
-                    AppNotificationManager.getInstance(context).postEventNotification(
-                        category = NotificationCategory.OTA,
-                        title = context.getString(R.string.notif_ota_fail_title),
-                        message = failureBody,
-                        dedupKey = "ota_install_status_fail_$status",
-                        cooldownMs = 60 * 60 * 1000L,
-                        actionType = NotificationActionType.NONE,
-                        systemNotificationId = NotificationRegistry.EVENT_OTA_FAILED_ID,
-                        channelId = NotificationRegistry.CHANNEL_ID_PROTECTION_EVENTS,
-                        postSystemNotification = shouldShowResultNotifications,
-                        importance = 2
-                    )
-                } catch (e: Exception) {
-                    Log.e(TAG, "Error posting OTA failure notification", e)
-                }
-                val fallbackIntent = if (
-                    OtaInteractiveFallbackHelper.shouldOfferInteractiveFallback(status) &&
-                    !apkPath.isNullOrBlank()
-                ) {
-                    OtaInteractiveFallbackHelper.buildInteractiveInstallIntent(context, File(apkPath))
-                } else {
+                Timber.tag(TAG).e(
+                    "OTA installation failed with status %d (legacy=%d): %s",
+                    status,
+                    legacyStatus,
+                    cleanMessage
+                )
+                val appContext = context.applicationContext ?: context
+                val pendingResult = try {
+                    goAsync()
+                } catch (e: RuntimeException) {
+                    Timber.tag(TAG).d(e, "goAsync() unavailable in OtaInstallReceiver failure path")
                     null
                 }
-                if (fallbackIntent != null) {
-                    OtaNotificationManager.showActionRequiredNotification(
-                        context = context,
-                        actionIntent = fallbackIntent,
-                        requestCode = NotificationRegistry.REQUEST_CODE_OTA_MANUAL_FALLBACK,
-                        versionName = versionName,
-                        isFallbackAfterFailure = true
-                    )
-                    statusListener?.onManualInstallFallbackAvailable(fallbackIntent, versionName, status, cleanMessage)
-                } else {
-                    statusListener?.onInstallFailure(status, cleanMessage)
-                    val appContext = context.applicationContext
-                    val pendingResult = goAsync()
-                    CoroutineScope(Dispatchers.IO).launch {
+                val appScope = (appContext as? AntiPornApplication)?.applicationScope
+                if (pendingResult != null && appScope != null) {
+                    appScope.launch(Dispatchers.IO) {
+                        var fallbackIntent: Intent? = null
                         try {
-                            OtaInstallCompletionTracker.clearPendingInstall(appContext)
-                            PreOtaVpnSafeShutdownCoordinator.restoreVpnAfterOtaIfNeeded(
-                                appContext,
-                                "OTA_INSTALL_RECEIVER_FAILURE_$status"
+                            fallbackIntent = executeFailureWork(
+                                appContext = appContext,
+                                status = status,
+                                legacyStatus = legacyStatus,
+                                cleanMessage = cleanMessage,
+                                apkPath = apkPath,
+                                versionName = versionName,
+                                shouldShowResultNotifications = shouldShowResultNotifications
                             )
-                            OtaInteractiveFallbackHelper.deleteStagedApkQuietly(apkPath)
                         } catch (ce: CancellationException) {
                             throw ce
                         } catch (e: Exception) {
-                            Log.e(TAG, "Error handling install failure cleanup in OtaInstallReceiver", e)
+                            Timber.tag(TAG).e(e, "Error handling install failure in OtaInstallReceiver")
                         } finally {
-                            pendingResult.finish()
+                            try {
+                                withContext(Dispatchers.Main.immediate) {
+                                    dispatchFailureCallback(fallbackIntent, versionName, status, cleanMessage)
+                                }
+                                notifyInternalResult(appContext, status, message)
+                            } catch (ce: CancellationException) {
+                                Timber.tag(TAG).d(ce, "Coroutine cancelled while dispatching OTA failure result")
+                            } finally {
+                                finishPendingResultSafely(pendingResult)
+                            }
                         }
                     }
+                } else if (pendingResult != null) {
+                    kotlin.concurrent.thread(name = "OtaInstallFailureFallback", isDaemon = true) {
+                        var fallbackIntent: Intent? = null
+                        try {
+                            fallbackIntent = executeFailureWork(
+                                appContext = appContext,
+                                status = status,
+                                legacyStatus = legacyStatus,
+                                cleanMessage = cleanMessage,
+                                apkPath = apkPath,
+                                versionName = versionName,
+                                shouldShowResultNotifications = shouldShowResultNotifications
+                            )
+                        } catch (e: Exception) {
+                            Timber.tag(TAG).e(e, "Error handling install failure in OtaInstallReceiver fallback")
+                        } finally {
+                            dispatchFailureCallback(fallbackIntent, versionName, status, cleanMessage)
+                            notifyInternalResult(appContext, status, message)
+                            finishPendingResultSafely(pendingResult)
+                        }
+                    }
+                } else {
+                    Timber.tag(TAG).w("Skipping blocking OTA failure cleanup because goAsync() returned null")
+                    dispatchFailureCallback(null, versionName, status, cleanMessage)
+                    notifyInternalResult(appContext, status, message)
                 }
-                notifyInternalResult(context, status, message)
             }
         }
+    }
+
+    private suspend fun executeSuccessWork(
+        appContext: Context,
+        apkPath: String?,
+        shouldShowResultNotifications: Boolean
+    ) {
+        OtaInstallCompletionTracker.markInstallCompletedIfNeeded(
+            context = appContext,
+            source = OtaInstallCompletionTracker.SOURCE_INSTALL_RECEIVER,
+            apkPathOverride = apkPath,
+            showSystemNotificationOverride = shouldShowResultNotifications
+        )
+        PreOtaVpnSafeShutdownCoordinator.restoreVpnAfterOtaIfNeeded(
+            appContext,
+            "OTA_INSTALL_RECEIVER_SUCCESS"
+        )
+    }
+
+    private fun executeFailureWork(
+        appContext: Context,
+        status: Int,
+        legacyStatus: Int,
+        cleanMessage: String?,
+        apkPath: String?,
+        versionName: String?,
+        shouldShowResultNotifications: Boolean
+    ): Intent? {
+        runCatching { OtaNotificationManager.cancelNotification(appContext) }
+            .onFailure { Timber.tag(TAG).w(it, "Error cancelling OTA notification") }
+        runCatching {
+            BlackBoxRecorder.recordOta(
+                context = appContext,
+                actionName = "INSTALL_FAILURE",
+                isSuccess = false,
+                errorDetails = cleanMessage ?: "status=$status",
+                metadata = "status=$status, legacyStatus=$legacyStatus, version=${versionName.orEmpty()}"
+            )
+        }.onFailure { Timber.tag(TAG).w(it, "Failed recording OTA blackbox event") }
+        val failureBody = if (cleanMessage != null) {
+            appContext.getString(R.string.notif_ota_fail_msg_with_reason, status, cleanMessage.take(140))
+        } else {
+            appContext.getString(R.string.notif_ota_fail_msg, status)
+        }
+        try {
+            AppNotificationManager.getInstance(appContext).postEventNotification(
+                category = NotificationCategory.OTA,
+                title = appContext.getString(R.string.notif_ota_fail_title),
+                message = failureBody,
+                dedupKey = "ota_install_status_fail_$status",
+                cooldownMs = 60 * 60 * 1000L,
+                actionType = NotificationActionType.NONE,
+                systemNotificationId = NotificationRegistry.EVENT_OTA_FAILED_ID,
+                channelId = NotificationRegistry.CHANNEL_ID_PROTECTION_EVENTS,
+                postSystemNotification = shouldShowResultNotifications,
+                importance = 2
+            )
+        } catch (e: Exception) {
+            Timber.tag(TAG).e(e, "Error posting OTA failure notification")
+        }
+        val fallbackIntent = if (
+            OtaInteractiveFallbackHelper.shouldOfferInteractiveFallback(status) &&
+            !apkPath.isNullOrBlank()
+        ) {
+            runCatching {
+                OtaInteractiveFallbackHelper.buildInteractiveInstallIntent(appContext, File(apkPath))
+            }.onFailure { Timber.tag(TAG).w(it, "Error building interactive fallback intent") }
+                .getOrNull()
+        } else {
+            null
+        }
+        if (fallbackIntent != null) {
+            runCatching {
+                OtaNotificationManager.showActionRequiredNotification(
+                    context = appContext,
+                    actionIntent = fallbackIntent,
+                    requestCode = NotificationRegistry.REQUEST_CODE_OTA_MANUAL_FALLBACK,
+                    versionName = versionName,
+                    isFallbackAfterFailure = true
+                )
+            }.onFailure { Timber.tag(TAG).w(it, "Error showing OTA fallback notification") }
+        } else {
+            runCatching { OtaInstallCompletionTracker.clearPendingInstall(appContext) }
+                .onFailure { Timber.tag(TAG).w(it, "Error clearing pending OTA install") }
+            runCatching {
+                PreOtaVpnSafeShutdownCoordinator.restoreVpnAfterOtaIfNeeded(
+                    appContext,
+                    "OTA_INSTALL_RECEIVER_FAILURE_$status"
+                )
+            }.onFailure { Timber.tag(TAG).w(it, "Error restoring VPN after OTA failure") }
+            runCatching { OtaInteractiveFallbackHelper.deleteStagedApkQuietly(apkPath) }
+                .onFailure { Timber.tag(TAG).w(it, "Error deleting staged OTA APK") }
+        }
+        return fallbackIntent
+    }
+
+    private fun finishPendingResultSafely(pendingResult: PendingResult) {
+        try {
+            pendingResult.finish()
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Error finishing PendingResult in OtaInstallReceiver")
+        }
+    }
+
+    private fun dispatchFailureCallback(
+        fallbackIntent: Intent?,
+        versionName: String?,
+        status: Int,
+        cleanMessage: String?
+    ) {
+        runCatching {
+            if (fallbackIntent != null) {
+                statusListener?.onManualInstallFallbackAvailable(fallbackIntent, versionName, status, cleanMessage)
+            } else {
+                statusListener?.onInstallFailure(status, cleanMessage)
+            }
+        }.onFailure { Timber.tag(TAG).w(it, "statusListener failure callback threw") }
     }
 
     private fun notifyInternalResult(context: Context, status: Int, message: String?) {
@@ -233,7 +373,7 @@ class OtaInstallReceiver : BroadcastReceiver() {
             }
             context.sendBroadcast(resultIntent)
         } catch (e: Exception) {
-            Log.w(TAG, "Failed to broadcast internal OTA result: ${e.message}")
+            Timber.tag(TAG).w("Failed to broadcast internal OTA result: %s", e.message)
         }
     }
 }

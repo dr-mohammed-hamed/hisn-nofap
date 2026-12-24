@@ -373,18 +373,22 @@ class SettingsViewModel(
 
     private fun loadAppVersion() {
         val app = getApplication<Application>()
-        try {
-            val packageInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                app.packageManager.getPackageInfo(app.packageName, PackageManager.PackageInfoFlags.of(0))
-            } else {
-                @Suppress("DEPRECATION")
-                app.packageManager.getPackageInfo(app.packageName, 0)
+        activeScope.launch(ioDispatcher) {
+            try {
+                val packageInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    app.packageManager.getPackageInfo(app.packageName, PackageManager.PackageInfoFlags.of(0))
+                } else {
+                    @Suppress("DEPRECATION")
+                    app.packageManager.getPackageInfo(app.packageName, 0)
+                }
+                val code = PackageInfoCompat.getLongVersionCode(packageInfo)
+                val name = packageInfo.versionName ?: "1.0"
+                _uiState.update { it.copy(appVersionName = name, appVersionCode = code) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "Error resolving app version")
             }
-            val code = PackageInfoCompat.getLongVersionCode(packageInfo)
-            val name = packageInfo.versionName ?: "1.0"
-            _uiState.update { it.copy(appVersionName = name, appVersionCode = code) }
-        } catch (e: Exception) {
-            Timber.tag(TAG).w(e, "Error resolving app version")
         }
     }
 

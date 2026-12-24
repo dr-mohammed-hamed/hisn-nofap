@@ -254,7 +254,20 @@ internal object A11yWindowStateHandler {
     ) {
         if (shouldAbort()) return
         var blocked = false
-        if (snapshot.runWordShield) {
+        if (snapshot.runPageShield) {
+            val pageRes = PageShieldAccessibilityHook.getInstance().evaluateFromBackground(
+                service = service,
+                packageName = snapshot.packageName,
+                className = snapshot.className,
+                scheduleRetryIfAbsent = true,
+                bypassThrottle = true,
+                isStillValid = { !shouldAbort() }
+            )
+            if (pageRes == ModuleDispatchResult.ACTION_TAKEN) {
+                blocked = true
+            }
+        }
+        if (!blocked && !shouldAbort() && snapshot.runWordShield) {
             val wordShield = WordShieldAccessibilityModule.getInstance()
             if (wordShield.isTargetedForBackgroundScan(service, snapshot.packageName)) {
                 val res = wordShield.evaluateFromBackground(
@@ -265,6 +278,17 @@ internal object A11yWindowStateHandler {
                 if (res == ModuleDispatchResult.ACTION_TAKEN) {
                     blocked = true
                 }
+            }
+        }
+        if (!blocked && !shouldAbort() && snapshot.runTelegramLink) {
+            val tgRes = com.drmohammed.antiporn.telegramlink.TelegramLinkAccessibilityModule.getInstance()
+                .evaluateFromBackground(
+                    service = service,
+                    packageName = snapshot.packageName,
+                    isStillValid = { !shouldAbort() }
+                )
+            if (tgRes == ModuleDispatchResult.ACTION_TAKEN) {
+                blocked = true
             }
         }
         if (!blocked && !shouldAbort() && snapshot.runHiddenBrowser &&
@@ -303,6 +327,7 @@ internal object A11yWindowStateHandler {
             val pageRes = pageShield.evaluateSettledContent(
                 service = service,
                 packageName = snapshot.packageName,
+                className = snapshot.className,
                 isStillValid = { !shouldAbort() }
             )
             if (pageRes == ModuleDispatchResult.ACTION_TAKEN) {
@@ -339,10 +364,23 @@ internal object A11yWindowStateHandler {
         if (!blocked && !shouldAbort()) {
             val unmanagedGuard = com.drmohammed.antiporn.browserguard.engine.UnmanagedBrowserUrlGuardModule.getInstance()
             if (unmanagedGuard.requiredEventTypes(snapshot.packageName) != 0) {
-                unmanagedGuard.evaluateFromBackground(
+                val guardRes = unmanagedGuard.evaluateFromBackground(
                     service = service,
                     packageName = snapshot.packageName,
                     throttle = true,
+                    isStillValid = { !shouldAbort() }
+                )
+                if (guardRes == ModuleDispatchResult.ACTION_TAKEN) {
+                    blocked = true
+                }
+            }
+        }
+        if (!blocked && !shouldAbort()) {
+            val tgModule = com.drmohammed.antiporn.telegramlink.TelegramLinkAccessibilityModule.getInstance()
+            if ((tgModule.requiredEventTypes(snapshot.packageName) and AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) != 0) {
+                tgModule.evaluateFromBackground(
+                    service = service,
+                    packageName = snapshot.packageName,
                     isStillValid = { !shouldAbort() }
                 )
             }

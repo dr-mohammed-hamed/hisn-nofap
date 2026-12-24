@@ -72,6 +72,25 @@ class TelegramLinkAccessibilityModule internal constructor(
         return AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
     }
 
+    fun isTargetedForBackgroundScan(packageName: String): Boolean =
+        snapshot.isRedirectActive && packageName.isNotBlank()
+
+    fun evaluateFromBackground(
+        service: AccessibilityService,
+        packageName: String,
+        isStillValid: () -> Boolean = { true }
+    ): ModuleDispatchResult {
+        if (!isStillValid() || packageName.isBlank()) {
+            return ModuleDispatchResult.IGNORED
+        }
+        return handleBrowserWindow(
+            service = service,
+            packageName = packageName,
+            alreadyBlockedByHigherPriority = false,
+            isStillValid = isStillValid
+        )
+    }
+
     override fun onForegroundChanged(
         service: AccessibilityService,
         packageName: String,
@@ -98,7 +117,8 @@ class TelegramLinkAccessibilityModule internal constructor(
     private fun handleBrowserWindow(
         service: AccessibilityService,
         packageName: String,
-        alreadyBlockedByHigherPriority: Boolean
+        alreadyBlockedByHigherPriority: Boolean,
+        isStillValid: () -> Boolean = { true }
     ): ModuleDispatchResult {
         val current = snapshot
         if (alreadyBlockedByHigherPriority || !current.isRedirectActive) {
@@ -115,6 +135,9 @@ class TelegramLinkAccessibilityModule internal constructor(
         }
 
         val rawUrl = urlBarExtractor(service, packageName) ?: return ModuleDispatchResult.IGNORED
+        if (!isStillValid()) {
+            return ModuleDispatchResult.IGNORED
+        }
         if (TelegramLinkPolicyEvaluator.isHostExplicitlyAllowed(rawUrl, current.policy)) {
             return ModuleDispatchResult.IGNORED
         }

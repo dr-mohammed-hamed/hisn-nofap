@@ -91,6 +91,8 @@ class HisnAccessibilityService : AccessibilityService() {
     @Volatile
     private var lastWindowsChangedHandledMonoMs: Long = 0L
 
+    private val lastPageShieldEventDispatchMs = java.util.concurrent.atomic.AtomicLong(0L)
+
     private val screenReceiverRegistered = AtomicBoolean(false)
     private val screenStateReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -276,7 +278,9 @@ class HisnAccessibilityService : AccessibilityService() {
             if (!eventPkg.isNullOrBlank()) {
                 val isNonAppOrOverlay = if (eventPkg == RecentsLockGuardPackages.SYSTEM_UI_PACKAGE) {
                     true
-                } else if (transientSystemUiActive || systemUiShadeActive || eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) {
+                } else if (transientSystemUiActive || systemUiShadeActive ||
+                    (eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED && eventPkg != currentForegroundPackage)
+                ) {
                     val eventClass = try {
                         evt.className?.toString()
                     } catch (e: Exception) {
@@ -284,6 +288,17 @@ class HisnAccessibilityService : AccessibilityService() {
                         null
                     }
                     windowFilter.isNonApplicationOrSelfOverlayEvent(this, evt, eventPkg, eventClass)
+                } else if (eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) {
+                    val eventClass = try {
+                        evt.className?.toString()
+                    } catch (e: Exception) {
+                        Timber.tag(TAG).d(e, "Failed reading evt.className for popup scroll check")
+                        null
+                    }
+                    eventClass != null && (
+                        eventClass.contains("PopupWindow", ignoreCase = true) ||
+                            eventClass.contains("Toast", ignoreCase = true)
+                        )
                 } else {
                     false
                 }
@@ -326,12 +341,20 @@ class HisnAccessibilityService : AccessibilityService() {
                     handleWindowStateChanged(evt)
                 }
                 AccessibilityEvent.TYPE_VIEW_SCROLLED -> {
-                    val payload = A11yWindowStateHandler.extractScrollPayload(evt)
-                    visionAiDelegate.onViewScrolled(payload.dx, payload.dy, payload.containerBounds)
-                    AccessibilityModuleRegistry.dispatchEvent(this, evt)
+                    if (visionAiDelegate.isListeningForScroll()) {
+                        val payload = A11yWindowStateHandler.extractScrollPayload(evt)
+                        visionAiDelegate.onViewScrolled(payload.dx, payload.dy, payload.containerBounds)
+                    }
+                    AccessibilityModuleRegistry.dispatchEvent(this, evt, PAGE_SHIELD_EXCLUDED_IDS)
+                    schedulePageShieldEventIfTargeted(evt, eventPkg)
                 }
                 else -> {
-                    AccessibilityModuleRegistry.dispatchEvent(this, evt)
+                    if (eventType == AccessibilityEvent.TYPE_VIEW_CLICKED) {
+                        AccessibilityModuleRegistry.dispatchEvent(this, evt, PAGE_SHIELD_EXCLUDED_IDS)
+                        schedulePageShieldEventIfTargeted(evt, eventPkg)
+                    } else {
+                        AccessibilityModuleRegistry.dispatchEvent(this, evt)
+                    }
                 }
             }
         } finally {
@@ -406,15 +429,21 @@ class HisnAccessibilityService : AccessibilityService() {
                 epoch = backgroundDispatcher.currentEpoch()
             )
             allowLeadingPageShield = backgroundDispatcher.onContentChanged(snapshot)
-            if (allowLeadingPageShield) {
-                val pageShield = PageShieldAccessibilityHook.getInstance()
-                if (pageShield.requiredEventTypes(pkg) != 0) {
-                    pageShield.onEvent(this, evt, alreadyBlockedByHigherPriority = false)
+            if (allowLeadingPageShield && PageShieldAccessibilityHook.getInstance().hasActiveRulesForPackage(pkg)) {
+                backgroundDispatcher.scheduleEpochTask(0L, snapshot.epoch) { shouldAbort ->
+                    PageShieldAccessibilityHook.getInstance().evaluateFromBackground(
+                        service = this,
+                        packageName = pkg,
+                        className = className,
+                        scheduleRetryIfAbsent = true,
+                        bypassThrottle = false,
+                        isStillValid = {
+                            !shouldAbort() &&
+                                !BankingAppRegistry.isAllowed(pkg) &&
+                                (pkg == currentForegroundPackage || pkg in visibleApplicationPackages)
+                        }
+                    )
                 }
-            }
-            val tgModule = com.drmohammed.antiporn.telegramlink.TelegramLinkAccessibilityModule.getInstance()
-            if ((tgModule.requiredEventTypes(pkg) and AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) != 0) {
-                tgModule.onEvent(this, evt, alreadyBlockedByHigherPriority = false)
             }
         } finally {
             val elapsedMs = SystemClock.elapsedRealtime() - startElapsedMs
@@ -511,6 +540,7 @@ class HisnAccessibilityService : AccessibilityService() {
             OnDemandA11yController.onForegroundObservedByA11y(applicationContext, packageName, emptySet())
             WordShieldAccessibilityModule.getInstance().onForegroundStateReset(packageName)
             HiddenBrowserShieldAccessibilityModule.getInstance().cancelPendingAndUpdateForeground(packageName)
+            PageShieldAccessibilityHook.getInstance().onForegroundStateReset(packageName)
             return
         }
 
@@ -550,6 +580,39 @@ class HisnAccessibilityService : AccessibilityService() {
         OnDemandA11yController.onForegroundObservedByA11y(applicationContext, packageName, visibleAppPackages)
     }
 
+    private fun schedulePageShieldEventIfTargeted(evt: AccessibilityEvent, eventPkg: String?) {
+        if (eventPkg.isNullOrBlank()) return
+        if (!PageShieldAccessibilityHook.getInstance().hasActiveRulesForPackage(eventPkg)) return
+        val now = SystemClock.elapsedRealtime()
+        val prev = lastPageShieldEventDispatchMs.get()
+        if (now - prev in 0L until PAGE_SHIELD_EVENT_THROTTLE_MS ||
+            !lastPageShieldEventDispatchMs.compareAndSet(prev, now)
+        ) {
+            return
+        }
+        val className = try {
+            evt.className?.toString()
+        } catch (e: Exception) {
+            Timber.tag(TAG).d(e, "Failed reading evt.className for PageShield offload")
+            null
+        }
+        val epoch = backgroundDispatcher.currentEpoch()
+        backgroundDispatcher.scheduleEpochTask(0L, epoch) { shouldAbort ->
+            PageShieldAccessibilityHook.getInstance().evaluateFromBackground(
+                service = this,
+                packageName = eventPkg,
+                className = className,
+                scheduleRetryIfAbsent = true,
+                bypassThrottle = false,
+                isStillValid = {
+                    !shouldAbort() &&
+                        !BankingAppRegistry.isAllowed(eventPkg) &&
+                        (eventPkg == currentForegroundPackage || eventPkg in visibleApplicationPackages)
+                }
+            )
+        }
+    }
+
     private fun dispatchForegroundFastAndScheduleBackground(
         packageName: String,
         className: String?,
@@ -557,17 +620,30 @@ class HisnAccessibilityService : AccessibilityService() {
         epoch: Long
     ) {
         var actionTaken = false
+        var schedulePageShieldBg = false
         var scheduleWordShieldBg = false
+        var scheduleTelegramLinkBg = false
         var scheduleHiddenBrowserBg = false
         var scheduleUnmanagedBrowserBg = false
 
         for (module in AccessibilityModuleRegistry.getModules()) {
             try {
                 when (module) {
+                    is PageShieldAccessibilityHook -> {
+                        module.onForegroundStateReset(packageName)
+                        if (!actionTaken && module.hasActiveRulesForPackage(packageName)) {
+                            schedulePageShieldBg = true
+                        }
+                    }
                     is WordShieldAccessibilityModule -> {
                         module.onForegroundStateReset(packageName)
                         if (!actionTaken && module.isTargetedForBackgroundScan(this, packageName)) {
                             scheduleWordShieldBg = true
+                        }
+                    }
+                    is com.drmohammed.antiporn.telegramlink.TelegramLinkAccessibilityModule -> {
+                        if (!actionTaken && module.isTargetedForBackgroundScan(packageName)) {
+                            scheduleTelegramLinkBg = true
                         }
                     }
                     is HiddenBrowserShieldAccessibilityModule -> {
@@ -608,7 +684,14 @@ class HisnAccessibilityService : AccessibilityService() {
             }
         }
 
-        if (!actionTaken && (scheduleWordShieldBg || scheduleHiddenBrowserBg || scheduleUnmanagedBrowserBg)) {
+        if (!actionTaken && (
+                schedulePageShieldBg ||
+                    scheduleWordShieldBg ||
+                    scheduleTelegramLinkBg ||
+                    scheduleHiddenBrowserBg ||
+                    scheduleUnmanagedBrowserBg
+                )
+        ) {
             backgroundDispatcher.enqueueForegroundInspection(
                 A11yEventSnapshot(
                     packageName = packageName,
@@ -619,7 +702,9 @@ class HisnAccessibilityService : AccessibilityService() {
                     epoch = epoch,
                     runWordShield = scheduleWordShieldBg,
                     runHiddenBrowser = scheduleHiddenBrowserBg,
-                    runUnmanagedBrowserGuard = scheduleUnmanagedBrowserBg
+                    runUnmanagedBrowserGuard = scheduleUnmanagedBrowserBg,
+                    runPageShield = schedulePageShieldBg,
+                    runTelegramLink = scheduleTelegramLinkBg
                 )
             )
         }
@@ -777,6 +862,8 @@ class HisnAccessibilityService : AccessibilityService() {
     companion object {
         private const val TAG = "AntiPorn_A11yService"
         private const val WINDOWS_CHANGED_DEBOUNCE_MS = 200L
+        private const val PAGE_SHIELD_EVENT_THROTTLE_MS = 280L
+        private val PAGE_SHIELD_EXCLUDED_IDS = setOf(PageShieldAccessibilityHook.MODULE_ID)
 
         @Volatile
         var instance: HisnAccessibilityService? = null

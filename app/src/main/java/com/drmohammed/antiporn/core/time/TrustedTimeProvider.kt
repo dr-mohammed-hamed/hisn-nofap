@@ -515,8 +515,17 @@ object TrustedTimeProvider {
             }
 
             if (currentBootCount != -1 && savedBootCount != currentBootCount) {
-                commitPrefs(appContext) {
-                    putInt(KEY_BOOT_COUNT, currentBootCount)
+                val capturedGen = persistGen.get()
+                persistExecutor.execute {
+                    try {
+                        commitPrefs(appContext, expectedGen = capturedGen) {
+                            putInt(KEY_BOOT_COUNT, currentBootCount)
+                            remove(KEY_ANCHOR_TIME)
+                            remove(KEY_ANCHOR_ELAPSED)
+                        }
+                    } catch (e: Exception) {
+                        safeLog(Log.WARN, "Failed async boot count persistence", e)
+                    }
                 }
             }
 

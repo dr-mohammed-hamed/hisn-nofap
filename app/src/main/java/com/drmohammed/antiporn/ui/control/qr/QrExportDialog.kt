@@ -47,6 +47,7 @@ class QrExportDialog : BottomSheetDialogFragment() {
     private val binding get() = _binding ?: throw IllegalStateException("QrExportDialog binding accessed outside view lifecycle")
     private var resolvedBitmap: Bitmap? = null
     private var setupCompleted = false
+    private var isEnablingQr = false
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -105,46 +106,63 @@ class QrExportDialog : BottomSheetDialogFragment() {
         }
 
         binding.cbAcknowledgePossession.setOnCheckedChangeListener { _, isChecked ->
-            binding.btnProceedTestScan.isEnabled = isChecked
+            binding.btnProceedTestScan.isEnabled = isChecked && !isEnablingQr
         }
 
         binding.btnProceedTestScan.setOnClickListener {
-            val ctx = context?.applicationContext ?: return@setOnClickListener
-            val host = activity
-            if (host != null && !com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.requireDeviceOwnerOrPrompt(host)) {
-                return@setOnClickListener
-            }
+            if (isEnablingQr || setupCompleted) return@setOnClickListener
+            val appCtx = context?.applicationContext ?: return@setOnClickListener
+            isEnablingQr = true
             binding.btnProceedTestScan.isEnabled = false
-            val lockStore = org.koin.core.context.GlobalContext.getOrNull()
-                ?.getOrNull<com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore>()
-            val enabledOk = if (lockStore != null) {
-                if (!lockStore.isV3Authoritative()) {
-                    lockStore.trySetLockEnabled(com.drmohammed.antiporn.ui.control.gate.model.SelfControlLockType.QR_CODE, true)
-                } else {
-                    true
-                }
-            } else {
-                if (com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.isDeviceOwner(ctx)) {
-                    SelfControlQrManager.getInstance(ctx).setQrLockEnabled(true)
-                    true
-                } else {
-                    false
+            viewLifecycleOwner.lifecycleScope.launch {
+                try {
+                    val (isDo, enabledOk) = withContext(Dispatchers.IO + NonCancellable) {
+                        val deviceOwner = com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.isDeviceOwner(appCtx)
+                        if (!deviceOwner) {
+                            return@withContext false to false
+                        }
+                        val lockStore = org.koin.core.context.GlobalContext.getOrNull()
+                            ?.getOrNull<com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore>()
+                        val ok = if (lockStore != null) {
+                            if (!lockStore.isV3Authoritative()) {
+                                lockStore.trySetLockEnabled(
+                                    com.drmohammed.antiporn.ui.control.gate.model.SelfControlLockType.QR_CODE,
+                                    true
+                                )
+                            } else {
+                                true
+                            }
+                        } else {
+                            SelfControlQrManager.getInstance(appCtx).setQrLockEnabled(true)
+                            true
+                        }
+                        true to ok
+                    }
+                    if (!isAdded) return@launch
+                    if (!isDo || !enabledOk) {
+                        if (_binding == null) return@launch
+                        val host = activity
+                        if (host != null) {
+                            com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.requireDeviceOwnerOrPrompt(host)
+                        }
+                        return@launch
+                    }
+                    setupCompleted = true
+                    parentFragmentManager.setFragmentResult(
+                        REQUEST_KEY_SETUP_COMPLETED,
+                        Bundle().apply { putBoolean(RESULT_KEY_ENABLED, true) }
+                    )
+                    Toast.makeText(appCtx, R.string.qr_wizard_test_success_toast, Toast.LENGTH_LONG).show()
+                    dismissAllowingStateLoss()
+                } finally {
+                    if (!setupCompleted) {
+                        isEnablingQr = false
+                        if (isAdded && _binding != null) {
+                            binding.btnProceedTestScan.isEnabled = binding.cbAcknowledgePossession.isChecked
+                        }
+                    }
                 }
             }
-            if (!enabledOk) {
-                binding.btnProceedTestScan.isEnabled = binding.cbAcknowledgePossession.isChecked
-                if (host != null) {
-                    com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.requireDeviceOwnerOrPrompt(host)
-                }
-                return@setOnClickListener
-            }
-            setupCompleted = true
-            Toast.makeText(ctx, R.string.qr_wizard_test_success_toast, Toast.LENGTH_LONG).show()
-            parentFragmentManager.setFragmentResult(
-                REQUEST_KEY_SETUP_COMPLETED,
-                Bundle().apply { putBoolean(RESULT_KEY_ENABLED, true) }
-            )
-            dismissAllowingStateLoss()
         }
 
         binding.btnCloseExportDialog.setOnClickListener {

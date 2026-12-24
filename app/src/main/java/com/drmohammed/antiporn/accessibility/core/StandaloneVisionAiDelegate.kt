@@ -68,6 +68,8 @@ internal class StandaloneVisionAiDelegate(
     private fun activeCoordinator(): AiInferenceCoordinator? =
         standaloneCoordinator ?: AiInferenceCoordinator.activeInstance
 
+    fun isListeningForScroll(): Boolean = activeCoordinator() != null
+
     fun onViewScrolled(scrollDeltaX: Int, scrollDeltaY: Int, containerBounds: Rect?) {
         activeCoordinator()?.onViewScrolled(scrollDeltaX, scrollDeltaY, containerBounds)
     }

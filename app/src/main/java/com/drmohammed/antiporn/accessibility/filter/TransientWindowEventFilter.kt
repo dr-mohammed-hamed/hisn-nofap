@@ -105,13 +105,12 @@ class TransientWindowEventFilter(private val context: Context) {
                             Timber.tag(TAG).d(e, "Failed reading window title")
                             null
                         }
-                        val rootPkg = resolveWindowRootPackageSafely(win)
                         WindowSnapshot(
                             id = winId,
                             type = winType,
                             isFocused = focused,
                             title = title,
-                            rootPackageName = rootPkg
+                            rootPackageProvider = { resolveWindowRootPackageSafely(win) }
                         )
                     }
                 } catch (e: Exception) {
@@ -126,13 +125,48 @@ class TransientWindowEventFilter(private val context: Context) {
         )
     }
 
-    internal data class WindowSnapshot(
+    internal class WindowSnapshot(
         val id: Int,
         val type: Int,
         val isFocused: Boolean,
         val title: String? = null,
         val rootPackageName: String? = null
-    )
+    ) {
+        private var rootPackageProvider: (() -> String?)? = null
+
+        @Volatile
+        private var rootPackageResolved: Boolean = true
+
+        @Volatile
+        private var cachedRootPackageName: String? = rootPackageName
+
+        constructor(
+            id: Int,
+            type: Int,
+            isFocused: Boolean,
+            title: String? = null,
+            rootPackageName: String? = null,
+            rootPackageProvider: (() -> String?)?
+        ) : this(id, type, isFocused, title, rootPackageName) {
+            this.rootPackageProvider = if (rootPackageName == null) rootPackageProvider else null
+            this.rootPackageResolved = rootPackageName != null || rootPackageProvider == null
+        }
+
+        fun resolveRootPackageName(): String? {
+            if (rootPackageResolved) return cachedRootPackageName
+            return synchronized(this) {
+                if (rootPackageResolved) {
+                    cachedRootPackageName
+                } else {
+                    val resolved = rootPackageProvider?.invoke()
+                    cachedRootPackageName = resolved
+                    rootPackageProvider = null
+                    rootPackageResolved = true
+                    resolved
+                }
+            }
+        }
+    }
 
     @VisibleForTesting
     internal fun isNonApplicationOrSelfOverlayEventInternal(
@@ -223,12 +257,11 @@ class TransientWindowEventFilter(private val context: Context) {
     ): String? {
         if (windows.isNullOrEmpty()) return null
         for (win in windows) {
-            if (win.type == AccessibilityWindowInfo.TYPE_APPLICATION &&
-                win.isFocused &&
-                !win.rootPackageName.isNullOrBlank() &&
-                win.rootPackageName != ownPkg
-            ) {
-                return win.rootPackageName
+            if (win.type == AccessibilityWindowInfo.TYPE_APPLICATION && win.isFocused) {
+                val rootPkg = win.resolveRootPackageName()
+                if (!rootPkg.isNullOrBlank() && rootPkg != ownPkg) {
+                    return rootPkg
+                }
             }
         }
         return null

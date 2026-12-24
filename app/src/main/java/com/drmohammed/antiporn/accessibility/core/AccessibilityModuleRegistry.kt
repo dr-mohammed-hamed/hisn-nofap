@@ -248,7 +248,8 @@ object AccessibilityModuleRegistry {
      */
     fun dispatchEvent(
         service: AccessibilityService,
-        event: AccessibilityEvent
+        event: AccessibilityEvent,
+        excludedModuleIds: Set<String> = emptySet()
     ): Boolean {
         val pkg = try {
             event.packageName?.toString()
@@ -269,6 +270,9 @@ object AccessibilityModuleRegistry {
         var actionTaken = false
         for (module in modules) {
             try {
+                if (excludedModuleIds.isNotEmpty() && module.moduleId in excludedModuleIds) {
+                    continue
+                }
                 if (module.ignoreOwnPackage && pkg != null && pkg == ownPackage) {
                     continue
                 }

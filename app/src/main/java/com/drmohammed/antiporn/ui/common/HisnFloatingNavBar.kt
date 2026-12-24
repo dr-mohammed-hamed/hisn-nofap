@@ -8,7 +8,6 @@ import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Outline
 import android.graphics.Paint
-import android.graphics.PorterDuff
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
@@ -200,6 +199,7 @@ class HisnFloatingNavBar @JvmOverloads constructor(
         indicatorPosition = currentIndex.toFloat()
         stretchAmount = 0f
         applyVisualProgress(indicatorPosition)
+        syncLabelTypefaces(currentIndex)
         updateAccessibilitySelection()
         invalidate()
     }
@@ -224,8 +224,10 @@ class HisnFloatingNavBar @JvmOverloads constructor(
             indicatorPosition = target.toFloat()
             stretchAmount = 0f
             applyVisualProgress(indicatorPosition)
+            syncLabelTypefaces(currentIndex)
             invalidate()
         } else {
+            syncLabelTypefaces(currentIndex)
             animateIndicatorTo(target)
         }
 
@@ -256,6 +258,7 @@ class HisnFloatingNavBar @JvmOverloads constructor(
             ViewPager2.SCROLL_STATE_IDLE -> {
                 val wasDragging = isDraggingPager
                 isDraggingPager = false
+                syncLabelTypefaces(currentIndex)
                 if (wasDragging && pillAnimator?.isRunning != true && abs(indicatorPosition - currentIndex.toFloat()) > 0.001f) {
                     animateIndicatorTo(currentIndex)
                 } else if (pillAnimator?.isRunning != true) {
@@ -498,21 +501,23 @@ class HisnFloatingNavBar @JvmOverloads constructor(
                 slot.lastWeight = weight
                 val tint = ColorUtils.blendARGB(inactiveItemColor, activeItemColor, weight)
                 slot.iconOutlined.alpha = 1f - weight
-                slot.iconOutlined.setColorFilter(tint, PorterDuff.Mode.SRC_IN)
                 slot.iconFilled.alpha = weight
-                slot.iconFilled.setColorFilter(tint, PorterDuff.Mode.SRC_IN)
-
                 slot.label.setTextColor(tint)
-                val targetTypeface = if (weight >= 0.5f) boldTypeface else mediumTypeface
-                if (slot.label.typeface !== targetTypeface) {
-                    slot.label.typeface = targetTypeface
-                }
             }
 
             if (idx != bouncingTabIndex) {
                 val baseScale = 1f + 0.06f * weight
                 slot.iconFrame.scaleX = baseScale
                 slot.iconFrame.scaleY = baseScale
+            }
+        }
+    }
+
+    private fun syncLabelTypefaces(activeIndex: Int) {
+        slots.forEachIndexed { idx, slot ->
+            val targetTypeface = if (idx == activeIndex) boldTypeface else mediumTypeface
+            if (slot.label.typeface !== targetTypeface) {
+                slot.label.typeface = targetTypeface
             }
         }
     }

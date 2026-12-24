@@ -31,6 +31,8 @@ internal class HomeNetworkHealthRenderer(
     private val onAfterRender: () -> Unit
 ) {
 
+    private var lastHasUnifiedNotice: Boolean = false
+
     fun render(
         health: AppNetworkHealthMonitor.NetworkHealthSnapshot,
         incident: WifiRecoveryNotice.Incident?
@@ -160,7 +162,11 @@ internal class HomeNetworkHealthRenderer(
             card.retryButton.setOnClickListener(null)
         }
 
-        onAfterRender()
+        val hasUnifiedNotice = issue != null || WifiRecoveryNotice.state.value != null
+        if (lastHasUnifiedNotice != hasUnifiedNotice) {
+            lastHasUnifiedNotice = hasUnifiedNotice
+            onAfterRender()
+        }
     }
 
     private fun showPostUpdateRestartConfirmation() {
