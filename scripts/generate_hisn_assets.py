@@ -44,6 +44,7 @@ DESIGN_CX = 75.0
 DESIGN_Y_MIN = 27.79
 DESIGN_Y_MAX = 122.43
 DESIGN_HEIGHT = DESIGN_Y_MAX - DESIGN_Y_MIN  # 94.64
+EMBLEM_WIDTH_STRETCH = 1.10  # Balanced fortress shoulder ratio (~0.70 W/H)
 
 # Exact 2-point 45-degree linear gradient vectors in 150x150 design space
 SHIELD_GRAD_VEC = ((44.0, 44.0), (98.8, 100.3))
@@ -411,6 +412,30 @@ def build_status_icon_geometry() -> Tuple[List[List[PathCmd]], List[PathCmd]]:
     return [outer_cmds, hole1_cmds, hole2_cmds], ha_cmds
 
 
+def stretch_point_x(pt: Point, cx: float = DESIGN_CX, sx: float = EMBLEM_WIDTH_STRETCH) -> Point:
+    return (cx + (pt[0] - cx) * sx, pt[1])
+
+
+def stretch_cmds_x(cmds: Sequence[PathCmd], cx: float = DESIGN_CX, sx: float = EMBLEM_WIDTH_STRETCH) -> List[PathCmd]:
+    out: List[PathCmd] = []
+    for cmd in cmds:
+        op = cmd[0]
+        if op in ("M", "L"):
+            out.append((op, stretch_point_x(cmd[1], cx, sx)))
+        elif op == "C":
+            out.append(
+                (
+                    "C",
+                    stretch_point_x(cmd[1], cx, sx),
+                    stretch_point_x(cmd[2], cx, sx),
+                    stretch_point_x(cmd[3], cx, sx),
+                )
+            )
+        else:
+            out.append(("Z",))
+    return out
+
+
 def transform_point(pt: Point, scale: float, tx: float, ty: float) -> Point:
     return (pt[0] * scale + tx, pt[1] * scale + ty)
 
@@ -566,13 +591,15 @@ def write_master_svg(
     out_path: Path,
     shield_subpaths: Sequence[Sequence[PathCmd]],
     ha_cmds: Sequence[PathCmd],
+    shield_grad_vec: Tuple[Point, Point],
+    ha_grad_vec: Tuple[Point, Point],
 ) -> None:
     """Write 512x512 master SVG on #002625 background with luminous two-tone emerald-mint gradients."""
-    scale, tx, ty = compute_fit_transform(256.0, 256.0, 340.0)
+    scale, tx, ty = compute_fit_transform(256.0, 256.0, 332.0)
     s_sub = [transform_cmds(sp, scale, tx, ty) for sp in shield_subpaths]
     h_cmd = transform_cmds(ha_cmds, scale, tx, ty)
-    sg0, sg1 = transform_point(SHIELD_GRAD_VEC[0], scale, tx, ty), transform_point(SHIELD_GRAD_VEC[1], scale, tx, ty)
-    hg0, hg1 = transform_point(HA_GRAD_VEC[0], scale, tx, ty), transform_point(HA_GRAD_VEC[1], scale, tx, ty)
+    sg0, sg1 = transform_point(shield_grad_vec[0], scale, tx, ty), transform_point(shield_grad_vec[1], scale, tx, ty)
+    hg0, hg1 = transform_point(ha_grad_vec[0], scale, tx, ty), transform_point(ha_grad_vec[1], scale, tx, ty)
 
     svg = f"""<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
@@ -614,13 +641,15 @@ def write_gradient_vector_drawable(
     emblem_h: float,
     shield_subpaths: Sequence[Sequence[PathCmd]],
     ha_cmds: Sequence[PathCmd],
+    shield_grad_vec: Tuple[Point, Point],
+    ha_grad_vec: Tuple[Point, Point],
 ) -> None:
     """Write Android VectorDrawable XML with native <aapt:attr> linear gradients."""
     scale, tx, ty = compute_fit_transform(vp_w * 0.5, vp_h * 0.5, emblem_h)
     s_sub = [transform_cmds(sp, scale, tx, ty) for sp in shield_subpaths]
     h_cmd = transform_cmds(ha_cmds, scale, tx, ty)
-    sg0, sg1 = transform_point(SHIELD_GRAD_VEC[0], scale, tx, ty), transform_point(SHIELD_GRAD_VEC[1], scale, tx, ty)
-    hg0, hg1 = transform_point(HA_GRAD_VEC[0], scale, tx, ty), transform_point(HA_GRAD_VEC[1], scale, tx, ty)
+    sg0, sg1 = transform_point(shield_grad_vec[0], scale, tx, ty), transform_point(shield_grad_vec[1], scale, tx, ty)
+    hg0, hg1 = transform_point(ha_grad_vec[0], scale, tx, ty), transform_point(ha_grad_vec[1], scale, tx, ty)
 
     xml = f"""<?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
@@ -700,21 +729,25 @@ def generate_assets() -> None:
     res_dir = project_root / "app" / "src" / "main" / "res"
     drawable_dir = res_dir / "drawable"
 
-    shield_subpaths, ha_cmds = build_master_geometry()
+    raw_shield_subpaths, raw_ha_cmds = build_master_geometry()
+    shield_subpaths = [stretch_cmds_x(sp) for sp in raw_shield_subpaths]
+    ha_cmds = stretch_cmds_x(raw_ha_cmds)
+    shield_grad_vec = (stretch_point_x(SHIELD_GRAD_VEC[0]), stretch_point_x(SHIELD_GRAD_VEC[1]))
+    ha_grad_vec = (stretch_point_x(HA_GRAD_VEC[0]), stretch_point_x(HA_GRAD_VEC[1]))
     stat_shield_subpaths, stat_ha_cmds = build_status_icon_geometry()
 
     # 1. Master SVG (512x512)
     svg_path = art_dir / "hisn_brand_logo.svg"
-    write_master_svg(svg_path, shield_subpaths, ha_cmds)
+    write_master_svg(svg_path, shield_subpaths, ha_cmds, shield_grad_vec, ha_grad_vec)
     print(f"Saved: {svg_path}")
 
     # 2. High-resolution PNG (2048x2048) on #002625 glow background for READMEs
     png_size = 2048
-    scale_png, tx_png, ty_png = compute_fit_transform(png_size * 0.5, png_size * 0.5, png_size * (340.0 / 512.0))
+    scale_png, tx_png, ty_png = compute_fit_transform(png_size * 0.5, png_size * 0.5, png_size * (332.0 / 512.0))
     png_shield = [transform_cmds(sp, scale_png, tx_png, ty_png) for sp in shield_subpaths]
     png_ha = transform_cmds(ha_cmds, scale_png, tx_png, ty_png)
-    png_sg = (transform_point(SHIELD_GRAD_VEC[0], scale_png, tx_png, ty_png), transform_point(SHIELD_GRAD_VEC[1], scale_png, tx_png, ty_png))
-    png_hg = (transform_point(HA_GRAD_VEC[0], scale_png, tx_png, ty_png), transform_point(HA_GRAD_VEC[1], scale_png, tx_png, ty_png))
+    png_sg = (transform_point(shield_grad_vec[0], scale_png, tx_png, ty_png), transform_point(shield_grad_vec[1], scale_png, tx_png, ty_png))
+    png_hg = (transform_point(ha_grad_vec[0], scale_png, tx_png, ty_png), transform_point(ha_grad_vec[1], scale_png, tx_png, ty_png))
     emblem_2048 = rasterize_emblem(png_size, png_size, png_shield, png_ha, png_sg, png_hg, ss=2)
     bg_2048 = make_vertical_gradient_bg(png_size)
     bg_2048.alpha_composite(emblem_2048)
@@ -722,23 +755,23 @@ def generate_assets() -> None:
     bg_2048.convert("RGB").save(png_path, format="PNG", optimize=True)
     print(f"Saved: {png_path} ({png_size}x{png_size})")
 
-    # 3. Android VectorDrawable: In-app brand emblem (84dp x 120dp proportional viewport)
+    # 3. Android VectorDrawable: In-app brand emblem (92dp x 120dp proportional viewport)
     emblem_xml = drawable_dir / "ic_hisn_shield_emblem.xml"
-    write_gradient_vector_drawable(emblem_xml, 84, 120, 114.0, shield_subpaths, ha_cmds)
+    write_gradient_vector_drawable(emblem_xml, 92, 120, 114.0, shield_subpaths, ha_cmds, shield_grad_vec, ha_grad_vec)
     print(f"Saved: {emblem_xml}")
 
-    # 4. Android VectorDrawable: Android 12+ Splash Screen icon (288dp x 288dp, 152dp emblem inside 160dp safe circle)
+    # 4. Android VectorDrawable: Android 12+ Splash Screen icon (288dp x 288dp, 148dp emblem inside 160dp safe circle)
     splash_xml = drawable_dir / "ic_hisn_splash_logo.xml"
-    write_gradient_vector_drawable(splash_xml, 288, 288, 152.0, shield_subpaths, ha_cmds)
+    write_gradient_vector_drawable(splash_xml, 288, 288, 148.0, shield_subpaths, ha_cmds, shield_grad_vec, ha_grad_vec)
     print(f"Saved: {splash_xml}")
 
-    # 5. Android VectorDrawable: Adaptive Icon foreground (108dp x 108dp, 62dp emblem inside 66dp/72dp safe zone)
+    # 5. Android VectorDrawable: Adaptive Icon foreground (108dp x 108dp, 59dp emblem inside 66dp/72dp safe zone)
     fg_xml = drawable_dir / "ic_launcher_foreground.xml"
-    write_gradient_vector_drawable(fg_xml, 108, 108, 62.0, shield_subpaths, ha_cmds)
+    write_gradient_vector_drawable(fg_xml, 108, 108, 59.0, shield_subpaths, ha_cmds, shield_grad_vec, ha_grad_vec)
     print(f"Saved: {fg_xml}")
 
     # 6. Android VectorDrawable: Material You monochrome launcher icon (108dp x 108dp)
-    scale_m, tx_m, ty_m = compute_fit_transform(54.0, 54.0, 62.0)
+    scale_m, tx_m, ty_m = compute_fit_transform(54.0, 54.0, 59.0)
     mono_shield = [transform_cmds(sp, scale_m, tx_m, ty_m) for sp in shield_subpaths]
     mono_ha = transform_cmds(ha_cmds, scale_m, tx_m, ty_m)
     mono_xml = drawable_dir / "ic_launcher_monochrome.xml"
@@ -763,12 +796,12 @@ def generate_assets() -> None:
         out_dir.mkdir(parents=True, exist_ok=True)
         bg_tile = make_vertical_gradient_bg(size)
 
-        # Rounded-square legacy icon (emblem height 73%)
-        sc_sq, tx_sq, ty_sq = compute_fit_transform(size * 0.5, size * 0.5, size * 0.73)
+        # Rounded-square legacy icon (emblem height 70%)
+        sc_sq, tx_sq, ty_sq = compute_fit_transform(size * 0.5, size * 0.5, size * 0.70)
         sq_shield = [transform_cmds(sp, sc_sq, tx_sq, ty_sq) for sp in shield_subpaths]
         sq_ha = transform_cmds(ha_cmds, sc_sq, tx_sq, ty_sq)
-        sq_sg = (transform_point(SHIELD_GRAD_VEC[0], sc_sq, tx_sq, ty_sq), transform_point(SHIELD_GRAD_VEC[1], sc_sq, tx_sq, ty_sq))
-        sq_hg = (transform_point(HA_GRAD_VEC[0], sc_sq, tx_sq, ty_sq), transform_point(HA_GRAD_VEC[1], sc_sq, tx_sq, ty_sq))
+        sq_sg = (transform_point(shield_grad_vec[0], sc_sq, tx_sq, ty_sq), transform_point(shield_grad_vec[1], sc_sq, tx_sq, ty_sq))
+        sq_hg = (transform_point(ha_grad_vec[0], sc_sq, tx_sq, ty_sq), transform_point(ha_grad_vec[1], sc_sq, tx_sq, ty_sq))
         sq_emblem = rasterize_emblem(size, size, sq_shield, sq_ha, sq_sg, sq_hg, ss=4)
         sq_comp = bg_tile.copy()
         sq_comp.alpha_composite(sq_emblem)
@@ -785,12 +818,12 @@ def generate_assets() -> None:
         final_sq.save(sq_path, format="WEBP", quality=95, method=6)
         print(f"Saved: {sq_path} ({size}x{size})")
 
-        # Circular legacy icon (emblem height 72% for balanced circular presence)
-        sc_rd, tx_rd, ty_rd = compute_fit_transform(size * 0.5, size * 0.5, size * 0.72)
+        # Circular legacy icon (emblem height 69% for balanced circular presence)
+        sc_rd, tx_rd, ty_rd = compute_fit_transform(size * 0.5, size * 0.5, size * 0.69)
         rd_shield = [transform_cmds(sp, sc_rd, tx_rd, ty_rd) for sp in shield_subpaths]
         rd_ha = transform_cmds(ha_cmds, sc_rd, tx_rd, ty_rd)
-        rd_sg = (transform_point(SHIELD_GRAD_VEC[0], sc_rd, tx_rd, ty_rd), transform_point(SHIELD_GRAD_VEC[1], sc_rd, tx_rd, ty_rd))
-        rd_hg = (transform_point(HA_GRAD_VEC[0], sc_rd, tx_rd, ty_rd), transform_point(HA_GRAD_VEC[1], sc_rd, tx_rd, ty_rd))
+        rd_sg = (transform_point(shield_grad_vec[0], sc_rd, tx_rd, ty_rd), transform_point(shield_grad_vec[1], sc_rd, tx_rd, ty_rd))
+        rd_hg = (transform_point(ha_grad_vec[0], sc_rd, tx_rd, ty_rd), transform_point(ha_grad_vec[1], sc_rd, tx_rd, ty_rd))
         rd_emblem = rasterize_emblem(size, size, rd_shield, rd_ha, rd_sg, rd_hg, ss=4)
         rd_comp = bg_tile.copy()
         rd_comp.alpha_composite(rd_emblem)
