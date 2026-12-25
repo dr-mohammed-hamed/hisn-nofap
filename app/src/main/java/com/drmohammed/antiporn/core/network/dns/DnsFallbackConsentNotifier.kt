@@ -64,7 +64,7 @@ internal object DnsFallbackConsentNotifier {
 
             val systemNm = appCtx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
             val builder = NotificationCompat.Builder(appCtx, NotificationRegistry.CHANNEL_ID_PROTECTION_EVENTS)
-                .setSmallIcon(R.drawable.ic_shield_dns)
+                .setSmallIcon(R.drawable.ic_stat_hisn)
                 .setContentTitle(title)
                 .setContentText(message)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(message))
@@ -75,7 +75,7 @@ internal object DnsFallbackConsentNotifier {
                 appCtx,
                 builder,
                 NotificationRegistry.CHANNEL_ID_PROTECTION_EVENTS,
-                R.drawable.ic_shield_dns
+                R.drawable.ic_stat_hisn
             )
             val notification = builder.build()
 

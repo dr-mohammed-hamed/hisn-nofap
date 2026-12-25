@@ -373,7 +373,7 @@ class CoachScreenCaptureService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         return NotificationCompat.Builder(this, NotificationRegistry.CHANNEL_ID_ACTIVATION_COACH)
-            .setSmallIcon(R.drawable.ic_ai_shield)
+            .setSmallIcon(R.drawable.ic_stat_hisn)
             .setContentTitle(getString(R.string.coach_notif_capture_title))
             .setContentText(getString(R.string.coach_notif_capture_text))
             .setPriority(NotificationCompat.PRIORITY_LOW)

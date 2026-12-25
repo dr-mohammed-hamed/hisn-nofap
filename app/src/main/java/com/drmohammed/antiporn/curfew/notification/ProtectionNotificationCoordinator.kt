@@ -159,7 +159,7 @@ object ProtectionNotificationCoordinator {
                 builder.setContentTitle(localizedCtx.getString(R.string.notif_fortress_active_title))
                     .setContentText(desc)
                     .setStyle(NotificationCompat.BigTextStyle().bigText(desc))
-                    .setSmallIcon(R.drawable.ic_fortress)
+                    .setSmallIcon(R.drawable.ic_stat_hisn)
                     .setCategory(NotificationCompat.CATEGORY_STOPWATCH)
                 val remainingMs = FortressSessionController.remainingMs(context).takeIf { it > 0L } ?: state.remainingMs
                 attachFortressCountdownAndExtend(
@@ -177,7 +177,7 @@ object ProtectionNotificationCoordinator {
                 builder.setContentTitle(localizedCtx.getString(R.string.notif_curfew_active_title))
                     .setContentText(desc)
                     .setStyle(NotificationCompat.BigTextStyle().bigText(desc))
-                    .setSmallIcon(R.drawable.ic_shield_curfew)
+                    .setSmallIcon(R.drawable.ic_stat_hisn)
                     .setCategory(NotificationCompat.CATEGORY_STATUS)
             }
             is ProtectionState.AppsOnlyActive -> {
@@ -190,7 +190,7 @@ object ProtectionNotificationCoordinator {
                 builder.setContentTitle(localizedCtx.getString(R.string.notif_apps_suspended_title))
                     .setContentText(desc)
                     .setStyle(NotificationCompat.BigTextStyle().bigText(desc))
-                    .setSmallIcon(R.drawable.ic_shield_freeze)
+                    .setSmallIcon(R.drawable.ic_stat_hisn)
                     .setCategory(NotificationCompat.CATEGORY_STATUS)
                 if (state.activeFortressName != null && state.endWallMs > 0L) {
                     val remainingMs = FortressSessionController.remainingMs(context)
@@ -213,17 +213,17 @@ object ProtectionNotificationCoordinator {
                 builder.setContentTitle(localizedCtx.getString(R.string.dns_vpn_notification_title))
                     .setContentText(desc)
                     .setStyle(NotificationCompat.BigTextStyle().bigText(desc))
-                    .setSmallIcon(R.drawable.ic_shield_dns)
+                    .setSmallIcon(R.drawable.ic_stat_hisn)
                     .setCategory(NotificationCompat.CATEGORY_SERVICE)
             }
         }
-        // Intentionally use ic_shield_dns on the lock-screen public placeholder regardless of active mode.
+        // Use unified ic_stat_hisn on the lock-screen public placeholder regardless of active mode.
         runCatching {
             NotificationPrivacyHelper.applyLockScreenPrivacy(
                 context = localizedCtx,
                 builder = builder,
                 channelId = CHANNEL_ID_PROTECTION,
-                smallIconRes = R.drawable.ic_shield_dns,
+                smallIconRes = R.drawable.ic_stat_hisn,
                 alreadyLocalized = true
             )
         }.onFailure { e ->

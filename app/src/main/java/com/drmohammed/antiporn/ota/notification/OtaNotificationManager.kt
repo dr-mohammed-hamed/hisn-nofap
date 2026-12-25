@@ -84,7 +84,7 @@ object OtaNotificationManager {
             val currentProgress = percent.coerceIn(0, 100)
 
             val builder = NotificationCompat.Builder(context, CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_system_update)
+                .setSmallIcon(R.drawable.ic_stat_hisn)
                 .setContentTitle(localizedCtx.getString(R.string.ota_notification_title, formatVersionLtr(info.versionName)))
                 .setContentText(progressText)
                 .setProgress(100, currentProgress, isIndeterminate)
@@ -96,7 +96,7 @@ object OtaNotificationManager {
                 localizedCtx,
                 builder,
                 CHANNEL_ID,
-                R.drawable.ic_system_update,
+                R.drawable.ic_stat_hisn,
                 alreadyLocalized = true
             )
             notificationManager.notify(NOTIFICATION_ID, builder.build())
@@ -124,7 +124,7 @@ object OtaNotificationManager {
                 ?: return
 
             val builder = NotificationCompat.Builder(context, CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_system_update)
+                .setSmallIcon(R.drawable.ic_stat_hisn)
                 .setContentTitle(localizedCtx.getString(R.string.ota_notification_title, safeVersion))
                 .setContentText(localizedCtx.getString(R.string.ota_notification_installing, safeVersion))
                 .setProgress(0, 0, true)
@@ -136,7 +136,7 @@ object OtaNotificationManager {
                 localizedCtx,
                 builder,
                 CHANNEL_ID,
-                R.drawable.ic_system_update,
+                R.drawable.ic_stat_hisn,
                 alreadyLocalized = true
             )
             notificationManager.notify(NOTIFICATION_ID, builder.build())
@@ -168,7 +168,7 @@ object OtaNotificationManager {
                 ?: return
 
             val builder = NotificationCompat.Builder(context, CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_system_update)
+                .setSmallIcon(R.drawable.ic_stat_hisn)
                 .setContentTitle(localizedCtx.getString(R.string.card_ota_title))
                 .setContentText(localizedCtx.getString(R.string.ota_notification_success, safeVersion))
                 .setOngoing(false)
@@ -179,7 +179,7 @@ object OtaNotificationManager {
                 localizedCtx,
                 builder,
                 CHANNEL_ID,
-                R.drawable.ic_system_update,
+                R.drawable.ic_stat_hisn,
                 alreadyLocalized = true
             )
             notificationManager.notify(NOTIFICATION_ID, builder.build())
@@ -221,7 +221,7 @@ object OtaNotificationManager {
             }
             val body = if (versionLabel == null) rawBody.replace(" .", ".") else rawBody
             val builder = NotificationCompat.Builder(context, NotificationRegistry.CHANNEL_ID_PROTECTION_EVENTS)
-                .setSmallIcon(R.drawable.ic_system_update)
+                .setSmallIcon(R.drawable.ic_stat_hisn)
                 .setContentTitle(title)
                 .setContentText(body)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(body))
@@ -232,7 +232,7 @@ object OtaNotificationManager {
                 localizedCtx,
                 builder,
                 NotificationRegistry.CHANNEL_ID_PROTECTION_EVENTS,
-                R.drawable.ic_system_update,
+                R.drawable.ic_stat_hisn,
                 alreadyLocalized = true
             )
             notificationManager.notify(NotificationRegistry.EVENT_OTA_ACTION_REQUIRED_ID, builder.build())

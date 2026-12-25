@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="84dp"
+    android:height="120dp"
+    android:viewportWidth="84"
+    android:viewportHeight="120">
+
+    <path
+        android:fillType="evenOdd"
+        android:pathData="M42,3 L53.43,11.4 L53.43,19.07 L56.27,20.03 L56.27,15.29 L78.33,22.75 L78.33,46.62 C78.33,72.94 69.8,97.12 42,117 C14.2,97.12 5.67,72.94 5.67,46.62 L5.67,22.75 L27.73,15.29 L27.73,20.03 L30.57,19.07 L30.57,11.4 Z M42,11.26 L37.18,14.71 L37.18,23.49 L21.52,28.8 L21.52,24.22 L11.89,27.48 L11.89,36.65 L42,26.45 L72.11,36.65 L72.11,27.48 L62.48,24.22 L62.48,28.8 L46.82,23.49 L46.82,14.71 Z M42,33.39 L11.89,43.58 L11.89,46.62 C11.89,69.78 19.11,89.73 42,109.24 C64.89,89.73 72.11,69.78 72.11,46.62 L72.11,43.58 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="4.66"
+                android:startY="22.53"
+                android:endX="70.67"
+                android:endY="90.34"
+                android:startColor="#FF24EEA8"
+                android:endColor="#FF00B276" />
+        </aapt:attr>
+    </path>
+
+    <path
+        android:pathData="M16.54,46.65 L42,38.17 L67.46,46.65 L67.46,47.82 C67.46,53.39 66.87,59.01 65.61,64.55 L42,56.59 L24.16,62.58 C26.19,70.05 31.98,85.93 42,94.1 C47.86,89.32 52.28,81.9 55.34,75.07 L61.49,77.15 C57.39,86.6 51.03,95.52 42,103.24 C27.03,90.43 19.39,74.33 17.21,58.01 L42,49.68 L60.73,55.97 L61.06,51.59 L42,45.15 L23.33,51.46 L16.82,54.45 C16.63,52.24 16.54,50.03 16.54,47.82 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="15.02"
+                android:startY="47.22"
+                android:endX="55.85"
+                android:endY="89.26"
+                android:startColor="#FFE6FFF5"
+                android:endColor="#FF96FAD5" />
+        </aapt:attr>
+    </path>
+</vector>

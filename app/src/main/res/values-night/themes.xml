@@ -98,7 +98,7 @@
         <item name="fontFamily">@font/hisn_font_primary</item>
     </style>
 
-    <!-- Splash Screen Starting Theme (Night mode - consistent deep navy identity) -->
+    <!-- Splash Screen Starting Theme (Night mode - consistent deep forest emerald identity) -->
     <style name="Theme.Antiporn.Starting" parent="Theme.SplashScreen">
         <item name="windowSplashScreenBackground">@color/splash_bg_dark</item>
         <item name="windowSplashScreenAnimatedIcon">@drawable/ic_hisn_splash_logo</item>

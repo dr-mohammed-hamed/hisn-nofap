@@ -221,7 +221,7 @@ class DnsWatchdogService : Service() {
                 .setContentTitle(channelTitle)
                 .setContentText(channelDesc)
                 .setContentIntent(contentPendingIntent)
-                .setSmallIcon(R.drawable.ic_shield_dns)
+                .setSmallIcon(R.drawable.ic_stat_hisn)
                 .setOngoing(true)
                 .setCategory(NotificationCompat.CATEGORY_SERVICE)
                 .setPriority(NotificationCompat.PRIORITY_DEFAULT)
@@ -232,7 +232,7 @@ class DnsWatchdogService : Service() {
                 this,
                 builder,
                 CHANNEL_ID,
-                R.drawable.ic_shield_dns
+                R.drawable.ic_stat_hisn
             ).build()
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {

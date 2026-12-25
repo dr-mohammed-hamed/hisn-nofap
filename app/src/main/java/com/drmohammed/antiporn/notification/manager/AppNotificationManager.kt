@@ -328,7 +328,6 @@ class AppNotificationManager(
                     channelId = channelId,
                     title = title,
                     message = message,
-                    category = category,
                     actionType = actionType,
                     actionPayload = actionPayload,
                     notificationRowId = rowId
@@ -344,14 +343,13 @@ class AppNotificationManager(
     }
 
     /**
-     * Displays a system status bar notification with appropriate category icon and click intent.
+     * Displays a system status bar notification with the unified Hisn icon and click intent.
      */
     private fun displaySystemNotification(
         id: Int,
         channelId: String,
         title: String,
         message: String,
-        category: NotificationCategory,
         actionType: NotificationActionType,
         actionPayload: String?,
         notificationRowId: Long = -1L
@@ -372,7 +370,7 @@ class AppNotificationManager(
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         val contentPendingIntent = PendingIntent.getActivity(appContext, id, clickIntent, flags)
 
-        val smallIconRes = resolveCategoryIcon(category)
+        val smallIconRes = R.drawable.ic_stat_hisn
 
         val priority = when (channelId) {
             NotificationRegistry.CHANNEL_ID_CRITICAL_ALERTS,
@@ -397,22 +395,6 @@ class AppNotificationManager(
 
         NotificationPrivacyHelper.applyLockScreenPrivacy(appContext, builder, channelId, smallIconRes)
         notificationManager.notify(id, builder.build())
-    }
-
-    /**
-     * Resolves the proper shield/category drawable for status bar presentation.
-     */
-    private fun resolveCategoryIcon(category: NotificationCategory): Int {
-        return when (category) {
-            NotificationCategory.APPROVALS -> R.drawable.ic_shield_freeze
-            NotificationCategory.GUARDIAN -> R.drawable.ic_shield_device_owner
-            NotificationCategory.CURFEW -> R.drawable.ic_shield_curfew
-            NotificationCategory.SHIELDS -> R.drawable.ic_shield_dns
-            NotificationCategory.AI -> R.drawable.ic_ai_shield
-            NotificationCategory.OTA -> R.drawable.ic_system_update
-            NotificationCategory.ANNOUNCEMENTS -> R.drawable.ic_notification_bell
-            NotificationCategory.SYSTEM -> R.drawable.ic_shield_device_owner
-        }
     }
 
     /**

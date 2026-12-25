@@ -181,7 +181,7 @@ internal object AdbPairingNotificationFactory {
             .build()
 
         val builder = NotificationCompat.Builder(context, AdbPairingNotificationService.CHANNEL_ID_GUIDE)
-            .setSmallIcon(R.drawable.ic_shield_device_owner)
+            .setSmallIcon(R.drawable.ic_stat_hisn)
             .setContentTitle(context.getString(titleRes))
             .setContentText(message)
             .setStyle(NotificationCompat.BigTextStyle().bigText(message))
@@ -230,7 +230,7 @@ internal object AdbPairingNotificationFactory {
     fun buildTestHeadsUpNotification(context: Context): Notification {
         val desc = context.getString(R.string.provisioning_test_heads_up_desc)
         return NotificationCompat.Builder(context, AdbPairingNotificationService.CHANNEL_ID_HEADS_UP)
-            .setSmallIcon(R.drawable.ic_shield_device_owner)
+            .setSmallIcon(R.drawable.ic_stat_hisn)
             .setContentTitle(context.getString(R.string.provisioning_test_heads_up_title))
             .setContentText(desc)
             .setStyle(NotificationCompat.BigTextStyle().bigText(desc))
@@ -250,7 +250,7 @@ internal object AdbPairingNotificationFactory {
         val cleanText = CoachReplyTextFormatter.formatForDisplay(replyText)
             .ifBlank { context.getString(R.string.coach_notif_reply_error) }
         return NotificationCompat.Builder(context, AdbPairingNotificationService.CHANNEL_ID_HEADS_UP)
-            .setSmallIcon(R.drawable.ic_shield_device_owner)
+            .setSmallIcon(R.drawable.ic_stat_hisn)
             .setContentTitle(context.getString(R.string.coach_notif_reply_title))
             .setContentText(cleanText)
             .setStyle(NotificationCompat.BigTextStyle().bigText(cleanText))
@@ -278,7 +278,7 @@ internal object AdbPairingNotificationFactory {
             context.getString(if (isSilentUpgrade) R.string.silent_upgrade_in_progress_desc else R.string.provisioning_in_progress_desc)
         }
         return NotificationCompat.Builder(context, AdbPairingNotificationService.CHANNEL_ID_HEADS_UP)
-            .setSmallIcon(R.drawable.ic_shield_device_owner)
+            .setSmallIcon(R.drawable.ic_stat_hisn)
             .setContentTitle(context.getString(titleRes))
             .setContentText(desc)
             .setOngoing(true)
@@ -315,7 +315,7 @@ internal object AdbPairingNotificationFactory {
         )
         val desc = context.getString(R.string.provisioning_prompt_busy_desc)
         return NotificationCompat.Builder(context, AdbPairingNotificationService.CHANNEL_ID_HEADS_UP)
-            .setSmallIcon(R.drawable.ic_shield_device_owner)
+            .setSmallIcon(R.drawable.ic_stat_hisn)
             .setContentTitle(
                 context.getString(
                     if (isSilentUpgrade) R.string.silent_upgrade_in_progress_title
@@ -346,7 +346,7 @@ internal object AdbPairingNotificationFactory {
         val titleRes = if (isSilentUpgrade) R.string.silent_upgrade_success_title else R.string.provisioning_success_title
         val descRes = if (isSilentUpgrade) R.string.silent_upgrade_success_desc else R.string.provisioning_success_desc
         return NotificationCompat.Builder(context, AdbPairingNotificationService.CHANNEL_ID_HEADS_UP)
-            .setSmallIcon(R.drawable.ic_shield_device_owner)
+            .setSmallIcon(R.drawable.ic_stat_hisn)
             .setContentTitle(context.getString(titleRes))
             .setContentText(context.getString(descRes))
             .setContentIntent(successPending)
@@ -367,7 +367,7 @@ internal object AdbPairingNotificationFactory {
         )
         val desc = message.ifBlank { context.getString(R.string.provisioning_partial_success_title) }
         return NotificationCompat.Builder(context, AdbPairingNotificationService.CHANNEL_ID_HEADS_UP)
-            .setSmallIcon(R.drawable.ic_shield_device_owner)
+            .setSmallIcon(R.drawable.ic_stat_hisn)
             .setContentTitle(context.getString(R.string.provisioning_partial_success_title))
             .setContentText(desc)
             .setStyle(NotificationCompat.BigTextStyle().bigText(desc))
@@ -387,7 +387,7 @@ internal object AdbPairingNotificationFactory {
         val blockingTitle = context.getString(R.string.provisioning_blocking_users_notif_title)
         val blockingDesc = context.getString(R.string.provisioning_blocking_users_notif_desc)
         return NotificationCompat.Builder(context, AdbPairingNotificationService.CHANNEL_ID_HEADS_UP)
-            .setSmallIcon(R.drawable.ic_shield_device_owner)
+            .setSmallIcon(R.drawable.ic_stat_hisn)
             .setContentTitle(blockingTitle)
             .setContentText(blockingDesc)
             .setStyle(NotificationCompat.BigTextStyle().bigText(blockingDesc))
@@ -411,7 +411,7 @@ internal object AdbPairingNotificationFactory {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         return NotificationCompat.Builder(context, AdbPairingNotificationService.CHANNEL_ID_HEADS_UP)
-            .setSmallIcon(R.drawable.ic_shield_device_owner)
+            .setSmallIcon(R.drawable.ic_stat_hisn)
             .setContentTitle(context.getString(R.string.provisioning_oem_notif_title))
             .setContentText(message)
             .setStyle(NotificationCompat.BigTextStyle().bigText(message))
@@ -442,7 +442,7 @@ internal object AdbPairingNotificationFactory {
             ?: context.getString(R.string.provisioning_accounts_fallback_label)
         val desc = context.getString(R.string.provisioning_accounts_notif_desc, summary)
         return NotificationCompat.Builder(context, AdbPairingNotificationService.CHANNEL_ID_HEADS_UP)
-            .setSmallIcon(R.drawable.ic_shield_device_owner)
+            .setSmallIcon(R.drawable.ic_stat_hisn)
             .setContentTitle(context.getString(R.string.provisioning_accounts_notif_title))
             .setContentText(desc)
             .setStyle(NotificationCompat.BigTextStyle().bigText(desc))
@@ -467,7 +467,7 @@ internal object AdbPairingNotificationFactory {
         )
         val recoveryDesc = context.getString(R.string.provisioning_recovery_notif_desc, affectedCount)
         return NotificationCompat.Builder(context, NotificationRegistry.CHANNEL_ID_CRITICAL_ALERTS)
-            .setSmallIcon(R.drawable.ic_shield_device_owner)
+            .setSmallIcon(R.drawable.ic_stat_hisn)
             .setContentTitle(context.getString(R.string.provisioning_recovery_notif_title))
             .setContentText(recoveryDesc)
             .setStyle(NotificationCompat.BigTextStyle().bigText(recoveryDesc))
@@ -504,7 +504,7 @@ internal object AdbPairingNotificationFactory {
         )
         val titleRes = if (isSilentUpgrade) R.string.silent_upgrade_failed_title else R.string.provisioning_failed_title
         return NotificationCompat.Builder(context, AdbPairingNotificationService.CHANNEL_ID_HEADS_UP)
-            .setSmallIcon(R.drawable.ic_shield_device_owner)
+            .setSmallIcon(R.drawable.ic_stat_hisn)
             .setContentTitle(context.getString(titleRes))
             .setContentText(errorMessage)
             .setStyle(NotificationCompat.BigTextStyle().bigText(errorMessage))
@@ -526,7 +526,7 @@ internal object AdbPairingNotificationFactory {
         )
         val desc = context.getString(R.string.silent_upgrade_dev_opts_notif_desc)
         return NotificationCompat.Builder(context, AdbPairingNotificationService.CHANNEL_ID_HEADS_UP)
-            .setSmallIcon(R.drawable.ic_shield_device_owner)
+            .setSmallIcon(R.drawable.ic_stat_hisn)
             .setContentTitle(context.getString(R.string.silent_upgrade_dev_opts_notif_title))
             .setContentText(desc)
             .setStyle(NotificationCompat.BigTextStyle().bigText(desc))
@@ -567,7 +567,7 @@ internal object AdbPairingNotificationFactory {
         val titleRes = if (isSilentUpgrade) R.string.silent_upgrade_prompt_title else R.string.provisioning_prompt_title
         val desc = context.getString(R.string.silent_upgrade_prompt_stale_reopen_desc)
         return NotificationCompat.Builder(context, AdbPairingNotificationService.CHANNEL_ID_HEADS_UP)
-            .setSmallIcon(R.drawable.ic_shield_device_owner)
+            .setSmallIcon(R.drawable.ic_stat_hisn)
             .setContentTitle(context.getString(titleRes))
             .setContentText(desc)
             .setStyle(NotificationCompat.BigTextStyle().bigText(desc))
@@ -614,7 +614,7 @@ internal object AdbPairingNotificationFactory {
             )
             val missingDesc = context.getString(R.string.provisioning_prompt_missing_port_desc)
             return NotificationCompat.Builder(context, AdbPairingNotificationService.CHANNEL_ID_HEADS_UP)
-                .setSmallIcon(R.drawable.ic_shield_device_owner)
+                .setSmallIcon(R.drawable.ic_stat_hisn)
                 .setContentTitle(context.getString(titleRes))
                 .setContentText(missingDesc)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(missingDesc))
@@ -647,7 +647,7 @@ internal object AdbPairingNotificationFactory {
             )
             val promptDesc = context.getString(R.string.provisioning_prompt_ack_required_desc)
             return NotificationCompat.Builder(context, AdbPairingNotificationService.CHANNEL_ID_HEADS_UP)
-                .setSmallIcon(R.drawable.ic_shield_device_owner)
+                .setSmallIcon(R.drawable.ic_stat_hisn)
                 .setContentTitle(context.getString(R.string.provisioning_prompt_ack_required_title))
                 .setContentText(promptDesc)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(promptDesc))
@@ -741,7 +741,7 @@ internal object AdbPairingNotificationFactory {
         //    The foreground service's separate buildGuideNotification() remains ongoing and offers
         //    a one-tap reopen action if this prompt is swiped away.
         val builder = NotificationCompat.Builder(context, AdbPairingNotificationService.CHANNEL_ID_HEADS_UP)
-            .setSmallIcon(R.drawable.ic_shield_device_owner)
+            .setSmallIcon(R.drawable.ic_stat_hisn)
             .setContentTitle(title)
             .setContentText(promptDesc)
             .setStyle(messagingStyle)
@@ -781,7 +781,7 @@ internal object AdbPairingNotificationFactory {
     private fun NotificationCompat.Builder.buildPrivate(
         context: Context,
         channelId: String,
-        iconRes: Int = R.drawable.ic_shield_device_owner
+        iconRes: Int = R.drawable.ic_stat_hisn
     ): Notification {
         try {
             NotificationPrivacyHelper.applyLockScreenPrivacy(context, this, channelId, iconRes)

@@ -312,7 +312,10 @@
             android:value="antiporn_announcements" />
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_icon"
-            android:resource="@drawable/ic_notification_bell" />
+            android:resource="@drawable/ic_stat_hisn" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_color"
+            android:resource="@color/notification_accent_emerald" />
 
         <activity
             android:name=".ui.accountability.GuardianControlActivity"

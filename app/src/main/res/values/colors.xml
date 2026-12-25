@@ -1,19 +1,32 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Splash Screen Identity Colors -->
-    <color name="splash_bg_dark">@color/hisn_palette_navy_950</color>
-    <color name="splash_emerald_bright">@color/hisn_palette_emerald_splash</color>
-    <color name="splash_emerald_glow">@color/hisn_palette_emerald_glow_30</color>
+    <color name="splash_bg_dark">@color/hisn_palette_forest_950</color>
     <color name="splash_subtitle">@color/hisn_palette_splash_subtitle_70</color>
 
     <!-- Brand Identity & Recovery Hero Shield Semantic Tokens (Immutable - immune to dynamic color overwrite) -->
     <color name="shield_hero_bg">@color/hisn_palette_slate_925</color>
-    <color name="shield_hero_stroke">@color/hisn_palette_emerald_stroke_20</color>
+    <color name="shield_hero_active_bg">@color/hisn_palette_forest_950</color>
+    <color name="shield_hero_stroke">@color/hisn_palette_emerald_brand_stroke_20</color>
     <color name="shield_emerald_radiant">@color/hisn_palette_emerald_500</color>
-    <color name="shield_emerald_soft_bg">@color/hisn_palette_emerald_soft_12</color>
+    <color name="notification_accent_emerald">@color/hisn_palette_emerald_brand</color>
+    <color name="shield_emerald_soft_bg">@color/hisn_palette_emerald_brand_soft_12</color>
     <color name="shield_amber_calm">@color/hisn_palette_amber_800</color>
     <color name="shield_amber_soft_bg">@color/hisn_palette_amber_soft_light</color>
     <color name="shield_hero_desc">@color/hisn_palette_slate_400</color>
+
+    <!-- Launcher, Header Emblem & Atmospheric Glow Tokens -->
+    <color name="launcher_bg_start">@color/hisn_palette_forest_900</color>
+    <color name="launcher_bg_center">@color/hisn_palette_forest_950</color>
+    <color name="launcher_bg_end">@color/hisn_palette_forest_990</color>
+    <color name="header_emblem_glow_bg">@color/hisn_palette_forest_950</color>
+    <color name="header_emblem_glow_stroke">@color/hisn_palette_emerald_brand_glow_30</color>
+    <color name="splash_glow_start">@color/hisn_palette_emerald_brand_glow_40</color>
+    <color name="splash_glow_center">@color/hisn_palette_emerald_brand_glow_15</color>
+    <color name="splash_glow_end">@color/hisn_palette_forest_950_00</color>
+    <color name="hero_glow_start">@color/hisn_palette_emerald_brand_glow_25</color>
+    <color name="hero_glow_center">@color/hisn_palette_emerald_brand_glow_10</color>
+    <color name="hero_glow_end">@color/hisn_palette_emerald_brand_glow_00</color>
 
     <!-- Material 3 Sleek Modern Slate Light Theme Tokens -->
     <color name="md_theme_light_primary">@color/hisn_palette_teal_700</color>

@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <img src="art/hisn_brand_logo.jpg" alt="Hisn Brand Logo" width="160" style="border-radius: 28px; box-shadow: 0 8px 24px rgba(0,0,0,0.18);" />
+  <img src="art/hisn_brand_logo.png" alt="Hisn Brand Logo" width="160" style="border-radius: 28px; box-shadow: 0 8px 24px rgba(0,0,0,0.18);" />
 </p>
 
 <p align="center">

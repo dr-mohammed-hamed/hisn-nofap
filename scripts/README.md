@@ -22,7 +22,7 @@
 | **`create_backup.bat`** | Windows Batch | مشغل نقرة واحدة سريع للمطورين على ويندوز لتشغيل سكربت النسخ الاحتياطي الشامل بسهولة. |
 | **`create_backup.ps1`** | PowerShell | إنشاء أرشيف مضغوط كامل ونظيف لكافة ملفات الكود والوثائق داخل مجلد `backups/` مع استبعاد مخلفات البناء المؤقتة. |
 | **`generate_qr_payload.ps1`** | PowerShell | توليد حمولة بيانات رمز الاستجابة السريعة (QR Provisioning Payload) لتهيئة أجهزة أندرويد المؤسسية فورياً عبر مسح الكاميرا. |
-| **`generate_hisn_assets.py`** | Python 3 | معالجة صورة الشعار الرسمية (`art/hisn_brand_logo.jpg`) وتوليد كافة أحجام الأيقونات التكيفية (`mipmap`) والخلفيات لنظام أندرويد. |
+| **`generate_hisn_assets.py`** | Python 3 | توليد أصول الهوية البصرية الحتمية لتطبيق «حِصْن»: تصدير الشعار الرسمي المتجه والرقمي (`art/hisn_brand_logo.svg` و`art/hisn_brand_logo.png`) وتوليد ملفات `VectorDrawable` التكيفية وشاشة البداية وأيقونة شريط الحالة (`ic_stat_hisn.xml`) وكافة أحجام أيقونات `mipmap` بصيغة WebP لنظام أندرويد. |
 
 ---
 

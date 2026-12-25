@@ -13,9 +13,9 @@
                     <gradient
                         android:type="radial"
                         android:gradientRadius="64dp"
-                        android:startColor="#4026E07F"
-                        android:centerColor="#1A26E07F"
-                        android:endColor="#0026E07F" />
+                        android:startColor="@color/hero_glow_start"
+                        android:centerColor="@color/hero_glow_center"
+                        android:endColor="@color/hero_glow_end" />
                 </shape>
             </item>
             <item
@@ -24,7 +24,7 @@
                 android:right="3dp"
                 android:top="3dp">
                 <shape android:shape="oval">
-                    <solid android:color="@color/shield_hero_bg" />
+                    <solid android:color="@color/shield_hero_active_bg" />
                     <stroke
                         android:width="1.5dp"
                         android:color="@color/shield_hero_stroke" />

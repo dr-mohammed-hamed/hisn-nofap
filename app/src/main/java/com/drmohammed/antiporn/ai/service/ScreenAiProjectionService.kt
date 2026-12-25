@@ -357,13 +357,13 @@ class ScreenAiProjectionService : Service() {
 
             val localized = withAppLocale()
             val builder = NotificationCompat.Builder(this, CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_ai_shield)
+                .setSmallIcon(R.drawable.ic_stat_hisn)
                 .setContentTitle(localized.getString(R.string.ai_service_notification_title))
                 .setContentText(localized.getString(R.string.ai_service_resume_prompt))
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setAutoCancel(true)
                 .setContentIntent(pendingIntent)
-            NotificationPrivacyHelper.applyLockScreenPrivacy(this, builder, CHANNEL_ID, R.drawable.ic_ai_shield)
+            NotificationPrivacyHelper.applyLockScreenPrivacy(this, builder, CHANNEL_ID, R.drawable.ic_stat_hisn)
             val notification = builder.build()
 
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
@@ -396,7 +396,7 @@ class ScreenAiProjectionService : Service() {
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle(localized.getString(R.string.ai_service_notification_title))
             .setContentText(localized.getString(R.string.ai_service_notification_desc))
-            .setSmallIcon(R.drawable.ic_ai_shield)
+            .setSmallIcon(R.drawable.ic_stat_hisn)
             .setContentIntent(openAppPendingIntent)
             .addAction(R.drawable.ic_ai_shield, localized.getString(R.string.ai_service_action_stop), stopPendingIntent)
             .setPriority(NotificationCompat.PRIORITY_LOW)
@@ -404,7 +404,7 @@ class ScreenAiProjectionService : Service() {
             .setSilent(true)
             .setOnlyAlertOnce(true)
         runCatching {
-            NotificationPrivacyHelper.applyLockScreenPrivacy(this, builder, CHANNEL_ID, R.drawable.ic_ai_shield)
+            NotificationPrivacyHelper.applyLockScreenPrivacy(this, builder, CHANNEL_ID, R.drawable.ic_stat_hisn)
         }.onFailure { e ->
             Log.w(TAG, "Failed applying lock-screen privacy to AI service notification", e)
         }

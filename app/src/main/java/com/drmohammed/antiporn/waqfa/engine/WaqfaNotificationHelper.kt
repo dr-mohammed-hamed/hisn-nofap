@@ -78,7 +78,7 @@ object WaqfaNotificationHelper {
             val timerBaseMs = if (isOpen) session.startedAtTrustedMs else session.plannedEndAtTrustedMs
 
             val builder = NotificationCompat.Builder(appContext, NotificationRegistry.CHANNEL_ID_WAQFA_ONGOING)
-                .setSmallIcon(R.drawable.ic_shield_dns)
+                .setSmallIcon(R.drawable.ic_stat_hisn)
                 .setContentTitle(title)
                 .setContentText(msg)
                 .setOngoing(!isPaused)
@@ -119,7 +119,7 @@ object WaqfaNotificationHelper {
                 appContext,
                 builder,
                 NotificationRegistry.CHANNEL_ID_WAQFA_ONGOING,
-                R.drawable.ic_shield_dns
+                R.drawable.ic_stat_hisn
             )
             notificationManager.notify(NotificationRegistry.NOTIF_WAQFA_ONGOING_ID, builder.build())
             Timber.tag(TAG).i("Posted ongoing countdown notification for %s (isOpen=%b, plannedEnd=%d)", session.packageName, isOpen, session.plannedEndAtTrustedMs)
@@ -175,7 +175,7 @@ object WaqfaNotificationHelper {
             val msg = localizedCtx.getString(R.string.waqfa_notif_warning_msg, session.appName)
 
             val builder = NotificationCompat.Builder(appContext, NotificationRegistry.CHANNEL_ID_PROTECTION_EVENTS)
-                .setSmallIcon(R.drawable.ic_shield_curfew)
+                .setSmallIcon(R.drawable.ic_stat_hisn)
                 .setContentTitle(title)
                 .setContentText(msg)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(msg))
@@ -212,7 +212,7 @@ object WaqfaNotificationHelper {
                 localizedCtx,
                 builder,
                 NotificationRegistry.CHANNEL_ID_PROTECTION_EVENTS,
-                R.drawable.ic_shield_curfew,
+                R.drawable.ic_stat_hisn,
                 alreadyLocalized = true
             )
             notificationManager.notify(session.packageName, NotificationRegistry.NOTIF_WAQFA_WARNING_ID, builder.build())

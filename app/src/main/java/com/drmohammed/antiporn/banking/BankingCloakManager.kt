@@ -909,7 +909,7 @@ object BankingCloakManager {
             )
 
             val builder = NotificationCompat.Builder(appContext, NotificationRegistry.CHANNEL_ID_INFO_QUIET)
-                .setSmallIcon(R.drawable.ic_shield_device_owner)
+                .setSmallIcon(R.drawable.ic_stat_hisn)
                 .setContentTitle(title)
                 .setContentText(message)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(message))
@@ -923,7 +923,7 @@ object BankingCloakManager {
                 appContext,
                 builder,
                 NotificationRegistry.CHANNEL_ID_INFO_QUIET,
-                R.drawable.ic_shield_device_owner
+                R.drawable.ic_stat_hisn
             )
             val notification = builder.build()
 
@@ -952,7 +952,7 @@ object BankingCloakManager {
             val message = localizedCtx.getString(R.string.notif_banking_manual_restore_msg)
 
             val builder = NotificationCompat.Builder(appContext, NotificationRegistry.CHANNEL_ID_PROTECTION_EVENTS)
-                .setSmallIcon(R.drawable.ic_shield_device_owner)
+                .setSmallIcon(R.drawable.ic_stat_hisn)
                 .setContentTitle(title)
                 .setContentText(message)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(message))
@@ -963,7 +963,7 @@ object BankingCloakManager {
                 appContext,
                 builder,
                 NotificationRegistry.CHANNEL_ID_PROTECTION_EVENTS,
-                R.drawable.ic_shield_device_owner
+                R.drawable.ic_stat_hisn
             )
             val notification = builder.build()
 
@@ -1087,7 +1087,7 @@ object BankingCloakManager {
             val message = localizedCtx.getString(R.string.notif_banking_vision_ai_resume_msg)
 
             val builder = NotificationCompat.Builder(appContext, NotificationRegistry.CHANNEL_ID_PROTECTION_EVENTS)
-                .setSmallIcon(R.drawable.ic_shield_device_owner)
+                .setSmallIcon(R.drawable.ic_stat_hisn)
                 .setContentTitle(title)
                 .setContentText(message)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(message))
@@ -1098,7 +1098,7 @@ object BankingCloakManager {
                 appContext,
                 builder,
                 NotificationRegistry.CHANNEL_ID_PROTECTION_EVENTS,
-                R.drawable.ic_shield_device_owner
+                R.drawable.ic_stat_hisn
             )
             val notification = builder.build()
 

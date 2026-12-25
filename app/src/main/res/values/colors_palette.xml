@@ -30,7 +30,11 @@
     <color name="hisn_palette_dark_card">#FF121824</color>
     <color name="hisn_palette_dark_elevated">#FF192231</color>
     <color name="hisn_palette_dark_highest">#FF222D40</color>
-    <color name="hisn_palette_navy_950">#FF0A1A33</color>
+
+    <!-- Brand Forest Emerald-Black Atmosphere -->
+    <color name="hisn_palette_forest_900">#FF043331</color>
+    <color name="hisn_palette_forest_950">#FF002625</color>
+    <color name="hisn_palette_forest_990">#FF001716</color>
 
     <!-- Primary Teal / Emerald Scale -->
     <color name="hisn_palette_teal_tint_light">#FFDFF6F0</color>
@@ -45,9 +49,9 @@
     <color name="hisn_palette_emerald_tint_light">#FFE6F9F1</color>
     <color name="hisn_palette_emerald_400">#FF34D399</color>
     <color name="hisn_palette_emerald_500">#FF26E07F</color>
-    <color name="hisn_palette_emerald_splash">#FF1CD076</color>
     <color name="hisn_palette_emerald_800">#FF065F46</color>
     <color name="hisn_palette_emerald_bg_dark">#FF18352E</color>
+    <color name="hisn_palette_emerald_brand">#FF00E094</color>
 
     <!-- Secondary Sky / Slate Blue Scale -->
     <color name="hisn_palette_teal_sec_tint_light">#FFE6F4F6</color>
@@ -71,9 +75,15 @@
     <color name="hisn_palette_red_700">#FFB91C1C</color>
 
     <!-- Alpha Overlays -->
-    <color name="hisn_palette_emerald_glow_30">#4D1CD076</color>
-    <color name="hisn_palette_emerald_stroke_20">#3326E07F</color>
-    <color name="hisn_palette_emerald_soft_12">#1F26E07F</color>
+    <color name="hisn_palette_emerald_brand_glow_40">#6600E094</color>
+    <color name="hisn_palette_emerald_brand_glow_30">#4D00E094</color>
+    <color name="hisn_palette_emerald_brand_glow_25">#4000E094</color>
+    <color name="hisn_palette_emerald_brand_glow_15">#2600E094</color>
+    <color name="hisn_palette_emerald_brand_glow_10">#1A00E094</color>
+    <color name="hisn_palette_emerald_brand_glow_00">#0000E094</color>
+    <color name="hisn_palette_emerald_brand_stroke_20">#3300E094</color>
+    <color name="hisn_palette_emerald_brand_soft_12">#1F00E094</color>
+    <color name="hisn_palette_forest_950_00">#00002625</color>
     <color name="hisn_palette_splash_subtitle_70">#B3E2E8F0</color>
     <color name="hisn_palette_amber_bg_light">#1AB45309</color>
     <color name="hisn_palette_amber_soft_light">#1FF59E0B</color>

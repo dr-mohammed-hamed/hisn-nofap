@@ -16,7 +16,7 @@ object NotificationPrivacyHelper {
         context: Context,
         builder: NotificationCompat.Builder,
         channelId: String,
-        @DrawableRes smallIconRes: Int,
+        @DrawableRes smallIconRes: Int = R.drawable.ic_stat_hisn,
         alreadyLocalized: Boolean = false
     ): NotificationCompat.Builder {
         if (channelId.isBlank() || smallIconRes == 0) {

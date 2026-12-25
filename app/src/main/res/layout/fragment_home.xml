@@ -167,8 +167,8 @@
 
                         <ImageView
                             android:id="@+id/ivHeroShieldLogo"
-                            android:layout_width="50dp"
-                            android:layout_height="50dp"
+                            android:layout_width="54dp"
+                            android:layout_height="54dp"
                             android:layout_gravity="center"
                             android:contentDescription="@string/app_name"
                             android:src="@drawable/ic_hisn_shield_emblem" />

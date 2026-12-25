@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <radialGradient id="hisnBgGlow" cx="50%" cy="50%" r="48%">
+      <stop offset="0%" stop-color="#24EEA8" stop-opacity="0.16" />
+      <stop offset="100%" stop-color="#002625" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="hisnShieldGrad" gradientUnits="userSpaceOnUse" x1="144.63" y1="144.24" x2="341.5" y2="346.5">
+      <stop offset="0%" stop-color="#24EEA8" />
+      <stop offset="100%" stop-color="#00B276" />
+    </linearGradient>
+    <linearGradient id="hisnHaGrad" gradientUnits="userSpaceOnUse" x1="175.53" y1="217.88" x2="297.31" y2="343.26">
+      <stop offset="0%" stop-color="#E6FFF5" />
+      <stop offset="100%" stop-color="#96FAD5" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" fill="#002625" />
+  <rect width="512" height="512" fill="url(#hisnBgGlow)" />
+  <g id="hisn_emblem">
+    <path
+      fill="url(#hisnShieldGrad)"
+      fill-rule="evenodd"
+      d="M256,86 L290.09,111.06 L290.09,133.93 L298.57,136.8 L298.57,122.65 L364.35,144.91 L364.35,216.09 C364.35,294.58 338.92,366.72 256,426 C173.08,366.72 147.65,294.58 147.65,216.09 L147.65,144.91 L213.43,122.65 L213.43,136.8 L221.91,133.93 L221.91,111.06 Z M256,110.64 L241.63,120.92 L241.63,147.12 L194.93,162.93 L194.93,149.28 L166.19,159.01 L166.19,186.35 L256,155.95 L345.81,186.35 L345.81,159.01 L317.07,149.28 L317.07,162.93 L270.37,147.12 L270.37,120.92 Z M256,176.64 L166.19,207.04 L166.19,216.09 C166.19,285.17 187.74,344.66 256,402.86 C324.26,344.66 345.81,285.17 345.81,216.09 L345.81,207.04 Z" />
+    <path
+      fill="url(#hisnHaGrad)"
+      d="M180.05,216.19 L256,190.9 L331.95,216.19 L331.95,219.68 C331.95,236.29 330.18,253.04 326.43,269.57 L256,245.83 L202.8,263.71 C208.85,285.99 226.11,333.33 256,357.71 C273.49,343.45 286.65,321.32 295.78,300.95 L314.13,307.16 C301.89,335.32 282.92,361.93 256,384.97 C211.36,346.76 188.58,298.74 182.06,250.06 L256,225.21 L311.86,243.98 L312.83,230.91 L256,211.7 L200.32,230.53 L180.9,239.44 C180.33,232.84 180.05,226.25 180.05,219.68 Z" />
+  </g>
+</svg>
