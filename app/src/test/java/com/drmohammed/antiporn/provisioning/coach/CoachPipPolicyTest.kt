@@ -140,10 +140,8 @@ class CoachPipPolicyTest {
     }
 
     @Test
-    fun `shouldShowAskAiAction hides screenshot consent trigger while pairing code dialog is open`() {
-        assertTrue(CoachPipPolicy.shouldShowAskAiAction(hasPairingPort = false, isMediaProjectionActive = false))
-        assertTrue(CoachPipPolicy.shouldShowAskAiAction(hasPairingPort = false, isMediaProjectionActive = true))
-        assertFalse(CoachPipPolicy.shouldShowAskAiAction(hasPairingPort = true, isMediaProjectionActive = false))
-        assertTrue(CoachPipPolicy.shouldShowAskAiAction(hasPairingPort = true, isMediaProjectionActive = true))
+    fun `shouldShowAskAiAction hides screenshot trigger whenever pairing code dialog is open`() {
+        assertTrue(CoachPipPolicy.shouldShowAskAiAction(hasPairingPort = false))
+        assertFalse(CoachPipPolicy.shouldShowAskAiAction(hasPairingPort = true))
     }
 }

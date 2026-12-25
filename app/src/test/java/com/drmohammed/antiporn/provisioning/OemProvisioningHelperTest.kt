@@ -9,6 +9,7 @@ import com.drmohammed.antiporn.provisioning.engine.OemProvisioningHelper
 import com.drmohammed.antiporn.provisioning.profiles.ActivationProfileRegistry
 import com.drmohammed.antiporn.provisioning.profiles.DeviceActivationProfile
 import com.drmohammed.antiporn.provisioning.profiles.DeviceFingerprintCollector
+import com.drmohammed.antiporn.provisioning.profiles.OemFamily
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -484,5 +485,29 @@ class OemProvisioningHelperTest {
         )
         ActivationProfileRegistry.testProfileOverride = colorOs15
         assertTrue(OemProvisioningHelper.isRealmeOrOppo())
+    }
+
+    @Test
+    fun testResolveDevOptionsDialogDescription_coversOemFamilies() {
+        assertEquals(
+            R.string.dialog_enable_dev_desc_samsung,
+            OemProvisioningHelper.resolveDevOptionsDialogDescription(OemFamily.SAMSUNG)
+        )
+        assertEquals(
+            R.string.dialog_enable_dev_desc_miui,
+            OemProvisioningHelper.resolveDevOptionsDialogDescription(OemFamily.XIAOMI)
+        )
+        assertEquals(
+            R.string.dialog_enable_dev_desc_oplus,
+            OemProvisioningHelper.resolveDevOptionsDialogDescription(OemFamily.OPLUS)
+        )
+        assertEquals(
+            R.string.dialog_enable_dev_desc_vivo,
+            OemProvisioningHelper.resolveDevOptionsDialogDescription(OemFamily.VIVO_IQOO)
+        )
+        assertEquals(
+            R.string.dialog_enable_dev_desc,
+            OemProvisioningHelper.resolveDevOptionsDialogDescription(OemFamily.AOSP_GENERIC)
+        )
     }
 }

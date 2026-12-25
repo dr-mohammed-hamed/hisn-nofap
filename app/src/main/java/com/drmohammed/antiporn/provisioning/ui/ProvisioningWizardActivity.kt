@@ -435,13 +435,17 @@ class ProvisioningWizardActivity : AppCompatActivity() {
                                 outcomeDialogs.showAccountsBlocking(this@ProvisioningWizardActivity, event.payload, ::executeRetryAlreadyPaired, coachBridge::askAiForError)
                             }
                             is ProvisioningWizardEvent.PromotionFailed -> {
-                                val msg = getString(R.string.toast_provisioning_failed, event.message)
+                                val reason = event.message.ifBlank { getString(R.string.provisioning_error_unknown) }
+                                val msg = getString(R.string.toast_provisioning_failed, reason)
                                 checkAndShowRecoveryDialogIfNeeded()
                                 coachBridge.notifyErrorWithAiOption(CoachErrorCode.PAIRING_FAILED, msg, recoveryCoordinator.hasPendingFreezeRecovery)
                             }
                             is ProvisioningWizardEvent.UnexpectedError -> {
-                                val errMsg = "${event.className}: ${event.message ?: getString(R.string.provisioning_error_unknown)}"
-                                val msg = getString(R.string.toast_provisioning_failed, errMsg)
+                                Timber.tag(TAG).w("Unexpected provisioning error (%s): %s", event.className, event.message)
+                                val msg = getString(
+                                    R.string.toast_provisioning_failed,
+                                    getString(R.string.provisioning_error_unknown)
+                                )
                                 checkAndShowRecoveryDialogIfNeeded()
                                 coachBridge.notifyErrorWithAiOption(CoachErrorCode.CONNECT_TIMEOUT, msg, recoveryCoordinator.hasPendingFreezeRecovery)
                             }

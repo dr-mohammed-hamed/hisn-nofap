@@ -66,10 +66,20 @@ class CoachPipActionReceiver : BroadcastReceiver() {
     private suspend fun captureAndAskAi(appContext: Context) {
         val koin = GlobalContext.getOrNull() ?: return
         val stateStore = koin.getOrNull<ActivationCoachStateStore>() ?: return
+        if (stateStore.state.value.hasPairingPort) {
+            Timber.tag(TAG).i("Blocked PiP screen capture while pairing code dialog is active")
+            return
+        }
         val repo = koin.getOrNull<ActivationCoachRepository>() ?: return
 
         stateStore.setAiState(CoachAiState.Capturing)
         val frame = CoachScreenCaptureService.captureFrame()
+        if (stateStore.state.value.hasPairingPort) {
+            Timber.tag(TAG).i("Dropped captured PiP frame because pairing port became active")
+            frame?.let { if (!it.isRecycled) it.recycle() }
+            stateStore.resetAiStateIfCapturing()
+            return
+        }
         if (frame == null) {
             stateStore.setAiState(
                 CoachAiState.Error(

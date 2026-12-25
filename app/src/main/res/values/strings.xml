@@ -667,7 +667,7 @@
 
     <!-- In-App Provisioning Wizard Strings -->
     <string name="provisioning_wizard_title">معالج تفعيل الحماية القصوى</string>
-    <string name="provisioning_wizard_title_short">تفعيل الحماية القصوى</string>
+    <string name="provisioning_wizard_title_short">تفعيل الحماية</string>
 
     <string name="provisioning_wizard_subtitle">فعّل الحماية الكاملة على جهازك مباشرةً بدون كمبيوتر.</string>
 
@@ -704,9 +704,9 @@
     <string name="provisioning_btn_open_dev_options">فتح تصحيح الأخطاء اللاسلكي</string>
     <string name="provisioning_btn_enable_dev_options">تفعيل خيارات المطور (7 نقرات)</string>
 
-    <string name="dialog_enable_dev_title">كيفية تفعيل خيارات المطور (5 ثوانٍ)</string>
+    <string name="dialog_enable_dev_title">إظهار خيارات المطور</string>
     <string name="dialog_enable_dev_desc">1. سنفتح لك شاشة \"حول الهاتف\" (About Phone).\n2. انقر 7 مرات متتالية وسريعة على \"رقم الإصدار\" (Build Number).\n3. أدخل رمز قفل الشاشة عند طلبه.\n4. بعد ظهور رسالة \"أنت الآن مطور\"، عُد للتطبيق بنقرة رجوع.</string>
-    <string name="dialog_enable_dev_btn_open">الانتقال إلى \"حول الهاتف\" الآن</string>
+    <string name="dialog_enable_dev_btn_open">فتح «حول الهاتف»</string>
 
     <string name="provisioning_step3_title">الخطوة 2: إدخال رمز الاقتران والتفعيل</string>
     <string name="provisioning_step3_guide_title">الخطوة الأخيرة: احصل على رمز الاقتران</string>
@@ -804,9 +804,9 @@
     <string name="provisioning_stuck_fallback_btn">التبديل إلى تقسيم الشاشة</string>
     <string name="provisioning_stuck_fallback_btn_dismiss">تجاهل</string>
     <string name="provisioning_webadb_title">التفعيل البديل عبر هاتف آخر أو كمبيوتر (WebADB)</string>
-    <string name="provisioning_webadb_desc">إذا واجهت أي صعوبة في الإقران اللاسلكي، يمكنك تفعيل الحماية فوراً وبنقرة واحدة عبر كابل USB من موقع التثبيت:</string>
+    <string name="provisioning_webadb_desc">إذا واجهت صعوبة في الإقران اللاسلكي، افتح موقع التثبيت على كمبيوتر أو هاتف آخر موثوق وصِل هذا الهاتف به عبر كابل USB ينقل البيانات:</string>
     <string name="provisioning_webadb_url">https://hisn.uk</string>
-    <string name="provisioning_webadb_copy_link">نسخ رابط الموقع</string>
+    <string name="provisioning_webadb_copy_link">نسخ الرابط للجهاز الآخر</string>
     <string name="provisioning_webadb_link_copied">تم نسخ رابط الموقع بنجاح</string>
     <string name="provisioning_error_samsung_secure_folder">يرجى نقل كافة الملفات الهامة خارج «المجلد الآمن» (Secure Folder) أو «المرسال المزدوج» في سامسونج ثم إزالتهما نهائياً قبل إعادة محاولة التفعيل لتجنب فقدان البيانات.</string>
     <string name="provisioning_error_secondary_users_generic">توجد مساحة خاصة أو ملف عمل أو مستخدم ثانوي يمنع التفعيل على هذا الجهاز. يرجى نقل بياناتك المهمة منها وإزالتها أولاً ثم إعادة المحاولة.</string>
@@ -818,14 +818,14 @@
     <string name="provisioning_error_already_device_owner">يوجد بالفعل تطبيق مالك مسجل على الجهاز، أو تم تفعيل الحماية مسبقاً.</string>
     <string name="provisioning_error_profile_owner_conflict">رفض النظام التفعيل لوجود مسؤول ملف شخصي (Profile Owner). راجع مسؤول الملف.</string>
     <string name="provisioning_error_unsupported_user">يجب تفعيل «حِصْن» من المستخدم الأساسي (المالك) فقط، ولا يُدعم هذا الوضع على هذا الجهاز.</string>
-    <string name="provisioning_error_existing_other_owner">يوجد تطبيق مالك جهاز آخر نشط حالياً: %1$s (%2$s). يرجى إزالته أو إلغاء صلاحياته أولاً قبل تفعيل «حِصْن».</string>
+    <string name="provisioning_error_existing_other_owner">يدير الجهاز حالياً تطبيق آخر: %1$s (%2$s). إذا كان جهاز عمل فراجع المسؤول، ولا تُزل الإدارة إلا إذا كان الجهاز شخصياً لك.</string>
     <string name="provisioning_failed_accounts_title">تعذر التفعيل: يرجى حذف الحسابات أولاً</string>
     <string name="provisioning_failed_accounts_desc">يوجد %1$d حسابات مسجلة على الهاتف تمنع تفعيل صلاحية المالك.</string>
     <string name="provisioning_failed_accounts_action">اضغط هنا لفتح الحسابات وحذفها مؤقتاً ثم إعادة المحاولة.</string>
 
     <string name="toast_provisioning_success">مبروك! تم تفعيل صلاحية المالك (Device Owner) بنجاح</string>
 
-    <string name="toast_provisioning_failed">فشل الاقتران: %1$s</string>
+    <string name="toast_provisioning_failed">تعذّر إكمال التفعيل: %1$s</string>
 
     <!-- Provisioning Wi-Fi & Live Guide & OEM Strings -->
     <string name="provisioning_wifi_required_title">الاتصال بشبكة Wi-Fi مطلوب</string>
@@ -837,19 +837,22 @@
     <string name="oem_xiaomi_title">تنبيه لأجهزة شاومي وريدمي وبوكو</string>
     <string name="oem_xiaomi_desc">يشترط نظام شاومي تفعيل خياري: (تصحيح أخطاء USB) و(تصحيح USB (إعدادات الحماية)) داخل خيارات المطور للمتابعة. ملاحظة: إذا كنت تستخدم «الواجهة الثانية (Second Space)» فقد يطلب النظام إزالتها قبل إتمام التفعيل، لذا يُنصح بأخذ نسخة احتياطية لملفاتك المهمة فيها.</string>
     <string name="oem_xiaomi_multiuser_title">تحذير لشاومي: تم رصد التطبيقات المزدوجة (Dual Apps) أو الواجهة الثانية</string>
-    <string name="oem_xiaomi_multiuser_desc">تم رصد ميزة «التطبيقات المزدوجة (Dual Apps)» أو «الواجهة الثانية (Second Space)». نظام أندرويد يمنع تفعيل مالك الجهاز مع وجودها؛ لذا سيتطلب التفعيل حذفها بالكامل ومسح كافة محادثات وبيانات التطبيقات المنسوخة (مثل واتساب المنسوخ) نهائياً! يرجى عمل نسخة احتياطية لمحادثاتك ونقل ملفاتك الهامة قبل المتابعة.</string>
+    <string name="oem_xiaomi_multiuser_desc">تم رصد مساحة إضافية على جهازك (مثل «المساحة الثانية» أو «التطبيقات المزدوجة»). إزالتها أثناء التفعيل تمسح محادثاتها وبياناتها نهائياً؛ راجع بياناتك المهمة واعمل نسخة احتياطية قبل اتخاذ أي إجراء، أو توقّف الآن.</string>
     <string name="oem_samsung_multiuser_title">تنبيه لسامسونج: وُجد مجلد آمن أو مستخدم إضافي</string>
-    <string name="oem_samsung_multiuser_desc">تم رصد «المجلد الآمن» (Secure Folder) أو «المرسال المزدوج». تفعيل مالك الجهاز سيؤدي لحذفهما نهائياً ومسح بياناتهما فوراً! يجب نقل كافة ملفاتك وصورك للخارج وإلغاء تثبيتهما قبل المتابعة.</string>
+    <string name="oem_samsung_multiuser_desc">تم رصد مساحة إضافية على جهازك (قد تكون «المجلد الآمن» أو «المرسال المزدوج»). إزالة هذه المساحة تمسح محتوياتها نهائياً؛ توقّف وانقل ملفاتك وصورك المهمة للخارج قبل المتابعة.</string>
     <string name="oem_samsung_preventive_title">تحذير وقائي لمستخدمي هواتف سامسونج (المجلد الآمن)</string>
-    <string name="oem_samsung_preventive_desc">نظام سامسونج قد يُخفي «المجلد الآمن» عن الفحص الأولي. تفعيل صلاحية المالك سيحذف المجلد الآمن نهائياً ويمسح محتوياته بلا رجعة. إذا كنت تستخدمه، انقل ملفاتك للخارج واحذفه أولاً.</string>
-    <string name="dialog_danger_samsung_preventive_desc">جهازك من نوع سامسونج. على هواتف سامسونج، قد لا يظهر «المجلد الآمن» في الفحص المبدئي، ولكن بمجرد تفعيل مالك الجهاز سيقوم نظام Knox بحذفه نهائياً ومسح كافة الصور والمستندات الموجودة بداخله بلا رجعة!\n\nإذا كنت تستخدم المجلد الآمن، يرجى الخروج الآن ونقل كافة ملفاتك الهامة لخارجه وإزالته قبل المتابعة.</string>
+    <string name="oem_samsung_preventive_desc">نظام سامسونج قد يُخفي «المجلد الآمن» عن الفحص الأولي، وإزالته قد تمسح محتوياته نهائياً. إذا كنت تستخدمه، توقّف الآن وانقل ملفاتك المهمة للخارج قبل المتابعة.</string>
+    <string name="dialog_danger_samsung_preventive_desc">على هواتف سامسونج قد لا يظهر «المجلد الآمن» في الفحص المبدئي، وإزالته قد تمسح جميع الصور والمستندات بداخله بلا رجعة.\n\nإذا كنت تستخدم «المجلد الآمن»، توقّف الآن وانقل ملفاتك المهمة لخارجه قبل المتابعة.</string>
     <string name="oem_realme_oppo_title">تنبيه هام لأجهزة ريلمي وأوبو وون بلس (OPPO / Realme)</string>
     <string name="oem_realme_oppo_desc">يجب تفعيل خيار «تعطيل مراقبة الإذن» (Disable permission monitoring) بأسفل خيارات المطور قبل الاقتران، لمنح صلاحية ضبط Private DNS وحماية التطبيقات المنسوخة.</string>
     <string name="oem_clone_profile_warning_title">تحذير: تم اكتشاف تطبيقات مزدوجة / مستنسخة (Dual Apps)</string>
     <string name="oem_clone_profile_warning_desc">نظام أندرويد يمنع تفعيل صلاحية مالك الجهاز بوجود تطبيقات مزدوجة أو مستنسخة (Dual Apps / App Cloner). إتمام التفعيل سيتطلب حذف النسخة المزدوجة ومسح كافة محادثاتها وبياناتها (مثل واتساب المنسوخ) نهائياً! يرجى أخذ نسخة احتياطية لمحادثاتك ونقل ملفاتك قبل المتابعة.</string>
     <string name="oem_benign_clone_info_title">تم رصد تطبيقات مزدوجة آمنة</string>
     <string name="oem_benign_clone_info_desc">تم رصد تطبيقات مزدوجة آمنة — سيحاول حِصْن التفعيل مع الإبقاء عليها دون حذفها أو مسح بياناتها.</string>
-    <string name="dialog_enable_dev_desc_miui">1. سنفتح لك شاشة \"حول الهاتف\" (About Phone).\n2. انقر 7 مرات متتالية وسريعة على \"إصدار OS / MIUI\".\n3. أدخل رمز قفل الشاشة عند طلبه.\n4. بعد ظهور رسالة \"أنت الآن مطور\"، عُد للتطبيق بنقرة رجوع.</string>
+    <string name="dialog_enable_dev_desc_miui">1. سنفتح لك شاشة \"حول الهاتف\" (About Phone).\n2. افتح \"معلومات ومواصفات تفصيلية\" إن ظهرت، ثم انقر 7 مرات متتالية على \"إصدار OS / MIUI\".\n3. أدخل رمز قفل الشاشة عند طلبه.\n4. بعد ظهور رسالة \"أنت الآن مطور\"، عُد للتطبيق بنقرة رجوع.</string>
+    <string name="dialog_enable_dev_desc_samsung">1. سنفتح لك شاشة \"حول الهاتف\" (About phone).\n2. افتح \"معلومات البرنامج\" (Software information).\n3. انقر 7 مرات متتالية وسريعة على \"رقم الإصدار\" (Build number) وأدخل رمز القفل عند طلبه.\n4. بعد ظهور رسالة تفعيل المطور، عُد للتطبيق بنقرة رجوع.</string>
+    <string name="dialog_enable_dev_desc_oplus">1. سنفتح لك شاشة \"حول الجهاز\" (About device).\n2. افتح \"الإصدار\" (Version).\n3. انقر 7 مرات متتالية وسريعة على \"رقم الإنشاء / رقم الإصدار\" (Build number) وأدخل رمز القفل عند طلبه.\n4. بعد ظهور رسالة تفعيل المطور، عُد للتطبيق بنقرة رجوع.</string>
+    <string name="dialog_enable_dev_desc_vivo">1. سنفتح لك شاشة \"حول الهاتف\" (About phone).\n2. افتح \"معلومات البرامج\" (Software / Version information).\n3. انقر 7 مرات متتالية وسريعة على \"رقم الإصدار\" (Build / Software version) وأدخل رمز القفل عند طلبه.\n4. بعد ظهور رسالة تفعيل المطور، عُد للتطبيق بنقرة رجوع.</string>
 
 
 
@@ -2167,9 +2170,9 @@
 
     <!-- Blocking Accounts Guidance Dialog & Notification -->
     <string name="provisioning_accounts_dialog_title">مطلوب إزالة الحسابات مؤقتاً لإكمال التفعيل</string>
-    <string name="provisioning_accounts_dialog_intro">رفض نظام الهاتف إخفاء الحسابات تلقائياً (وهو أمر شائع في أجهزة سامسونج أندرويد 11 وبعض الأنظمة المحمية).\n\nاطمئن: إزالة الحساب من إعدادات الهاتف لا تحذف صورك أو ملفاتك أو محادثاتك، وهي مجرد تسجيل خروج مؤقت لمدة دقيقة فقط ويمكنك تسجيل الدخول مجدداً فور التفعيل.</string>
+    <string name="provisioning_accounts_dialog_intro">رفض نظام الهاتف تجاوز الحسابات تلقائياً (أمر شائع في بعض الأنظمة المحمية).\n\nملاحظة مهمة: إزالة الحساب من هذا الهاتف لا تحذف حسابك من الإنترنت، لكنها قد تزيل بيانات غير متزامنة من الجهاز؛ تحقّق من المزامنة وإمكانية تسجيل الدخول مجدداً قبل المتابعة.</string>
     <string name="provisioning_accounts_dialog_list_header">الحسابات المطلوب إزالتها مؤقتاً فقط:</string>
-    <string name="provisioning_accounts_dialog_steps">١. اضغط «فتح إعدادات الحسابات» بالأسفل.\n٢. اختر كل حساب ظاهر (مثل حساب سامسونج أو جوجل) واضغط «إزالة الحساب».\n٣. اضغط زر الرجوع ثم اختر «أعد المحاولة الآن» دون الحاجة لإعادة إدخال رمز الاقتران.</string>
+    <string name="provisioning_accounts_dialog_steps">١. اضغط «فتح إعدادات الحسابات» بالأسفل.\n٢. راجع الحسابات المذكورة فقط وتأكد من إمكانية استعادتها، ثم اختر «إزالة الحساب».\n٣. اضغط زر الرجوع ثم اختر «أعد المحاولة الآن» دون الحاجة لإعادة إدخال رمز الاقتران.</string>
     <string name="provisioning_accounts_btn_open_settings">فتح إعدادات الحسابات</string>
     <string name="provisioning_accounts_btn_retry_now">أعد المحاولة الآن</string>
     <string name="provisioning_accounts_notif_title">إجراء مطلوب: أزل الحسابات مؤقتاً لإكمال التفعيل</string>
@@ -2841,7 +2844,7 @@
     <string name="dialog_data_saver_local_vpn_title">موفر البيانات يحظر الفلترة المحلية</string>
     <string name="dialog_data_saver_local_vpn_msg">تفعيل نفق الـ DNS المحلي بينما موفر البيانات يحظر تطبيق حِصْن سيؤدي لانقطاع الإنترنت. فعّل «استخدام البيانات غير المقيدة» أولاً (وعلى أجهزة شاومي HyperOS تأكد أيضاً من «تقييد استخدام البيانات» في معلومات التطبيق).</string>
     <string name="dialog_post_provision_dev_opts_title">إغلاق خيارات المطورين لتطبيقات البنوك</string>
-    <string name="dialog_post_provision_dev_opts_msg">تم التفعيل بنجاح! بقاء «خيارات المطورين» أو «تصحيح USB» مفعّلاً يجعل أغلب تطبيقات البنوك والدفع ترفض الفتح. هل تريد إغلاقها الآن؟</string>
+    <string name="dialog_post_provision_dev_opts_msg">تم التفعيل بنجاح! قد لا تعمل بعض تطبيقات البنوك والدفع مع بقاء «خيارات المطورين» أو «تصحيح USB» مفعّلة. هل تريد إغلاقها الآن؟ وتذكّر مراجعة أي إعداد أمان أوقفته مؤقتاً (مثل الحظر التلقائي).</string>
     <string name="banking_dev_opts_warning_title">خيارات المطورين مفعّلة على الجهاز</string>
     <string name="banking_dev_opts_warning_msg">أغلب تطبيقات البنوك والمحافظ ترفض الفتح أثناء تفعيل خيارات المطورين أو تصحيح USB. أغلقها أولاً لتعمل البنوك بسلاسة.</string>
     <string name="btn_disable_dev_options_now">إغلاق خيارات المطورين الآن</string>
@@ -3740,11 +3743,11 @@
     <string name="coach_pip_msg_preflight">أكمل إعدادات الهاتف المطلوبة في هذه الشاشة.</string>
     <string name="coach_pip_msg_wireless">فعّل خيار تصحيح الأخطاء اللاسلكي.</string>
     <string name="coach_pip_msg_waiting_port">اضغط «إقران الجهاز برمز الاقتران» واترك النافذة مفتوحة.</string>
-    <string name="coach_pip_msg_ready_code">وصل الكود! اسحب الإشعارات وأدخل الرقم المكوّن من 6 خانات.</string>
+    <string name="coach_pip_msg_ready_code">أبقِ نافذة الرمز مفتوحة واكتب الـ 6 أرقام في إشعار حِصْن.</string>
     <string name="coach_pip_msg_promoting">جاري تفعيل الحماية الآن، انتظر قليلاً.</string>
     <string name="coach_pip_msg_recovery">أعد تشغيل التصحيح اللاسلكي ثم عد لحصن.</string>
     <string name="coach_pip_msg_error_accounts">أزل الحسابات المانعة مؤقتاً ثم أعد المحاولة.</string>
-    <string name="coach_pip_msg_error_users">احذف المستخدم الثاني أو المجلد الآمن ثم أعد المحاولة.</string>
+    <string name="coach_pip_msg_error_users">ارجع إلى حِصْن لمراجعة المساحات أولاً — لا تحذف شيئاً الآن.</string>
     <string name="coach_pip_msg_error_oem">فعّل إذن الأمان في إعدادات هاتفك ثم أعد المحاولة.</string>
     <string name="coach_pip_msg_error_generic">اضغط أيقونة المساعد لتصوير الشاشة ومساعدتك.</string>
     <string name="coach_pip_msg_capturing">جاري قراءة الشاشة...</string>

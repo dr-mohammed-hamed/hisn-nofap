@@ -121,4 +121,16 @@ class ActivationCoachStateStoreTest {
         assertEquals(CoachAiState.Idle, state.aiState)
         assertTrue(store.getMiniHistory().isEmpty())
     }
+
+    @Test
+    fun resetAiStateIfCapturing_onlyResetsCapturingState() {
+        val store = ActivationCoachStateStore()
+        store.setAiState(CoachAiState.Capturing)
+        store.resetAiStateIfCapturing()
+        assertEquals(CoachAiState.Idle, store.state.value.aiState)
+
+        store.setAiState(CoachAiState.Analyzing)
+        store.resetAiStateIfCapturing()
+        assertEquals(CoachAiState.Analyzing, store.state.value.aiState)
+    }
 }

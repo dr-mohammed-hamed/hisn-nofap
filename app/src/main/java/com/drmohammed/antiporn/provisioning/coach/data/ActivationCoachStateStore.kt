@@ -212,6 +212,16 @@ class ActivationCoachStateStore(
         _state.update { it.copy(aiState = aiState) }
     }
 
+    fun resetAiStateIfCapturing() {
+        _state.update { current ->
+            if (current.aiState is CoachAiState.Capturing) {
+                current.copy(aiState = CoachAiState.Idle)
+            } else {
+                current
+            }
+        }
+    }
+
     fun incrementRetryCountOnStep() {
         var latestStep = CoachWizardStep.OEM_PREFLIGHT
         var latestRetry = 0

@@ -38,14 +38,13 @@ object CoachPipPolicy {
             !isDeviceOwner
 
     /**
-     * Hides the PiP screenshot help action when a live pairing code dialog is active and
-     * MediaProjection is not yet granted, so an accidental tap cannot launch a consent
-     * prompt that pauses Settings and invalidates the 6-digit pairing code.
+     * Hides the PiP screenshot help action whenever a live pairing code dialog is active,
+     * regardless of whether MediaProjection is already running, to prevent both disrupting
+     * the live pairing dialog and capturing sensitive 6-digit pairing codes.
      */
     fun shouldShowAskAiAction(
-        hasPairingPort: Boolean,
-        isMediaProjectionActive: Boolean
-    ): Boolean = !hasPairingPort || isMediaProjectionActive
+        hasPairingPort: Boolean
+    ): Boolean = !hasPairingPort
 
     /**
      * Resolves the short step badge shown in the top row of the PiP card.

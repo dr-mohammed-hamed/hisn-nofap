@@ -102,7 +102,17 @@ object OemProvisioningHelper {
 
     @StringRes
     fun getDevOptionsDialogDescription(): Int =
-        if (isXiaomi()) R.string.dialog_enable_dev_desc_miui else R.string.dialog_enable_dev_desc
+        resolveDevOptionsDialogDescription(ActivationProfileRegistry.currentProfile().oemFamily)
+
+    @VisibleForTesting
+    @StringRes
+    internal fun resolveDevOptionsDialogDescription(family: OemFamily): Int = when (family) {
+        OemFamily.XIAOMI -> R.string.dialog_enable_dev_desc_miui
+        OemFamily.SAMSUNG -> R.string.dialog_enable_dev_desc_samsung
+        OemFamily.OPLUS -> R.string.dialog_enable_dev_desc_oplus
+        OemFamily.VIVO_IQOO -> R.string.dialog_enable_dev_desc_vivo
+        else -> R.string.dialog_enable_dev_desc
+    }
 
     data class OemWarning(
         @param:StringRes val titleRes: Int,

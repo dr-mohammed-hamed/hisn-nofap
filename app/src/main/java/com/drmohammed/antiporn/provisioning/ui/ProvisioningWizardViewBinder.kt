@@ -7,6 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.view.View
+import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.ScrollView
@@ -193,13 +194,29 @@ internal class ProvisioningWizardViewBinder {
             val baseT = scrollView.paddingTop
             val baseR = scrollView.paddingRight
             val baseB = scrollView.paddingBottom
+            val baseBottomMargin = (scrollView.layoutParams as? ViewGroup.MarginLayoutParams)?.bottomMargin ?: 0
             ViewCompat.setOnApplyWindowInsetsListener(scrollView) { view, windowInsets ->
-                val insets = windowInsets.getInsets(
-                    WindowInsetsCompat.Type.systemBars() or
-                        WindowInsetsCompat.Type.displayCutout() or
-                        WindowInsetsCompat.Type.ime()
+                val systemInsets = windowInsets.getInsets(
+                    WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
                 )
-                view.setPadding(baseL + insets.left, baseT, baseR + insets.right, baseB + insets.bottom)
+                val imeInsets = windowInsets.getInsets(WindowInsetsCompat.Type.ime())
+                val imeVisible = imeInsets.bottom > 0
+                val excessImeBottom = (imeInsets.bottom - systemInsets.bottom).coerceAtLeast(0)
+                val lp = view.layoutParams as? ViewGroup.MarginLayoutParams
+                val targetBottomMargin = baseBottomMargin + excessImeBottom
+                if (lp != null && lp.bottomMargin != targetBottomMargin) {
+                    lp.bottomMargin = targetBottomMargin
+                    view.layoutParams = lp
+                }
+                view.setPadding(
+                    baseL + systemInsets.left,
+                    baseT,
+                    baseR + systemInsets.right,
+                    baseB + systemInsets.bottom
+                )
+                if (imeVisible) {
+                    scrollFocusedInputIntoView(scrollView)
+                }
                 windowInsets
             }
         }
@@ -350,6 +367,30 @@ internal class ProvisioningWizardViewBinder {
             layoutRadarPill = layoutRadarPill
         )
         inputSyncHelper.bind(activity, onCodeChanged, onManualPortsChanged, onManualPortErrorsChanged)
+        listOf(
+            etPairingCode,
+            etSplitPairingCode,
+            etManualPairingPort,
+            etManualConnectPort,
+            etSplitManualPairingPort,
+            etSplitManualConnectPort
+        ).forEach { input ->
+            input.setOnFocusChangeListener { focusedView, hasFocus ->
+                if (hasFocus) {
+                    scrollWizard?.let { scrollFocusedInputIntoView(it, focusedView) }
+                }
+            }
+        }
+    }
+
+    private fun scrollFocusedInputIntoView(scrollView: ScrollView, explicitTarget: View? = null) {
+        scrollView.post {
+            val target = explicitTarget ?: scrollView.findFocus() ?: return@post
+            if (!target.isAttachedToWindow || !target.isShown) return@post
+            val extraBottomPx = (24f * scrollView.resources.displayMetrics.density).toInt()
+            val rect = Rect(0, 0, target.width, target.height + extraBottomPx)
+            target.requestRectangleOnScreen(rect, false)
+        }
     }
 
     fun bindListeners(callbacks: WizardClickCallbacks) {

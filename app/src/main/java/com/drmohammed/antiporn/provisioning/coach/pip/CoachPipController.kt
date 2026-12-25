@@ -221,8 +221,7 @@ class CoachPipController(
         val actions = mutableListOf<RemoteAction>()
         val state = stateStore.state.value
         val showAskAi = CoachPipPolicy.shouldShowAskAiAction(
-            hasPairingPort = state.hasPairingPort,
-            isMediaProjectionActive = CoachScreenCaptureService.isSessionActive() || state.isMediaProjectionActive
+            hasPairingPort = state.hasPairingPort
         )
         if (showAskAi) {
             val askLabel = activity.getString(R.string.coach_pip_action_ask_ai)

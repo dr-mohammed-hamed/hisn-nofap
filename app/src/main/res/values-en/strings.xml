@@ -142,7 +142,7 @@
 
     <!-- In-App Provisioning Wizard Strings -->
     <string name="provisioning_wizard_title">Maximum Protection Setup Wizard</string>
-    <string name="provisioning_wizard_title_short">Maximum Protection Setup</string>
+    <string name="provisioning_wizard_title_short">Protection Setup</string>
     <string name="provisioning_wizard_subtitle">Activate Full Protection directly on your phone without a PC.</string>
 
     <!-- Stepper Navigation -->
@@ -170,9 +170,9 @@
     <string name="provisioning_step2_desc_disabled">Developer Options are not enabled yet. Tap below to open \"About Phone\" and tap \"Build Number\" 7 times.</string>
     <string name="provisioning_btn_open_dev_options">Open Wireless Debugging</string>
     <string name="provisioning_btn_enable_dev_options">Enable Developer Options (7 Taps)</string>
-    <string name="dialog_enable_dev_title">How to Enable Developer Options (5 Seconds)</string>
+    <string name="dialog_enable_dev_title">Enable Developer Options</string>
     <string name="dialog_enable_dev_desc">1. We will open the \"About Phone\" screen.\n2. Tap rapidly 7 times on \"Build Number\".\n3. Enter your screen lock PIN if prompted.\n4. Once \"You are now a developer!\" appears, tap back to return here.</string>
-    <string name="dialog_enable_dev_btn_open">Open \"About Phone\" Now</string>
+    <string name="dialog_enable_dev_btn_open">Open About Phone</string>
     <string name="provisioning_step3_title">Step 2: Enter Pairing Code &amp; Activate</string>
     <string name="provisioning_step3_guide_title">Final step: Get the pairing code</string>
     <string name="provisioning_step3_guide_steps">1. Tap the button below to open Wireless Debugging.\n2. Tap \"Pair device with pairing code\".\n3. Stay there — type the 6 digits in the top notification.</string>
@@ -212,9 +212,9 @@
     <string name="silent_upgrade_failed_title">Could Not Complete Automatic Activation</string>
     <string name="silent_upgrade_error_grant_failed">Could not grant automatic activation permissions. Please try again.</string>
     <string name="provisioning_webadb_title">Alternative Activation via Another Phone or PC (WebADB)</string>
-    <string name="provisioning_webadb_desc">If you face any issues with wireless pairing, you can activate protection in 1-click via USB cable from our web tool:</string>
+    <string name="provisioning_webadb_desc">If you face trouble with wireless pairing, open our installer on another trusted phone or PC and connect this phone with a data USB cable:</string>
     <string name="provisioning_webadb_url">https://hisn.uk</string>
-    <string name="provisioning_webadb_copy_link">Copy Website Link</string>
+    <string name="provisioning_webadb_copy_link">Copy Link for Another Device</string>
     <string name="provisioning_webadb_link_copied">Website link copied successfully</string>
     <string name="provisioning_error_samsung_secure_folder">Please move all important files out of Samsung \'Secure Folder\' or \'Dual Messenger\', then remove them before retrying activation to avoid permanent data loss.</string>
     <string name="provisioning_error_secondary_users_generic">A secondary user, work profile, or private space is blocking activation on this device. Please back up important data, remove it first, and retry.</string>
@@ -226,12 +226,12 @@
     <string name="provisioning_error_already_device_owner">A Device Owner is already registered on this device, or protection was previously activated.</string>
     <string name="provisioning_error_profile_owner_conflict">Android blocked activation because a Profile Owner is active. Review the profile\'s administrator.</string>
     <string name="provisioning_error_unsupported_user">Hisn can only be activated on the primary (owner) user, and headless system user mode is not supported.</string>
-    <string name="provisioning_error_existing_other_owner">Another Device Owner app is currently managing this device: %1$s (%2$s). Please remove it first before activating Hisn.</string>
+    <string name="provisioning_error_existing_other_owner">This device is currently managed by another app: %1$s (%2$s). If this is a work device, contact your administrator rather than removing management yourself.</string>
     <string name="provisioning_failed_accounts_title">Activation Failed: Accounts Must Be Removed</string>
     <string name="provisioning_failed_accounts_desc">Found %1$d active accounts on device preventing Device Owner.</string>
     <string name="provisioning_failed_accounts_action">Tap here to open Settings and remove them temporarily.</string>
     <string name="toast_provisioning_success">Congratulations! Device Owner permission activated successfully</string>
-    <string name="toast_provisioning_failed">Pairing failed: %1$s</string>
+    <string name="toast_provisioning_failed">Activation could not be completed: %1$s</string>
 
     <!-- Split-Screen Auto-Pilot & Smart OEM Strings -->
     <string name="provisioning_split_mode_title">Split-Screen Pairing Mode</string>
@@ -280,19 +280,22 @@
     <string name="oem_xiaomi_title">Notice for Xiaomi, Redmi &amp; POCO Devices</string>
     <string name="oem_xiaomi_desc">Xiaomi requires enabling both \"USB debugging\" and \"USB debugging (Security settings)\" in Developer Options to continue. Note: If you use Second Space, Android may require removing it before activation completes, so back up any important files stored there.</string>
     <string name="oem_xiaomi_multiuser_title">Warning for Xiaomi: Dual Apps or Second Space Detected</string>
-    <string name="oem_xiaomi_multiuser_desc">Dual Apps or Second Space was detected on your device. Android forbids activating Device Owner while these profiles exist; completing setup will require permanently deleting them and erasing all cloned app chats and data (such as Dual WhatsApp)! Back up your chats and move important files outside before proceeding.</string>
+    <string name="oem_xiaomi_multiuser_desc">An additional space (such as Second Space or Dual Apps) was detected on your device. Removing it during activation permanently erases its chats and data; review and back up important data before taking action, or stop now.</string>
     <string name="oem_samsung_multiuser_title">Notice for Samsung: Secure Folder / Dual Messenger Active</string>
-    <string name="oem_samsung_multiuser_desc">Secure Folder or Dual Messenger was detected. Activating Device Owner will permanently delete them and destroy all their data! You must back up/move your files outside and uninstall them before proceeding.</string>
+    <string name="oem_samsung_multiuser_desc">An additional space (such as Secure Folder or Dual Messenger) was detected on your device. Removing it permanently erases its contents; pause and move important files and photos out before continuing.</string>
     <string name="oem_samsung_preventive_title">Preventive Warning for Samsung Devices (Secure Folder)</string>
-    <string name="oem_samsung_preventive_desc">Samsung devices may hide \'Secure Folder\' from initial checks. Activating Device Owner will permanently delete Secure Folder and destroy its data. If you use it, back up your files outside and remove it first.</string>
-    <string name="dialog_danger_samsung_preventive_desc">You are using a Samsung device. On Samsung devices, \'Secure Folder\' may not appear in initial system checks, but activating Device Owner will cause Knox to permanently delete it and wipe all photos and documents inside it forever!\n\nIf you use Secure Folder, please exit now, back up/move your important files outside, and remove it before continuing.</string>
+    <string name="oem_samsung_preventive_desc">Samsung devices may hide \'Secure Folder\' from initial checks, and removing it can permanently erase its contents. If you use it, pause and move your important files out before continuing.</string>
+    <string name="dialog_danger_samsung_preventive_desc">On Samsung devices, \'Secure Folder\' may not appear in initial checks, and removing it can permanently erase all photos and documents inside.\n\nIf you use Secure Folder, stop now and move your important files out before continuing.</string>
     <string name="oem_realme_oppo_title">Important Notice for Realme, OPPO &amp; OnePlus</string>
     <string name="oem_realme_oppo_desc">Enable \"Disable permission monitoring\" at the bottom of Developer Options before pairing to allow granting Private DNS control across cloned apps.</string>
     <string name="oem_clone_profile_warning_title">Warning: Dual Apps / Cloned App Profile Detected</string>
     <string name="oem_clone_profile_warning_desc">Android forbids activating Device Owner while Dual Apps or cloned app profiles exist. Completing setup will require permanently deleting the cloned profile and erasing all its chats and data (such as Dual WhatsApp)! Back up your chats and important files before proceeding.</string>
     <string name="oem_benign_clone_info_title">Safe Dual Apps Detected</string>
     <string name="oem_benign_clone_info_desc">Safe Dual Apps were detected. Hisn will attempt activation while keeping them intact without deleting their data.</string>
-    <string name="dialog_enable_dev_desc_miui">1. We will open \"About Phone\".\n2. Tap 7 consecutive times rapidly on \"OS / MIUI Version\".\n3. Enter your screen lock PIN if prompted.\n4. When \"You are now a developer!\" appears, return to the app.</string>
+    <string name="dialog_enable_dev_desc_miui">1. We will open \"About Phone\".\n2. Open \"Detailed info and specs\" if shown, then tap 7 times rapidly on \"OS / MIUI Version\".\n3. Enter your screen lock PIN if prompted.\n4. When \"You are now a developer!\" appears, return to the app.</string>
+    <string name="dialog_enable_dev_desc_samsung">1. We will open \"About phone\".\n2. Open \"Software information\".\n3. Tap 7 times rapidly on \"Build number\" and enter your lock PIN if prompted.\n4. Once Developer Options are enabled, press Back to return here.</string>
+    <string name="dialog_enable_dev_desc_oplus">1. We will open \"About device\".\n2. Open \"Version\".\n3. Tap 7 times rapidly on \"Build number\" and enter your lock PIN if prompted.\n4. Once Developer Options are enabled, press Back to return here.</string>
+    <string name="dialog_enable_dev_desc_vivo">1. We will open \"About phone\".\n2. Open \"Software information\" (or \"Version information\").\n3. Tap 7 times rapidly on \"Build / Software version\" and enter your lock PIN if prompted.\n4. Once Developer Options are enabled, press Back to return here.</string>
     <!-- DNS Probing & Validation Strings -->
     <string name="dns_probe_progress_title">Verifying DNS Server&#8230;</string>
     <string name="dns_probe_progress_message">Testing server response via encrypted DoT (port 853) and verifying adult content filtering&#8230;</string>
@@ -1879,9 +1882,9 @@
 
     <!-- Blocking Accounts Guidance Dialog & Notification -->
     <string name="provisioning_accounts_dialog_title">Temporarily Remove Accounts to Activate</string>
-    <string name="provisioning_accounts_dialog_intro">Your phone\'s system blocked automatic account bypass (common on Samsung Android 11 and protected OEM builds).\n\nRest assured: removing an account from Settings does NOT delete your photos, files, or chats—it is only a temporary sign-out and you can sign back in right after activation.</string>
+    <string name="provisioning_accounts_dialog_intro">Your phone\'s system blocked automatic account bypass (common on some protected builds).\n\nNote: removing an account from this device does not delete your online account, but it can remove unsynced local data from this phone. Verify sync and sign-in access before continuing.</string>
     <string name="provisioning_accounts_dialog_list_header">Accounts that require temporary removal:</string>
-    <string name="provisioning_accounts_dialog_steps">1. Tap \"Open Account Settings\" below.\n2. Select each listed account (such as Samsung or Google) and tap \"Remove account\".\n3. Press Back and tap \"Retry Now\" without re-entering a pairing code.</string>
+    <string name="provisioning_accounts_dialog_steps">1. Tap \"Open Account Settings\" below.\n2. Review only the listed accounts, confirm you can sign back in, then tap \"Remove account\".\n3. Press Back and tap \"Retry Now\" without re-entering a pairing code.</string>
     <string name="provisioning_accounts_btn_open_settings">Open Account Settings</string>
     <string name="provisioning_accounts_btn_retry_now">Retry Now</string>
     <string name="provisioning_accounts_notif_title">Action Needed: Temporarily Remove Accounts</string>
@@ -2542,7 +2545,7 @@
     <string name="dialog_data_saver_local_vpn_title">Data Saver blocks Local VPN filtering</string>
     <string name="dialog_data_saver_local_vpn_msg">Enabling the Local DNS tunnel while Data Saver blocks Hisn will cut off internet access. Enable \"Unrestricted data usage\" first (on Xiaomi HyperOS, also check \"Restrict data usage\" in App Info).</string>
     <string name="dialog_post_provision_dev_opts_title">Disable Developer Options for banking apps</string>
-    <string name="dialog_post_provision_dev_opts_msg">Provisioning succeeded! Leaving Developer Options or USB Debugging enabled causes most banking and payment apps to refuse to open. Disable them now?</string>
+    <string name="dialog_post_provision_dev_opts_msg">Provisioning succeeded! Some banking and payment apps may not work while Developer Options or USB Debugging remain enabled. Disable them now? Also remember to review any temporary security settings you turned off (such as Auto Blocker).</string>
     <string name="banking_dev_opts_warning_title">Developer Options are enabled</string>
     <string name="banking_dev_opts_warning_msg">Most banking apps and wallets refuse to open while Developer Options or USB Debugging are enabled. Turn them off first.</string>
     <string name="btn_disable_dev_options_now">Turn off Developer Options</string>
@@ -3425,11 +3428,11 @@
     <string name="coach_pip_msg_preflight">Complete the required phone settings on this screen.</string>
     <string name="coach_pip_msg_wireless">Turn on Wireless Debugging.</string>
     <string name="coach_pip_msg_waiting_port">Tap "Pair device with pairing code" and keep the popup open.</string>
-    <string name="coach_pip_msg_ready_code">Code ready! Pull down notifications and enter the 6-digit code.</string>
+    <string name="coach_pip_msg_ready_code">Keep the pairing code window open and enter the 6 digits in the Hisn notification.</string>
     <string name="coach_pip_msg_promoting">Activating protection now. Please wait.</string>
     <string name="coach_pip_msg_recovery">Toggle Wireless Debugging off and on, then return to Hisn.</string>
     <string name="coach_pip_msg_error_accounts">Temporarily remove blocking accounts, then retry.</string>
-    <string name="coach_pip_msg_error_users">Remove the secondary user or Secure Folder, then retry.</string>
+    <string name="coach_pip_msg_error_users">Return to Hisn to review spaces first — do not delete anything yet.</string>
     <string name="coach_pip_msg_error_oem">Enable the required security permission in settings, then retry.</string>
     <string name="coach_pip_msg_error_generic">Tap the assistant icon to analyze your screen and get help.</string>
     <string name="coach_pip_msg_capturing">Reading screen...</string>

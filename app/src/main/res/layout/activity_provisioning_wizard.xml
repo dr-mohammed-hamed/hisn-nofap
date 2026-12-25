@@ -1270,14 +1270,14 @@
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnCopyWebAdbLink"
-                        style="@style/Widget.Hisn.Button.Outlined"
+                        style="@style/Widget.Hisn.Button.Primary"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:text="@string/provisioning_webadb_copy_link" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnOpenWebAdb"
-                        style="@style/Widget.Hisn.Button.Primary"
+                        style="@style/Widget.Hisn.Button.Outlined"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
