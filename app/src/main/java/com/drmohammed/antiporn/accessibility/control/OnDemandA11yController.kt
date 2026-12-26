@@ -176,11 +176,13 @@ object OnDemandA11yController {
     }
 
     /** True only while standby is genuinely supervised by a live waker and a still-valid policy. */
-    fun isStandbyHealthy(context: Context): Boolean {
+    fun isStandbyHealthy(context: Context, clearIfIneligible: Boolean = true): Boolean {
         val c = app(context)
         if (!isStandbyDormant(c)) return false
         if (!isEligibleForOnDemand(c, policy(c))) {
-            clearStandbyState(c)
+            if (clearIfIneligible) {
+                clearStandbyState(c)
+            }
             return false
         }
         deps.watcherHealthy?.let { return it(c) }

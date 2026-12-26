@@ -21,6 +21,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
+import timber.log.Timber
 
 /**
  * AI-Targeted Telemetry & Diagnostic Report Generator.
@@ -342,6 +343,8 @@ object AiTelemetryReporter {
             sb.appendLine("| **Zero-Trust Baseline Flags** | `$baselineFlagsSummary` |")
             val isLocalVpnExpectedActive = runCatching {
                 CurfewBlackholeVpnService.evaluateRequiredMode(appContext) != CurfewBlackholeVpnService.VpnMode.IDLE
+            }.onFailure {
+                Timber.tag(TAG).w(it, "Failed evaluating required VPN mode for telemetry report")
             }.getOrDefault(false)
             val annotatedVpnLiveState = TelemetryReportContextFormatter.formatLiveVpnStateCell(
                 rawLiveTunnelStateLabel = vpnStatus.liveTunnelStateLabel,
@@ -510,11 +513,18 @@ object AiTelemetryReporter {
         val isAccessibilityRequired = currentPolicy?.let {
             runCatching {
                 com.drmohammed.antiporn.accessibility.control.AccessibilityPolicyCoordinator.isAccessibilityRequired(it)
+            }.onFailure {
+                Timber.tag(TAG).w(it, "Failed evaluating A11y policy requirement for telemetry report")
             }.getOrDefault(false)
         } ?: false
         val isAccessibilityStandbyHealthy = if (!isAccessibilityBound && isAccessibilityRequired) {
             runCatching {
-                com.drmohammed.antiporn.accessibility.control.OnDemandA11yController.isStandbyHealthy(appContext)
+                com.drmohammed.antiporn.accessibility.control.OnDemandA11yController.isStandbyHealthy(
+                    appContext,
+                    clearIfIneligible = false
+                )
+            }.onFailure {
+                Timber.tag(TAG).w(it, "Failed checking A11y standby health for telemetry report")
             }.getOrDefault(false)
         } else {
             false

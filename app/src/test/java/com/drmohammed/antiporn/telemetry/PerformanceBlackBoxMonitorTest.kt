@@ -275,8 +275,7 @@ class PerformanceBlackBoxMonitorTest {
             clockElapsedMs = { 5_000L },
             perfEventSink = { action, isSuccess, durationMs, details ->
                 recorded += RecordedStatusPerf(action, isSuccess, durationMs, details)
-            },
-            includeStatus = true
+            }
         )
 
         @Suppress("DEPRECATION")
@@ -303,8 +302,7 @@ class PerformanceBlackBoxMonitorTest {
             clockElapsedMs = { nowMs },
             perfEventSink = { action, isSuccess, durationMs, details ->
                 recorded += RecordedStatusPerf(action, isSuccess, durationMs, details)
-            },
-            includeStatus = true
+            }
         )
 
         @Suppress("DEPRECATION")
@@ -344,8 +342,7 @@ class PerformanceBlackBoxMonitorTest {
             clockElapsedMs = { nowMs },
             perfEventSink = { action, isSuccess, durationMs, details ->
                 recorded += RecordedStatusPerf(action, isSuccess, durationMs, details)
-            },
-            includeStatus = true
+            }
         )
 
         @Suppress("DEPRECATION")
@@ -384,8 +381,7 @@ class PerformanceBlackBoxMonitorTest {
             clockElapsedMs = { nowMs },
             perfEventSink = { action, isSuccess, durationMs, details ->
                 recorded += RecordedStatusPerf(action, isSuccess, durationMs, details)
-            },
-            includeStatus = true
+            }
         )
 
         // 5 consecutive mild frames -> MILD, isSuccess = true

@@ -244,19 +244,10 @@ object SystemAppsHealingManager {
         }
     }
 
-    @VisibleForTesting
-    internal fun shouldSkipKnoxLockedGalaxyStoreHeal(
-        pm: PackageManager,
-        pkg: String,
-        isHidden: Boolean
-    ): Boolean {
-        if (isHidden) return false
+    private fun getInstalledStoreEnabledState(pm: PackageManager, pkg: String): Int? {
         val enabledState = runCatching { pm.getApplicationEnabledSetting(pkg) }
             .onFailure { Timber.tag(TAG).w(it, "Failed checking enabled state for $pkg") }
-            .getOrNull()
-        if (enabledState != PackageManager.COMPONENT_ENABLED_STATE_DEFAULT &&
-            enabledState != PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-        ) return false
+            .getOrNull() ?: return null
         val isInstalledForUser0 = try {
             val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 pm.getApplicationInfo(pkg, PackageManager.ApplicationInfoFlags.of(0))
@@ -264,14 +255,26 @@ object SystemAppsHealingManager {
                 @Suppress("DEPRECATION")
                 pm.getApplicationInfo(pkg, 0)
             }
-            info != null && (info.flags and ApplicationInfo.FLAG_INSTALLED) != 0
+            (info.flags and ApplicationInfo.FLAG_INSTALLED) != 0
         } catch (_: PackageManager.NameNotFoundException) {
             false
         } catch (e: Exception) {
             Timber.tag(TAG).w(e, "Failed checking FLAG_INSTALLED for $pkg")
             false
         }
-        return isInstalledForUser0
+        return if (isInstalledForUser0) enabledState else null
+    }
+
+    @VisibleForTesting
+    internal fun shouldSkipKnoxLockedGalaxyStoreHeal(
+        pm: PackageManager,
+        pkg: String,
+        isHidden: Boolean
+    ): Boolean {
+        if (isHidden) return false
+        val enabledState = getInstalledStoreEnabledState(pm, pkg) ?: return false
+        return enabledState == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT ||
+            enabledState == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
     }
 
     /**
@@ -287,27 +290,9 @@ object SystemAppsHealingManager {
         isHidden: Boolean
     ): Boolean {
         if (isHidden) return false
-        val enabledState = runCatching { pm.getApplicationEnabledSetting(pkg) }
-            .onFailure { Timber.tag(TAG).w(it, "Failed checking enabled state for $pkg") }
-            .getOrNull()
-        val isExplicitlyDisabled = enabledState == PackageManager.COMPONENT_ENABLED_STATE_DISABLED ||
+        val enabledState = getInstalledStoreEnabledState(pm, pkg) ?: return false
+        return enabledState == PackageManager.COMPONENT_ENABLED_STATE_DISABLED ||
             enabledState == PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER ||
             enabledState == PackageManager.COMPONENT_ENABLED_STATE_DISABLED_UNTIL_USED
-        if (!isExplicitlyDisabled) return false
-        val isInstalledForUser0 = try {
-            val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                pm.getApplicationInfo(pkg, PackageManager.ApplicationInfoFlags.of(0))
-            } else {
-                @Suppress("DEPRECATION")
-                pm.getApplicationInfo(pkg, 0)
-            }
-            info != null && (info.flags and ApplicationInfo.FLAG_INSTALLED) != 0
-        } catch (_: PackageManager.NameNotFoundException) {
-            false
-        } catch (e: Exception) {
-            Timber.tag(TAG).w(e, "Failed checking FLAG_INSTALLED for $pkg")
-            false
-        }
-        return isInstalledForUser0
     }
 }

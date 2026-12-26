@@ -18,7 +18,6 @@ import android.view.Window
 import timber.log.Timber
 import java.util.Collections
 import java.util.WeakHashMap
-import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
 /**
@@ -63,8 +62,7 @@ class PerformanceBlackBoxMonitor(
     internal constructor(
         appContext: Context,
         clockElapsedMs: () -> Long,
-        perfEventSink: (action: String, isSuccess: Boolean, executionTimeMs: Long, details: String) -> Unit,
-        includeStatus: Boolean
+        perfEventSink: (action: String, isSuccess: Boolean, executionTimeMs: Long, details: String) -> Unit
     ) : this(appContext) {
         this.clockElapsedMs = clockElapsedMs
         this.perfSink = perfEventSink
@@ -79,8 +77,9 @@ class PerformanceBlackBoxMonitor(
     private var frameMetricsThread: HandlerThread? = null
     private var frameMetricsHandler: Handler? = null
 
-    private val consecutiveJankCount = AtomicInteger(0)
-    private val maxBurstFrameMs = AtomicLong(0L)
+    private val jankBurstLock = Any()
+    private var consecutiveJankCount = 0
+    private var maxBurstFrameMs = 0L
     private val lastUiEventMs = AtomicLong(UNSET_TIMESTAMP)
     private val lastMildJankEventMs = AtomicLong(UNSET_TIMESTAMP)
     private val lastMemoryEventMs = AtomicLong(UNSET_TIMESTAMP)
@@ -98,8 +97,7 @@ class PerformanceBlackBoxMonitor(
             resumedActivities.add(activity)
             currentActivityName = activityName
         }
-        consecutiveJankCount.set(0)
-        maxBurstFrameMs.set(0L)
+        resetJankBurstState()
         val window = activity.window ?: return
         detachFrameMetricsListener(activity)
         val handler = getOrCreateFrameMetricsHandler() ?: return
@@ -122,8 +120,7 @@ class PerformanceBlackBoxMonitor(
 
     override fun onActivityPaused(activity: Activity) {
         detachFrameMetricsListener(activity)
-        consecutiveJankCount.set(0)
-        maxBurstFrameMs.set(0L)
+        resetJankBurstState()
         synchronized(frameListenersLock) {
             resumedActivities.remove(activity)
             if (resumedActivities.isEmpty()) {
@@ -144,14 +141,20 @@ class PerformanceBlackBoxMonitor(
             .onFailure { Timber.tag(TAG).w(it, "Failed detaching FrameMetrics listener") }
     }
 
+    private fun resetJankBurstState() {
+        synchronized(jankBurstLock) {
+            consecutiveJankCount = 0
+            maxBurstFrameMs = 0L
+        }
+    }
+
     internal fun onFrameMeasured(
         activityName: String,
         totalDurationMs: Long,
         mainThreadStackProvider: () -> String = ::captureMainThreadStackExcerpt
     ) {
         if (totalDurationMs >= FROZEN_FRAME_THRESHOLD_MS) {
-            consecutiveJankCount.set(0)
-            maxBurstFrameMs.set(0L)
+            resetJankBurstState()
             if (tryAcquireCooldown(lastUiEventMs, clockElapsedMs(), UI_EVENT_COOLDOWN_MS)) {
                 perfSink(
                     "UI_FROZEN_FRAME",
@@ -164,26 +167,33 @@ class PerformanceBlackBoxMonitor(
         }
 
         if (totalDurationMs >= JANK_FRAME_THRESHOLD_MS) {
-            val peakMs = maxBurstFrameMs.accumulateAndGet(totalDurationMs, ::maxOf)
-            val count = consecutiveJankCount.incrementAndGet()
-            if (count >= JANK_BURST_COUNT) {
-                consecutiveJankCount.set(0)
-                maxBurstFrameMs.set(0L)
-                val isSevereJank = peakMs >= SEVERE_JANK_FRAME_THRESHOLD_MS
+            val completedBurstPeakMs = synchronized(jankBurstLock) {
+                maxBurstFrameMs = maxOf(maxBurstFrameMs, totalDurationMs)
+                consecutiveJankCount += 1
+                if (consecutiveJankCount >= JANK_BURST_COUNT) {
+                    val peak = maxBurstFrameMs
+                    consecutiveJankCount = 0
+                    maxBurstFrameMs = 0L
+                    peak
+                } else {
+                    null
+                }
+            }
+            if (completedBurstPeakMs != null) {
+                val isSevereJank = completedBurstPeakMs >= SEVERE_JANK_FRAME_THRESHOLD_MS
                 val cooldownTarget = if (isSevereJank) lastUiEventMs else lastMildJankEventMs
                 if (tryAcquireCooldown(cooldownTarget, clockElapsedMs(), UI_EVENT_COOLDOWN_MS)) {
                     val severity = if (isSevereJank) "SEVERE" else "MILD"
                     perfSink(
                         "UI_JANK_BURST",
                         !isSevereJank,
-                        peakMs,
-                        "activity=$activityName maxFrameMs=$peakMs lastFrameMs=$totalDurationMs consecutiveJank=$JANK_BURST_COUNT severity=$severity"
+                        completedBurstPeakMs,
+                        "activity=$activityName maxFrameMs=$completedBurstPeakMs lastFrameMs=$totalDurationMs consecutiveJank=$JANK_BURST_COUNT severity=$severity"
                     )
                 }
             }
         } else {
-            consecutiveJankCount.set(0)
-            maxBurstFrameMs.set(0L)
+            resetJankBurstState()
         }
     }
 
