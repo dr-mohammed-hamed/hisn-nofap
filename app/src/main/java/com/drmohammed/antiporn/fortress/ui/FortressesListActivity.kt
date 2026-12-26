@@ -26,6 +26,7 @@ import com.drmohammed.antiporn.fortress.engine.FortressSessionController
 import com.drmohammed.antiporn.fortress.model.FortressProfile
 import com.drmohammed.antiporn.ui.accountability.GuardianOptionLockHelper
 import com.drmohammed.antiporn.ui.accountability.withGuardianLockMode
+import com.drmohammed.antiporn.ui.common.HisnFeedback
 import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
 import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
 import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlGuard
@@ -103,7 +104,7 @@ class FortressesListActivity : AppCompatActivity() {
             val parsed = RemotePolicyHandoffCache.resolveFromIntent(intent, EXTRA_POLICY_JSON)
             if (wardId.isBlank() || parsed == null) {
                 Timber.tag(TAG).e("Refusing remote FortressesList launch: missing wardId or policyJson")
-                Toast.makeText(applicationContext, R.string.toast_guardian_policy_save_failed, Toast.LENGTH_LONG).show()
+                Toast.makeText(applicationContext, getString(R.string.toast_guardian_policy_save_failed), Toast.LENGTH_LONG).show()
                 finish()
                 return
             }
@@ -349,7 +350,7 @@ class FortressesListActivity : AppCompatActivity() {
                     setResult(Activity.RESULT_OK, resultIntent)
                 } else {
                     guardianOptionLockHelper.refreshAllAttachedPills()
-                    Toast.makeText(app, R.string.toast_guardian_policy_save_failed, Toast.LENGTH_LONG).show()
+                    HisnFeedback.show(binding.root, R.string.toast_guardian_policy_save_failed, HisnFeedback.Severity.ERROR)
                 }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
@@ -358,7 +359,7 @@ class FortressesListActivity : AppCompatActivity() {
                     isMutating = false
                     adapter.setAddEnabled(true)
                     guardianOptionLockHelper.refreshAllAttachedPills()
-                    Toast.makeText(app, R.string.toast_guardian_policy_save_failed, Toast.LENGTH_LONG).show()
+                    HisnFeedback.show(binding.root, R.string.toast_guardian_policy_save_failed, HisnFeedback.Severity.ERROR)
                 }
             }
         }

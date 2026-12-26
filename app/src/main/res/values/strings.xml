@@ -112,7 +112,7 @@
 
     <string name="toast_dpm_missing">فشل الوصول لخدمة DevicePolicyManager</string>
 
-    <string name="toast_not_device_owner">التطبيق لا يملك صلاحية Device Owner حالياً. يرجى تفعيلها عبر ADB.</string>
+    <string name="toast_not_device_owner">أكمل التفعيل الذاتي أولًا.</string>
 
     <string name="toast_error_applying">خطأ أثناء تطبيق السياسات: %1$s</string>
 
@@ -180,9 +180,9 @@
     <string name="dialog_web_filter_unaffiliated_warning_title">تنبيه بشأن التطبيقات المزدوجة والمجلد الآمن</string>
     <string name="dialog_web_filter_unaffiliated_warning_msg">تنبيه: ميزة حجب الإعلانات والفلاتر المتقدمة تتطلب نظام أندرويد موحداً بدون تطبيقات مزدوجة أو مجلد آمن. الحماية الأساسية ضد المواقع غير اللائقة تعمل بكفاءة عبر الخادم العائلي المشفر.</string>
     <string name="dialog_web_filter_save_blocked_title">يتعذر تطبيق التغيير حالياً</string>
-    <string name="dialog_web_filter_save_blocked_dns_msg">تم إيقاف الحفظ لتجنب التضليل: نظام أندرويد يقفل Private DNS حالياً على (%2$s) ولا يمكن تغييره إلى (%1$s) لوجود بروفايل ثانوي (مثل التطبيقات المنسوخة) وغياب صلاحية WRITE_SECURE_SETTINGS.\n\nأزل البروفايل الثانوي أولاً لتفعيل تغيير خادم DNS فوراً.</string>
-    <string name="dialog_web_filter_save_blocked_filter_msg">تم إيقاف الحفظ لتجنب التضليل: خادم DoT النظامي المقفول (%1$s) يتجاوز نفق فلترة الإعلانات والمواقع المحلي في أندرويد، ولا يمكن تخفيضه لوجود بروفايل ثانوي وغياب صلاحية WRITE_SECURE_SETTINGS.\n\nأزل البروفايل الثانوي أولاً لتفعيل حجب الإعلانات والفلاتر الكاملة.</string>
-    <string name="dialog_web_filter_save_blocked_hostile_msg">تم إيقاف الحفظ لتجنب التضليل: يوجد خادم DNS مسبق غير عائلي (%1$s) لا يمكن تغييره بسبب وجود بروفايل ثانوي وغياب صلاحية WRITE_SECURE_SETTINGS.\n\nأزل البروفايل الثانوي الآن لحل التعارض واستعادة الحماية الكاملة.</string>
+    <string name="dialog_web_filter_save_blocked_dns_msg">لم يتغيّر الخادم من %2$s إلى %1$s. راجع ملف المستخدم الإضافي وصلاحيات التفعيل.</string>
+    <string name="dialog_web_filter_save_blocked_filter_msg">لم تُحفظ الفلاتر. يمنع ملف مستخدم إضافي تغيير خادم الحماية (%1$s). راجع ملفات المستخدمين.</string>
+    <string name="dialog_web_filter_save_blocked_hostile_msg">الخادم الحالي (%1$s) لا يحجب المحتوى المطلوب. تعذّر تغييره مع وجود ملف مستخدم إضافي.</string>
     <string name="btn_resolve_secondary_profile_now">إدارة / إزالة البروفايل الثانوي</string>
 
     <string name="default_dns_text">تلقائي</string>
@@ -366,11 +366,11 @@
 
     <string name="my_pairing_code_label">رمز الاقتران الخاص بجهازي</string>
 
-    <string name="my_pairing_code_hint">شارك هذا الرمز المكون من 6 خانات مع المشرف ليتمكن من ربط حمايتك</string>
+    <string name="my_pairing_code_hint">شارك الرمز مع المشرف فقط.</string>
 
     <string name="btn_copy_code">نسخ الرمز</string>
 
-    <string name="btn_add_partner">إضافة مشرف / مكفول جديد</string>
+    <string name="btn_add_partner">إضافة مكفول</string>
 
     <string name="section_my_wards">من أحميهم</string>
 
@@ -380,9 +380,9 @@
 
     <string name="empty_guardians_msg">لم تربط حمايتك بأي مشرف بعد. شارك رمزك مع شخص موثوق.</string>
 
-    <string name="dialog_add_partner_title">إضافة شريك مساءلة</string>
+    <string name="dialog_add_partner_title">إضافة مكفول</string>
 
-    <string name="dialog_add_partner_code_hint">أدخل الرمز المكون من 6 أرقام/أحرف</string>
+    <string name="dialog_add_partner_code_hint">رمز المكفول</string>
 
     <string name="dialog_add_as_ward">أنا سأحميه (أكون ولياً ومشرفاً عليه)</string>
 
@@ -394,9 +394,9 @@
 
     <string name="toast_code_copied">تم نسخ رمز الاقتران إلى الحافظة</string>
 
-    <string name="toast_partner_added">تم ربط الشريك بنجاح!</string>
+    <string name="toast_partner_added">تم ربط المكفول.</string>
 
-    <string name="toast_partner_failed">فشل ربط الشريك: %1$s</string>
+    <string name="toast_partner_failed">تعذّر الربط. %1$s</string>
 
     <string name="toast_policy_saved">تم إرسال السياسة الجديدة إلى جهاز المكفول بنجاح</string>
 
@@ -471,8 +471,8 @@
     <string name="error_pairing_code_incomplete">بيانات الرمز غير مكتملة</string>
     <string name="error_pairing_code_expired">انتهت صلاحية رمز الاقتران (15 دقيقة). يرجى توليد رمز جديد.</string>
     <string name="error_pairing_code_already_used">تم استخدام رمز الاقتران هذا مسبقاً.</string>
-    <string name="status_offline_full_title" formatted="false">وضع الحصن المحلي الكامل (أوفلاين 100%)</string>
-    <string name="status_offline_full_desc">يعمل التطبيق محلياً دون أي اتصال بالسحابة لحفظ الخصوصية وتصفير التكاليف، ولن يتصل بالسحابة إلا بموافقتك عند تفعيل الإشراف.</string>
+    <string name="status_offline_full_title" formatted="false">الإشراف غير مفعّل</string>
+    <string name="status_offline_full_desc">يعمل حِصن على جهازك. يبدأ الاتصال بخدمة الإشراف عند تفعيلها.</string>
     <string name="btn_enable_supervision_ward">تفعيل الإشراف وتوليد رمز اقتران</string>
     <string name="btn_enable_supervision_guardian">الدخول كمشرف (متابعة مكفول)</string>
     <string name="btn_cancel_pairing_session">إلغاء وإغلاق الاتصال السحابي</string>
@@ -534,8 +534,8 @@
 
     <string name="btn_retry">إعادة المحاولة</string>
 
-    <string name="guardian_offline_banner_desc">تعذر الاتصال بالخادم. يتم عرض السياسة المحلية/المؤقتة.</string>
-    <string name="guardian_access_denied_banner_desc">لم تعد لديك صلاحية الوصول لهذا الجهاز؛ يبدو أن الإشراف قد أُنهي من هاتف المكفول. يمكنك حذفه من القائمة.</string>
+    <string name="guardian_offline_banner_desc">تعذّر الاتصال. نعرض آخر إعدادات متاحة.</string>
+    <string name="guardian_access_denied_banner_desc">لم يعد هذا الجهاز متاحًا للإشراف. يمكنك إزالته من القائمة.</string>
 
     <string name="guardian_sync_applied">أقرّ الجهاز باستلام أحدث نسخة</string>
     <string name="guardian_sync_pending">بانتظار مزامنة هاتف المكفول...</string>
@@ -553,9 +553,9 @@
 
     <string name="status_supervised_banner_desc">تم حجب رمز الاقتران لمنع الالتفاف أو إضافة أي مشرفين آخرين. فك الإشراف مقتصر على المشرف فقط من تطبيقه.</string>
 
-    <string name="dialog_revoke_ward_title">إلغاء الإشراف وفك الحماية</string>
+    <string name="dialog_revoke_ward_title">إنهاء الإشراف؟</string>
 
-    <string name="dialog_revoke_ward_msg">هل تريد إنهاء الإشراف على %1$s؟ ستُعاد إعداداته للوضع الافتراضي مع إنشاء رمز اقتران جديد.</string>
+    <string name="dialog_revoke_ward_msg">سينتهي إشرافك على «%1$s». تُعاد إعدادات الحماية إلى الوضع الافتراضي ويُنشأ رمز ربط جديد.</string>
 
     <string name="toast_supervision_revoked">تم إنهاء الإشراف وفك الارتباط بنجاح.</string>
 
@@ -614,7 +614,7 @@
 
     <string name="remote_app_manager_title">تطبيقات المكفول</string>
 
-    <string name="remote_app_manager_search_hint">بحث باسم التطبيق أو الحزمة...</string>
+    <string name="remote_app_manager_search_hint">ابحث عن تطبيق</string>
 
     <string name="remote_app_manager_empty">لا توجد تطبيقات تم جردها بعد أو تعذر الاتصال</string>
 
@@ -858,7 +858,7 @@
 
     <!-- Accountability Supervision Additional Strings -->
     <string name="status_device_supervised_compact">الجهاز مقيد بمشرف واحد ومعتمد</string>
-    <string name="dialog_add_ward_hint">أدخل رمز اقتران الجهاز لإضافته تحت إشرافك وإدارة حمايته:</string>
+    <string name="dialog_add_ward_hint">اطلب الرمز من المكفول.</string>
     <string name="my_display_name_label">اسمي في الحماية:</string>
     <string name="dialog_edit_my_name_title">تعديل اسمك الظاهر</string>
     <string name="dialog_edit_my_name_hint">أدخل اسمك (مثال: محمد، أبي...)</string>
@@ -907,7 +907,7 @@
     <!-- 24h Emergency Breakout -->
     <string name="btn_request_emergency_breakout">طلب فك ارتباط اضطراري (مهلة 24 ساعة)</string>
     <string name="dialog_breakout_title">طلب فك الارتباط الاضطراري</string>
-    <string name="dialog_breakout_msg" formatted="false">في حال فقدان هاتف المشرف أو تلفه، يمكنك بدء مهلة أمان مدتها 24 ساعة.\n\nتظل جميع قيود الحماية فعالة بنسبة 100% خلال المهلة، ويُخطر المشرف بالطلب.\n\nإذا لم يرفض المشرف الطلب خلال 24 ساعة، سيتم تحرير الجهاز تلقائياً.</string>
+    <string name="dialog_breakout_msg" formatted="false">سيُخطر المشرف. تستمر الحماية 24 ساعة، ثم ينتهي الإشراف تلقائيًا ما لم يرفض الطلب.</string>
     <string name="dialog_breakout_confirm">بدء مهلة الـ 24 ساعة</string>
     <string name="breakout_pending_title">طلب فك الارتباط قيد الانتظار</string>
     <string name="breakout_pending_time_remaining">الوقت المتبقي: %s</string>
@@ -919,7 +919,7 @@
 
     <!-- Guardian Breakout Veto Banner -->
     <string name="guardian_breakout_alert_title">تنبيه: طلب فك ارتباط معلق</string>
-    <string name="guardian_breakout_alert_msg">طلب %1$s فك الارتباط الاضطراري (متبقي %2$s). إذا لم ترفض الطلب سيتم تحرير جهازه.</string>
+    <string name="guardian_breakout_alert_msg">طلب %1$s إنهاء الإشراف. ينتهي تلقائيًا بعد %2$s ما لم ترفض.</string>
     <string name="btn_reject_breakout">رفض وإلغاء الطلب</string>
     <string name="toast_breakout_rejected">تم رفض طلب فك الارتباط وإبقاء الإشراف</string>
     <string name="error_breakout_already_pending">يوجد طلب فك ارتباط اضطراري قيد الانتظار بالفعل</string>
@@ -929,7 +929,7 @@
 
     <!-- Guardian Self-Control Alert Banner -->
     <string name="guardian_self_control_alert_title">تحديث من حصن</string>
-    <string name="guardian_self_control_alert_msg">قام %1$s بتعديل إعدادات الحماية ذاتياً في %2$s. يمكنك استعادة إعداداتك السابقة أو إقرار هذا التعديل.</string>
+    <string name="guardian_self_control_alert_msg">غيّر %1$s إعدادات الحماية في %2$s.</string>
     <string name="btn_revert_self_control">استعادة إعداداتي السابقة</string>
     <string name="btn_dismiss_self_control">اعتماد التعديل</string>
     <string name="toast_self_control_reverted">تمت استعادة إعدادات المشرف السابقة بنجاح</string>
@@ -1061,8 +1061,8 @@
     <string name="gate_access_denied_by_guardian">تم إيقاف التحكم الذاتي بواسطة المشرف. جميع الدروع مدارة عن بُعد.</string>
     <string name="guardian_tile_self_control_title">صلاحيات التحكم الذاتي</string>
     <string name="guardian_self_control_settings_title">صلاحيات التحكم الذاتي للمكفول</string>
-    <string name="guardian_self_control_master_switch">تفعيل إمكانية التحكم الذاتي للمكفول</string>
-    <string name="guardian_self_control_master_switch_desc">إلغاء التفعيل يقفل كامل صفحة التحكم الذاتي في جهاز المكفول</string>
+    <string name="guardian_self_control_master_switch">السماح بالتحكم الذاتي</string>
+    <string name="guardian_self_control_master_switch_desc">عند الإيقاف، لا يستطيع المكفول تعديل إعدادات الحماية.</string>
     <string name="guardian_self_control_granular_header">تخصيص الأقسام المصرح بها</string>
     <string name="self_control_perm_curfew">الحظر الليلي</string>
     <string name="self_control_perm_curfew_desc">السماح للمكفول بضبط ساعات وأيام حظر التجوال</string>
@@ -1244,8 +1244,8 @@
     <string name="qr_emergency_time_hours_minutes">%1$d س %2$d د</string>
     <string name="qr_emergency_time_minutes">%1$d دقيقة</string>
     <string name="qr_export_dialog_title">رمز حماية لوحة التحكم الذاتي</string>
-    <string name="qr_export_dialog_subtitle">احفظ هذا الرمز في مكان بعيد عن متناولك (اطبعه أو أرسله لهاتف آخر) ثم احذفه من هذا الهاتف لتأخير الاندفاعية.</string>
-    <string name="qr_export_warning">احتفظ به الآن فلن يظهر مرة أخرى</string>
+    <string name="qr_export_dialog_subtitle">اطبع الرمز أو انقله لجهاز موثوق. تأكّد من قراءته قبل حذف النسخة المحلية.</string>
+    <string name="qr_export_warning">احفظ نسخة يمكنك مسحها قبل اعتماد القفل.</string>
     <string name="qr_export_share">مشاركة الرمز</string>
     <string name="qr_export_print">طباعة الرمز</string>
     <string name="qr_export_save">حفظ كصورة</string>
@@ -1259,8 +1259,8 @@
     <string name="qr_export_save_error_gallery">تعذر حفظ الصورة في المعرض</string>
     <string name="qr_export_save_error">تعذر حفظ الصورة: %s</string>
     <string name="qr_export_gallery_warning_title">تنبيه هام عند الحفظ في المعرض</string>
-    <string name="qr_export_gallery_warning_message">تم حفظ الصورة في المعرض بنجاح.\n\nتنبيه: كاميرا الهاتف لا تستطيع مسح صورة معروضة على شاشة نفس الهاتف! يجب نقل هذه الصورة لجهاز آخر أو طباعتها لتتمكن من فك القفل.</string>
-    <string name="qr_wizard_acknowledge_checkbox">أقر بأنني قمت بنقل أو طباعة هذا الرمز وسأتمكن من مسحه بكاميرا الهاتف</string>
+    <string name="qr_export_gallery_warning_message">حُفظ الرمز. اطبعه أو انقله لجهاز آخر لتتمكن من مسحه.</string>
+    <string name="qr_wizard_acknowledge_checkbox">نقلت الرمز أو طبعته، ويمكنني مسحه بالكاميرا.</string>
     <string name="qr_wizard_btn_activate_lock">تأكيد وتفعيل القفل الآن</string>
     <string name="qr_wizard_test_success_toast">تم تفعيل قفل الـ QR بنجاح لحماية الإعدادات</string>
     <string name="qr_emergency_unlock_completed_toast">تم إنهاء انتظار الطوارئ وتعطيل قفل الـ QR بالكامل بنجاح</string>
@@ -1332,7 +1332,7 @@
     <string name="error_share_report_failed">تعذر فتح نافذة مشاركة ملف التقرير</string>
     <!-- Self Control Locked Gate State -->
     <string name="self_control_locked_title">التحكم الذاتي مقفل</string>
-    <string name="self_control_locked_desc">قام المشرف بقفل إعدادات التحكم الذاتي لحمايتك وضمان ثباتك.</string>
+    <string name="self_control_locked_desc">أقفل المشرف هذه الإعدادات. تواصل معه لتغييرها.</string>
     <string name="btn_go_to_accountability">الانتقال إلى المشرف</string>
 
     <!-- Black Box Diagnostic Log Viewer -->
@@ -1440,9 +1440,9 @@
     <string name="tab_approvals_pending">معلقة للمراجعة</string>
     <string name="tab_approvals_approved">تمت الموافقة</string>
     <string name="tab_approvals_rejected">مرفوضة / ملغية</string>
-    <string name="empty_approvals_pending">لا توجد طلبات معلقة حالياً - هاتف المكفول في أمان</string>
+    <string name="empty_approvals_pending">لا توجد طلبات معلّقة.</string>
     <string name="empty_approvals_approved">لا توجد تطبيقات تمت الموافقة عليها بعد</string>
-    <string name="empty_approvals_rejected">لا توجد تطبيقات مرفوضة</string>
+    <string name="empty_approvals_rejected">لا توجد طلبات مرفوضة أو ملغاة.</string>
     <string name="btn_revoke_approval">إلغاء الموافقة وحظر</string>
     <string name="btn_reapprove">إعادة النظر والموافقة</string>
     <string name="label_ward_prefix">المكفول: %1$s</string>
@@ -1455,16 +1455,16 @@
     <string name="waqfa_title">وَقْفَة</string>
     <string name="waqfa_mindful_prompt">توقف لحظة... اضبط نيتك وحدد هدفك</string>
     <string name="waqfa_attempting_open">أنت تحاول فتح: %1$s</string>
-    <string name="waqfa_intent_purposeful">لوظيفة معينة ومحددة</string>
-    <string name="waqfa_intent_escapism">بدون هدف أو بدافع الهروب</string>
-    <string name="waqfa_escapism_reflection">ما الذي تحاول الهروب منه حقاً؟ خذ نفساً عميقاً... التشتت لا يحل المشاعر.</string>
+    <string name="waqfa_intent_purposeful">لحاجة محددة</string>
+    <string name="waqfa_intent_escapism">بلا حاجة أو بدافع العادة</string>
+    <string name="waqfa_escapism_reflection">استعذ بالله وجدّد نيتك، واحفظ وقتك لما ينفعك.</string>
     <string name="waqfa_reason_hint">اكتب اسم المهمة أو الشعور الحالي...</string>
-    <string name="waqfa_reason_required_error">كتابة السبب أو الشعور إجبارية للمتابعة</string>
+    <string name="waqfa_reason_required_error">اكتب نيتك أو حاجتك للمتابعة.</string>
     <string name="waqfa_duration_label">حدد مدة البقاء المسموحة:</string>
     <string name="waqfa_start_session_button">بدء الجلسة بوعي</string>
     <string name="waqfa_retreat_button">تراجع للشاشة الرئيسية</string>
     <string name="waqfa_minutes_format">%1$d دقيقة</string>
-    <string name="waqfa_question_intent">ما هي نيتك وهدفك الآن؟</string>
+    <string name="waqfa_question_intent">ما نيتك من فتح التطبيق؟</string>
     <string name="waqfa_label_reason_header">سبب الدخول أو الشعور الدافع:</string>
 
     <!-- Waqfa Settings & Cards -->
@@ -1609,7 +1609,7 @@
     <string name="curfew_picker_btn_confirm">تأكيد الاختيار</string>
     <string name="curfew_picker_btn_confirm_count">تأكيد الاختيار (%1$d)</string>
     <string name="dialog_curfew_immediate_title">تفعيل الحظر الليلي الآن؟</string>
-    <string name="dialog_curfew_immediate_msg">الوقت الحالي يقع ضمن فترة الحظر الليلي التي اخترتها. عند التأكيد، سيبدأ الحظر فوراً بتعليق التطبيقات غير المسموحة وعزل الإنترنت (إذا كان مفعّلاً) حتى نهاية الفترة المحددة.</string>
+    <string name="dialog_curfew_immediate_msg">سيبدأ الحظر الآن حتى نهاية الفترة. تتوقف التطبيقات غير المسموحة وينقطع الإنترنت إذا اخترت عزله.</string>
     <string name="btn_curfew_enable_now">تفعيل وتطبيق الآن</string>
 
     <!-- Web & Network Sub-Screen -->
@@ -1622,16 +1622,16 @@
     <string name="switch_block_ads">حجب الإعلانات والمتتبعات</string>
     <string name="switch_block_external_vpn">حظر إنشاء VPN غير التطبيق</string>
     <string name="dialog_external_vpn_coexistence_title">تنبيه بخصوص شبكات VPN الخارجية</string>
-    <string name="dialog_external_vpn_coexistence_msg">عند السماح بتطبيقات VPN الخارجية وتشغيل أحدها (مثل تطبيقات الدراسة أو العمل)، سيقوم نظام أندرويد بإيقاف الفلترة الشاملة الداخلية للتطبيق مؤقتاً لصالح التطبيق الآخر، بينما ستستمر حماية خادم DNS المشفر في العمل.</string>
+    <string name="dialog_external_vpn_coexistence_msg">أثناء استخدام VPN آخر تتوقف الفلترة الشاملة مؤقتًا وتبقى حماية DNS المشفّر.</string>
     <string name="shield_vpn_disabled_by_policy">مسموح بتطبيقات VPN الخارجية (معطل بطلب المستخدم أو المشرف)</string>
     <string name="dialog_whitelist_full_system_warning_title">تحذير: القائمة البيضاء مع فلترة النظام</string>
-    <string name="dialog_whitelist_full_system_warning_msg">تفعيل حصر التصفح على المواقع المسموحة فقط بالتزامن مع فلترة النظام الشاملة قد يمنع اتصالات التطبيقات والـ CDNs الخارجية. يُنصح بإبقاء فلترة النظام مغلقة عند استخدام وضع المواقع المسموحة للمنصات التعليمية، حيث يتكفل المتصفح بحصر التصفح بأمان.</string>
-    <string name="vpn_permission_denied_msg">يتطلب تفعيل فلترة DNS المحلية وحجب الإعلانات الموافقة على إذن الـ VPN.</string>
+    <string name="dialog_whitelist_full_system_warning_msg">قد تتوقف بعض التطبيقات. لحصر التصفح بالمواقع المسموحة فقط، يمكنك إيقاف فلترة النظام الشاملة.</string>
+    <string name="vpn_permission_denied_msg">لم تعمل الفلترة الشاملة. يتطلب إذن VPN.</string>
     <string name="tab_blocked_websites">المحظورة (%1$d)</string>
     <string name="tab_allowed_websites">المسموحة (%1$d)</string>
     <string name="switch_whitelist_only">حصر التصفح على المواقع المسموحة فقط</string>
     <string name="empty_allowed_urls">لا توجد مواقع مسموحة مضافة حالياً</string>
-    <string name="empty_blocked_urls">لا توجد مواقع محظورة مضافة حالياً</string>
+    <string name="empty_blocked_urls">لم تُضف مواقع للحظر بعد.</string>
     <string name="dialog_empty_whitelist_title">قائمة المواقع المسموحة فارغة</string>
     <string name="dialog_empty_whitelist_desc">لا يمكن تفعيل حظر التصفح الشامل وحصر التصفح على المواقع المسموحة دون إضافة موقع واحد على الأقل، لتجنب قطع الاتصال بالإنترنت تماماً.</string>
     <string name="dialog_add_allowed_title">السماح بموقع</string>
@@ -1714,7 +1714,7 @@
 
     <!-- Auto-Freeze New Installs & High-Risk Custom Strings -->
     <string name="dialog_freeze_new_installs_title">تأكيد تفعيل تجميد التطبيقات الجديدة</string>
-    <string name="dialog_freeze_new_installs_msg">عند تفعيل هذا الخيار، سيتم تجميد أي تطبيق جديد يتم تثبيته على الجهاز فوراً ولن يعمل حتى تتم الموافقة عليه يدوياً من إدارة التطبيقات.\n\nالتطبيقات شديدة الخطورة سيتم تمييزها بشارة حمراء.\n\nهل ترغب بالتفعيل؟</string>
+    <string name="dialog_freeze_new_installs_msg">سيُجمّد كل تطبيق جديد حتى توافق عليه من إدارة التطبيقات.</string>
     <string name="btn_confirm_freeze_new_installs">تفعيل التجميد</string>
     <string name="badge_high_risk_app">شديد الخطورة</string>
     <string name="toast_high_risk_app_suspended">تم تجميد هذا التطبيق لاحتوائه على مخاطر عالية، وهو بانتظار موافقة المشرف</string>
@@ -1794,11 +1794,11 @@
     <string name="hidden_browser_closed_toast">تم إغلاق المتصفح الداخلي بواسطة درع المتصفحات المخفية</string>
     <string name="hidden_browser_engine_status_active">محرك درع المتصفحات المخفية نشط (خدمة الوصول تعمل)</string>
     <string name="hidden_browser_engine_status_active_toast">خدمة الوصول نشطة ودرع المتصفحات المخفية يعمل بأعلى كفاءة</string>
-    <string name="hidden_browser_shield_title">درع المتصفحات المخفية</string>
+    <string name="hidden_browser_shield_title">درع المتصفح الداخلي</string>
     <string name="hidden_browser_shield_active_desc">نشط لحماية %d تطبيق من المتصفحات المخفية</string>
     <string name="shield_name_hidden_browser">درع المتصفحات المخفية</string>
     <string name="hidden_browser_guardian_card_title">درع المتصفحات المخفية (عن بُعد)</string>
-    <string name="hidden_browser_master_switch">تفعيل درع المتصفحات المخفية</string>
+    <string name="hidden_browser_master_switch">حماية الروابط داخل التطبيقات</string>
     <string name="hidden_browser_master_switch_desc">حجب المتصفح الداخلي والروابط الخارجية داخل التطبيقات المختارة لمنع تجاوز الحماية.</string>
     <string name="hidden_browser_apps_header">التطبيقات المستهدفة</string>
     <string name="hidden_browser_apps_desc">اختر التطبيقات التي تريد منع فتح الروابط أو المتصفحات المخفية بداخلها، وحدد نوع الحجب لكل تطبيق.</string>
@@ -1854,9 +1854,9 @@
     <string name="guardian_vision_ai_desc">تفعيل الفحص الذكي اللحظي لحفظ العورات على جهاز المكفول</string>
     <string name="guardian_vision_ai_banking_note">ميزة تجريبية: افتح تطبيقات البنوك من «الدخول البنكي الآمن» لتجنب أي تعارض.</string>
     <string name="guardian_alert_a11y_tamper_title">تنبيه: تم إيقاف خدمة الوصول على جهاز المكفول</string>
-    <string name="guardian_alert_a11y_tamper_msg">قام المكفول بتعطيل خدمة إمكانية الوصول المطلوبة لتشغيل الحماية المفعّلة. يرجى متابعة الجهاز وإعادة تفعيلها.</string>
+    <string name="guardian_alert_a11y_tamper_msg">خدمة الوصول متوقفة على جهاز المكفول. اطلب منه إعادة تفعيلها.</string>
     <string name="guardian_alert_a11y_pending_qr_title">بانتظار تفعيل خدمة الوصول يدوياً</string>
-    <string name="guardian_alert_a11y_pending_qr_msg">الحماية المفعّلة تتطلب تفعيل خدمة الوصول يدوياً على جهاز المكفول (بسبب التفعيل عبر QR بدون صلاحية النظام). تم إرسال إشعار توجيهي للجهاز.</string>
+    <string name="guardian_alert_a11y_pending_qr_msg">يلزم تشغيل خدمة الوصول على جهاز المكفول. أُرسل إليه الإرشاد.</string>
     <string name="guardian_alert_usage_access_pending_title">بانتظار إذن الوصول لبيانات الاستخدام</string>
     <string name="guardian_alert_usage_access_pending_msg">يتطلب نظام «وَقْفَة» تفعيل إذن الوصول لبيانات الاستخدام على جهاز المكفول ليعمل بشكل كامل. تم إرسال إشعار توجيهي للجهاز.</string>
 
@@ -1872,7 +1872,7 @@
     <string name="a11y_onboarding_reason_custom_shield">لتشغيل «الدرع المخصص» وحماية القواعد التي تم ضبطها فورياً، يحتاج تطبيق «الحِصْن» إلى تشغيل خدمة إمكانية الوصول.</string>
     <string name="a11y_onboarding_reason_guardian">قام مشرفك بتفعيل درع حماية يتطلب تشغيل خدمة إمكانية الوصول لتطبيق «الحِصْن» ليعمل بشكل كامل على جهازك.</string>
     <string name="a11y_onboarding_reason_general">لتشغيل دروع الحماية الفورية المفعّلة بكفاءة تامة، يحتاج تطبيق «الحِصْن» إلى تشغيل خدمة إمكانية الوصول.</string>
-    <string name="a11y_onboarding_step2_desc">ابحث عن «الحِصْن — درع حماية الوصول» داخل قائمة الخدمات المثبّتة، ثم قم بتفعيل المفتاح والموافقة على التشغيل.</string>
+    <string name="a11y_onboarding_step2_desc">اختر «الحِصْن — درع حماية الوصول»، ثم فعّل الخدمة ووافق.</string>
     <string name="a11y_onboarding_open_settings_btn">فتح إعدادات إمكانية الوصول الآن</string>
     <string name="a11y_onboarding_restricted_title">هل ظهرت رسالة «إعداد مقيد»؟</string>
     <string name="a11y_onboarding_restricted_desc">إذا ظهرت الخدمة رمادية في أندرويد 13+، افتح معلومات التطبيق ثم القائمة (⋮) واختر «السماح بالإعدادات المقيدة».</string>
@@ -1885,8 +1885,8 @@
     <string name="a11y_onboarding_silent_upgrade_bullet_standby">توفير ذكي للطاقة ووضع الاستعداد التلقائي</string>
     <string name="a11y_onboarding_silent_upgrade_bullet_banking">تحسين التوافق مع التطبيقات البنكية وتقليل الخطوات اليدوية</string>
     <string name="a11y_onboarding_silent_upgrade_bullet_vision">تعتيم سريع لحارس غض البصر بدون إشعار مشاركة الشاشة على أندرويد 14+</string>
-    <string name="a11y_onboarding_silent_upgrade_btn">ترقية للتفعيل التلقائي الصامت (موصى به)</string>
-    <string name="a11y_onboarding_legacy_header_title">الطريقة التقليدية (التفعيل اليدوي من الإعدادات)</string>
+    <string name="a11y_onboarding_silent_upgrade_btn">تفعيل تلقائي</string>
+    <string name="a11y_onboarding_legacy_header_title">التفعيل من الإعدادات</string>
     <string name="a11y_onboarding_legacy_header_subtitle">يتطلب إعادة التفعيل يدوياً عند الحاجة</string>
     <string name="a11y_onboarding_mp_fallback_btn">المتابعة بالوضع البديل (مشاركة الشاشة)</string>
 
@@ -1908,7 +1908,7 @@
     <string name="banking_shortcut_prompt_add_btn">إضافة الاختصار الآن</string>
     <string name="banking_shortcut_prompt_later_btn">لاحقاً</string>
 
-    <string name="waqfa_remote_warning_usage_access">تنبيه: لم يتم منح إذن الوصول لبيانات الاستخدام على جهاز المكفول بعد. سيصل تنبيه للجهاز ويلزم منحه ليعمل نظام «وَقْفَة».</string>
+    <string name="waqfa_remote_warning_usage_access">لن تعمل وقفة حتى يسمح المكفول بالوصول إلى بيانات الاستخدام.</string>
     <string name="waqfa_usage_access_dialog_title">يلزم إذن الوصول لبيانات الاستخدام</string>
     <string name="waqfa_usage_access_dialog_msg">تم حفظ إعدادات «وَقْفَة» بالوضع المتوافق مع البنوك. امنح إذن «الوصول لبيانات الاستخدام» لتطبيق الحصن الآن لتفعيل مراقبة التطبيقات المختارة.</string>
     <string name="waqfa_usage_access_dialog_open_btn">فتح إعدادات الاستخدام</string>
@@ -1921,7 +1921,7 @@
     <string name="page_shield_engine_status_remote_active">خدمة الوصول نشطة على جهاز المكفول</string>
     <string name="page_shield_engine_status_remote_auto_ready">جهاز المكفول يدعم التفعيل التلقائي عند الحفظ</string>
     <string name="page_shield_engine_status_remote_needs_manual">سيتطلب تفعيله موافقة يدوية لخدمة الوصول على جهاز المكفول</string>
-    <string name="page_shield_remote_warning_a11y_qr">تنبيه: جهاز المكفول مُفعّل عبر QR ولا يدعم التفعيل الصامت لخدمة الوصول. سيصل إشعار للمكفول لتفعيل الخدمة يدوياً بعد الحفظ.</string>
+    <string name="page_shield_remote_warning_a11y_qr">بعد الحفظ، يحتاج المكفول إلى تشغيل خدمة الوصول.</string>
 
     <string name="home_a11y_required_title">أكمل تفعيل خدمة الوصول</string>
     <string name="home_a11y_required_desc">بعض دروع الحماية المفعّلة تحتاج إلى تشغيل خدمة إمكانية الوصول لتطبيق «الحِصْن» حتى تعمل بكفاءة.</string>
@@ -1951,15 +1951,15 @@
 
     <!-- Guardian Immediate Device Owner Removal (Danger Zone & Two-Stage Warning) -->
     <string name="other_settings_danger_zone_title">منطقة الخطر: إزالة الصلاحية بالكامل</string>
-    <string name="other_settings_danger_zone_desc">إجراء خطير وفوري: يُلغي صلاحية مالك الجهاز بالكامل عن هاتف المكفول فوراً دون انتظار مهلة الـ 48 ساعة، مما يسمح بحذف التطبيق وفك كافة القيود.</string>
+    <string name="other_settings_danger_zone_desc">إزالة حماية المكفول دون انتظار 48 ساعة.</string>
     <string name="btn_remote_remove_device_owner">إزالة الصلاحية بالكامل من هاتف المكفول</string>
     <string name="other_settings_remote_teardown_pending_status">تم إرسال أمر إزالة الصلاحية الفورية؛ سيتم التنفيذ تلقائياً بمجرد اتصال هاتف المكفول بالإنترنت.</string>
     <string name="btn_cancel_remote_teardown">إلغاء أمر الإزالة المعلّق</string>
-    <string name="dialog_remote_teardown_stage1_title">تحذير شديد اللهجة: إزالة الحماية بالكامل!</string>
-    <string name="dialog_remote_teardown_stage1_msg">أنت على وشك إزالة الحماية الكاملة فوراً من جهاز «%1$s».\n\nسيؤدي ذلك إلى:\n• تجاوز مهلة الـ 48 ساعة وإيقاف كافة الدروع والقيود.\n• السماح بحذف حِصْن وإجراء ضبط المصنع وإنهاء الإشراف بينكما.\n• تنفيذ الأمر تلقائياً فور اتصال الجهاز بالإنترنت إذا كان غير متصل الآن.\n\nهل تريد المتابعة للتأكيد النهائي؟</string>
+    <string name="dialog_remote_teardown_stage1_title">إزالة حماية المكفول بالكامل؟</string>
+    <string name="dialog_remote_teardown_stage1_msg">ستُزال حماية «%1$s» دون انتظار 48 ساعة. تتوقف الدروع والقيود وينتهي الإشراف ويُتاح حذف حِصن وضبط المصنع. إذا كان الجهاز غير متصل، يُنفّذ الأمر عند اتصاله.</string>
     <string name="btn_remote_teardown_stage1_continue">فهمت المخاطر، متابعة</string>
-    <string name="dialog_remote_teardown_stage2_title">التأكيد النهائي القاطع</string>
-    <string name="dialog_remote_teardown_stage2_msg">بمجرد وصول هذا الأمر إلى هاتف «%1$s»، ستُزال الحماية الكاملة وتُفك كافة القيود نهائياً ولا يمكن استعادتها عن بُعد إلا بإعادة التفعيل مباشرةً على الهاتف.</string>
+    <string name="dialog_remote_teardown_stage2_title">تأكيد إزالة الحماية</string>
+    <string name="dialog_remote_teardown_stage2_msg">عند وصول الأمر إلى «%1$s» ستُزال الحماية وكل القيود. تتطلب إعادتها التفعيل على الهاتف نفسه.</string>
     <string name="checkbox_remote_teardown_acknowledge">أُقرّ بأنني أفهم خطورة هذا الإجراء الفوري وأنه لا يمكن التراجع عنه بعد تنفيذه على هاتف المكفول.</string>
     <string name="btn_remote_teardown_confirm_countdown">تأكيد الإزالة (%1$d)</string>
     <string name="btn_remote_teardown_confirm_final">تأكيد إزالة الصلاحية نهائياً</string>
@@ -2020,7 +2020,7 @@
     <string name="notif_dns_fallback_consent_title">تأكيد إعداد الشبكة</string>
     <string name="notif_dns_fallback_consent_msg">اضغط لتشغيل وضع الشبكة البديل على هذه الشبكة.</string>
     <string name="dialog_dns_fallback_consent_title">تشغيل المحرك الاحتياطي للـ DNS؟</string>
-    <string name="dialog_dns_fallback_consent_desc">تعذّر الاتصال بخوادم Private DNS على هذه الشبكة (يحدث ذلك في بعض الهواتف مثل OPPO/Realme أو الشبكات المقيدة).\n\nبالموافقة لمرة واحدة، سيعمل محرك Local DNS VPN الاحتياطي بصمت عند الحاجة فقط لضمان استمرار الإنترنت والحماية، وسيعود تلقائياً لـ Private DNS بمجرد تحسن الشبكة.</string>
+    <string name="dialog_dns_fallback_consent_desc">تعذّر الاتصال بخادم الحماية. هل تسمح باتصال VPN محلي عند الحاجة؟ يعود الاتصال المعتاد تلقائيًا عند تحسّن الشبكة.</string>
     <string name="btn_dns_fallback_approve">موافقة وتفعيل الآن</string>
     <string name="btn_dns_fallback_not_now">ليس الآن</string>
     <string name="toast_dns_fallback_enabled">تم تفعيل المحرك الاحتياطي للـ DNS بنجاح</string>
@@ -2031,7 +2031,7 @@
     <string name="dns_picker_title">اختيار خادم الحماية المشفر</string>
     <string name="dns_picker_desc">اختر خادم التصفية المناسب لحماية الشبكة</string>
     <string name="dns_picker_card_cloudflare_title">Cloudflare Family</string>
-    <string name="dns_picker_card_cloudflare_badge">الأسرع • موصى به</string>
+    <string name="dns_picker_card_cloudflare_badge">موصى به</string>
     <string name="dns_picker_card_cloudflare_desc">حجب الإباحية والروابط الضارة • لا يغلق تعليقات يوتيوب</string>
     <string name="dns_picker_card_adguard_title">AdGuard Family</string>
     <string name="dns_picker_card_adguard_badge">مناسب لمنصات الكورسات</string>
@@ -2363,7 +2363,7 @@
     <string name="word_shield_engine_status_remote_active">خدمة الوصول نشطة على جهاز المكفول</string>
     <string name="word_shield_engine_status_remote_auto_ready">جهاز المكفول يدعم التفعيل التلقائي عند الحفظ</string>
     <string name="word_shield_engine_status_remote_needs_manual">سيتطلب تفعيله موافقة يدوية لخدمة الوصول على جهاز المكفول</string>
-    <string name="word_shield_remote_warning_a11y_qr">تنبيه: جهاز المكفول مُفعّل عبر QR ولا يدعم التفعيل الصامت لخدمة الوصول. سيصل إشعار للمكفول لتفعيل الخدمة يدوياً بعد الحفظ.</string>
+    <string name="word_shield_remote_warning_a11y_qr">بعد الحفظ، يحتاج المكفول إلى تشغيل خدمة الوصول.</string>
     <string name="word_shield_words_header">الكلمات المحظورة</string>
     <string name="word_shield_words_count">(%d)</string>
     <string name="word_shield_toggle_visibility_cd">إظهار أو إخفاء الكلمات</string>
@@ -2609,7 +2609,7 @@
     <!-- Waqfa Mindful Gate Redesign -->
     <string name="waqfa_breathing_title">خذ نفساً عميقاً...</string>
     <string name="waqfa_weekly_retreat_badge">تراجعتَ %1$d مرة هذا الأسبوع — أحسنت</string>
-    <string name="waqfa_retreat_primary_button">تراجع وحافظ على تركيزك</string>
+    <string name="waqfa_retreat_primary_button">احفظ وقتك وعُد للرئيسية</string>
     <string name="waqfa_continue_to_options_button">أحتاج فتح التطبيق لسبب محدد</string>
     <string name="waqfa_start_session_minutes_button">فتح التطبيق لمدة %1$d دقيقة</string>
     <string name="waqfa_start_session_open_button">فتح التطبيق (وقت مفتوح)</string>
@@ -2763,7 +2763,7 @@
     <!-- Screen Time Analytics Dashboard -->
     <string name="analytics_title">وقت الشاشة والإنتاجية</string>
     <string name="analytics_usage_perm_title">يلزم تفعيل صلاحية الوصول للاستخدام</string>
-    <string name="analytics_usage_perm_desc">امنح صلاحية «الوصول إلى بيانات الاستخدام» لعرض إحصائيات جميع التطبيقات بدقة خلال 7 أيام.</string>
+    <string name="analytics_usage_perm_desc">اسمح بالوصول إلى بيانات الاستخدام لعرض آخر 7 أيام.</string>
     <string name="analytics_usage_perm_btn">منح الصلاحية</string>
     <string name="analytics_today_label">اليوم</string>
     <string name="analytics_unlocks_chip">فتح الهاتف: %1$d مرة</string>
@@ -2829,7 +2829,7 @@
     <string name="battery_manual_guidance_btn_done">تم التفعيل</string>
     <string name="battery_manual_guidance_btn_later">لاحقاً</string>
     <string name="dialog_data_saver_local_vpn_title">موفر البيانات يحظر الفلترة المحلية</string>
-    <string name="dialog_data_saver_local_vpn_msg">تفعيل نفق الـ DNS المحلي بينما موفر البيانات يحظر تطبيق حِصْن سيؤدي لانقطاع الإنترنت. فعّل «استخدام البيانات غير المقيدة» أولاً (وعلى أجهزة شاومي HyperOS تأكد أيضاً من «تقييد استخدام البيانات» في معلومات التطبيق).</string>
+    <string name="dialog_data_saver_local_vpn_msg">لتفادي انقطاع الإنترنت، اسمح لحِصن باستخدام البيانات غير المقيّدة أولًا.</string>
     <string name="dialog_post_provision_dev_opts_title">إغلاق خيارات المطورين لتطبيقات البنوك</string>
     <string name="dialog_post_provision_dev_opts_msg">تم التفعيل بنجاح! قد لا تعمل بعض تطبيقات البنوك والدفع مع بقاء «خيارات المطورين» أو «تصحيح USB» مفعّلة. هل تريد إغلاقها الآن؟ وتذكّر مراجعة أي إعداد أمان أوقفته مؤقتاً (مثل الحظر التلقائي).</string>
     <string name="banking_dev_opts_warning_title">خيارات المطورين مفعّلة على الجهاز</string>
@@ -2949,7 +2949,7 @@
     <string name="lock_willpower_pick_end">اختر وقت النهاية</string>
     <string name="lock_willpower_edit_action">تعديل النافذة</string>
     <string name="lock_willpower_summary">%1$d أيام • %2$s – %3$s</string>
-    <string name="lock_timelock_strict_warning">تحذير: خزنة الوقت لا تقبل الإلغاء أو فتح الطوارئ حتى ينتهي الوقت تماماً. يمكنك تمديدها فقط.</string>
+    <string name="lock_timelock_strict_warning">يمكنك تمديد خزنة الوقت فقط. لا إلغاء أو فتح طوارئ قبل انتهاء المدة.</string>
     <string name="lock_timelock_extend_warning">اختر مدة جديدة أطول من المتبقي لتمديد خزنة الوقت:</string>
     <string name="lock_timelock_activate_action">تفعيل المؤقت</string>
     <string name="lock_timelock_set_action">تحديد المدة</string>
@@ -3025,7 +3025,7 @@
     <string name="settings_notifications_empty_desc">ستتوفر هنا قريبًا خيارات التحكم المفصل في قنوات وتنبيهات حِصْن.</string>
     <string name="settings_diagnostics_title">سجل الفحص والتشخيص</string>
     <string name="settings_diagnostics_subtitle">عرض السجلات أو إرسال تقرير تقني للمطور</string>
-    <string name="settings_ai_sheet_title">فحص الشاشة بالذكاء الاصطناعي</string>
+    <string name="settings_ai_sheet_title">فحص الشاشة</string>
     <string name="settings_ai_summary_running">نشط الآن · %.1f FPS</string>
     <string name="settings_ai_summary_standby">جاهز (الاستعداد الذكي)</string>
     <string name="settings_ai_summary_stopped">متوقف · اضغط للإعداد والتشغيل</string>
@@ -3061,7 +3061,7 @@
     <string name="ai_diagnostics_skipped_format">ثابت: %1$d · نصي: %2$d</string>
     <string name="ai_reprobe_gpu_btn">إعادة اختبار تسريع الـ GPU</string>
     <string name="ai_reprobe_gpu_running">جارٍ اختبار تسريع الـ GPU...</string>
-    <string name="ai_manage_target_apps_title">إدارة التطبيقات المشمولة والمستثناة</string>
+    <string name="ai_manage_target_apps_title">اختيار التطبيقات</string>
     <string name="ai_manage_target_apps_subtitle">اختر التطبيقات التي يفحصها المحرك أو يستثنيها</string>
     <string name="settings_ota_sheet_title">تحديثات «حِصْن»</string>
     <string name="settings_ota_badge_update">تحديث جديد</string>
@@ -3260,7 +3260,7 @@
     <string name="lock_vault_qr_not_configured">لم يُنشأ رمز QR بعد</string>
     <string name="lock_vault_timelock_vault_desc">تختار مدة القفل مباشرةً عند قفل أي صفحة أو خيار.</string>
     <string name="lock_vault_delay_vault_desc">تختار مهلة الانتظار مباشرةً عند قفل أي صفحة أو خيار.</string>
-    <string name="lock_vault_paragraph_vault_desc">يطلب كتابة فقرة وعي كاملة قبل التخفيف أو الفتح.</string>
+    <string name="lock_vault_paragraph_vault_desc">اكتب فقرة الوعي كاملة لفتح القفل.</string>
     <string name="lock_vault_action_setup">إعداد</string>
     <string name="lock_vault_action_change">تغيير</string>
     <string name="lock_vault_action_view_qr">عرض QR</string>
@@ -3274,7 +3274,7 @@
     <string name="lock_vault_charger_summary_with_usage_fmt">%1$s • %2$s</string>
 
     <!-- Option Lock Config Bottom Sheet -->
-    <string name="lock_sheet_subtitle">تشديد الحماية يبقى مفتوحاً دائماً؛ القفل يمنع التغيير أو التخفيف فقط.</string>
+    <string name="lock_sheet_subtitle">يمكنك تشديد الحماية دائمًا. التخفيف يتطلب فتح القفل.</string>
     <string name="lock_sheet_desc_timelock">قفل زمني صارم لا يُزال قبل انتهاء المدة.</string>
     <string name="lock_sheet_desc_delayed">مهلة انتظار قبل فتح الخيار مع إمكانية التراجع.</string>
     <string name="lock_sheet_desc_willpower_default">يستخدم نافذة الخزنة الافتراضية (%1$s).</string>
@@ -3285,7 +3285,7 @@
     <string name="lock_sheet_status_ready">جاهز</string>
     <string name="lock_sheet_action_setup_now">إعداد الآن</string>
     <string name="lock_sheet_action_register_now">تسجيل الآن</string>
-    <string name="lock_sheet_combination_timelock_note">تنبيه: خزنة الوقت تبقى إلزامية دائماً حتى في وضع «أي واحد».</string>
+    <string name="lock_sheet_combination_timelock_note">خزنة الوقت مطلوبة حتى مع «يكفي أي قفل».</string>
     <string name="lock_sheet_advisory_title">تنبيه ثغرة محتملة</string>
     <string name="lock_sheet_advisory_body">الخيارات التالية ما زالت مفتوحة وقد تسمح بتجاوز هذا القفل: %1$s</string>
     <string name="lock_sheet_advisory_lock_same">قفلها بنفس القفل</string>
@@ -3409,10 +3409,10 @@
     <string name="installed_browser_reaction_suspend">تجميد المتصفح</string>
     <!-- Pre-Device Owner Preview Mode & Save Gate -->
     <string name="do_preview_banner_title">وضع الاستعراض (قبل التفعيل الذاتي)</string>
-    <string name="do_preview_banner_desc">يمكنك تصفح الميزات بحرية الآن. لحفظ التعديلات أو تفعيل الأقفال والحماية، أتمّ التفعيل الذاتي أولاً.</string>
+    <string name="do_preview_banner_desc">يمكنك الاستعراض الآن. فعّل الحماية أولًا لحفظ التغييرات واستخدام الأقفال.</string>
     <string name="do_preview_banner_cta">بدء التفعيل الذاتي</string>
     <string name="do_save_gate_dialog_title">يتطلب التفعيل الذاتي أولاً</string>
-    <string name="do_save_gate_dialog_msg">لحفظ الإعدادات وتطبيق الحماية أو الأقفال بشكل آمن دون أخطاء غير مقصودة، يجب تفعيل صلاحية Device Owner عبر التفعيل الذاتي أولاً.</string>
+    <string name="do_save_gate_dialog_msg">لم تُحفظ التغييرات. أكمل التفعيل الذاتي لتطبيقها.</string>
     <string name="do_save_gate_fortress_msg">حصن الطوارئ والحصون المخصصة تتطلب تفعيل صلاحية Device Owner أولاً لعزل الإنترنت وتجميد التطبيقات.</string>
     <!-- Isolated Crash Recovery Screen -->
     <string name="crash_recovery_title">تعذّر فتح حِصْن</string>
@@ -3589,7 +3589,7 @@
     <!-- Guardian Approval Lock V2.0 Ward UI -->
     <string name="dialog_guardian_locked_info_title">قفل تحت إشراف المشرف</string>
     <string name="dialog_guardian_locked_info_body_approval">التحكم بهذا القفل من قِبل المشرف فقط. لتعديل هذا الخيار، اضغط عليه مباشرةً لإرسال طلب موافقة فوري للمشرف.</string>
-    <string name="dialog_guardian_locked_info_body_hard">التحكم بهذا القفل من قِبل المشرف فقط. هذا الخيار مقفل بشكل صارم ولا يمكن طلب فتحه من جهازك.</string>
+    <string name="dialog_guardian_locked_info_body_hard">أقفل المشرف هذا الخيار. لا يمكن طلب فتحه.</string>
     <string name="guardian_locked_info_body_pending">تم إرسال طلب فتح هذا الإعداد وهو الآن بانتظار قرار المشرف.</string>
     <string name="guardian_locked_info_body_ready">وافق المشرف على فتح هذا الإعداد. اضغط على الإعداد نفسه لإتمام التغيير.</string>
     <string name="dialog_guardian_unlock_title">طلب تعديل خيار مقفل</string>
@@ -3779,9 +3779,9 @@
     <string name="fortress_editor_internet_mandatory_badge">مفعّل إجبارياً</string>
     <string name="fortress_editor_offline_only_badge">بدون إنترنت</string>
     <string name="fortress_editor_kiosk_title">وضع العزل الكامل (الكشك)</string>
-    <string name="fortress_editor_kiosk_desc">وضع الكشك: يقفل أزرار التنقل والإشعارات طوال المدة</string>
+    <string name="fortress_editor_kiosk_desc">وضع العزل الكامل (الكشك) يوقف التنقل والإشعارات مؤقتًا.</string>
     <string name="fortress_kiosk_warning_title">تفعيل القوة الكاملة؟</string>
-    <string name="fortress_kiosk_warning_msg">عند تشغيل هذا الحصن سيُقفل الجهاز على شاشة حصن والتطبيقات المسموحة فقط، ولن تعمل أزرار التنقل أو الإشعارات حتى انتهاء المدة. تبقى مكالمات الطوارئ متاحة دائماً.</string>
+    <string name="fortress_kiosk_warning_msg">حتى انتهاء الحصن، لن تستخدم سوى حِصن والتطبيقات المسموحة. تتوقف أزرار التنقل والإشعارات وتبقى مكالمات الطوارئ متاحة.</string>
     <string name="fortress_kiosk_warning_switch_allowlist_note">سيتم تحويل الحصن تلقائياً إلى وضع السماح بتطبيقات محددة.</string>
     <string name="fortress_kiosk_warning_confirm">تفعيل القوة الكاملة</string>
     <string name="fortress_editor_unlock_method_title">طريقة فك الحصن</string>
@@ -3810,7 +3810,7 @@
     <string name="web_engine_status_vpn_badge">كل التطبيقات</string>
     <string name="web_dns_adblock_included_badge">يحجب الإعلانات عبر DNS</string>
     <string name="web_advanced_vpn_section_title">محرك الفلترة الشاملة (VPN محلي)</string>
-    <string name="web_advanced_vpn_impact_note" formatted="false">حماية DNS تكفي 95%؛ فعّله فقط لحظر نطاقات داخل التطبيقات • يستهلك بطارية إضافية.</string>
+    <string name="web_advanced_vpn_impact_note" formatted="false">فلترة جميع التطبيقات قد تزيد استهلاك البطارية.</string>
     <string name="web_whitelist_switch_cta">وضع القائمة البيضاء الصارم</string>
     <string name="web_whitelist_active_badge_short">نشط</string>
     <string name="web_whitelist_switch_hint">يقطع الإنترنت عن كل المواقع الأخرى عدا القائمة المسموحة.</string>
@@ -4256,5 +4256,59 @@
         <item quantity="few">شكراً لدعمك! اشتراكك نشط الآن لمدة %1$d أيام. اضغط لفتح حِصْن بلس وتجربة التخصيص.</item>
         <item quantity="many">شكراً لدعمك! اشتراكك نشط الآن لمدة %1$d يوماً. اضغط لفتح حِصْن بلس وتجربة التخصيص.</item>
         <item quantity="other">شكراً لدعمك! اشتراكك نشط الآن لمدة %1$d يوم. اضغط لفتح حِصْن بلس وتجربة التخصيص.</item>
+    </plurals>
+
+    <!-- Self-Control & Supervision Audit (Step 1) -->
+    <string name="dialog_add_partner_code_error">أدخل 6 أحرف أو أرقام</string>
+    <string name="vpn_fallback_permission_denied_msg">لم يعمل الاتصال الاحتياطي. يتطلب إذن VPN.</string>
+    <string name="waqfa_preview_finish_button">إنهاء المعاينة</string>
+    <string name="local_app_manager_toolbar_title">تطبيقات هذا الجهاز</string>
+    <string name="remote_app_manager_toolbar_title_format">تطبيقات %1$s</string>
+    <string name="website_rules_empty_search">لا نتائج لهذا البحث</string>
+    <string name="btn_clear_search">مسح البحث</string>
+    <string name="btn_reset_filters">إعادة تعيين الفلتر</string>
+    <string name="app_manager_empty_search_title">لا نتائج</string>
+    <string name="app_manager_empty_active_filter_hint">المرشح النشط: %1$s</string>
+    <string name="ai_shield_toggle_label">تفعيل الفحص</string>
+
+    <string name="self_control_summary_web_active_none">%1$s • بلا قواعد مخصصة</string>
+    <plurals name="self_control_summary_web_active_plural">
+        <item quantity="zero">%1$s • بلا قواعد مخصصة</item>
+        <item quantity="one">%1$s • قاعدة واحدة</item>
+        <item quantity="two">%1$s • قاعدتان</item>
+        <item quantity="few">%1$s • %2$d قواعد</item>
+        <item quantity="many">%1$s • %2$d قاعدة</item>
+        <item quantity="other">%1$s • %2$d قاعدة</item>
+    </plurals>
+    <plurals name="self_control_summary_waqfa_active_plural">
+        <item quantity="zero">متوقف</item>
+        <item quantity="one">مفعّل على تطبيق واحد</item>
+        <item quantity="two">مفعّل على تطبيقين</item>
+        <item quantity="few">مفعّل على %1$d تطبيقات</item>
+        <item quantity="many">مفعّل على %1$d تطبيقاً</item>
+        <item quantity="other">مفعّل على %1$d تطبيق</item>
+    </plurals>
+    <plurals name="self_control_summary_page_shield_active_plural">
+        <item quantity="zero">متوقف</item>
+        <item quantity="one">مفعّل على صفحة واحدة</item>
+        <item quantity="two">مفعّل على صفحتين</item>
+        <item quantity="few">مفعّل على %1$d صفحات</item>
+        <item quantity="many">مفعّل على %1$d صفحة</item>
+        <item quantity="other">مفعّل على %1$d صفحة</item>
+    </plurals>
+    <plurals name="self_control_summary_word_shield_active_plural">
+        <item quantity="zero">متوقف</item>
+        <item quantity="one">كلمة محظورة واحدة</item>
+        <item quantity="two">كلمتان محظورتان</item>
+        <item quantity="few">%1$d كلمات محظورة</item>
+        <item quantity="many">%1$d كلمة محظورة</item>
+        <item quantity="other">%1$d كلمة محظورة</item>
+    </plurals>
+    <plurals name="self_control_summary_fortresses_counts_plural">
+        <item quantity="one">حصن واحد • %2$d نشط</item>
+        <item quantity="two">حصنان • %2$d نشط</item>
+        <item quantity="few">%1$d حصون • %2$d نشط</item>
+        <item quantity="many">%1$d حصناً • %2$d نشط</item>
+        <item quantity="other">%1$d حصن • %2$d نشط</item>
     </plurals>
 </resources>

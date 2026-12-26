@@ -13,8 +13,13 @@ import com.drmohammed.antiporn.pageshield.model.PageShieldConfig
 import com.drmohammed.antiporn.waqfa.model.WaqfaConfig
 import com.drmohammed.antiporn.wordshield.model.WordShieldConfig
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.w3c.dom.Element
+import java.io.File
+import javax.xml.parsers.DocumentBuilderFactory
 
 class SelfControlHubSummariesTest {
 
@@ -254,5 +259,253 @@ class SelfControlHubSummariesTest {
         // Drain returns remaining and clears
         assertEquals(listOf("com.example.three"), tracker.drainAllForCommit())
         assertTrue(tracker.drainAllForCommit().isEmpty())
+    }
+
+    private fun parseStringsXml(path: String): Pair<Map<String, String>, Map<String, Map<String, String>>> {
+        val file = File(path).takeIf { it.exists() }
+            ?: File("../$path").takeIf { it.exists() }
+            ?: error("Could not locate $path from ${File(".").absolutePath}")
+        val doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(file)
+        val strings = mutableMapOf<String, String>()
+        val plurals = mutableMapOf<String, Map<String, String>>()
+
+        val stringNodes = doc.getElementsByTagName("string")
+        for (i in 0 until stringNodes.length) {
+            val el = stringNodes.item(i) as Element
+            strings[el.getAttribute("name")] = el.textContent
+        }
+        val pluralNodes = doc.getElementsByTagName("plurals")
+        for (i in 0 until pluralNodes.length) {
+            val el = pluralNodes.item(i) as Element
+            val items = mutableMapOf<String, String>()
+            val itemNodes = el.getElementsByTagName("item")
+            for (j in 0 until itemNodes.length) {
+                val item = itemNodes.item(j) as Element
+                items[item.getAttribute("quantity")] = item.textContent
+            }
+            plurals[el.getAttribute("name")] = items
+        }
+        return strings to plurals
+    }
+
+    private fun cldrCategory(locale: String, count: Int): String = if (locale == "ar") {
+        when {
+            count == 0 -> "zero"
+            count == 1 -> "one"
+            count == 2 -> "two"
+            count % 100 in 3..10 -> "few"
+            count % 100 in 11..99 -> "many"
+            else -> "other"
+        }
+    } else {
+        // Android/CLDR English only selects "one" and "other"; "zero" is ignored at runtime.
+        if (count == 1) "one" else "other"
+    }
+
+    private fun formatQuantity(
+        locale: String,
+        plurals: Map<String, Map<String, String>>,
+        name: String,
+        count: Int,
+        vararg args: Any
+    ): String {
+        val items = plurals[name] ?: error("Missing plural '$name' for locale=$locale")
+        val quantity = cldrCategory(locale, count)
+        val template = items[quantity] ?: items["other"]
+            ?: error("Missing quantity='$quantity' or 'other' in plural '$name' for locale=$locale")
+        return String.format(java.util.Locale.ROOT, template, *args)
+    }
+
+    @Test
+    fun pluralSummaries_formatActualXmlResourcesForArabicAndEnglish() {
+        val (arStrings, arPlurals) = parseStringsXml("src/main/res/values-ar/strings.xml")
+        val (defaultStrings, defaultPlurals) = parseStringsXml("src/main/res/values/strings.xml")
+        val (enStrings, enPlurals) = parseStringsXml("src/main/res/values-en/strings.xml")
+
+        val pluralNames = listOf(
+            "self_control_summary_web_active_plural",
+            "self_control_summary_waqfa_active_plural",
+            "self_control_summary_page_shield_active_plural",
+            "self_control_summary_word_shield_active_plural",
+            "self_control_summary_fortresses_counts_plural"
+        )
+        pluralNames.forEach { name ->
+            assertEquals("Default and AR mismatch for $name", defaultPlurals[name], arPlurals[name])
+            assertNotNull("Missing EN plural $name", enPlurals[name])
+            assertNull("Dead quantity='zero' in EN plural $name", enPlurals[name]?.get("zero"))
+        }
+        assertEquals(
+            "Default and AR mismatch for self_control_summary_web_active_none",
+            defaultStrings["self_control_summary_web_active_none"],
+            arStrings["self_control_summary_web_active_none"]
+        )
+        assertNull(
+            "Dead quantity='zero' in AR fortresses plural",
+            arPlurals["self_control_summary_fortresses_counts_plural"]?.get("zero")
+        )
+
+        val arHub = arabicStrings.copy(
+            webActive = { dns, count ->
+                if (count == 0) {
+                    String.format(java.util.Locale.ROOT, arStrings.getValue("self_control_summary_web_active_none"), dns)
+                } else {
+                    formatQuantity("ar", arPlurals, "self_control_summary_web_active_plural", count, dns, count)
+                }
+            },
+            waqfaActive = { count ->
+                formatQuantity("ar", arPlurals, "self_control_summary_waqfa_active_plural", count, count)
+            },
+            pageShieldActive = { count ->
+                formatQuantity("ar", arPlurals, "self_control_summary_page_shield_active_plural", count, count)
+            },
+            wordShieldActive = { count ->
+                formatQuantity("ar", arPlurals, "self_control_summary_word_shield_active_plural", count, count)
+            },
+            fortressesCounts = { total, active ->
+                formatQuantity("ar", arPlurals, "self_control_summary_fortresses_counts_plural", total, total, active)
+            }
+        )
+        val enHub = englishStrings.copy(
+            webActive = { dns, count ->
+                if (count == 0) {
+                    String.format(java.util.Locale.ROOT, enStrings.getValue("self_control_summary_web_active_none"), dns)
+                } else {
+                    formatQuantity("en", enPlurals, "self_control_summary_web_active_plural", count, dns, count)
+                }
+            },
+            waqfaActive = { count ->
+                formatQuantity("en", enPlurals, "self_control_summary_waqfa_active_plural", count, count)
+            },
+            pageShieldActive = { count ->
+                formatQuantity("en", enPlurals, "self_control_summary_page_shield_active_plural", count, count)
+            },
+            wordShieldActive = { count ->
+                formatQuantity("en", enPlurals, "self_control_summary_word_shield_active_plural", count, count)
+            },
+            fortressesCounts = { total, active ->
+                formatQuantity("en", enPlurals, "self_control_summary_fortresses_counts_plural", total, total, active)
+            }
+        )
+
+        val expectedArWeb = mapOf(
+            0 to "AdGuard • بلا قواعد مخصصة",
+            1 to "AdGuard • قاعدة واحدة",
+            2 to "AdGuard • قاعدتان",
+            3 to "AdGuard • 3 قواعد",
+            11 to "AdGuard • 11 قاعدة",
+            56 to "AdGuard • 56 قاعدة"
+        )
+        expectedArWeb.forEach { (count, expected) ->
+            val policy = DevicePolicyBundle.defaultPolicy().copy(
+                browserFilterMode = DevicePolicyBundle.BROWSER_FILTER_BLOCKLIST,
+                dnsHost = DevicePolicyBundle.ADGUARD_FAMILY_DNS_HOST,
+                customBlockedUrls = (1..count).map { "site$it.com" }.toSet()
+            )
+            assertEquals("Arabic web plural failed for count=$count", expected, SelfControlViewModel.buildHubSummaries(policy, emptySnapshot(), arHub).webFilterSummary)
+        }
+
+        val expectedEnWeb = mapOf(
+            0 to "AdGuard • No custom rules",
+            1 to "AdGuard • 1 rule",
+            2 to "AdGuard • 2 rules",
+            3 to "AdGuard • 3 rules",
+            11 to "AdGuard • 11 rules",
+            56 to "AdGuard • 56 rules"
+        )
+        expectedEnWeb.forEach { (count, expected) ->
+            val policy = DevicePolicyBundle.defaultPolicy().copy(
+                browserFilterMode = DevicePolicyBundle.BROWSER_FILTER_BLOCKLIST,
+                dnsHost = DevicePolicyBundle.ADGUARD_FAMILY_DNS_HOST,
+                customBlockedUrls = (1..count).map { "site$it.com" }.toSet()
+            )
+            assertEquals("English web plural failed for count=$count", expected, SelfControlViewModel.buildHubSummaries(policy, emptySnapshot(), enHub).webFilterSummary)
+        }
+
+        mapOf(
+            1 to "مفعّل على تطبيق واحد",
+            2 to "مفعّل على تطبيقين",
+            3 to "مفعّل على 3 تطبيقات",
+            11 to "مفعّل على 11 تطبيقاً",
+            56 to "مفعّل على 56 تطبيقاً"
+        ).forEach { (count, expected) ->
+            val policy = DevicePolicyBundle.defaultPolicy().copy(
+                waqfaConfig = WaqfaConfig(isEnabled = true, targetPackages = (1..count).map { "com.app.$it" }.toSet())
+            )
+            assertEquals("Arabic waqfa plural failed for count=$count", expected, SelfControlViewModel.buildHubSummaries(policy, emptySnapshot(), arHub).waqfaSummary)
+        }
+
+        mapOf(
+            1 to "Active on 1 app",
+            2 to "Active on 2 apps",
+            11 to "Active on 11 apps"
+        ).forEach { (count, expected) ->
+            val policy = DevicePolicyBundle.defaultPolicy().copy(
+                waqfaConfig = WaqfaConfig(isEnabled = true, targetPackages = (1..count).map { "com.app.$it" }.toSet())
+            )
+            assertEquals("English waqfa plural failed for count=$count", expected, SelfControlViewModel.buildHubSummaries(policy, emptySnapshot(), enHub).waqfaSummary)
+        }
+
+        mapOf(
+            1 to "مفعّل على صفحة واحدة",
+            2 to "مفعّل على صفحتين",
+            3 to "مفعّل على 3 صفحات",
+            11 to "مفعّل على 11 صفحة"
+        ).forEach { (count, expected) ->
+            val pages = mapOf(
+                "com.example.app" to AppPageShieldPolicy(
+                    packageName = "com.example.app",
+                    enabledPageIds = (1..count).map { "page_$it" }.toSet()
+                )
+            )
+            val policy = DevicePolicyBundle.defaultPolicy().copy(
+                pageShieldConfig = PageShieldConfig(isEnabled = true, appPolicies = pages)
+            )
+            assertEquals("Arabic page shield plural failed for count=$count", expected, SelfControlViewModel.buildHubSummaries(policy, emptySnapshot(), arHub).pageShieldSummary)
+        }
+
+        mapOf(
+            1 to "كلمة محظورة واحدة",
+            2 to "كلمتان محظورتان",
+            3 to "3 كلمات محظورة",
+            11 to "11 كلمة محظورة"
+        ).forEach { (count, expected) ->
+            val policy = DevicePolicyBundle.defaultPolicy().copy(
+                wordShieldConfig = WordShieldConfig(isEnabled = true, blockedWords = (1..count).map { "word$it" })
+            )
+            assertEquals("Arabic word shield plural failed for count=$count", expected, SelfControlViewModel.buildHubSummaries(policy, emptySnapshot(), arHub).wordShieldSummary)
+        }
+
+        mapOf(
+            1 to "حصن واحد • 1 نشط",
+            2 to "حصنان • 1 نشط",
+            3 to "3 حصون • 1 نشط",
+            11 to "11 حصناً • 1 نشط"
+        ).forEach { (total, expected) ->
+            assertEquals("Arabic fortresses plural failed for total=$total", expected, arHub.fortressesCounts(total, 1))
+        }
+        val fortressPolicy = DevicePolicyBundle.defaultPolicy().copy(
+            fortressesConfig = FortressesConfig.default().upsert(FortressProfile(id = "f_custom", name = "Custom"))
+        )
+        val fortressSnapshot = emptySnapshot().copy(
+            activeFortress = ActiveFortressSession(
+                fortressId = "f_custom",
+                fortressName = "Custom",
+                isEmergency = false,
+                durationMinutes = 60,
+                startElapsedMs = 100L,
+                endElapsedMs = 59_100L,
+                endWallMs = 60_000L,
+                remainingMs = 59_000L,
+                isKioskModeEnabled = false,
+                isStrictNoEarlyUnlock = false
+            )
+        )
+        val totalOrdered = fortressPolicy.fortressesConfig.getAllOrdered().size
+        assertEquals(
+            arHub.fortressesCounts(totalOrdered, 1),
+            SelfControlViewModel.buildHubSummaries(fortressPolicy, fortressSnapshot, arHub).fortressesSummary
+        )
+        assertEquals("1 fortress • 1 active", enHub.fortressesCounts(1, 1))
+        assertEquals("3 fortresses • 2 active", enHub.fortressesCounts(3, 2))
     }
 }

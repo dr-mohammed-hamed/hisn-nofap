@@ -239,6 +239,10 @@ class WaqfaGateActivity : AppCompatActivity() {
             isSyncingReasonText = false
         }
         binding.tvTargetApp.text = newApp
+        binding.btnRetreatHome.setText(
+            if (isPreviewMode) R.string.waqfa_preview_finish_button
+            else R.string.waqfa_retreat_primary_button
+        )
         viewModel.init(
             packageName = newPkg,
             appName = newApp,
@@ -485,6 +489,10 @@ class WaqfaGateActivity : AppCompatActivity() {
         binding.cardWaqfaGateMain.isClickable = false
         binding.frameDhikrCircle.isClickable = false
 
+        binding.btnRetreatHome.setText(
+            if (isPreviewMode) R.string.waqfa_preview_finish_button
+            else R.string.waqfa_retreat_primary_button
+        )
         binding.btnRetreatHome.setOnClickListener {
             retreatToHome()
         }

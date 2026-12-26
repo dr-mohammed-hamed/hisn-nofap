@@ -66,7 +66,6 @@ class AccountabilityFragment : Fragment() {
     private var lastCancelBreakoutClickTime = 0L
     private var lastCompleteBreakoutClickTime = 0L
     private var lastGenerateCodeClickTime = 0L
-    private var isPairingInProgress = false
 
     // Smooth ticker references to avoid full-tree re-render jitter
     private var breakoutCountdownTextView: TextView? = null
@@ -115,7 +114,7 @@ class AccountabilityFragment : Fragment() {
                 if (code.isNotEmpty()) {
                     performPairing(code, PartnerEntity.ROLE_WARD)
                 }
-            } else if (bundle.getBoolean(TextInputDialogFragment.RESULT_CANCELLED, false) && !isPairingInProgress) {
+            } else if (bundle.getBoolean(TextInputDialogFragment.RESULT_CANCELLED, false) && !viewModel.uiState.value.isPairingInProgress) {
                 val app = activity?.application ?: context?.applicationContext
                 if (app != null) {
                     com.drmohammed.antiporn.cloud.CloudSyncManager.checkAndAutoRollbackIfUnsupervised(app)
@@ -704,25 +703,24 @@ class AccountabilityFragment : Fragment() {
         return itemBinding.root
     }
 
-    private fun showAddPartnerDialog() {
+    private fun showAddPartnerDialog(initialCode: String? = null, initialError: String? = null): Boolean =
         childFragmentManager.showSafely(TAG_ADD_PARTNER) {
             TextInputDialogFragment.newInstance(
                 requestKey = REQ_ADD_PARTNER,
                 titleRes = R.string.dialog_add_partner_title,
+                initialText = initialCode,
+                initialErrorText = initialError,
                 positiveRes = R.string.dialog_btn_connect,
                 negativeRes = R.string.dialog_btn_cancel,
                 customLayoutMode = TextInputDialogFragment.CUSTOM_LAYOUT_PARTNER_CODE,
                 validationMode = TextInputDialogFragment.VALIDATION_PARTNER_CODE_6
             )
         }
-    }
 
     private fun performPairing(code: String, role: String) {
-        if (isPairingInProgress) return
-        isPairingInProgress = true
+        if (viewModel.uiState.value.isPairingInProgress) return
         binding.btnAddPartner.isEnabled = false
         viewModel.pairWithCode(code, role) { result ->
-            isPairingInProgress = false
             if (!isAdded || _binding == null) return@pairWithCode
             binding.btnAddPartner.isEnabled = true
             result.fold(
@@ -733,13 +731,18 @@ class AccountabilityFragment : Fragment() {
                     }
                 },
                 onFailure = { err ->
-                    showFeedback(
-                        getString(R.string.toast_partner_failed, err.localizedMessage ?: getString(R.string.error_unknown)),
-                        HisnFeedback.Severity.ERROR
-                    )
                     val app = activity?.application ?: context?.applicationContext
                     if (app != null) {
                         com.drmohammed.antiporn.cloud.CloudSyncManager.checkAndAutoRollbackIfUnsupervised(app)
+                    }
+                    val localizedError = err.localizedMessage?.takeIf { it.isNotBlank() }
+                        ?: getString(R.string.error_unknown)
+                    val shown = showAddPartnerDialog(initialCode = code, initialError = localizedError)
+                    if (!shown) {
+                        showFeedback(
+                            getString(R.string.toast_partner_failed, localizedError),
+                            HisnFeedback.Severity.ERROR
+                        )
                     }
                 }
             )
@@ -789,7 +792,6 @@ class AccountabilityFragment : Fragment() {
 
     override fun onDestroyView() {
         super.onDestroyView()
-        isPairingInProgress = false
         breakoutCountdownTextView = null
         breakoutCompleteBtn = null
         lastRenderedGuardians = emptyList()

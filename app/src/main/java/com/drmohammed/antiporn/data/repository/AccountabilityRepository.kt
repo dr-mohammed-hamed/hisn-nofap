@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Build
 import android.util.Log
 import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.core.locale.withAppLocale
 import com.drmohammed.antiporn.cloud.auth.FirebaseAuthCoordinator
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
@@ -439,12 +440,13 @@ open class AccountabilityRepository(
      */
     suspend fun pairWithCode(code: String, role: String): Result<PartnerEntity> = withContext(Dispatchers.IO) {
         try {
+            val localized = appContext.withAppLocale()
             val cleanCode = code.trim().uppercase()
             val myUid = getOrCreateCurrentUid()
 
             val snapshot = firestore.collection("pairings").document(cleanCode).get().await()
             if (!snapshot.exists()) {
-                return@withContext Result.failure(IllegalArgumentException(appContext.getString(R.string.error_pairing_code_not_found)))
+                return@withContext Result.failure(IllegalArgumentException(localized.getString(R.string.error_pairing_code_not_found)))
             }
 
             val status = snapshot.getString("status") ?: ""
@@ -455,14 +457,14 @@ open class AccountabilityRepository(
             val isAlreadyClaimedByMe = (status == "LOCKED" || used) && pairedGuardian == myUid
 
             if ((status == "LOCKED" || used) && !isAlreadyClaimedByMe) {
-                return@withContext Result.failure(IllegalStateException(appContext.getString(R.string.error_pairing_code_already_used)))
+                return@withContext Result.failure(IllegalStateException(localized.getString(R.string.error_pairing_code_already_used)))
             }
             if (expiresAt > 0L && now > expiresAt) {
-                return@withContext Result.failure(IllegalStateException(appContext.getString(R.string.error_pairing_code_expired)))
+                return@withContext Result.failure(IllegalStateException(localized.getString(R.string.error_pairing_code_expired)))
             }
 
             val targetUid = snapshot.getString("ownerUid")?.takeIf { it.isNotBlank() } ?: return@withContext Result.failure(
-                IllegalStateException(appContext.getString(R.string.error_pairing_code_incomplete))
+                IllegalStateException(localized.getString(R.string.error_pairing_code_incomplete))
             )
             val defaultNameRes = if (role == PartnerEntity.ROLE_WARD) {
                 R.string.ward_default_name
@@ -470,10 +472,10 @@ open class AccountabilityRepository(
                 R.string.partner_default_name
             }
             val targetName = snapshot.getString("ownerName")?.takeIf { it.isNotBlank() }
-                ?: appContext.getString(defaultNameRes)
+                ?: localized.getString(defaultNameRes)
 
             if (targetUid == myUid) {
-                return@withContext Result.failure(IllegalArgumentException(appContext.getString(R.string.error_cannot_pair_self)))
+                return@withContext Result.failure(IllegalArgumentException(localized.getString(R.string.error_cannot_pair_self)))
             }
 
             val myDeviceName = getMyDisplayName()
@@ -489,7 +491,7 @@ open class AccountabilityRepository(
                     } catch (e: Exception) {
                         if (e is kotlinx.coroutines.CancellationException) throw e
                         Timber.tag(TAG).e(e, "Failed locking pairing code in Firestore: %s", e.message)
-                        return@withContext Result.failure(IllegalStateException(appContext.getString(R.string.error_pairing_code_already_used)))
+                        return@withContext Result.failure(IllegalStateException(localized.getString(R.string.error_pairing_code_already_used)))
                     }
                 }
 

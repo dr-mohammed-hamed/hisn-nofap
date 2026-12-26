@@ -108,7 +108,7 @@ class FortressEditorActivity : AppCompatActivity() {
             val parsed = RemotePolicyHandoffCache.resolveFromIntent(intent, FortressesListActivity.EXTRA_POLICY_JSON)
             if (wardId.isBlank() || parsed == null) {
                 Timber.tag(TAG).e("Refusing remote FortressEditor launch: missing wardId or policyJson")
-                Toast.makeText(applicationContext, R.string.toast_guardian_policy_save_failed, Toast.LENGTH_LONG).show()
+                Toast.makeText(applicationContext, getString(R.string.toast_guardian_policy_save_failed), Toast.LENGTH_LONG).show()
                 finish()
                 return
             }
@@ -138,7 +138,7 @@ class FortressEditorActivity : AppCompatActivity() {
         val profile = targetFortressId?.let { initialPolicy.fortressesConfig.findById(it) }
         existingProfile = profile
         if (profile != null && isTargetFortressActive(profile.id)) {
-            Toast.makeText(applicationContext, R.string.fortress_active_edit_blocked_toast, Toast.LENGTH_LONG).show()
+            Toast.makeText(applicationContext, getString(R.string.fortress_active_edit_blocked_toast), Toast.LENGTH_LONG).show()
             finish()
             return
         }
@@ -592,7 +592,7 @@ class FortressEditorActivity : AppCompatActivity() {
                 viewBinder.setBusy(false)
 
                 if (updatedPolicy != null) {
-                    Toast.makeText(applicationContext, successToastRes, Toast.LENGTH_SHORT).show()
+                    Toast.makeText(applicationContext, getString(successToastRes), Toast.LENGTH_SHORT).show()
                     val resultIntent = Intent().apply {
                         RemotePolicyHandoffCache.writeToIntent(
                             this,

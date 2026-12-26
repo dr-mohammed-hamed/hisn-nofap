@@ -75,6 +75,7 @@
 
             <!-- Hero Ring Card -->
             <com.google.android.material.card.MaterialCardView
+                android:id="@+id/cardHeroRing"
                 style="@style/Widget.Hisn.Card.Surface"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -120,6 +121,7 @@
 
             <!-- 7-Day Trend Bar Chart Card -->
             <com.google.android.material.card.MaterialCardView
+                android:id="@+id/cardWeeklyChart"
                 style="@style/Widget.Hisn.Card.Surface"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -149,6 +151,7 @@
 
             <!-- Quick Actions Row -->
             <LinearLayout
+                android:id="@+id/layoutQuickActions"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="14dp"

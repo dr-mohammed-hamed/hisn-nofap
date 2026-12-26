@@ -12,6 +12,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.isVisible
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -174,7 +175,15 @@ class ScreenTimeAnalyticsActivity : AppCompatActivity() {
     }
 
     private fun renderDashboard(data: ScreenTimeDashboardData, selectedIndex: Int) {
-        binding.cardUsagePermissionBanner.visibility = if (data.hasUsageStatsPermission) View.GONE else View.VISIBLE
+        val hasPerm = data.hasUsageStatsPermission
+        binding.cardUsagePermissionBanner.isVisible = !hasPerm
+        binding.cardHeroRing.isVisible = hasPerm
+        binding.cardWeeklyChart.isVisible = hasPerm
+        binding.layoutQuickActions.isVisible = hasPerm
+        binding.tvTopAppsHeader.isVisible = hasPerm
+        binding.rvAnalyticsApps.isVisible = hasPerm && data.topApps.isNotEmpty()
+        binding.tvAnalyticsEmpty.isVisible = hasPerm && data.topApps.isEmpty()
+        if (!hasPerm) return
 
         val selectedPoint = data.weeklyPoints.getOrNull(selectedIndex)
         val displayMs = selectedPoint?.totalMillis ?: data.todayTotalMillis

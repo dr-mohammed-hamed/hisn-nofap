@@ -82,7 +82,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="@string/settings_ai_title"
+                        android:text="@string/ai_shield_toggle_label"
                         android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
                         android:textColor="?attr/colorOnSurface" />
 

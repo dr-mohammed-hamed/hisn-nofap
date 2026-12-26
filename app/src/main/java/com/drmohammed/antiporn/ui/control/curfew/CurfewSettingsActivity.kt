@@ -113,7 +113,7 @@ class CurfewSettingsActivity : AppCompatActivity() {
             val parsed = RemotePolicyHandoffCache.resolveFromIntent(intent, EXTRA_POLICY_JSON)
             if (wardId.isBlank() || parsed == null) {
                 Timber.tag(TAG).e("Refusing remote curfew settings launch: missing/invalid wardId or policy handoff")
-                Toast.makeText(applicationContext, R.string.toast_guardian_policy_save_failed, Toast.LENGTH_LONG).show()
+                Toast.makeText(applicationContext, getString(R.string.toast_guardian_policy_save_failed), Toast.LENGTH_LONG).show()
                 finish()
                 return
             }
@@ -729,7 +729,7 @@ class CurfewSettingsActivity : AppCompatActivity() {
                         )
                     } else {
                         val successRes = if (isRemote) R.string.toast_guardian_policy_saved else R.string.toast_self_policy_saved
-                        Toast.makeText(applicationContext, successRes, Toast.LENGTH_SHORT).show()
+                        Toast.makeText(applicationContext, getString(successRes), Toast.LENGTH_SHORT).show()
                     }
                     val resultIntent = Intent().apply {
                         RemotePolicyHandoffCache.writeToIntent(this, savedPolicy, EXTRA_UPDATED_POLICY_JSON)

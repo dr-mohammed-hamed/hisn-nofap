@@ -290,17 +290,35 @@
     </LinearLayout>
 
     <!-- Empty State -->
-    <TextView
-        android:id="@+id/tvEmptyWebsites"
+    <LinearLayout
+        android:id="@+id/layoutEmptyWebsites"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:gravity="center"
-        android:padding="24dp"
-        android:text="@string/empty_blocked_urls"
-        android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
-        android:textColor="?attr/colorOnSurfaceVariant"
-        android:visibility="gone" />
+        android:gravity="center_horizontal|top"
+        android:orientation="vertical"
+        android:paddingHorizontal="24dp"
+        android:paddingTop="24dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/tvEmptyWebsites"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:text="@string/empty_blocked_urls"
+            android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
+            android:textColor="?attr/colorOnSurfaceVariant" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnClearWebsiteSearch"
+            style="@style/Widget.Hisn.Button.Tonal"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="@string/btn_clear_search"
+            android:visibility="gone" />
+    </LinearLayout>
 
     <!-- Rules RecyclerView -->
     <androidx.recyclerview.widget.RecyclerView

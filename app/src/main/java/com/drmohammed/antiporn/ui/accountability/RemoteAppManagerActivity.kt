@@ -490,10 +490,17 @@ class RemoteAppManagerActivity : AppCompatActivity() {
             }
         }
 
-        binding.tvWardName.text = if (isLocalMode) {
-            getString(R.string.self_control_local_app_manager_title)
+        if (isLocalMode) {
+            binding.toolbarAppManager.title = getString(R.string.local_app_manager_toolbar_title)
+            binding.tvWardName.isVisible = false
         } else {
-            getString(R.string.guardian_control_ward_name, wardName)
+            binding.toolbarAppManager.title = if (wardName.isNotBlank()) {
+                getString(R.string.remote_app_manager_toolbar_title_format, wardName)
+            } else {
+                getString(R.string.remote_app_manager_title)
+            }
+            binding.tvWardName.isVisible = true
+            binding.tvWardName.text = getString(R.string.guardian_control_ward_name, wardName)
         }
 
         adapter = RemoteAppsAdapter(
@@ -560,12 +567,14 @@ class RemoteAppManagerActivity : AppCompatActivity() {
             }
         }
 
-        binding.tvEmptyState.setOnClickListener {
-            if (viewModel.uiState.value.allApps.isNotEmpty()) {
-                binding.etSearch.setText("")
-                viewModel.selectFilter(ManagedAppFilter.ALL)
-            } else {
+        binding.btnEmptyStateReset.setOnClickListener {
+            val state = viewModel.uiState.value
+            if (state.allApps.isEmpty()) {
                 viewModel.loadData()
+            } else if (state.searchQuery.isNotBlank()) {
+                binding.etSearch.setText("")
+            } else {
+                viewModel.selectFilter(ManagedAppFilter.ALL)
             }
         }
         binding.btnSaveAppManagerChanges.setOnClickListener { handleSaveClicked() }
@@ -686,13 +695,32 @@ class RemoteAppManagerActivity : AppCompatActivity() {
 
     private fun renderUiState(state: RemoteAppManagerUiState) {
         binding.progressBar.visibility = if (state.isLoading || state.isSaving || state.isRepairing) View.VISIBLE else View.GONE
-        binding.tvEmptyState.visibility = if (state.isEmptyState) View.VISIBLE else View.GONE
-        binding.rvAppsList.visibility = if (state.isEmptyState) View.GONE else View.VISIBLE
+        val showEmpty = !state.isLoading && state.isEmptyState
+        binding.layoutEmptyState.isVisible = showEmpty
+        binding.rvAppsList.visibility = if (showEmpty) View.GONE else View.VISIBLE
 
-        if (state.isEmptyState) {
-            binding.tvEmptyState.setText(
-                if (state.allApps.isNotEmpty()) R.string.app_manager_empty_filtered else R.string.remote_app_manager_empty
-            )
+        if (showEmpty) {
+            if (state.allApps.isNotEmpty()) {
+                binding.tvEmptyState.setText(R.string.app_manager_empty_search_title)
+                if (state.selectedFilter != ManagedAppFilter.ALL) {
+                    val activeFilterLabel = getString(resolveFilterLabelRes(state.selectedFilter))
+                    binding.tvEmptyStateFilterHint.text = getString(
+                        R.string.app_manager_empty_active_filter_hint,
+                        activeFilterLabel
+                    )
+                    binding.tvEmptyStateFilterHint.isVisible = true
+                } else {
+                    binding.tvEmptyStateFilterHint.isVisible = false
+                }
+                binding.btnEmptyStateReset.setText(
+                    if (state.searchQuery.isNotBlank()) R.string.btn_clear_search else R.string.btn_reset_filters
+                )
+                binding.btnEmptyStateReset.isVisible = true
+            } else {
+                binding.tvEmptyState.setText(R.string.remote_app_manager_empty)
+                binding.tvEmptyStateFilterHint.isVisible = false
+                binding.btnEmptyStateReset.isVisible = false
+            }
         }
 
         val dirty = state.hasUnsavedChanges
@@ -735,6 +763,17 @@ class RemoteAppManagerActivity : AppCompatActivity() {
             return
         }
         openNewInstallFreezeConfigSheet(prefillPackage = pkg)
+    }
+
+    private fun resolveFilterLabelRes(filter: ManagedAppFilter): Int = when (filter) {
+        ManagedAppFilter.ALL -> R.string.app_manager_filter_all
+        ManagedAppFilter.FROZEN_NOW -> R.string.app_manager_filter_frozen_now
+        ManagedAppFilter.DAILY_TIMER -> R.string.app_manager_filter_daily_timer
+        ManagedAppFilter.SCHEDULED -> R.string.app_manager_filter_scheduled
+        ManagedAppFilter.FROZEN_247 -> R.string.app_manager_filter_frozen_247
+        ManagedAppFilter.PROTECTED_SHIELDS -> R.string.app_manager_filter_shields
+        ManagedAppFilter.CURFEW_ALLOWED -> R.string.app_manager_filter_curfew
+        ManagedAppFilter.NEW_PENDING -> R.string.app_manager_filter_pending
     }
 
     private fun renderFilterChips(

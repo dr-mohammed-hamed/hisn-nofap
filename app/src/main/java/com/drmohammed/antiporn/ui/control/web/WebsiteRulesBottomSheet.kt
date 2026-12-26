@@ -179,6 +179,10 @@ class WebsiteRulesBottomSheet : BottomSheetDialogFragment() {
 
         binding.btnInlineAddWebsite.setOnClickListener { handleOmnibarAdd() }
 
+        binding.btnClearWebsiteSearch.setOnClickListener {
+            binding.etWebsiteOmnibar.setText("")
+        }
+
         presetChips().forEach { (chip, preset) -> bindPresetChip(chip, preset) }
 
         binding.btnCreateGroup.setOnClickListener {
@@ -461,9 +465,19 @@ class WebsiteRulesBottomSheet : BottomSheetDialogFragment() {
         )
         adapter.submitList(rows)
         val isEmpty = rows.isEmpty()
-        binding.tvEmptyWebsites.isVisible = isEmpty
+        binding.layoutEmptyWebsites.isVisible = isEmpty
         binding.rvWebsites.isVisible = !isEmpty
-        if (isEmpty) binding.tvEmptyWebsites.setText(if (isEditingAllowed) R.string.empty_allowed_urls else R.string.empty_blocked_urls)
+        if (isEmpty) {
+            if (searchQuery.isNotBlank() && activeSet.isNotEmpty()) {
+                binding.tvEmptyWebsites.setText(R.string.website_rules_empty_search)
+                binding.btnClearWebsiteSearch.isVisible = true
+            } else {
+                binding.tvEmptyWebsites.setText(
+                    if (isEditingAllowed) R.string.empty_allowed_urls else R.string.empty_blocked_urls
+                )
+                binding.btnClearWebsiteSearch.isVisible = false
+            }
+        }
     }
 
     override fun onDestroyView() { super.onDestroyView(); _binding = null }

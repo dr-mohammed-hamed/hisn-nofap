@@ -13,6 +13,7 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.core.locale.withAppLocale
 import com.drmohammed.antiporn.core.network.dns.DnsFallbackConsentNotifier
 import com.drmohammed.antiporn.core.network.dns.DnsResilienceManager
 import com.drmohammed.antiporn.data.repository.PolicyRepository
@@ -45,7 +46,7 @@ class LocalDnsFallbackConsentActivity : AppCompatActivity() {
         if (granted) {
             proceedWithFallbackActivation()
         } else {
-            Toast.makeText(applicationContext, R.string.vpn_permission_denied_msg, Toast.LENGTH_SHORT).show()
+            Toast.makeText(applicationContext, getString(R.string.vpn_fallback_permission_denied_msg), Toast.LENGTH_SHORT).show()
             finish()
         }
     }
@@ -106,15 +107,17 @@ class LocalDnsFallbackConsentActivity : AppCompatActivity() {
         val needsVpnPrepare = !SafeDpmGateway.isDeviceOwner(this) || !policy.isBlockExternalVpnEnabled
         if (needsVpnPrepare) {
             val prepareIntent = runCatching { VpnService.prepare(this) }.getOrElse {
-                Toast.makeText(appCtx, R.string.vpn_permission_denied_msg, Toast.LENGTH_SHORT).show()
+                Timber.w(it, "Failed preparing VPN consent intent")
+                Toast.makeText(appCtx, appCtx.withAppLocale().getString(R.string.vpn_fallback_permission_denied_msg), Toast.LENGTH_SHORT).show()
                 finish()
                 return
             }
             if (prepareIntent != null) {
                 isAwaitingVpnConsent = true
                 runCatching { vpnConsentLauncher.launch(prepareIntent) }.onFailure {
+                    Timber.w(it, "Failed launching VPN consent dialog")
                     isAwaitingVpnConsent = false
-                    Toast.makeText(appCtx, R.string.vpn_permission_denied_msg, Toast.LENGTH_SHORT).show()
+                    Toast.makeText(appCtx, appCtx.withAppLocale().getString(R.string.vpn_fallback_permission_denied_msg), Toast.LENGTH_SHORT).show()
                     finish()
                 }
                 return
@@ -137,15 +140,16 @@ class LocalDnsFallbackConsentActivity : AppCompatActivity() {
                     }
                     updated
                 }
+                val localized = appCtx.withAppLocale()
                 if (approved != null) {
-                    Toast.makeText(appCtx, R.string.toast_dns_fallback_enabled, Toast.LENGTH_SHORT).show()
+                    Toast.makeText(appCtx, localized.getString(R.string.toast_dns_fallback_enabled), Toast.LENGTH_SHORT).show()
                 } else {
-                    Toast.makeText(appCtx, R.string.toast_self_policy_save_failed, Toast.LENGTH_LONG).show()
+                    Toast.makeText(appCtx, localized.getString(R.string.toast_self_policy_save_failed), Toast.LENGTH_LONG).show()
                 }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 Timber.e(e, "Failed approving Local DNS VPN fallback")
-                Toast.makeText(appCtx, R.string.toast_self_policy_save_failed, Toast.LENGTH_LONG).show()
+                Toast.makeText(appCtx, appCtx.withAppLocale().getString(R.string.toast_self_policy_save_failed), Toast.LENGTH_LONG).show()
             } finally {
                 isApproving = false
                 if (!isFinishing && !isDestroyed) {

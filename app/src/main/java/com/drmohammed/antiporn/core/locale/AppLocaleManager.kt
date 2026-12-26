@@ -7,6 +7,7 @@ import android.os.LocaleList
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.os.LocaleListCompat
 import com.drmohammed.antiporn.notification.manager.AppNotificationManager
+import timber.log.Timber
 
 /**
  * Standard Android Per-App Language controller backed by AppCompatDelegate.
@@ -78,10 +79,17 @@ fun Context.withAppLocale(): Context {
     val appLocales = AppCompatDelegate.getApplicationLocales()
     val tags = if (!appLocales.isEmpty) {
         appLocales.toLanguageTags()
-    } else if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-        AppLocaleManager.getPersistedTagFallback(this)
+    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        runCatching {
+            getSystemService(android.app.LocaleManager::class.java)
+                ?.applicationLocales
+                ?.toLanguageTags()
+                .orEmpty()
+        }.onFailure {
+            Timber.w(it, "Failed reading LocaleManager applicationLocales")
+        }.getOrDefault("")
     } else {
-        ""
+        AppLocaleManager.getPersistedTagFallback(this)
     }
     if (tags.isBlank()) return this
 

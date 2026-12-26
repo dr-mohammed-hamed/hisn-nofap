@@ -26,6 +26,7 @@ data class AccountabilityUiState(
     val pairingExpiresAt: Long = 0L,
     val pairingRemainingMs: Long = 0L,
     val isGeneratingPairingCode: Boolean = false,
+    val isPairingInProgress: Boolean = false,
     val isLoading: Boolean = false,
     val errorMessage: String? = null
 )

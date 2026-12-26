@@ -85,7 +85,7 @@
     <string name="guardian_app_manager_card_desc">Comprehensive inventory with 24/7 freeze, curfew whitelist, and uninstall protection</string>
     <string name="btn_open_app_manager">Open App Manager</string>
     <string name="remote_app_manager_title">Ward Applications</string>
-    <string name="remote_app_manager_search_hint">Search by app name or package...</string>
+    <string name="remote_app_manager_search_hint">Find an app</string>
     <string name="remote_app_manager_empty">No inventoried apps found yet</string>
     <string name="remote_app_manager_freeze_switch">24/7 Freeze</string>
     <string name="remote_app_manager_curfew_switch">Allow in Curfew</string>
@@ -123,13 +123,13 @@
     <string name="remote_app_manager_curfew_disabled_hint">Unavailable because app is frozen 24/7</string>
     <string name="title_accountability_hub">Control &amp; Supervision Center</string>
     <string name="subtitle_accountability_hub">Supervised devices and protection management</string>
-    <string name="btn_add_partner">Add Guardian / Ward</string>
-    <string name="dialog_add_partner_title">Add Device to Supervise</string>
-    <string name="dialog_add_partner_code_hint">Pairing code (6 chars)</string>
+    <string name="btn_add_partner">Add a supervised device</string>
+    <string name="dialog_add_partner_title">Add a supervised device</string>
+    <string name="dialog_add_partner_code_hint">Pairing code</string>
     <string name="dialog_btn_connect">Connect &amp; Supervise</string>
     <string name="btn_open_accountability_hub">Control &amp; Supervision Center</string>
     <string name="status_device_supervised_compact">Device is bound to a single verified guardian</string>
-    <string name="dialog_add_ward_hint">Enter device pairing code to supervise and manage its protection:</string>
+    <string name="dialog_add_ward_hint">Ask the supervised user for their code.</string>
     <string name="my_display_name_label">My Display Name:</string>
     <string name="dialog_edit_my_name_title">Edit Your Display Name</string>
     <string name="dialog_edit_my_name_hint">Enter your name (e.g. John, Dad...)</string>
@@ -324,7 +324,7 @@
     <!-- 24h Emergency Breakout -->
     <string name="btn_request_emergency_breakout">Emergency Unpair (24h Grace Period)</string>
     <string name="dialog_breakout_title">Emergency Unpair Request</string>
-    <string name="dialog_breakout_msg" formatted="false">If your guardian\'s device is lost or damaged, you can begin a 24-hour emergency unpair grace period.\n\nAll protection policies remain 100% active during the countdown, and your guardian is notified.\n\nIf not vetoed within 24 hours, your device is released automatically.</string>
+    <string name="dialog_breakout_msg" formatted="false">Your supervisor will be notified. Protection stays on for 24 hours. Supervision then ends unless they decline.</string>
     <string name="dialog_breakout_confirm">Start 24-Hour Grace Period</string>
     <string name="breakout_pending_title">Emergency Unpair Pending</string>
     <string name="breakout_pending_time_remaining">Time remaining: %s</string>
@@ -336,7 +336,7 @@
 
     <!-- Guardian Breakout Veto Banner -->
     <string name="guardian_breakout_alert_title">Alert: Pending Unpair Request</string>
-    <string name="guardian_breakout_alert_msg">%1$s requested an emergency unpair (%2$s remaining). Unless you reject, supervision will be revoked.</string>
+    <string name="guardian_breakout_alert_msg">%1$s requested to end supervision. It ends in %2$s unless you decline.</string>
     <string name="btn_reject_breakout">Reject &amp; Keep Supervision</string>
     <string name="toast_breakout_rejected">Emergency unpair request rejected; supervision maintained</string>
     <string name="error_breakout_already_pending">An emergency unpair countdown is already active</string>
@@ -346,7 +346,7 @@
 
     <!-- Guardian Self-Control Alert Banner -->
     <string name="guardian_self_control_alert_title">Hisn Update</string>
-    <string name="guardian_self_control_alert_msg">%1$s modified protection settings on %2$s. You can revert to your previous settings or accept the changes.</string>
+    <string name="guardian_self_control_alert_msg">%1$s changed protection settings at %2$s.</string>
     <string name="btn_revert_self_control">Revert to My Settings</string>
     <string name="btn_dismiss_self_control">Accept Changes</string>
     <string name="toast_self_control_reverted">Guardian settings restored successfully</string>
@@ -354,14 +354,14 @@
 
     <!-- Accountability & Supervision Translations -->
     <string name="status_ward_badge">Supervised</string>
-    <string name="toast_partner_failed">Failed to link partner: %1$s</string>
+    <string name="toast_partner_failed">Couldn’t link. %1$s</string>
     <string name="toast_supervision_revoked">Supervision ended and device unlinked.</string>
-    <string name="toast_partner_added">Partner linked successfully!</string>
+    <string name="toast_partner_added">Supervised device linked.</string>
     <string name="guardian_default_name">Guardian</string>
     <string name="error_unknown">Unknown error</string>
     <string name="btn_delete_partner">Delete</string>
     <string name="partner_pairing_code_label">Pairing Code: %1$s</string>
-    <string name="dialog_revoke_ward_msg">End supervision for %1$s? Their policies will reset to safe defaults and a new pairing code will be generated.</string>
+    <string name="dialog_revoke_ward_msg">Your supervision of %1$s will end. Protection settings reset to defaults and a new pairing code is created.</string>
     <string name="partner_default_name">Guardian</string>
     <string name="guardian_curfew_time_format">%1$02d:%2$02d</string>
     <string name="guardian_curfew_start_label">Curfew start time</string>
@@ -381,8 +381,8 @@
     <string name="error_pairing_code_incomplete">Pairing code data is incomplete</string>
     <string name="error_pairing_code_expired">Pairing code has expired (15 minutes limit). Please generate a new code.</string>
     <string name="error_pairing_code_already_used">This pairing code has already been used.</string>
-    <string name="status_offline_full_title" formatted="false">Full Local Shield Mode (100% Offline)</string>
-    <string name="status_offline_full_desc">The app runs purely on-device with zero cloud connections to protect privacy and eliminate costs. Cloud connects only upon pairing approval.</string>
+    <string name="status_offline_full_title" formatted="false">Supervision is off</string>
+    <string name="status_offline_full_desc">Hisn runs locally. Supervision connects when enabled.</string>
     <string name="btn_enable_supervision_ward">Enable Supervision &amp; Generate Code</string>
     <string name="btn_enable_supervision_guardian">Sign in as Guardian (Protect Someone)</string>
     <string name="btn_cancel_pairing_session">Cancel &amp; Close Cloud Connection</string>
@@ -394,7 +394,7 @@
     <string name="error_pairing_code_publish_failed">Unable to connect to the cloud to generate a pairing code. Check your internet connection and try again.</string>
     <string name="pairing_code_auto_refreshed">Your pairing code was refreshed automatically to match this device\'s current identity. Please use the new code shown.</string>
     <string name="toast_partner_delete_failed">Failed to delete partner: %1$s</string>
-    <string name="dialog_revoke_ward_title">Revoke Supervision &amp; Release Protection</string>
+    <string name="dialog_revoke_ward_title">End supervision?</string>
     <string name="error_ward_already_has_guardian">This device is already linked to another supervisor and cannot be paired!</string>
     <string name="btn_manage_ward">Manage Protection</string>
     <!-- Enterprise Provisioning (OOBE QR Code) -->
@@ -657,8 +657,8 @@
     <string name="qr_emergency_time_hours_minutes">%1$d h %2$d m</string>
     <string name="qr_emergency_time_minutes">%1$d min</string>
     <string name="qr_export_dialog_title">Self-Control Lock Code</string>
-    <string name="qr_export_dialog_subtitle">Store this code away from reach (print it or send to another device) then delete it from this device to delay impulses.</string>
-    <string name="qr_export_warning">Keep it safe now; it will not be shown again!</string>
+    <string name="qr_export_dialog_subtitle">Print or transfer the code to a trusted device. Test it before deleting the local copy.</string>
+    <string name="qr_export_warning">Save a scannable copy before enabling this lock.</string>
     <string name="qr_export_share">Share Code</string>
     <string name="qr_export_print">Print Code</string>
     <string name="qr_export_save">Save Image</string>
@@ -672,8 +672,8 @@
     <string name="qr_export_save_error_gallery">Failed to save image to gallery</string>
     <string name="qr_export_save_error">Failed to save image: %s</string>
     <string name="qr_export_gallery_warning_title">Important Warning: Saved to Gallery</string>
-    <string name="qr_export_gallery_warning_message">Image saved to gallery successfully.\n\nNotice: The phone camera cannot scan an image displayed on its own screen! You must transfer this image to another device or print it to be able to unlock.</string>
-    <string name="qr_wizard_acknowledge_checkbox">I confirm that I have saved or printed this QR code and can scan it with the camera</string>
+    <string name="qr_export_gallery_warning_message">Code saved. Print it or transfer it to another device to scan it.</string>
+    <string name="qr_wizard_acknowledge_checkbox">I saved a separate copy I can scan.</string>
     <string name="qr_wizard_btn_activate_lock">Confirm &amp; Activate Lock Now</string>
     <string name="qr_wizard_test_success_toast">QR lock enabled successfully to protect your settings</string>
     <string name="qr_emergency_unlock_completed_toast">Emergency delay completed. QR lock has been fully disabled successfully</string>
@@ -728,7 +728,7 @@
     <string name="toast_enforce_status_code">DNS shield applied successfully</string>
     <string name="shield_dns_fallback_active">DNS shield applied successfully via fallback path</string>
     <string name="toast_dpm_missing">DevicePolicyManager service is unavailable.</string>
-    <string name="toast_not_device_owner">App does not have Device Owner authority.</string>
+    <string name="toast_not_device_owner">Complete setup first.</string>
     <string name="toast_error_applying">Error applying protection: %1$s</string>
     <string name="card_system_tamper_title">System Anti-Tamper Shield</string>
     <string name="card_system_tamper_active">System settings, safe mode, and user switching are locked.</string>
@@ -778,9 +778,9 @@
     <string name="dialog_web_filter_unaffiliated_warning_title">Dual Apps &amp; Secure Folder Notice</string>
     <string name="dialog_web_filter_unaffiliated_warning_msg">Notice: Advanced ad-blocking and custom filters require a single-profile Android system without Dual Apps or Secure Folder. Core web protection remains active via encrypted family DNS.</string>
     <string name="dialog_web_filter_save_blocked_title">Cannot Apply Change Right Now</string>
-    <string name="dialog_web_filter_save_blocked_dns_msg">Save aborted to avoid misleading status: Android currently locks Private DNS to (%2$s) and cannot switch to (%1$s) while a secondary profile exists and WRITE_SECURE_SETTINGS is denied.\n\nRemove the secondary profile first to apply DNS changes immediately.</string>
-    <string name="dialog_web_filter_save_blocked_filter_msg">Save aborted to avoid misleading status: OS-level DoT (%1$s) bypasses local VPN ad-blocking and custom filters in Android, and cannot be downgraded while a secondary profile exists and WRITE_SECURE_SETTINGS is denied.\n\nRemove the secondary profile first to enable full local filtering.</string>
-    <string name="dialog_web_filter_save_blocked_hostile_msg">Save aborted to avoid misleading status: A pre-existing unfiltered Private DNS host (%1$s) cannot be overwritten while a secondary profile exists and WRITE_SECURE_SETTINGS is denied.\n\nRemove the secondary profile now to restore full protection.</string>
+    <string name="dialog_web_filter_save_blocked_dns_msg">Couldn’t change %2$s to %1$s. Review the additional profile and setup permissions.</string>
+    <string name="dialog_web_filter_save_blocked_filter_msg">Filters weren’t saved. An additional profile prevents changing the protection server (%1$s). Review profiles.</string>
+    <string name="dialog_web_filter_save_blocked_hostile_msg">The current server (%1$s) doesn’t filter this content. Another profile prevents changing it.</string>
     <string name="btn_resolve_secondary_profile_now">Manage / Remove Secondary Profile</string>
     <string name="default_dns_text">Default Family DNS</string>
     <string name="card_app_suspension_title">App Suspension Shield</string>
@@ -845,7 +845,7 @@
     <string name="ai_permission_denied">Screen capture permission was denied.</string>
     <string name="title_guardian_control">Ward Control Panel</string>
     <string name="my_pairing_code_label">Your Pairing Code</string>
-    <string name="my_pairing_code_hint">Share this code with your guardian to link protection.</string>
+    <string name="my_pairing_code_hint">Share this code only with your supervisor.</string>
     <string name="btn_copy_code">Copy Code</string>
     <string name="section_my_wards">Supervised Devices (Wards)</string>
     <string name="section_my_guardians">Accountability Partners (Guardians)</string>
@@ -899,8 +899,8 @@
     <string name="btn_dns_preset_custom_family">Custom Family DNS</string>
     <string name="toast_partner_deleted">Partner removed successfully.</string>
     <string name="btn_retry">Retry</string>
-    <string name="guardian_offline_banner_desc">Unable to connect to the server. Showing local/cached policy.</string>
-    <string name="guardian_access_denied_banner_desc">You no longer have access to this device; supervision appears to have ended on the ward\'s phone. You can remove it from the list.</string>
+    <string name="guardian_offline_banner_desc">Offline. Showing the last available settings.</string>
+    <string name="guardian_access_denied_banner_desc">Supervision is unavailable for this device. You can remove it from the list.</string>
 
     <string name="guardian_sync_applied">Device acknowledged latest version</string>
     <string name="guardian_sync_pending">Waiting for ward sync...</string>
@@ -939,8 +939,8 @@
     <string name="gate_access_denied_by_guardian">Self-control has been disabled by your supervisor. All shields are remotely managed.</string>
     <string name="guardian_tile_self_control_title">Self-Control Permissions</string>
     <string name="guardian_self_control_settings_title">Ward Self-Control Permissions</string>
-    <string name="guardian_self_control_master_switch">Enable Self-Control for Ward</string>
-    <string name="guardian_self_control_master_switch_desc">Disabling locks the entire Self-Control panel on the ward\'s device</string>
+    <string name="guardian_self_control_master_switch">Allow self-control</string>
+    <string name="guardian_self_control_master_switch_desc">When off, the supervised user can’t edit protection settings.</string>
     <string name="guardian_self_control_granular_header">Granular Section Permissions</string>
     <string name="self_control_perm_curfew">Night Curfew</string>
     <string name="self_control_perm_curfew_desc">Allow ward to adjust curfew hours and active days</string>
@@ -1014,7 +1014,7 @@
     <string name="error_share_report_failed">Unable to open diagnostic report share dialog</string>
     <!-- Self Control Locked Gate State -->
     <string name="self_control_locked_title">Self-Control Locked</string>
-    <string name="self_control_locked_desc">Your guardian has locked self-control settings to protect and support you.</string>
+    <string name="self_control_locked_desc">Your supervisor locked these settings. Contact them to make changes.</string>
     <string name="btn_go_to_accountability">Go to Guardian</string>
     <!-- Black Box Diagnostic Log Viewer -->
     <string name="title_log_viewer">Black Box Flight Log</string>
@@ -1121,9 +1121,9 @@
     <string name="tab_approvals_pending">Pending Review</string>
     <string name="tab_approvals_approved">Approved</string>
     <string name="tab_approvals_rejected">Rejected</string>
-    <string name="empty_approvals_pending">No pending review requests - all devices are secure</string>
+    <string name="empty_approvals_pending">No pending requests.</string>
     <string name="empty_approvals_approved">No approved applications yet</string>
-    <string name="empty_approvals_rejected">No rejected applications</string>
+    <string name="empty_approvals_rejected">No declined or cancelled requests.</string>
     <string name="btn_revoke_approval">Revoke &amp; Block</string>
     <string name="btn_reapprove">Re-Approve</string>
     <string name="label_ward_prefix">Ward: %1$s</string>
@@ -1145,16 +1145,16 @@
     <string name="waqfa_title">Waqfa</string>
     <string name="waqfa_mindful_prompt">Pause a moment... Set your intention and define your goal</string>
     <string name="waqfa_attempting_open">You are trying to open: %1$s</string>
-    <string name="waqfa_intent_purposeful">For a specific, intentional task</string>
-    <string name="waqfa_intent_escapism">Aimless browsing / Escapism</string>
-    <string name="waqfa_escapism_reflection">What are you really trying to escape from? Take a deep breath... Distraction does not resolve emotions.</string>
+    <string name="waqfa_intent_purposeful">For a specific need</string>
+    <string name="waqfa_intent_escapism">No specific need or out of habit</string>
+    <string name="waqfa_escapism_reflection">Seek refuge in Allah, renew your intention, and guard your time for what benefits you.</string>
     <string name="waqfa_reason_hint">Write the task or current emotion...</string>
-    <string name="waqfa_reason_required_error">Entering a reason or emotion is required to proceed</string>
+    <string name="waqfa_reason_required_error">State your intention or need to continue.</string>
     <string name="waqfa_duration_label">Select allowed session duration:</string>
     <string name="waqfa_start_session_button">Start Mindful Session</string>
     <string name="waqfa_retreat_button">Retreat to Home Screen</string>
     <string name="waqfa_minutes_format">%1$d min</string>
-    <string name="waqfa_question_intent">What is your intention and purpose right now?</string>
+    <string name="waqfa_question_intent">What is your intention for opening this app?</string>
     <string name="waqfa_label_reason_header">Reason for opening or underlying feeling:</string>
 
     <!-- Waqfa Settings & Cards -->
@@ -1258,7 +1258,7 @@
     <string name="curfew_picker_btn_confirm">Confirm Selection</string>
     <string name="curfew_picker_btn_confirm_count">Confirm Selection (%1$d)</string>
     <string name="dialog_curfew_immediate_title">Activate Night Curfew Now?</string>
-    <string name="dialog_curfew_immediate_msg">The current time falls within your selected night curfew window. Confirming will immediately suspend non-allowed apps and isolate internet access (if enabled) until the end of the scheduled period.</string>
+    <string name="dialog_curfew_immediate_msg">Curfew starts now until the scheduled end. Restricted apps pause. Internet stops if isolation is enabled.</string>
     <string name="btn_curfew_enable_now">Enable &amp; Apply Now</string>
 
     <!-- Web & Network Sub-Screen -->
@@ -1271,16 +1271,16 @@
     <string name="switch_block_ads">Block Ads &amp; Trackers</string>
     <string name="switch_block_external_vpn">Block external VPNs</string>
     <string name="dialog_external_vpn_coexistence_title">External VPN Notice</string>
-    <string name="dialog_external_vpn_coexistence_msg">When allowing external VPN apps and starting one (such as for study or work), Android will temporarily suspend the app\'s internal full system filtering in favor of the external VPN. Encrypted DNS filtering will continue to protect your device unless overridden by the external VPN.</string>
+    <string name="dialog_external_vpn_coexistence_msg">Another VPN pauses system-wide filtering. Encrypted DNS stays active.</string>
     <string name="shield_vpn_disabled_by_policy">External VPNs allowed (disabled by policy)</string>
     <string name="dialog_whitelist_full_system_warning_title">Warning: Whitelist Mode with System Filter</string>
-    <string name="dialog_whitelist_full_system_warning_msg">Restricting traffic to allowed sites while full system filtering is active may block background apps and external CDNs. We recommend keeping system filtering disabled when using Whitelist mode for educational platforms, as browsers enforce website lockdown safely.</string>
-    <string name="vpn_permission_denied_msg">Enabling local DNS filtering and ad blocking requires granting VPN permission.</string>
+    <string name="dialog_whitelist_full_system_warning_msg">Some apps may stop working. For browser-only restrictions, turn off system-wide filtering.</string>
+    <string name="vpn_permission_denied_msg">System-wide filtering is off. Allow VPN to enable it.</string>
     <string name="tab_blocked_websites">Blocked (%1$d)</string>
     <string name="tab_allowed_websites">Allowed (%1$d)</string>
     <string name="switch_whitelist_only">Only Allow Whitelisted Sites</string>
     <string name="empty_allowed_urls">No allowed sites added yet</string>
-    <string name="empty_blocked_urls">No blocked sites added yet</string>
+    <string name="empty_blocked_urls">No sites blocked yet.</string>
     <string name="dialog_empty_whitelist_title">Allowed list is empty</string>
     <string name="dialog_empty_whitelist_desc">Cannot enable whitelist-only mode without adding at least one website to the allowed list, to avoid completely cutting off internet access.</string>
     <string name="dialog_add_allowed_title">Allow Website</string>
@@ -1426,7 +1426,7 @@
 
     <!-- Auto-Freeze New Installs & High-Risk Custom Strings -->
     <string name="dialog_freeze_new_installs_title">Confirm Auto-Freeze New Installs</string>
-    <string name="dialog_freeze_new_installs_msg">When this option is enabled, any newly installed application will be frozen immediately and cannot run until manually approved from App Manager.\n\nHigh-risk apps will be highlighted with a red badge.\n\nDo you want to enable this?</string>
+    <string name="dialog_freeze_new_installs_msg">New apps stay frozen until approved in App management.</string>
     <string name="btn_confirm_freeze_new_installs">Enable Freezing</string>
     <string name="badge_high_risk_app">High Risk</string>
     <string name="toast_high_risk_app_suspended">This application was frozen due to high security risks and requires approval</string>
@@ -1506,11 +1506,11 @@
     <string name="hidden_browser_closed_toast">In-app browser closed by Hidden Browser Shield</string>
     <string name="hidden_browser_engine_status_active">Hidden Browser Shield engine active (Accessibility running)</string>
     <string name="hidden_browser_engine_status_active_toast">Accessibility is active and Hidden Browser Shield is running at full efficiency</string>
-    <string name="hidden_browser_shield_title">Hidden Browser Shield</string>
+    <string name="hidden_browser_shield_title">In-app browser protection</string>
     <string name="hidden_browser_shield_active_desc">Active protecting %d apps from hidden browsers</string>
     <string name="shield_name_hidden_browser">Hidden Browser Shield</string>
     <string name="hidden_browser_guardian_card_title">Hidden Browser Shield (Remote)</string>
-    <string name="hidden_browser_master_switch">Enable Hidden Browser Shield</string>
+    <string name="hidden_browser_master_switch">Protect links in apps</string>
     <string name="hidden_browser_master_switch_desc">Block in-app browsers and external links inside selected apps to prevent protection bypasses.</string>
     <string name="hidden_browser_apps_header">Targeted Applications</string>
     <string name="hidden_browser_apps_desc">Select apps where in-app browsers should be blocked and choose the blocking mode for each.</string>
@@ -1566,9 +1566,9 @@
     <string name="guardian_vision_ai_desc">Enable on-device real-time modesty inspection on the ward device</string>
     <string name="guardian_vision_ai_banking_note">Experimental: Open banking apps via Safe Banking to avoid conflicts.</string>
     <string name="guardian_alert_a11y_tamper_title">Alert: Accessibility Service Disabled on Ward Device</string>
-    <string name="guardian_alert_a11y_tamper_msg">The ward disabled the Accessibility Service required for active protections. Please review the device and re-enable it.</string>
+    <string name="guardian_alert_a11y_tamper_msg">Accessibility is off on the supervised device. Ask them to turn it back on.</string>
     <string name="guardian_alert_a11y_pending_qr_title">Waiting for Manual Accessibility Activation</string>
-    <string name="guardian_alert_a11y_pending_qr_msg">Active protections require manual Accessibility activation on the ward device (QR provisioning without secure-settings privilege). A prompt notification has been sent.</string>
+    <string name="guardian_alert_a11y_pending_qr_msg">Accessibility must be enabled on the supervised device. Instructions sent.</string>
     <string name="guardian_alert_usage_access_pending_title">Waiting for Usage Access Permission</string>
     <string name="guardian_alert_usage_access_pending_msg">Waqfa requires Usage Access permission on the ward device to operate properly. A prompt notification has been sent.</string>
 
@@ -1584,7 +1584,7 @@
     <string name="a11y_onboarding_reason_custom_shield">To run Custom Shield and enforce your configured rules instantly, Hisn needs the Accessibility Service enabled.</string>
     <string name="a11y_onboarding_reason_guardian">Your guardian enabled a protection shield that requires Hisn Accessibility Service to work properly on your device.</string>
     <string name="a11y_onboarding_reason_general">To run your enabled instant protection shields reliably, Hisn needs the Accessibility Service enabled.</string>
-    <string name="a11y_onboarding_step2_desc">Find “Hisn — Accessibility Shield” in Installed Services, switch it ON, and confirm activation.</string>
+    <string name="a11y_onboarding_step2_desc">Choose the Hisn accessibility service, enable it and confirm.</string>
     <string name="a11y_onboarding_open_settings_btn">Open Accessibility Settings Now</string>
     <string name="a11y_onboarding_restricted_title">Seeing “Restricted setting”?</string>
     <string name="a11y_onboarding_restricted_desc">If the toggle is greyed out on Android 13+, open App Info, tap the top-right menu (⋮), and choose \"Allow restricted settings\".</string>
@@ -1597,8 +1597,8 @@
     <string name="a11y_onboarding_silent_upgrade_bullet_standby">Smart battery saving and automatic standby</string>
     <string name="a11y_onboarding_silent_upgrade_bullet_banking">Improves banking app compatibility with fewer manual steps</string>
     <string name="a11y_onboarding_silent_upgrade_bullet_vision">Fast Vision Guard blur without screen-share prompts on Android 14+</string>
-    <string name="a11y_onboarding_silent_upgrade_btn">Upgrade to Silent Auto-Activation (Recommended)</string>
-    <string name="a11y_onboarding_legacy_header_title">Traditional Method (Manual Setup in Settings)</string>
+    <string name="a11y_onboarding_silent_upgrade_btn">Enable automatically</string>
+    <string name="a11y_onboarding_legacy_header_title">Enable in Settings</string>
     <string name="a11y_onboarding_legacy_header_subtitle">Requires manual re-activation when needed</string>
     <string name="a11y_onboarding_mp_fallback_btn">Continue with Alternative Mode (Screen Share)</string>
 
@@ -1620,7 +1620,7 @@
     <string name="banking_shortcut_prompt_add_btn">Add Shortcut Now</string>
     <string name="banking_shortcut_prompt_later_btn">Later</string>
 
-    <string name="waqfa_remote_warning_usage_access">Notice: Usage Access permission has not been granted on the ward device yet. A prompt will be sent and must be granted for Waqfa to operate.</string>
+    <string name="waqfa_remote_warning_usage_access">Waqfa needs usage access on the supervised device.</string>
     <string name="waqfa_usage_access_dialog_title">Usage Access Permission Required</string>
     <string name="waqfa_usage_access_dialog_msg">Waqfa settings were saved in Bank-Compatible mode. Grant “Usage Access” to Hisn now so selected apps can be monitored.</string>
     <string name="waqfa_usage_access_dialog_open_btn">Open Usage Access Settings</string>
@@ -1633,7 +1633,7 @@
     <string name="page_shield_engine_status_remote_active">Accessibility service is active on ward device</string>
     <string name="page_shield_engine_status_remote_auto_ready">Ward device supports automatic activation on save</string>
     <string name="page_shield_engine_status_remote_needs_manual">Enabling this will require manual Accessibility approval on ward device</string>
-    <string name="page_shield_remote_warning_a11y_qr">Notice: The ward device was provisioned via QR and does not support silent Accessibility activation. A notification will prompt the ward to enable it manually after saving.</string>
+    <string name="page_shield_remote_warning_a11y_qr">After saving, the supervised user must enable accessibility.</string>
 
     <string name="home_a11y_required_title">Complete Accessibility Setup</string>
     <string name="home_a11y_required_desc">Some active protection shields need Hisn Accessibility Service turned on to operate properly.</string>
@@ -1663,15 +1663,15 @@
 
     <!-- Guardian Immediate Device Owner Removal (Danger Zone & Two-Stage Warning) -->
     <string name="other_settings_danger_zone_title">Danger Zone: Full Permission Removal</string>
-    <string name="other_settings_danger_zone_desc">Critical immediate action: Completely strips Device Owner permissions from the ward\'s phone right away without waiting 48 hours, allowing uninstallation and lifting all restrictions.</string>
+    <string name="other_settings_danger_zone_desc">Remove protection without the 48-hour wait.</string>
     <string name="btn_remote_remove_device_owner">Remove All Permissions from Ward Device</string>
     <string name="other_settings_remote_teardown_pending_status">Immediate removal command queued; it will execute automatically as soon as the ward\'s phone connects to the internet.</string>
     <string name="btn_cancel_remote_teardown">Cancel Pending Removal</string>
-    <string name="dialog_remote_teardown_stage1_title">Severe Warning: Complete Protection Removal!</string>
-    <string name="dialog_remote_teardown_stage1_msg">You are about to immediately remove Full Protection from %1$s\'s phone.\n\nThis will:\n• Skip the 48-hour safety delay and turn off all shields and limits.\n• Allow uninstalling Hisn, performing a factory reset, and ending supervision between both devices.\n• Run automatically once their phone reconnects if it is currently offline.\n\nProceed to final confirmation?</string>
+    <string name="dialog_remote_teardown_stage1_title">Remove all protection from the supervised device?</string>
+    <string name="dialog_remote_teardown_stage1_msg">Remove protection from %1$s without the 48-hour wait. Shields, restrictions and supervision end. Uninstall and factory reset become available. Offline devices apply this when reconnected.</string>
     <string name="btn_remote_teardown_stage1_continue">I Understand, Continue</string>
-    <string name="dialog_remote_teardown_stage2_title">Final Irreversible Confirmation</string>
-    <string name="dialog_remote_teardown_stage2_msg">Once this command reaches \"%1$s\"\'s phone, Full Protection and all restrictions will be permanently removed and cannot be restored remotely without physical re-activation.</string>
+    <string name="dialog_remote_teardown_stage2_title">Confirm protection removal</string>
+    <string name="dialog_remote_teardown_stage2_msg">Once %1$s receives the command, all protection and restrictions are removed. Reactivation requires the phone.</string>
     <string name="checkbox_remote_teardown_acknowledge">I acknowledge the severity of this immediate action and that it cannot be undone once executed on the ward\'s device.</string>
     <string name="btn_remote_teardown_confirm_countdown">Confirm Removal (%1$d)</string>
     <string name="btn_remote_teardown_confirm_final">Permanently Remove Permissions</string>
@@ -1732,7 +1732,7 @@
     <string name="notif_dns_fallback_consent_title">Network Setup Required</string>
     <string name="notif_dns_fallback_consent_msg">Tap to enable fallback network mode on this network.</string>
     <string name="dialog_dns_fallback_consent_title">Enable Local DNS VPN Backup?</string>
-    <string name="dialog_dns_fallback_consent_desc">Private DNS servers could not be reached on this network (common on some OPPO/Realme devices or restricted networks).\n\nWith one-time approval, the Local DNS VPN backup engine will run silently only when needed to keep protection and internet working, and automatically switch back to Private DNS when the network recovers.</string>
+    <string name="dialog_dns_fallback_consent_desc">Protection server unavailable. Allow a local VPN when needed? Normal service resumes automatically.</string>
     <string name="btn_dns_fallback_approve">Approve &amp; Enable</string>
     <string name="btn_dns_fallback_not_now">Not Now</string>
     <string name="toast_dns_fallback_enabled">Local DNS VPN backup enabled</string>
@@ -1743,7 +1743,7 @@
     <string name="dns_picker_title">Select Encrypted Protection Server</string>
     <string name="dns_picker_desc">Choose a filtering DNS provider for network protection</string>
     <string name="dns_picker_card_cloudflare_title">Cloudflare Family</string>
-    <string name="dns_picker_card_cloudflare_badge">Fastest • Recommended</string>
+    <string name="dns_picker_card_cloudflare_badge">Recommended</string>
     <string name="dns_picker_card_cloudflare_desc">Blocks adult &amp; malicious sites • Keeps YouTube comments open</string>
     <string name="dns_picker_card_adguard_title">AdGuard Family</string>
     <string name="dns_picker_card_adguard_badge">Course-Friendly</string>
@@ -2074,7 +2074,7 @@
     <string name="word_shield_engine_status_remote_active">Accessibility service is active on ward device</string>
     <string name="word_shield_engine_status_remote_auto_ready">Ward device supports automatic activation on save</string>
     <string name="word_shield_engine_status_remote_needs_manual">Enabling this will require manual Accessibility approval on ward device</string>
-    <string name="word_shield_remote_warning_a11y_qr">Notice: The ward device was provisioned via QR and does not support silent Accessibility activation. A notification will prompt the ward to enable it manually after saving.</string>
+    <string name="word_shield_remote_warning_a11y_qr">After saving, the supervised user must enable accessibility.</string>
     <string name="word_shield_words_header">Blocked Words</string>
     <string name="word_shield_words_count">(%d)</string>
     <string name="word_shield_toggle_visibility_cd">Show or hide words</string>
@@ -2310,7 +2310,7 @@
     <!-- Waqfa Mindful Gate Redesign -->
     <string name="waqfa_breathing_title">Take a deep breath...</string>
     <string name="waqfa_weekly_retreat_badge">You paused &amp; retreated %1$d times this week</string>
-    <string name="waqfa_retreat_primary_button">Retreat &amp; stay focused</string>
+    <string name="waqfa_retreat_primary_button">Guard your time &amp; return home</string>
     <string name="waqfa_continue_to_options_button">I need to open the app</string>
     <string name="waqfa_start_session_minutes_button">Open app for %1$d min</string>
     <string name="waqfa_start_session_open_button">Open app (open session)</string>
@@ -2464,7 +2464,7 @@
     <!-- Screen Time Analytics Dashboard -->
     <string name="analytics_title">Screen Time &amp; Productivity</string>
     <string name="analytics_usage_perm_title">Usage Access Permission Needed</string>
-    <string name="analytics_usage_perm_desc">Grant Usage Access to view accurate 7-day screen time across all apps.</string>
+    <string name="analytics_usage_perm_desc">Allow usage access to see the last 7 days.</string>
     <string name="analytics_usage_perm_btn">Grant Access</string>
     <string name="analytics_today_label">Today</string>
     <string name="analytics_unlocks_chip">Unlocks: %1$d</string>
@@ -2530,7 +2530,7 @@
     <string name="battery_manual_guidance_btn_done">Already Enabled</string>
     <string name="battery_manual_guidance_btn_later">Later</string>
     <string name="dialog_data_saver_local_vpn_title">Data Saver blocks Local VPN filtering</string>
-    <string name="dialog_data_saver_local_vpn_msg">Enabling the Local DNS tunnel while Data Saver blocks Hisn will cut off internet access. Enable \"Unrestricted data usage\" first (on Xiaomi HyperOS, also check \"Restrict data usage\" in App Info).</string>
+    <string name="dialog_data_saver_local_vpn_msg">Allow unrestricted data for Hisn first to keep your connection.</string>
     <string name="dialog_post_provision_dev_opts_title">Disable Developer Options for banking apps</string>
     <string name="dialog_post_provision_dev_opts_msg">Provisioning succeeded! Some banking and payment apps may not work while Developer Options or USB Debugging remain enabled. Disable them now? Also remember to review any temporary security settings you turned off (such as Auto Blocker).</string>
     <string name="banking_dev_opts_warning_title">Developer Options are enabled</string>
@@ -2650,7 +2650,7 @@
     <string name="lock_willpower_pick_end">Pick end time</string>
     <string name="lock_willpower_edit_action">Edit Window</string>
     <string name="lock_willpower_summary">%1$d days • %2$s – %3$s</string>
-    <string name="lock_timelock_strict_warning">Warning: Time-Locked Vault cannot be cancelled or bypassed via emergency until it expires. You can only extend it.</string>
+    <string name="lock_timelock_strict_warning">Time Vault can only be extended. No cancellation or emergency unlock before expiry.</string>
     <string name="lock_timelock_extend_warning">Choose a longer duration to extend the active vault:</string>
     <string name="lock_timelock_activate_action">Activate Vault</string>
     <string name="lock_timelock_set_action">Set Duration</string>
@@ -2722,7 +2722,7 @@
     <string name="settings_notifications_empty_desc">Granular controls for Hisn notification channels and alerts will be available here soon.</string>
     <string name="settings_diagnostics_title">Diagnostics &amp; Logs</string>
     <string name="settings_diagnostics_subtitle">View logs or share a technical report</string>
-    <string name="settings_ai_sheet_title">AI Screen Inspection</string>
+    <string name="settings_ai_sheet_title">Screen scanning</string>
     <string name="settings_ai_summary_running">Active · %.1f FPS</string>
     <string name="settings_ai_summary_standby">Ready (Smart Standby)</string>
     <string name="settings_ai_summary_stopped">Stopped · Tap to configure</string>
@@ -2758,7 +2758,7 @@
     <string name="ai_diagnostics_skipped_format">Static: %1$d · Text: %2$d</string>
     <string name="ai_reprobe_gpu_btn">Re-test GPU Acceleration</string>
     <string name="ai_reprobe_gpu_running">Testing GPU Acceleration...</string>
-    <string name="ai_manage_target_apps_title">Manage Included &amp; Excluded Apps</string>
+    <string name="ai_manage_target_apps_title">Choose apps</string>
     <string name="ai_manage_target_apps_subtitle">Choose which apps Vision AI scans or skips</string>
     <string name="settings_ota_sheet_title">Hisn Updates</string>
     <string name="settings_ota_badge_update">Update</string>
@@ -2957,7 +2957,7 @@
     <string name="lock_vault_qr_not_configured">No QR code created yet</string>
     <string name="lock_vault_timelock_vault_desc">Pick the lock duration directly when locking any page or option.</string>
     <string name="lock_vault_delay_vault_desc">Pick the waiting period directly when locking any page or option.</string>
-    <string name="lock_vault_paragraph_vault_desc">Requires typing a mindful paragraph before unlocking.</string>
+    <string name="lock_vault_paragraph_vault_desc">Type the entire reflection to unlock.</string>
     <string name="lock_vault_action_setup">Set up</string>
     <string name="lock_vault_action_change">Change</string>
     <string name="lock_vault_action_view_qr">View QR</string>
@@ -2971,7 +2971,7 @@
     <string name="lock_vault_charger_summary_with_usage_fmt">%1$s • %2$s</string>
 
     <!-- Option Lock Config Bottom Sheet -->
-    <string name="lock_sheet_subtitle">Strengthening protection stays open; locks only guard changes or weakening.</string>
+    <string name="lock_sheet_subtitle">You can always strengthen protection. Weakening it requires unlocking.</string>
     <string name="lock_sheet_desc_timelock">Strict countdown vault that cannot be removed early.</string>
     <string name="lock_sheet_desc_delayed">Cooling-off delay before unlocking with cancel option.</string>
     <string name="lock_sheet_desc_willpower_default">Uses Key Vault default window (%1$s).</string>
@@ -2982,7 +2982,7 @@
     <string name="lock_sheet_status_ready">Ready</string>
     <string name="lock_sheet_action_setup_now">Set up now</string>
     <string name="lock_sheet_action_register_now">Register now</string>
-    <string name="lock_sheet_combination_timelock_note">Note: Time-Lock Vault always stays mandatory even in “Any one” mode.</string>
+    <string name="lock_sheet_combination_timelock_note">Time Vault remains required even with “Any lock”.</string>
     <string name="lock_sheet_advisory_title">Possible Bypass Tip</string>
     <string name="lock_sheet_advisory_body">These companion options are still unlocked and could bypass this lock: %1$s</string>
     <string name="lock_sheet_advisory_lock_same">Lock them with same rule</string>
@@ -3106,10 +3106,10 @@
     <string name="installed_browser_reaction_suspend">Suspend Browser</string>
     <!-- Pre-Device Owner Preview Mode & Save Gate -->
     <string name="do_preview_banner_title">Preview Mode (Before Self-Activation)</string>
-    <string name="do_preview_banner_desc">You can explore all features freely. To save settings or enable locks and protection, complete Self-Activation first.</string>
+    <string name="do_preview_banner_desc">Browse now. Activate protection to save changes and use locks.</string>
     <string name="do_preview_banner_cta">Start Self-Activation</string>
     <string name="do_save_gate_dialog_title">Self-Activation Required</string>
-    <string name="do_save_gate_dialog_msg">To save settings or enable protection and locks safely without unintended lockouts, activate Device Owner via Self-Activation first.</string>
+    <string name="do_save_gate_dialog_msg">Changes weren’t saved. Complete setup to apply them.</string>
     <string name="do_save_gate_fortress_msg">Emergency Fortress and custom Fortresses require Device Owner activation first to isolate internet access and suspend apps.</string>
     <!-- Isolated Crash Recovery Screen -->
     <string name="crash_recovery_title">Hisn Could Not Start</string>
@@ -3274,7 +3274,7 @@
     <!-- Guardian Approval Lock V2.0 Ward UI -->
     <string name="dialog_guardian_locked_info_title">Guardian-Controlled Lock</string>
     <string name="dialog_guardian_locked_info_body_approval">Only your guardian controls this lock. To change this setting, tap the setting itself to send an instant approval request.</string>
-    <string name="dialog_guardian_locked_info_body_hard">Only your guardian controls this lock. This setting is strictly locked and cannot be requested for unlock from your device.</string>
+    <string name="dialog_guardian_locked_info_body_hard">Your supervisor locked this option. Requests are unavailable.</string>
     <string name="guardian_locked_info_body_pending">An unlock request for this setting is waiting for your guardian’s decision.</string>
     <string name="guardian_locked_info_body_ready">Your guardian approved unlocking this setting. Tap the setting itself to apply the change.</string>
     <string name="dialog_guardian_unlock_title">Request Setting Change</string>
@@ -3464,9 +3464,9 @@
     <string name="fortress_editor_internet_mandatory_badge">Always on</string>
     <string name="fortress_editor_offline_only_badge">Offline only</string>
     <string name="fortress_editor_kiosk_title">Use Hisn Full Power</string>
-    <string name="fortress_editor_kiosk_desc">Kiosk mode: locks navigation &amp; notifications until timer ends</string>
+    <string name="fortress_editor_kiosk_desc">Full isolation temporarily disables navigation and notifications.</string>
     <string name="fortress_kiosk_warning_title">Enable Full Power?</string>
-    <string name="fortress_kiosk_warning_msg">While active, your device stays locked to Hisn and your allowed apps, hiding navigation and notifications until the timer ends. Emergency calls remain available.</string>
+    <string name="fortress_kiosk_warning_msg">Only Hisn and allowed apps remain available. Navigation and notifications stop until the session ends. Emergency calls stay available.</string>
     <string name="fortress_kiosk_warning_switch_allowlist_note">This fortress will switch to Allow-list mode automatically.</string>
     <string name="fortress_kiosk_warning_confirm">Enable Full Power</string>
     <string name="fortress_editor_unlock_method_title">Fortress unlock method</string>
@@ -3495,7 +3495,7 @@
     <string name="web_engine_status_vpn_badge">All apps</string>
     <string name="web_dns_adblock_included_badge">Blocks ads via DNS</string>
     <string name="web_advanced_vpn_section_title">Full-system filter (Local VPN)</string>
-    <string name="web_advanced_vpn_impact_note" formatted="false">DNS covers ~95%; enable only to block domains inside apps • Uses extra battery.</string>
+    <string name="web_advanced_vpn_impact_note" formatted="false">Filtering all apps may use more battery.</string>
     <string name="web_whitelist_switch_cta">Strict whitelist mode</string>
     <string name="web_whitelist_active_badge_short">Active</string>
     <string name="web_whitelist_switch_hint">Blocks all other websites except your allowed list.</string>
@@ -3922,5 +3922,40 @@
     <plurals name="plus_notif_activated_body">
         <item quantity="one">Thank you for your support! Your subscription is now active for %1$d day. Tap to open Hisn Plus and start customizing.</item>
         <item quantity="other">Thank you for your support! Your subscription is now active for %1$d days. Tap to open Hisn Plus and start customizing.</item>
+    </plurals>
+
+    <!-- Self-Control & Supervision Audit (Step 1) -->
+    <string name="dialog_add_partner_code_error">Enter 6 letters or numbers</string>
+    <string name="vpn_fallback_permission_denied_msg">Backup connection is off. Allow VPN to enable it.</string>
+    <string name="waqfa_preview_finish_button">End preview</string>
+    <string name="local_app_manager_toolbar_title">This device’s apps</string>
+    <string name="remote_app_manager_toolbar_title_format">%1$s’s apps</string>
+    <string name="website_rules_empty_search">No results for this search</string>
+    <string name="btn_clear_search">Clear search</string>
+    <string name="btn_reset_filters">Reset filter</string>
+    <string name="app_manager_empty_search_title">No results</string>
+    <string name="app_manager_empty_active_filter_hint">Active filter: %1$s</string>
+    <string name="ai_shield_toggle_label">Enable scanning</string>
+
+    <string name="self_control_summary_web_active_none">%1$s • No custom rules</string>
+    <plurals name="self_control_summary_web_active_plural">
+        <item quantity="one">%1$s • 1 rule</item>
+        <item quantity="other">%1$s • %2$d rules</item>
+    </plurals>
+    <plurals name="self_control_summary_waqfa_active_plural">
+        <item quantity="one">Active on 1 app</item>
+        <item quantity="other">Active on %1$d apps</item>
+    </plurals>
+    <plurals name="self_control_summary_page_shield_active_plural">
+        <item quantity="one">Active on 1 page</item>
+        <item quantity="other">Active on %1$d pages</item>
+    </plurals>
+    <plurals name="self_control_summary_word_shield_active_plural">
+        <item quantity="one">1 blocked word</item>
+        <item quantity="other">%1$d blocked words</item>
+    </plurals>
+    <plurals name="self_control_summary_fortresses_counts_plural">
+        <item quantity="one">1 fortress • %2$d active</item>
+        <item quantity="other">%1$d fortresses • %2$d active</item>
     </plurals>
 </resources>

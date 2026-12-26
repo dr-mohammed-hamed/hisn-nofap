@@ -5,6 +5,7 @@ import android.widget.Toast
 import androidx.annotation.StringRes
 import androidx.fragment.app.FragmentActivity
 import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.core.locale.withAppLocale
 
 /**
  * Unified pre-save guard that detects when a user modifies rules inside a disabled shield
@@ -73,12 +74,14 @@ object ShieldSaveActivationGuard {
         isRemote: Boolean
     ) {
         val appContext = context.applicationContext
-        val shieldName = appContext.getString(shieldNameRes)
+        val localized = appContext.withAppLocale()
+        val shieldName = localized.getString(shieldNameRes)
         val msgRes = if (isRemote) {
             R.string.shield_saved_disabled_remote_toast_format
         } else {
             R.string.shield_saved_disabled_local_toast_format
         }
-        Toast.makeText(appContext, appContext.getString(msgRes, shieldName), Toast.LENGTH_LONG).show()
+        val msg = localized.getString(msgRes, shieldName)
+        Toast.makeText(appContext, msg, Toast.LENGTH_LONG).show()
     }
 }

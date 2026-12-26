@@ -736,8 +736,14 @@ open class AccountabilityViewModel(
     }
 
     fun pairWithCode(code: String, role: String, onResult: (Result<PartnerEntity>) -> Unit) {
+        if (_uiState.value.isPairingInProgress) return
+        _uiState.update { it.copy(isPairingInProgress = true) }
         viewModelScope.launch(ioDispatcher) {
-            val result = accountabilityRepo.pairWithCode(code, role)
+            val result = try {
+                accountabilityRepo.pairWithCode(code, role)
+            } finally {
+                _uiState.update { it.copy(isPairingInProgress = false) }
+            }
             withContext(mainDispatcher) {
                 if (result.isSuccess) {
                     pairingCountdownJob?.cancel()

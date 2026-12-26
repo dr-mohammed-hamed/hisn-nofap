@@ -6,6 +6,7 @@ import androidx.annotation.VisibleForTesting
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.core.locale.withAppLocale
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.model.PolicyMergeUtils
 import com.drmohammed.antiporn.curfew.CurfewEnforcer
@@ -524,38 +525,65 @@ class SelfControlViewModel(
     ) {
         companion object {
             fun fromContext(context: Context): HubSummaryStrings {
-                val balancedShort = context.getString(R.string.ai_sensitivity_balanced)
+                val localized = context.withAppLocale()
+                val balancedShort = localized.getString(R.string.ai_sensitivity_balanced)
                     .substringBefore('(')
                     .trim()
                 return HubSummaryStrings(
-                    enabled = context.getString(R.string.self_control_status_enabled),
-                    disabled = context.getString(R.string.self_control_status_disabled),
-                    sensitivityStrict = context.getString(R.string.ai_sensitivity_strict),
-                    sensitivityBalanced = balancedShort.ifEmpty { context.getString(R.string.ai_sensitivity_balanced) },
-                    sensitivityQuiet = context.getString(R.string.ai_sensitivity_quiet),
+                    enabled = localized.getString(R.string.self_control_status_enabled),
+                    disabled = localized.getString(R.string.self_control_status_disabled),
+                    sensitivityStrict = localized.getString(R.string.ai_sensitivity_strict),
+                    sensitivityBalanced = balancedShort.ifEmpty { localized.getString(R.string.ai_sensitivity_balanced) },
+                    sensitivityQuiet = localized.getString(R.string.ai_sensitivity_quiet),
                     webActive = { dns, count ->
-                        context.getString(R.string.self_control_summary_web_active, dns, count)
+                        if (count == 0) {
+                            localized.getString(R.string.self_control_summary_web_active_none, dns)
+                        } else {
+                            localized.resources.getQuantityString(
+                                R.plurals.self_control_summary_web_active_plural,
+                                count,
+                                dns,
+                                count
+                            )
+                        }
                     },
                     appsCounts = { frozen, timed ->
-                        context.getString(R.string.self_control_summary_apps_counts, frozen, timed)
+                        localized.getString(R.string.self_control_summary_apps_counts, frozen, timed)
                     },
                     fortressesCounts = { total, active ->
-                        context.getString(R.string.self_control_summary_fortresses_counts, total, active)
+                        localized.resources.getQuantityString(
+                            R.plurals.self_control_summary_fortresses_counts_plural,
+                            total,
+                            total,
+                            active
+                        )
                     },
                     curfewActive = { start, end ->
-                        context.getString(R.string.self_control_summary_curfew_active, start, end)
+                        localized.getString(R.string.self_control_summary_curfew_active, start, end)
                     },
                     waqfaActive = { count ->
-                        context.getString(R.string.self_control_summary_waqfa_active, count)
+                        localized.resources.getQuantityString(
+                            R.plurals.self_control_summary_waqfa_active_plural,
+                            count,
+                            count
+                        )
                     },
                     pageShieldActive = { count ->
-                        context.getString(R.string.self_control_summary_page_shield_active, count)
+                        localized.resources.getQuantityString(
+                            R.plurals.self_control_summary_page_shield_active_plural,
+                            count,
+                            count
+                        )
                     },
                     wordShieldActive = { count ->
-                        context.getString(R.string.self_control_summary_word_shield_active, count)
+                        localized.resources.getQuantityString(
+                            R.plurals.self_control_summary_word_shield_active_plural,
+                            count,
+                            count
+                        )
                     },
                     aiShieldActive = { sensitivity ->
-                        context.getString(R.string.self_control_summary_ai_shield_active, sensitivity)
+                        localized.getString(R.string.self_control_summary_ai_shield_active, sensitivity)
                     }
                 )
             }

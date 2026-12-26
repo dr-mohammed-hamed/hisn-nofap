@@ -63,7 +63,7 @@ class SelfControlLockSettingsActivity : AppCompatActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         if (!SelfControlAccessGateRegistry.isSectionPermitted(this, SelfControlSection.LOCK_SETTINGS)) {
-            Toast.makeText(applicationContext, R.string.self_control_section_locked_by_guardian, Toast.LENGTH_SHORT).show()
+            Toast.makeText(applicationContext, getString(R.string.self_control_section_locked_by_guardian), Toast.LENGTH_SHORT).show()
             finish()
             return
         }
@@ -113,7 +113,7 @@ class SelfControlLockSettingsActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         if (!SelfControlAccessGateRegistry.isSectionPermitted(this, SelfControlSection.LOCK_SETTINGS)) {
-            Toast.makeText(applicationContext, R.string.self_control_section_locked_by_guardian, Toast.LENGTH_SHORT).show()
+            Toast.makeText(applicationContext, getString(R.string.self_control_section_locked_by_guardian), Toast.LENGTH_SHORT).show()
             finish()
             return
         }

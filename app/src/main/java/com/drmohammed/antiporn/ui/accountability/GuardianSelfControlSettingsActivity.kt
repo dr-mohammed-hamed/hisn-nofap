@@ -56,7 +56,7 @@ class GuardianSelfControlSettingsActivity : AppCompatActivity() {
 
         if (wardId.isBlank() || parsed == null) {
             Timber.tag(TAG).e("Refusing launch: missing/invalid EXTRA_WARD_ID or policy handoff")
-            Toast.makeText(applicationContext, R.string.toast_guardian_policy_save_failed, Toast.LENGTH_LONG).show()
+            Toast.makeText(applicationContext, getString(R.string.toast_guardian_policy_save_failed), Toast.LENGTH_LONG).show()
             finish()
             return
         }

@@ -27,6 +27,7 @@ import com.drmohammed.antiporn.telemetry.AiTelemetryReporter
 import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
 import com.drmohammed.antiporn.telemetry.DiagnosticEventDto
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
+import com.drmohammed.antiporn.ui.common.HisnFeedback
 import com.drmohammed.antiporn.ui.common.scrollChipIntoCenterIfInScrollView
 import com.drmohammed.antiporn.ui.common.showSafely
 import com.google.android.material.appbar.MaterialToolbar
@@ -212,7 +213,7 @@ class DiagnosticLogViewerActivity : AppCompatActivity() {
                 Timber.e(e, "Error loading diagnostic logs")
                 withContext(Dispatchers.Main) {
                     if (isFinishing || isDestroyed) return@withContext
-                    Toast.makeText(applicationContext, R.string.error_unknown, Toast.LENGTH_SHORT).show()
+                    HisnFeedback.show(findViewById(android.R.id.content), R.string.error_unknown, HisnFeedback.Severity.ERROR)
                 }
             }
         }
@@ -273,14 +274,14 @@ class DiagnosticLogViewerActivity : AppCompatActivity() {
                 } catch (e: Exception) {
                     Timber.e(e, "Error launching share chooser")
                     if (!isFinishing && !isDestroyed) {
-                        Toast.makeText(applicationContext, R.string.error_share_report_failed, Toast.LENGTH_SHORT).show()
+                        HisnFeedback.show(findViewById(android.R.id.content), R.string.error_share_report_failed, HisnFeedback.Severity.ERROR)
                     }
                 }
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 Timber.e(e, "Error generating telemetry report file")
                 if (!isFinishing && !isDestroyed) {
-                    Toast.makeText(applicationContext, R.string.error_share_report_failed, Toast.LENGTH_SHORT).show()
+                    HisnFeedback.show(findViewById(android.R.id.content), R.string.error_share_report_failed, HisnFeedback.Severity.ERROR)
                 }
             } finally {
                 isExporting = false
@@ -300,7 +301,7 @@ class DiagnosticLogViewerActivity : AppCompatActivity() {
                         eventDao.clearAllEvents()
                         withContext(Dispatchers.Main) {
                             if (isFinishing || isDestroyed) return@withContext
-                            Toast.makeText(applicationContext, R.string.toast_logs_cleared, Toast.LENGTH_SHORT).show()
+                            HisnFeedback.show(findViewById(android.R.id.content), R.string.toast_logs_cleared, HisnFeedback.Severity.SUCCESS)
                             loadLogs()
                         }
                     } catch (e: Exception) {
@@ -308,7 +309,7 @@ class DiagnosticLogViewerActivity : AppCompatActivity() {
                         Timber.e(e, "Error clearing diagnostic logs")
                         withContext(Dispatchers.Main) {
                             if (isFinishing || isDestroyed) return@withContext
-                            Toast.makeText(applicationContext, R.string.error_unknown, Toast.LENGTH_SHORT).show()
+                            HisnFeedback.show(findViewById(android.R.id.content), R.string.error_unknown, HisnFeedback.Severity.ERROR)
                         }
                     } finally {
                         isClearing = false

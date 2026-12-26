@@ -564,7 +564,7 @@ class WaqfaSettingsActivity : AppCompatActivity() {
         } else if (willStayOpen) {
             HisnFeedback.show(binding.root, R.string.waqfa_settings_saved_toast, HisnFeedback.Severity.SUCCESS)
         } else {
-            Toast.makeText(applicationContext, R.string.waqfa_settings_saved_toast, Toast.LENGTH_SHORT).show()
+            Toast.makeText(applicationContext, getString(R.string.waqfa_settings_saved_toast), Toast.LENGTH_SHORT).show()
         }
 
         if (event.isRemote) {

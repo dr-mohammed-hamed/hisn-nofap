@@ -192,7 +192,7 @@ class WebFilterSettingsActivity : AppCompatActivity() {
         val parsed = if (wardId.isNotBlank()) RemotePolicyHandoffCache.resolveFromIntent(intent, EXTRA_POLICY_JSON) else null
         if (parsed == null) {
             Timber.e("Refusing remote launch: missing/invalid wardId or policy handoff")
-            Toast.makeText(applicationContext, R.string.toast_guardian_policy_save_failed, Toast.LENGTH_LONG).show()
+            Toast.makeText(applicationContext, getString(R.string.toast_guardian_policy_save_failed), Toast.LENGTH_LONG).show()
             finish()
         }
         return parsed
@@ -773,7 +773,7 @@ class WebFilterSettingsActivity : AppCompatActivity() {
             is WebFilterUiEvent.SaveSuccess -> {
                 lockDelegate.clearAllDraftAuthorizations()
                 val res = if (viewModel.uiState.value.isRemote) R.string.toast_guardian_policy_saved else R.string.toast_self_policy_saved
-                Toast.makeText(applicationContext, res, Toast.LENGTH_SHORT).show()
+                Toast.makeText(applicationContext, getString(res), Toast.LENGTH_SHORT).show()
                 val resultIntent = Intent().apply {
                     val updated = event.updatedPolicy
                     if (updated != null) {
@@ -886,7 +886,7 @@ class WebFilterSettingsActivity : AppCompatActivity() {
     private fun openCloneSettingsFallback() = runCatching { startActivity(SecondaryProfileDetector.resolveCloneSettingsIntent(this)) }
         .onFailure {
             Timber.w(it, "Failed opening clone settings fallback")
-            Toast.makeText(applicationContext, R.string.toast_open_settings_failed, Toast.LENGTH_SHORT).show()
+            HisnFeedback.show(binding.root, R.string.toast_open_settings_failed, HisnFeedback.Severity.ERROR)
         }
 
     private fun executeSingleProfileRemovalFromWebFilter(profile: SecondaryProfileDetector.UnaffiliatedProfileInfo) {
@@ -901,17 +901,17 @@ class WebFilterSettingsActivity : AppCompatActivity() {
                     removal
                 }
                 if (isFinishing || isDestroyed) return@launch
-                val msgRes = when {
-                    result.allSecondariesCleared -> R.string.msg_cloned_app_removed_success
-                    result.removedTarget -> R.string.msg_profile_removed_more_remaining
-                    else -> R.string.msg_cloned_app_remove_failed
+                val (msgRes, severity) = when {
+                    result.allSecondariesCleared -> R.string.msg_cloned_app_removed_success to HisnFeedback.Severity.SUCCESS
+                    result.removedTarget -> R.string.msg_profile_removed_more_remaining to HisnFeedback.Severity.WARNING
+                    else -> R.string.msg_cloned_app_remove_failed to HisnFeedback.Severity.ERROR
                 }
-                Toast.makeText(appCtx, msgRes, Toast.LENGTH_LONG).show()
+                HisnFeedback.show(binding.root, msgRes, severity)
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 Timber.e(e, "Failed removing secondary profile userId=%d", profile.userId)
                 if (!isFinishing && !isDestroyed) {
-                    Toast.makeText(appCtx, R.string.msg_cloned_app_remove_failed, Toast.LENGTH_LONG).show()
+                    HisnFeedback.show(binding.root, R.string.msg_cloned_app_remove_failed, HisnFeedback.Severity.ERROR)
                 }
             }
         }

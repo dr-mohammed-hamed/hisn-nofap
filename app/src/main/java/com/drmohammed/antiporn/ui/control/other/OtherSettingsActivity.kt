@@ -162,7 +162,7 @@ class OtherSettingsActivity : AppCompatActivity() {
             val parsed = if (wardId.isNotBlank()) RemotePolicyHandoffCache.resolveFromIntent(intent, EXTRA_POLICY_JSON) else null
             if (parsed == null) {
                 Timber.tag(TAG).e("Refusing remote launch: missing/invalid wardId or policy handoff")
-                Toast.makeText(applicationContext, R.string.toast_guardian_policy_save_failed, Toast.LENGTH_LONG).show()
+                Toast.makeText(applicationContext, getString(R.string.toast_guardian_policy_save_failed), Toast.LENGTH_LONG).show()
                 finish(); return
             }
             initialPolicy = parsed
@@ -333,7 +333,7 @@ class OtherSettingsActivity : AppCompatActivity() {
         if (isFinishing || isDestroyed) return
         setResult(Activity.RESULT_OK)
         backPressedCallback.isEnabled = false
-        Toast.makeText(applicationContext, R.string.toast_guardian_supervision_ended, Toast.LENGTH_LONG).show()
+        Toast.makeText(applicationContext, getString(R.string.toast_guardian_supervision_ended), Toast.LENGTH_LONG).show()
         finish()
     }
 
@@ -915,7 +915,7 @@ class OtherSettingsActivity : AppCompatActivity() {
                             }
                             return@withContext
                         }
-                        Toast.makeText(applicationContext, R.string.toast_guardian_policy_saved, Toast.LENGTH_SHORT).show()
+                        Toast.makeText(applicationContext, getString(R.string.toast_guardian_policy_saved), Toast.LENGTH_SHORT).show()
                         backPressedCallback.isEnabled = false
                         finish()
                     } else {

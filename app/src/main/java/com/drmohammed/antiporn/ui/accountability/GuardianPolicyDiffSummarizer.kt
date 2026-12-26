@@ -2,6 +2,7 @@ package com.drmohammed.antiporn.ui.accountability
 
 import android.content.Context
 import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.core.locale.withAppLocale
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.fortress.model.ActiveFortressSession
 import com.drmohammed.antiporn.fortress.model.ActiveModesSnapshot
@@ -38,18 +39,21 @@ internal object GuardianPolicyDiffSummarizer {
         val permsRestricted: (allowedCount: Int) -> String
     ) {
         companion object {
-            fun fromContext(context: Context): GuardianHubSummaryStrings = GuardianHubSummaryStrings(
-                selfControlStrings = SelfControlViewModel.HubSummaryStrings.fromContext(context),
-                permsAll = context.getString(R.string.guardian_tile_self_control_perms_summary_all),
-                permsOff = context.getString(R.string.guardian_tile_self_control_perms_summary_off),
-                permsRestricted = { count ->
-                    context.resources.getQuantityString(
-                        R.plurals.guardian_tile_self_control_perms_summary_restricted,
-                        count,
-                        count
-                    )
-                }
-            )
+            fun fromContext(context: Context): GuardianHubSummaryStrings {
+                val localized = context.withAppLocale()
+                return GuardianHubSummaryStrings(
+                    selfControlStrings = SelfControlViewModel.HubSummaryStrings.fromContext(localized),
+                    permsAll = localized.getString(R.string.guardian_tile_self_control_perms_summary_all),
+                    permsOff = localized.getString(R.string.guardian_tile_self_control_perms_summary_off),
+                    permsRestricted = { count ->
+                        localized.resources.getQuantityString(
+                            R.plurals.guardian_tile_self_control_perms_summary_restricted,
+                            count,
+                            count
+                        )
+                    }
+                )
+            }
         }
     }
 
@@ -59,30 +63,33 @@ internal object GuardianPolicyDiffSummarizer {
         val fallback: String
     ) {
         companion object {
-            fun fromContext(context: Context): DiffStrings = DiffStrings(
-                domainLabel = { domain ->
-                    val resId = when (domain) {
-                        DiffDomain.WEB_FILTER -> R.string.hub_title_web_filter
-                        DiffDomain.APP_MANAGER -> R.string.hub_title_app_manager
-                        DiffDomain.FORTRESSES -> R.string.hub_title_fortresses
-                        DiffDomain.CURFEW -> R.string.hub_title_curfew
-                        DiffDomain.WAQFA -> R.string.hub_title_waqfa
-                        DiffDomain.PAGE_SHIELD -> R.string.self_control_tile_page_shield_title
-                        DiffDomain.WORD_SHIELD -> R.string.self_control_tile_word_shield_title
-                        DiffDomain.AI_SHIELD -> R.string.self_control_tile_ai_shield_title
-                        DiffDomain.OTHER_SETTINGS -> R.string.hub_title_other_settings
-                    }
-                    context.getString(resId)
-                },
-                moreChanges = { count ->
-                    context.resources.getQuantityString(
-                        R.plurals.guardian_self_control_diff_more,
-                        count,
-                        count
-                    )
-                },
-                fallback = context.getString(R.string.guardian_self_control_diff_fallback)
-            )
+            fun fromContext(context: Context): DiffStrings {
+                val localized = context.withAppLocale()
+                return DiffStrings(
+                    domainLabel = { domain ->
+                        val resId = when (domain) {
+                            DiffDomain.WEB_FILTER -> R.string.hub_title_web_filter
+                            DiffDomain.APP_MANAGER -> R.string.hub_title_app_manager
+                            DiffDomain.FORTRESSES -> R.string.hub_title_fortresses
+                            DiffDomain.CURFEW -> R.string.hub_title_curfew
+                            DiffDomain.WAQFA -> R.string.hub_title_waqfa
+                            DiffDomain.PAGE_SHIELD -> R.string.self_control_tile_page_shield_title
+                            DiffDomain.WORD_SHIELD -> R.string.self_control_tile_word_shield_title
+                            DiffDomain.AI_SHIELD -> R.string.self_control_tile_ai_shield_title
+                            DiffDomain.OTHER_SETTINGS -> R.string.hub_title_other_settings
+                        }
+                        localized.getString(resId)
+                    },
+                    moreChanges = { count ->
+                        localized.resources.getQuantityString(
+                            R.plurals.guardian_self_control_diff_more,
+                            count,
+                            count
+                        )
+                    },
+                    fallback = localized.getString(R.string.guardian_self_control_diff_fallback)
+                )
+            }
         }
     }
 

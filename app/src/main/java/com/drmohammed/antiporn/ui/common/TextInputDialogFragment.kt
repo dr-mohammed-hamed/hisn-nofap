@@ -14,6 +14,7 @@ import androidx.annotation.StringRes
 import androidx.appcompat.app.AlertDialog
 import androidx.core.os.bundleOf
 import androidx.core.widget.NestedScrollView
+import androidx.core.widget.doAfterTextChanged
 import androidx.fragment.app.DialogFragment
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.core.util.BrowserUrlSanitizer
@@ -48,6 +49,7 @@ class TextInputDialogFragment : DialogFragment() {
         val initialText = savedInstanceState?.getString(STATE_CURRENT_TEXT)
             ?: args.getString(ARG_INITIAL_TEXT).orEmpty()
         val restoredError = savedInstanceState?.getString(STATE_ERROR_TEXT)
+            ?: args.getString(ARG_INITIAL_ERROR_TEXT)
 
         val contentView: View
         if (customLayoutMode == CUSTOM_LAYOUT_PARTNER_CODE) {
@@ -106,6 +108,11 @@ class TextInputDialogFragment : DialogFragment() {
         if (!restoredError.isNullOrBlank()) {
             activeInputLayout?.error = restoredError
         }
+        activeEditText?.doAfterTextChanged {
+            if (activeInputLayout?.error != null) {
+                activeInputLayout?.error = null
+            }
+        }
 
         val builder = MaterialAlertDialogBuilder(ctx)
             .setView(contentView)
@@ -150,7 +157,7 @@ class TextInputDialogFragment : DialogFragment() {
             }
             VALIDATION_PARTNER_CODE_6 -> {
                 if (!PARTNER_CODE_REGEX.matches(trimmed)) {
-                    getString(R.string.dialog_add_partner_code_hint)
+                    getString(R.string.dialog_add_partner_code_error)
                 } else null
             }
             VALIDATION_INT_RANGE_1_120 -> {
@@ -284,6 +291,7 @@ class TextInputDialogFragment : DialogFragment() {
         private const val ARG_HINT_RES = "arg_hint_res"
         private const val ARG_HINT_TEXT = "arg_hint_text"
         private const val ARG_INITIAL_TEXT = "arg_initial_text"
+        private const val ARG_INITIAL_ERROR_TEXT = "arg_initial_error_text"
         private const val ARG_POSITIVE_RES = "arg_positive_res"
         private const val ARG_POSITIVE_TEXT = "arg_positive_text"
         private const val ARG_NEGATIVE_RES = "arg_negative_res"
@@ -309,6 +317,7 @@ class TextInputDialogFragment : DialogFragment() {
             @StringRes hintRes: Int = 0,
             hintText: String? = null,
             initialText: String? = null,
+            initialErrorText: String? = null,
             @StringRes positiveRes: Int = R.string.btn_save,
             positiveText: String? = null,
             @StringRes negativeRes: Int = R.string.dialog_btn_cancel,
@@ -331,6 +340,7 @@ class TextInputDialogFragment : DialogFragment() {
                     putInt(ARG_HINT_RES, hintRes)
                     if (hintText != null) putString(ARG_HINT_TEXT, hintText)
                     if (initialText != null) putString(ARG_INITIAL_TEXT, initialText)
+                    if (initialErrorText != null) putString(ARG_INITIAL_ERROR_TEXT, initialErrorText)
                     putInt(ARG_POSITIVE_RES, positiveRes)
                     if (positiveText != null) putString(ARG_POSITIVE_TEXT, positiveText)
                     putInt(ARG_NEGATIVE_RES, negativeRes)
