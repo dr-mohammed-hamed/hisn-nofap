@@ -62,8 +62,10 @@ class WordShieldSettingsActivity : AppCompatActivity() {
     private var isBindingUi = false
     private var awaitingA11yReturn = false
     private var pendingAutoAddedOnSave = false
+    private var pendingAutoAddedCount = 0
+    private var pendingAutoSkippedCount = 0
     private val a11yActivationUiHelper = AccessibilityActivationUiHelper()
-    private val backPressedCallback = object : OnBackPressedCallback(true) {
+    private val backPressedCallback = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() = handleBackPress()
     }
 
@@ -72,7 +74,10 @@ class WordShieldSettingsActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         awaitingA11yReturn = savedInstanceState?.getBoolean(KEY_AWAITING_A11Y_RETURN, false) ?: false
         pendingAutoAddedOnSave = savedInstanceState?.getBoolean(KEY_PENDING_AUTO_ADDED_ON_SAVE, false) ?: false
+        pendingAutoAddedCount = savedInstanceState?.getInt(KEY_PENDING_AUTO_ADDED_COUNT, 0) ?: 0
+        pendingAutoSkippedCount = savedInstanceState?.getInt(KEY_PENDING_AUTO_SKIPPED_COUNT, 0) ?: 0
         val restoredCustomFreeze = savedInstanceState?.getBoolean(KEY_CUSTOM_FREEZE_SELECTED, false) ?: false
+        val restoredCustomFreezeText = savedInstanceState?.getString(KEY_CUSTOM_FREEZE_DRAFT_TEXT)
 
         binding = ActivityWordShieldSettingsBinding.inflate(layoutInflater)
         setContentView(binding.root)
@@ -101,7 +106,7 @@ class WordShieldSettingsActivity : AppCompatActivity() {
                 viewModel.saveSettings()
             },
             onSaveDenied = {
-                pendingAutoAddedOnSave = false
+                resetPendingAutoAdd()
                 updateSaveButtonEnabled(viewModel.uiState.value)
             }
         ).also { it.setup(savedInstanceState) }
@@ -109,7 +114,7 @@ class WordShieldSettingsActivity : AppCompatActivity() {
         if (isRemote) binding.toolbar.title = getString(R.string.word_shield_guardian_card_title)
         binding.toolbar.setNavigationOnClickListener { handleBackPress() }
 
-        setupViewBinders(restoredCustomFreeze)
+        setupViewBinders(restoredCustomFreeze, restoredCustomFreezeText)
         setupListeners()
         registerDialogListeners()
         observeUiState()
@@ -120,7 +125,7 @@ class WordShieldSettingsActivity : AppCompatActivity() {
         }
     }
 
-    private fun setupViewBinders(restoredCustomFreeze: Boolean) {
+    private fun setupViewBinders(restoredCustomFreeze: Boolean, restoredCustomFreezeText: String?) {
         scopeViewBinder = WordShieldScopeViewBinder(
             binding, { isBindingUi }, { viewModel.setScopeMode(it) }, { openAppPicker() }
         ).also { it.setup() }
@@ -133,7 +138,7 @@ class WordShieldSettingsActivity : AppCompatActivity() {
             binding, { isBindingUi }, { viewModel.toggleReactionExpanded() }, { viewModel.setReaction(it) },
             { viewModel.setFreezeDurationMinutes(it) }, { viewModel.setTargetFortressId(it) },
             { updateSaveButtonEnabled(viewModel.uiState.value) }, { viewModel.uiState.value.availableFortresses }
-        ).also { it.setup(restoredCustomFreeze) }
+        ).also { it.setup(restoredCustomFreeze, restoredCustomFreezeText) }
     }
 
     private fun setupListeners() {
@@ -172,7 +177,7 @@ class WordShieldSettingsActivity : AppCompatActivity() {
             },
             onSaveWithoutEnabling = { lockCoordinator.interceptSave() },
             onCancelled = {
-                pendingAutoAddedOnSave = false
+                resetPendingAutoAdd()
                 updateSaveButtonEnabled(viewModel.uiState.value)
             }
         )
@@ -206,12 +211,14 @@ class WordShieldSettingsActivity : AppCompatActivity() {
         if (pendingResult != null && pendingResult.addedCount == 0 &&
             (pendingResult.rejectedCount > 0 || !viewModel.uiState.value.hasUnsavedChanges)
         ) {
-            pendingAutoAddedOnSave = false
+            resetPendingAutoAdd()
             HisnFeedback.show(binding.root, R.string.word_shield_add_result_none, HisnFeedback.Severity.WARNING)
             return
         }
         if ((pendingResult?.addedCount ?: 0) > 0) {
             pendingAutoAddedOnSave = true
+            pendingAutoAddedCount = pendingResult?.addedCount ?: 0
+            pendingAutoSkippedCount = (pendingResult?.duplicateCount ?: 0) + (pendingResult?.rejectedCount ?: 0)
         }
         if (viewModel.shouldPromptMasterActivation()) {
             ShieldSaveActivationGuard.showInactiveShieldSaveDialog(
@@ -245,6 +252,7 @@ class WordShieldSettingsActivity : AppCompatActivity() {
                         when (event) {
                             is WordShieldSettingsEvent.SaveSucceeded -> handleSaveSucceeded(event)
                             is WordShieldSettingsEvent.SaveFailed -> handleSaveFailed()
+                            is WordShieldSettingsEvent.MissingRemoteHandoff -> handleMissingRemoteHandoff()
                             is WordShieldSettingsEvent.LegacyWordsPruned -> HisnFeedback.show(
                                 binding.root, getString(R.string.word_shield_legacy_words_pruned_notice, event.count), HisnFeedback.Severity.INFO
                             )
@@ -276,6 +284,7 @@ class WordShieldSettingsActivity : AppCompatActivity() {
             scopeViewBinder.render(state); wordsViewBinder.render(state); reactionViewBinder.render(state)
             lockCoordinator.onRender(state)
             binding.cardBottomBarWordShield.isVisible = !state.isMissingRemoteHandoff && (state.hasUnsavedChanges || state.hasPendingWordInput)
+            backPressedCallback.isEnabled = !state.isMissingRemoteHandoff && (state.hasUnsavedChanges || state.hasPendingWordInput)
             updateSaveButtonEnabled(state)
         } finally {
             isBindingUi = false
@@ -291,49 +300,91 @@ class WordShieldSettingsActivity : AppCompatActivity() {
     private fun handleSaveSucceeded(event: WordShieldSettingsEvent.SaveSucceeded) {
         if (isFinishing || isDestroyed) return
         val autoAdded = pendingAutoAddedOnSave
-        pendingAutoAddedOnSave = false
-        lockCoordinator.clearDraftAuth()
+        val autoAddedCount = pendingAutoAddedCount
+        val autoSkippedCount = pendingAutoSkippedCount
+        resetPendingAutoAdd()
         event.updatedPolicy?.let { updated ->
             setResult(Activity.RESULT_OK, Intent().apply { RemotePolicyHandoffCache.writeToIntent(this, updated, EXTRA_POLICY_JSON) })
         }
         val latestState = viewModel.uiState.value
         val hasInFlightEdits = latestState.hasUnsavedChanges || latestState.hasPendingWordInput
-        val willStayOpen = hasInFlightEdits || (!event.isRemote && event.reconcileResult is AccessibilityReconcileResult.NeedsManualActivation)
-        val messageRes = if (autoAdded) R.string.word_shield_pending_input_unsaved_hint else R.string.word_shield_saved_toast
+        if (hasInFlightEdits && event.savedConfig != null) {
+            lockCoordinator.clearSatisfiedDraftAuth(event.savedConfig, latestState.config)
+        } else {
+            lockCoordinator.clearDraftAuth()
+        }
+        val needsManualA11y = !event.isRemote && event.reconcileResult is AccessibilityReconcileResult.NeedsManualActivation
+        val bankingPromptShown = !hasInFlightEdits && !event.isRemote &&
+            event.reconcileResult is AccessibilityReconcileResult.EnabledSilently &&
+            BankingShortcutPromptHelper.maybePrompt(this, finishHostOnDismiss = true) { if (!isFinishing && !isDestroyed) finish() }
+        val willStayOpen = hasInFlightEdits || needsManualA11y || bankingPromptShown
+        val messageText = when {
+            autoAdded && autoSkippedCount > 0 ->
+                getString(R.string.word_shield_pending_input_mixed_saved_hint, autoAddedCount, autoSkippedCount)
+            autoAdded -> getString(R.string.word_shield_pending_input_unsaved_hint)
+            else -> getString(R.string.word_shield_saved_toast)
+        }
         when {
-            event.savedWhileDisabled -> ShieldSaveActivationGuard.showSavedWhileDisabledToast(this, R.string.shield_name_word, event.isRemote)
-            willStayOpen -> HisnFeedback.show(binding.root, messageRes, HisnFeedback.Severity.SUCCESS)
-            else -> ShieldSaveActivationGuard.showShortToast(this, messageRes)
+            event.savedWhileDisabled && autoAdded ->
+                ShieldSaveActivationGuard.showLongToast(this, messageText)
+            event.savedWhileDisabled ->
+                ShieldSaveActivationGuard.showSavedWhileDisabledToast(this, R.string.shield_name_word, event.isRemote)
+            willStayOpen ->
+                HisnFeedback.show(binding.root, messageText, HisnFeedback.Severity.SUCCESS)
+            autoAdded ->
+                ShieldSaveActivationGuard.showLongToast(this, messageText)
+            else ->
+                ShieldSaveActivationGuard.showShortToast(this, R.string.word_shield_saved_toast)
+        }
+        if (needsManualA11y) {
+            awaitingA11yReturn = true
+            AccessibilityOnboardingBottomSheet.showIfNotShowing(supportFragmentManager, AccessibilityOnboardingBottomSheet.REASON_WORD_SHIELD)
         }
         if (hasInFlightEdits) {
             updateSaveButtonEnabled(latestState)
             return
         }
         if (event.isRemote) { finish(); return }
-        when (event.reconcileResult) {
-            is AccessibilityReconcileResult.NeedsManualActivation -> {
-                binding.btnSaveWordShield.isEnabled = true; awaitingA11yReturn = true
-                AccessibilityOnboardingBottomSheet.showIfNotShowing(supportFragmentManager, AccessibilityOnboardingBottomSheet.REASON_WORD_SHIELD)
-            }
-            is AccessibilityReconcileResult.EnabledSilently -> {
-                if (!BankingShortcutPromptHelper.maybePrompt(this, finishHostOnDismiss = true) { if (!isFinishing && !isDestroyed) finish() }) finish()
-            }
-            else -> finish()
-        }
+        if (!needsManualA11y && !bankingPromptShown) finish()
     }
 
     private fun handleSaveFailed() {
-        pendingAutoAddedOnSave = false
+        resetPendingAutoAdd()
         if (isFinishing || isDestroyed) return
-        binding.btnSaveWordShield.isEnabled = true
+        updateSaveButtonEnabled(viewModel.uiState.value)
         val offline = isRemote && (!NetworkConnectivityMonitor.isOnlineNow(this) || policyRepository.lastRemotePushFailureWasOffline)
         HisnFeedback.show(binding.root, if (offline) R.string.toast_remote_save_offline_draft_kept else R.string.word_shield_save_failed_toast, if (offline) HisnFeedback.Severity.WARNING else HisnFeedback.Severity.ERROR)
+    }
+
+    private fun handleMissingRemoteHandoff() {
+        resetPendingAutoAdd()
+        if (isFinishing || isDestroyed) return
+        updateSaveButtonEnabled(viewModel.uiState.value)
+        HisnFeedback.show(binding.root, R.string.word_shield_save_failed_toast, HisnFeedback.Severity.ERROR)
+    }
+
+    private fun resetPendingAutoAdd() {
+        pendingAutoAddedOnSave = false
+        pendingAutoAddedCount = 0
+        pendingAutoSkippedCount = 0
     }
 
     private fun openAppPicker() {
         val state = viewModel.uiState.value
         val isExclusionMode = state.config.scopeMode == WordShieldScopeMode.ALL_APPS
-        val initialSelected = if (isExclusionMode) state.config.excludedPackages.toSet() else viewModel.getEffectiveSelectedPackages()
+        if (isExclusionMode) {
+            showAppPickerSheet(state, state.config.excludedPackages.toSet())
+        } else {
+            viewModel.resolveEffectiveSelectedPackagesAsync { selected ->
+                if (!isFinishing && !isDestroyed) {
+                    showAppPickerSheet(viewModel.uiState.value, selected)
+                }
+            }
+        }
+    }
+
+    private fun showAppPickerSheet(state: WordShieldSettingsUiState, initialSelected: Set<String>) {
+        val isExclusionMode = state.config.scopeMode == WordShieldScopeMode.ALL_APPS
         supportFragmentManager.showSafely(WordShieldAppPickerBottomSheet.TAG) {
             WordShieldAppPickerBottomSheet.newInstance(
                 isRemote, state.wardId.orEmpty(), initialSelected,
@@ -389,7 +440,12 @@ class WordShieldSettingsActivity : AppCompatActivity() {
         if (::lockCoordinator.isInitialized) lockCoordinator.onSaveInstanceState(outState)
         outState.putBoolean(KEY_AWAITING_A11Y_RETURN, awaitingA11yReturn)
         outState.putBoolean(KEY_PENDING_AUTO_ADDED_ON_SAVE, pendingAutoAddedOnSave)
-        if (::reactionViewBinder.isInitialized) outState.putBoolean(KEY_CUSTOM_FREEZE_SELECTED, reactionViewBinder.isCustomFreezeSelected)
+        outState.putInt(KEY_PENDING_AUTO_ADDED_COUNT, pendingAutoAddedCount)
+        outState.putInt(KEY_PENDING_AUTO_SKIPPED_COUNT, pendingAutoSkippedCount)
+        if (::reactionViewBinder.isInitialized) {
+            outState.putBoolean(KEY_CUSTOM_FREEZE_SELECTED, reactionViewBinder.isCustomFreezeSelected)
+            outState.putString(KEY_CUSTOM_FREEZE_DRAFT_TEXT, reactionViewBinder.currentCustomFreezeTextOrNull())
+        }
     }
 
     override fun onDestroy() {
@@ -406,7 +462,10 @@ class WordShieldSettingsActivity : AppCompatActivity() {
         const val EXTRA_POLICY_JSON = "extra_policy_json"
         private const val KEY_AWAITING_A11Y_RETURN = "key_awaiting_a11y_return"
         private const val KEY_PENDING_AUTO_ADDED_ON_SAVE = "key_pending_auto_added_on_save"
+        private const val KEY_PENDING_AUTO_ADDED_COUNT = "key_pending_auto_added_count"
+        private const val KEY_PENDING_AUTO_SKIPPED_COUNT = "key_pending_auto_skipped_count"
         private const val KEY_CUSTOM_FREEZE_SELECTED = "key_custom_freeze_selected"
+        private const val KEY_CUSTOM_FREEZE_DRAFT_TEXT = "key_custom_freeze_draft_text"
         private const val REQ_INACTIVE_SAVE_GUARD = "req_word_shield_inactive_save_guard"
         private const val TAG_INACTIVE_SAVE_GUARD = "tag_word_shield_inactive_save_guard"
         private const val REQ_DISCARD_CHANGES = "req_word_shield_discard_changes"

@@ -337,6 +337,29 @@ class PolicyWeakeningDiffEvaluatorTest {
     }
 
     @Test
+    fun wordShieldSmartAutoToAllApps_excludesUnmonitoredAppWithoutFalsePositive() {
+        val base = WordShieldConfig(
+            isEnabled = true,
+            scopeMode = com.drmohammed.antiporn.wordshield.model.WordShieldScopeMode.SMART_AUTO,
+            targetPackages = listOf("com.example.monitored")
+        )
+        val expandedWithOtherExclusion = base.copy(
+            scopeMode = com.drmohammed.antiporn.wordshield.model.WordShieldScopeMode.ALL_APPS,
+            excludedPackages = listOf("com.example.notes")
+        )
+        assertTrue(PolicyWeakeningDiffEvaluator.evaluateWordShield(base, expandedWithOtherExclusion).isEmpty())
+
+        val excludesPreviouslyMonitored = base.copy(
+            scopeMode = com.drmohammed.antiporn.wordshield.model.WordShieldScopeMode.ALL_APPS,
+            excludedPackages = listOf("com.example.monitored")
+        )
+        assertEquals(
+            setOf(LockTargetIds.WS_SCOPE),
+            PolicyWeakeningDiffEvaluator.evaluateWordShield(base, excludesPreviouslyMonitored)
+        )
+    }
+
+    @Test
     fun waqfaCooldownDoesNotFalsePositiveOutsideExitAndFreezeMode() {
         val notifyBase = WaqfaConfig(
             isEnabled = true,

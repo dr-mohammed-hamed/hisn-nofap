@@ -423,7 +423,18 @@ object PolicyWeakeningDiffEvaluator {
         val scopeModeWeakened = initial.scopeMode == WordShieldScopeMode.ALL_APPS &&
             draft.scopeMode == WordShieldScopeMode.SMART_AUTO
         val targetsRemoved = initial.targetPackages.any { it !in draft.targetPackages }
-        val exclusionsAdded = draft.excludedPackages.any { it !in initial.excludedPackages }
+        val exclusionsAdded = if (
+            initial.scopeMode == WordShieldScopeMode.SMART_AUTO &&
+            draft.scopeMode == WordShieldScopeMode.ALL_APPS
+        ) {
+            draft.excludedPackages.any {
+                it !in initial.excludedPackages &&
+                    (it in initial.targetPackages ||
+                        it in com.drmohammed.antiporn.wordshield.engine.WordShieldScopeResolver.DEFAULT_SMART_SCOPE_PACKAGES)
+            }
+        } else {
+            draft.excludedPackages.any { it !in initial.excludedPackages }
+        }
         if (scopeModeWeakened || targetsRemoved || exclusionsAdded) {
             out += LockTargetIds.WS_SCOPE
         }

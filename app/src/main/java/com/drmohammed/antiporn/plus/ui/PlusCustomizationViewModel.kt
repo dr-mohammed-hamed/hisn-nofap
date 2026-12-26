@@ -125,6 +125,10 @@ class PlusCustomizationViewModel(
         }
     }
 
+    fun markInitialLaunchWithoutBundle() {
+        hasRestoredFromBundle = true
+    }
+
     fun restoreFromBundleIfNeeded(
         themeId: PlusThemeId,
         fontId: PlusFontId,
@@ -138,25 +142,6 @@ class PlusCustomizationViewModel(
         previewTheme.value = themeId
         previewFont.value = fontId
         previewBackdropStyle.value = backdropStyleId
-        selectedIcon.value = iconId
-        selectedHero.value = heroStyleId
-        selectedWaqfa.value = waqfaStyleId
-    }
-
-    fun restorePreviewState(themeId: PlusThemeId, fontId: PlusFontId) {
-        previewTheme.value = themeId
-        previewFont.value = fontId
-    }
-
-    fun restoreBackdropPreviewState(styleId: PlusBackdropStyleId) {
-        previewBackdropStyle.value = styleId
-    }
-
-    fun restoreSelections(
-        iconId: PlusIconId,
-        heroStyleId: PlusHeroStyleId,
-        waqfaStyleId: PlusWaqfaStyleId
-    ) {
         selectedIcon.value = iconId
         selectedHero.value = heroStyleId
         selectedWaqfa.value = waqfaStyleId
@@ -236,8 +221,12 @@ class PlusCustomizationViewModel(
             try {
                 val applied = withContext(Dispatchers.IO) { iconSwitcher.applyIcon(target) }
                 if (applied) {
-                    appearanceStore.update { it.copy(iconId = target) }
-                    _events.emit(PlusCustomizationEvent.ShowFeedback(R.string.plus_icon_applied_ok))
+                    val saved = appearanceStore.update { it.copy(iconId = target) }
+                    if (saved) {
+                        _events.emit(PlusCustomizationEvent.ShowFeedback(R.string.plus_icon_applied_ok))
+                    } else {
+                        _events.emit(PlusCustomizationEvent.ShowFeedback(R.string.plus_studio_save_failed, isError = true))
+                    }
                 } else {
                     _events.emit(PlusCustomizationEvent.ShowFeedback(R.string.plus_icon_apply_failed, isError = true))
                 }
@@ -256,12 +245,16 @@ class PlusCustomizationViewModel(
         val cleanLock = lockInfo.trim().take(DeviceOwnerBrandingManager.MAX_CUSTOM_LOCK_INFO_CHARS).ifBlank { null }
         doBrandingJob?.cancel()
         doBrandingJob = viewModelScope.launch {
-            appearanceStore.update {
+            val saved = appearanceStore.update {
                 it.copy(
                     customDoOrgName = cleanOrg,
                     customDoLockScreenInfo = cleanLock,
                     hideDoLockScreenInfo = hideLockInfo
                 )
+            }
+            if (!saved) {
+                _events.emit(PlusCustomizationEvent.ShowFeedback(R.string.plus_studio_save_failed, isError = true))
+                return@launch
             }
             withContext(Dispatchers.IO) {
                 DeviceOwnerBrandingManager.applyBrandingBlocking(getApplication())
@@ -277,12 +270,16 @@ class PlusCustomizationViewModel(
         }
         doBrandingJob?.cancel()
         doBrandingJob = viewModelScope.launch {
-            appearanceStore.update {
+            val saved = appearanceStore.update {
                 it.copy(
                     customDoOrgName = null,
                     customDoLockScreenInfo = null,
                     hideDoLockScreenInfo = false
                 )
+            }
+            if (!saved) {
+                _events.emit(PlusCustomizationEvent.ShowFeedback(R.string.plus_studio_save_failed, isError = true))
+                return@launch
             }
             withContext(Dispatchers.IO) {
                 DeviceOwnerBrandingManager.applyBrandingBlocking(getApplication())
@@ -299,6 +296,8 @@ class PlusCustomizationViewModel(
         val themeId = previewTheme.value
         val fontId = previewFont.value
         val backdropStyleId = previewBackdropStyle.value
+        backdropMutationJob?.cancel()
+        pendingBackdropTarget = null
         appearanceMutationJob?.cancel()
         appearanceMutationJob = viewModelScope.launch {
             val saved = appearanceStore.update {
@@ -326,7 +325,10 @@ class PlusCustomizationViewModel(
             return
         }
         viewModelScope.launch {
-            appearanceStore.update { it.copy(showHomeRibbon = enabled) }
+            val saved = appearanceStore.update { it.copy(showHomeRibbon = enabled) }
+            if (!saved) {
+                _events.emit(PlusCustomizationEvent.ShowFeedback(R.string.plus_studio_save_failed, isError = true))
+            }
         }
     }
 
@@ -336,7 +338,11 @@ class PlusCustomizationViewModel(
             return
         }
         viewModelScope.launch {
-            appearanceStore.update { it.copy(showAccountabilityStar = enabled) }
+            val saved = appearanceStore.update { it.copy(showAccountabilityStar = enabled) }
+            if (!saved) {
+                _events.emit(PlusCustomizationEvent.ShowFeedback(R.string.plus_studio_save_failed, isError = true))
+                return@launch
+            }
             plusAccountabilityBadgeSyncer?.syncMyBadgeIfCloudEnabled()
         }
     }
@@ -355,10 +361,14 @@ class PlusCustomizationViewModel(
             .take(PlusHomeAndWaqfaResolver.MAX_CUSTOM_PLEDGE_CHARS)
             .ifBlank { null }
         viewModelScope.launch {
-            appearanceStore.update {
+            val saved = appearanceStore.update {
                 it.copy(heroStyleId = styleId, heroCustomPledge = cleanPledge)
             }
-            _events.emit(PlusCustomizationEvent.ShowFeedback(R.string.plus_hero_saved_ok))
+            if (saved) {
+                _events.emit(PlusCustomizationEvent.ShowFeedback(R.string.plus_hero_saved_ok))
+            } else {
+                _events.emit(PlusCustomizationEvent.ShowFeedback(R.string.plus_studio_save_failed, isError = true))
+            }
         }
     }
 
@@ -367,12 +377,18 @@ class PlusCustomizationViewModel(
             _events.tryEmit(PlusCustomizationEvent.OpenPaywall)
             return
         }
+        val previous = selectedHero.value
         selectedHero.value = PlusHeroStyleId.CLASSIC
         viewModelScope.launch {
-            appearanceStore.update {
+            val saved = appearanceStore.update {
                 it.copy(heroStyleId = PlusHeroStyleId.CLASSIC, heroCustomPledge = null)
             }
-            _events.emit(PlusCustomizationEvent.ShowFeedback(R.string.plus_hero_reset_ok))
+            if (saved) {
+                _events.emit(PlusCustomizationEvent.ShowFeedback(R.string.plus_hero_reset_ok))
+            } else {
+                selectedHero.value = previous
+                _events.emit(PlusCustomizationEvent.ShowFeedback(R.string.plus_studio_save_failed, isError = true))
+            }
         }
     }
 
@@ -386,8 +402,12 @@ class PlusCustomizationViewModel(
             return
         }
         viewModelScope.launch {
-            appearanceStore.update { it.copy(waqfaStyleId = styleId) }
-            _events.emit(PlusCustomizationEvent.ShowFeedback(R.string.plus_waqfa_saved_ok))
+            val saved = appearanceStore.update { it.copy(waqfaStyleId = styleId) }
+            if (saved) {
+                _events.emit(PlusCustomizationEvent.ShowFeedback(R.string.plus_waqfa_saved_ok))
+            } else {
+                _events.emit(PlusCustomizationEvent.ShowFeedback(R.string.plus_studio_save_failed, isError = true))
+            }
         }
     }
 }

@@ -203,8 +203,10 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
 
     private val attachedPills = mutableListOf<AttachedPill>()
     private val pendingSingleCallbacks = mutableMapOf<String, Pair<String, () -> Unit>>()
+    private val pendingSingleDeniedCallbacks = mutableMapOf<String, () -> Unit>()
     private val pendingChains = mutableMapOf<String, PendingChain>()
     private val durableSingleHandlers = mutableMapOf<String, Pair<String, () -> Unit>>()
+    private val durableSingleDeniedHandlers = mutableMapOf<String, () -> Unit>()
     private val durableChainHandlers = mutableMapOf<String, Pair<SelfControlSection, () -> Unit>>()
     private val durableChainDeniedHandlers = mutableMapOf<String, () -> Unit>()
     private val guardianApprovalEvaluator = GuardianApprovalEvaluator()
@@ -241,6 +243,10 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
 
     fun registerSingleUnlockHandler(requestKey: String, targetId: String, onAllowed: () -> Unit) {
         durableSingleHandlers[requestKey] = targetId to onAllowed
+    }
+
+    fun registerSingleUnlockDeniedHandler(requestKey: String, onDenied: () -> Unit) {
+        durableSingleDeniedHandlers[requestKey] = onDenied
     }
 
     fun registerSaveChainHandler(
@@ -478,10 +484,12 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
         targetId: String,
         section: SelfControlSection,
         requestKey: String,
+        onDenied: (() -> Unit)? = null,
         onAllowed: () -> Unit
     ) {
         if (!isSectionPermittedCheck(section)) {
             onSectionDenied()
+            onDenied?.invoke()
             return
         }
         lockStore.clearExpiredTimeLockIfElapsed()
@@ -491,8 +499,14 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
         }
         val wasGuardianApprovalLocked = isGuardianApprovalTarget(targetId)
         pendingSingleCallbacks[requestKey] = targetId to onAllowed
+        if (onDenied != null) {
+            pendingSingleDeniedCallbacks[requestKey] = onDenied
+        } else {
+            pendingSingleDeniedCallbacks.remove(requestKey)
+        }
         requestTargetUnlock(requestKey, targetId, section) { result ->
             val saved = pendingSingleCallbacks.remove(requestKey)
+            val savedDenied = pendingSingleDeniedCallbacks.remove(requestKey)
             if (result.granted) {
                 lockStore.consumeVerifiedTargetAccess(targetId)
                 (saved?.second ?: onAllowed).invoke()
@@ -502,6 +516,7 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
                 refreshAllAttachedPills()
             } else {
                 lockStore.consumeVerifiedTargetAccess(targetId)
+                (savedDenied ?: onDenied)?.invoke()
             }
         }
     }
@@ -652,12 +667,14 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
                     pendingSingleCallbacks[reqKey] = targetId to onAllowed
                     reattachGuardPendingUnlock(reqKey, savedInstanceState.getFlow(bundleKey)) { result ->
                         pendingSingleCallbacks.remove(reqKey)
+                        val deniedHandler = pendingSingleDeniedCallbacks.remove(reqKey) ?: durableSingleDeniedHandlers[reqKey]
                         if (result.granted) {
                             lockStore.consumeVerifiedTargetAccess(targetId)
                             onAllowed.invoke()
                             refreshAllAttachedPills()
                         } else {
                             lockStore.consumeVerifiedTargetAccess(targetId)
+                            deniedHandler?.invoke()
                         }
                     }
                 }

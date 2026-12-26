@@ -31,9 +31,19 @@ internal class WordShieldReactionViewBinder(
     private var lastExpandedState: Boolean? = null
     private var lastFortressIds: List<String> = emptyList()
     var isCustomFreezeSelected: Boolean = false
+    private var hasPendingInvalidCustomFreezeDraft: Boolean = false
 
-    fun setup(restoredCustomFreeze: Boolean) {
+    fun setup(restoredCustomFreeze: Boolean, restoredCustomFreezeText: String? = null) {
         isCustomFreezeSelected = restoredCustomFreeze
+        if (restoredCustomFreeze && restoredCustomFreezeText != null) {
+            val parsed = restoredCustomFreezeText.trim().toIntOrNull()
+            val isValid = parsed != null && parsed in WordShieldConfig.MIN_FREEZE_MINUTES..WordShieldConfig.MAX_FREEZE_MINUTES
+            binding.etFreezeDuration.setText(restoredCustomFreezeText)
+            if (!isValid) {
+                hasPendingInvalidCustomFreezeDraft = true
+                binding.tilFreezeDuration.error = context.getString(R.string.word_shield_freeze_range_error)
+            }
+        }
 
         binding.layoutReactionHeader.setOnClickListener {
             HisnHaptics.toggle(it)
@@ -66,6 +76,7 @@ internal class WordShieldReactionViewBinder(
                 binding.tilFreezeDuration.isVisible = true
             } else {
                 isCustomFreezeSelected = false
+                hasPendingInvalidCustomFreezeDraft = false
                 binding.etFreezeDuration.clearFocus()
                 binding.tilFreezeDuration.isVisible = false
                 binding.tilFreezeDuration.error = null
@@ -81,9 +92,11 @@ internal class WordShieldReactionViewBinder(
             if (isBindingUi()) return@doAfterTextChanged
             val parsed = text?.toString()?.trim()?.toIntOrNull()
             if (parsed != null && parsed in WordShieldConfig.MIN_FREEZE_MINUTES..WordShieldConfig.MAX_FREEZE_MINUTES) {
+                hasPendingInvalidCustomFreezeDraft = false
                 binding.tilFreezeDuration.error = null
                 onFreezeMinutesChanged(parsed)
             } else {
+                hasPendingInvalidCustomFreezeDraft = true
                 binding.tilFreezeDuration.error = context.getString(R.string.word_shield_freeze_range_error)
             }
             onValidationStateChanged()
@@ -139,9 +152,13 @@ internal class WordShieldReactionViewBinder(
         binding.tilFreezeDuration.isVisible = showFreeze && effectiveCustom
         val desiredMinutes = config.freezeDurationMinutes.toString()
         if (!showFreeze || !effectiveCustom) {
+            hasPendingInvalidCustomFreezeDraft = false
             binding.tilFreezeDuration.error = null
         }
-        if (binding.etFreezeDuration.text?.toString() != desiredMinutes && !binding.etFreezeDuration.hasFocus()) {
+        if (!hasPendingInvalidCustomFreezeDraft &&
+            binding.etFreezeDuration.text?.toString() != desiredMinutes &&
+            !binding.etFreezeDuration.hasFocus()
+        ) {
             binding.etFreezeDuration.setText(desiredMinutes)
             binding.tilFreezeDuration.error = null
         }
@@ -180,6 +197,13 @@ internal class WordShieldReactionViewBinder(
         }
         return true
     }
+
+    fun currentCustomFreezeTextOrNull(): String? =
+        if (isCustomFreezeSelected && hasPendingInvalidCustomFreezeDraft) {
+            binding.etFreezeDuration.text?.toString()
+        } else {
+            null
+        }
 
     fun hasValidationError(): Boolean =
         binding.tilFreezeDuration.isVisible && binding.tilFreezeDuration.error != null

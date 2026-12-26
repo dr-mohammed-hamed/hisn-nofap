@@ -10,10 +10,12 @@ import com.drmohammed.antiporn.plus.model.PlusIconId
 import com.drmohammed.antiporn.plus.model.PlusThemeId
 import com.drmohammed.antiporn.plus.model.PlusWaqfaStyleId
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.coroutineContext
 
 /**
  * Persists [PlusAppearancePrefs] in `SharedPreferences` and exposes a fast synchronous read
@@ -39,6 +41,7 @@ class PlusAppearanceStore(context: Context) {
     suspend fun update(transform: (PlusAppearancePrefs) -> PlusAppearancePrefs): Boolean =
         withContext(Dispatchers.IO) {
             synchronized(writeLock) {
+                coroutineContext.ensureActive()
                 val next = transform(cached)
                 val ok = persistToDisk(next)
                 if (ok) {
@@ -52,6 +55,7 @@ class PlusAppearanceStore(context: Context) {
     suspend fun save(next: PlusAppearancePrefs): Boolean =
         withContext(Dispatchers.IO) {
             synchronized(writeLock) {
+                coroutineContext.ensureActive()
                 val ok = persistToDisk(next)
                 if (ok) {
                     cached = next

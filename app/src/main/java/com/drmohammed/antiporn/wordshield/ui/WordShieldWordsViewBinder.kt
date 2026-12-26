@@ -182,6 +182,11 @@ internal class WordShieldWordsViewBinder(
         binding.btnToggleWordsVisibility.setImageResource(
             if (state.areWordsVisible) R.drawable.ic_visibility else R.drawable.ic_visibility_off
         )
+        val visibilityCd = context.getString(
+            if (state.areWordsVisible) R.string.word_shield_hide_words_cd else R.string.word_shield_show_words_cd
+        )
+        binding.btnToggleWordsVisibility.contentDescription = visibilityCd
+        ViewCompat.setStateDescription(binding.btnToggleWordsVisibility, visibilityCd)
 
         val animate = lastExpandedState != null && lastExpandedState != state.isWordsExpanded
         if (lastExpandedState != state.isWordsExpanded) {

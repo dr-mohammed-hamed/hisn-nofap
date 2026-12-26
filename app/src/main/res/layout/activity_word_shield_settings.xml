@@ -376,7 +376,6 @@
                                 android:imeOptions="actionDone"
                                 android:inputType="textNoSuggestions"
                                 android:maxLines="1"
-                                android:singleLine="true"
                                 android:textAlignment="viewStart"
                                 android:textAppearance="@style/TextAppearance.Hisn.BodyMedium" />
                         </com.google.android.material.textfield.TextInputLayout>
@@ -434,7 +433,6 @@
                                     android:imeOptions="actionSearch"
                                     android:inputType="textNoSuggestions"
                                     android:maxLines="1"
-                                    android:singleLine="true"
                                     android:textAlignment="viewStart"
                                     android:textAppearance="@style/TextAppearance.Hisn.BodyMedium" />
                             </com.google.android.material.textfield.TextInputLayout>

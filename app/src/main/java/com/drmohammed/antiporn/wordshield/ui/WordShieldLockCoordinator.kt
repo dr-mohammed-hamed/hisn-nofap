@@ -89,6 +89,9 @@ internal class WordShieldLockCoordinator(
                     )
                 }
             }
+            optionLockHelper.registerSingleUnlockDeniedHandler(REQ_WS_REMOVE_WORD) {
+                pendingRemoveWord = null
+            }
             optionLockHelper.reattachPendingUnlocks(savedInstanceState)
         }
         bindLockPills()
@@ -177,14 +180,15 @@ internal class WordShieldLockCoordinator(
         ) {
             return false
         }
-        if (pendingRemoveWord != null && pendingRemoveWord != word) {
+        if (pendingRemoveWord != null) {
             return true
         }
         pendingRemoveWord = word
         optionLockHelper.interceptWeakeningAction(
             LockTargetIds.WS_WORDS,
             SelfControlSection.WORD_SHIELD,
-            REQ_WS_REMOVE_WORD
+            REQ_WS_REMOVE_WORD,
+            onDenied = { pendingRemoveWord = null }
         ) {
             pendingRemoveWord = null
             viewModel.removeWord(word)
@@ -228,6 +232,22 @@ internal class WordShieldLockCoordinator(
     fun clearDraftAuth() {
         authorizedInDraft.clear()
         authorizedWordsSnapshot = null
+        pendingRemoveWord = null
+    }
+
+    /**
+     * Retains in-flight draft authorizations that are still needed after an earlier save
+     * completes while the user kept editing.
+     */
+    fun clearSatisfiedDraftAuth(savedConfig: WordShieldConfig, currentConfig: WordShieldConfig) {
+        if (currentConfig.isEnabled || savedConfig.isEnabled.not()) {
+            authorizedInDraft.remove(LockTargetIds.WS_MASTER)
+        }
+        val savedWords = WordShieldSettingsActivity.normalizedWordSet(savedConfig.blockedWords)
+        val currentWords = WordShieldSettingsActivity.normalizedWordSet(currentConfig.blockedWords)
+        if (currentWords.containsAll(savedWords)) {
+            authorizedWordsSnapshot = null
+        }
         pendingRemoveWord = null
     }
 

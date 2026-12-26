@@ -335,6 +335,65 @@ class SelfControlOptionLockHelperTest {
     }
 
     @Test
+    fun interceptWeakeningAction_invokesOnDeniedOnCancelAndSectionDenied() {
+        val driver = FakeGuardDriver(store)
+        assertTrue(store.setRuleFor(LockTargetIds.WS_WORDS, TargetLockRule(setOf(SelfControlLockType.DELAYED_UNLOCK))))
+        var deniedCount = 0
+        var allowedCount = 0
+        val helper = createHelper(driver)
+
+        helper.interceptWeakeningAction(
+            targetId = LockTargetIds.WS_WORDS,
+            section = SelfControlSection.WORD_SHIELD,
+            requestKey = "req_ws_remove_cancel",
+            onDenied = { deniedCount++ }
+        ) { allowedCount++ }
+        driver.resolve("req_ws_remove_cancel", granted = false)
+        assertEquals(0, allowedCount)
+        assertEquals(1, deniedCount)
+
+        val deniedSectionHelper = SelfControlOptionLockHelper(
+            activity = null,
+            fragmentManager = null,
+            lifecycleOwner = null,
+            lockStore = store,
+            isSectionPermittedCheck = { false },
+            onSectionDenied = {},
+            requestTargetUnlock = driver::requestUnlock,
+            exportGuardPendingFlow = driver::exportPendingFlow,
+            reattachGuardPendingUnlock = driver::reattachPendingUnlock,
+            policyProvider = { null }
+        )
+        deniedSectionHelper.interceptWeakeningAction(
+            targetId = LockTargetIds.WS_WORDS,
+            section = SelfControlSection.WORD_SHIELD,
+            requestKey = "req_ws_remove_section",
+            onDenied = { deniedCount++ }
+        ) { allowedCount++ }
+        assertEquals(0, allowedCount)
+        assertEquals(2, deniedCount)
+
+        // Also verify durable denied handler fires when reattached unlock is denied after recreation
+        val saved = InMemoryPendingStateStore()
+        helper.interceptWeakeningAction(
+            targetId = LockTargetIds.WS_WORDS,
+            section = SelfControlSection.WORD_SHIELD,
+            requestKey = "req_ws_remove_reattach",
+            onDenied = { deniedCount++ }
+        ) { allowedCount++ }
+        helper.exportPendingUnlocksTo(saved)
+        val recreatedDriver = FakeGuardDriver(store)
+        val recreatedHelper = createHelper(recreatedDriver)
+        var recreatedDenied = 0
+        recreatedHelper.registerSingleUnlockHandler("req_ws_remove_reattach", LockTargetIds.WS_WORDS) { allowedCount++ }
+        recreatedHelper.registerSingleUnlockDeniedHandler("req_ws_remove_reattach") { recreatedDenied++ }
+        recreatedHelper.reattachPendingUnlocksFrom(saved)
+        recreatedDriver.resolve("req_ws_remove_reattach", granted = false)
+        assertEquals(0, allowedCount)
+        assertEquals(1, recreatedDenied)
+    }
+
+    @Test
     fun resolveUnlockedPresentation_hideWhenUnlocked_hidesCapsuleAndKeepsToolbarVisible() {
         val unlockedHidden = HisnLockPillView.resolveUnlockedPresentation(
             hideWhenUnlocked = true,

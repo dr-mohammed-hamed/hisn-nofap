@@ -1,6 +1,7 @@
 package com.drmohammed.antiporn.wordshield.ui
 
 import android.view.LayoutInflater
+import android.view.View
 import android.widget.ImageView
 import android.widget.LinearLayout
 import com.drmohammed.antiporn.R
@@ -10,7 +11,6 @@ import com.drmohammed.antiporn.databinding.ViewWordShieldScopeOverflowBinding
 import com.drmohammed.antiporn.databinding.ViewWordShieldScopePlaceholderBinding
 import com.drmohammed.antiporn.ui.accountability.AppIconResolver
 import com.drmohammed.antiporn.wordshield.model.WordShieldScopeMode
-import java.util.Locale
 
 /**
  * ViewBinder for Word Shield's Monitoring Scope card and stacked app icon preview tile
@@ -39,6 +39,7 @@ internal class WordShieldScopeViewBinder(
             onScopeModeChanged(mode)
         }
         binding.cardScopeAppsPreview.setOnClickListener { onOpenAppPicker() }
+        binding.layoutScopeAppIcons.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
     }
 
     fun render(state: WordShieldSettingsUiState) {
@@ -58,12 +59,19 @@ internal class WordShieldScopeViewBinder(
             binding.tvScopeAppsTitle.text = context.getString(R.string.word_shield_scope_all_apps)
             val baseDesc = context.getString(R.string.word_shield_scope_all_apps_desc)
             binding.tvScopeAppsSummary.text = if (config.excludedPackages.isNotEmpty()) {
-                val excludedSummary = formatAppsSummary(previews, baseDesc)
-                context.getString(
-                    R.string.word_shield_scope_all_apps_desc_with_excluded,
-                    excludedSummary,
-                    config.excludedPackages.size
-                )
+                if (previews.isEmpty()) {
+                    context.getString(
+                        R.string.word_shield_scope_all_apps_excluded_loading,
+                        config.excludedPackages.size
+                    )
+                } else {
+                    val excludedSummary = formatAppsSummary(previews, "")
+                    context.getString(
+                        R.string.word_shield_scope_all_apps_desc_with_excluded,
+                        excludedSummary,
+                        config.excludedPackages.size
+                    )
+                }
             } else {
                 baseDesc
             }
@@ -87,9 +95,7 @@ internal class WordShieldScopeViewBinder(
     private fun formatAppsSummary(previews: List<WordShieldAppPreview>, emptyFallback: String): String {
         val count = previews.size
         if (count == 0) return emptyFallback
-        val locales = resources.configuration.locales
-        val activeLang = if (!locales.isEmpty) locales[0].language else Locale.getDefault().language
-        val separator = if (activeLang == "ar") "، " else ", "
+        val separator = context.getString(R.string.word_shield_list_separator)
         return if (count <= 2) {
             previews.joinToString(separator) { it.appName }
         } else {
@@ -140,7 +146,7 @@ internal class WordShieldScopeViewBinder(
             if (index > 0) {
                 (iconBinding.root.layoutParams as? LinearLayout.LayoutParams)?.marginStart = overlapMargin
             }
-            iconBinding.ivScopeAppIcon.contentDescription = item.appName
+            iconBinding.ivScopeAppIcon.contentDescription = null
             renderedIconViews.add(iconBinding.ivScopeAppIcon)
             binding.layoutScopeAppIcons.addView(iconBinding.root)
             AppIconResolver.loadIcon(

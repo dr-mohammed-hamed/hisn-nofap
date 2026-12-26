@@ -11,9 +11,13 @@ import android.graphics.RadialGradient
 import android.graphics.Rect
 import android.graphics.Shader
 import android.graphics.drawable.Drawable
+import android.os.Handler
+import android.os.Looper
 import androidx.core.graphics.ColorUtils
 import com.drmohammed.antiporn.plus.model.PlusBackdropStyleId
 import com.drmohammed.antiporn.plus.model.PlusThemeId
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -50,6 +54,7 @@ class HisnGeometricBackdropDrawable : Drawable() {
     private var lastPreparedHeight: Int = 0
 
     private val ambientRenderer = HisnBackdropAmbientRenderer()
+    private val ambientRenderGeneration = AtomicLong(0L)
     private val ambientDestRect = Rect()
 
     private val fillPath = Path()
@@ -131,6 +136,7 @@ class HisnGeometricBackdropDrawable : Drawable() {
         }
 
         if (!currentSpec.useAmbientLayer) {
+            ambientRenderGeneration.incrementAndGet()
             ambientRenderer.release()
         }
         invalidateSelf()
@@ -151,6 +157,7 @@ class HisnGeometricBackdropDrawable : Drawable() {
     }
 
     fun release() {
+        ambientRenderGeneration.incrementAndGet()
         ambientRenderer.release()
         isDirty = true
     }
@@ -292,25 +299,60 @@ class HisnGeometricBackdropDrawable : Drawable() {
         }
 
         if (spec.useAmbientLayer) {
-            ambientRenderer.rebuild(
+            scheduleAmbientRender(w, h)
+        } else {
+            ambientRenderGeneration.incrementAndGet()
+            ambientRenderer.release()
+        }
+    }
+
+    private fun scheduleAmbientRender(w: Int, h: Int) {
+        val generation = ambientRenderGeneration.incrementAndGet()
+        val snapTheme = themeId
+        val snapRtl = isRtl
+        val snapIncludeBlur = styleId == PlusBackdropStyleId.SOFT_BLUR
+        val snapDensity = density
+        val snapPrimary = primaryColor
+        val snapPrimaryContainer = primaryContainerColor
+        val snapSecondary = secondaryColor
+        val snapOutline = outlineColor
+        val snapGold = goldColor
+        val snapFill = Path(fillPath)
+        val snapPrimaryPath = Path(primaryPath)
+        val snapSecondaryPath = Path(secondaryPath)
+        val snapAccentPath = Path(accentPath)
+
+        ambientExecutor.execute {
+            if (ambientRenderGeneration.get() != generation) return@execute
+            val rendered = ambientRenderer.renderOffscreen(
                 fullW = w,
                 fullH = h,
-                themeId = themeId,
-                isRtl = isRtl,
-                includeBlurGeometry = styleId == PlusBackdropStyleId.SOFT_BLUR,
-                density = density,
-                primaryColor = primaryColor,
-                primaryContainerColor = primaryContainerColor,
-                secondaryColor = secondaryColor,
-                outlineColor = outlineColor,
-                goldColor = goldColor,
-                fillPath = fillPath,
-                primaryPath = primaryPath,
-                secondaryPath = secondaryPath,
-                accentPath = accentPath
-            )
-        } else {
-            ambientRenderer.release()
+                themeId = snapTheme,
+                isRtl = snapRtl,
+                includeBlurGeometry = snapIncludeBlur,
+                density = snapDensity,
+                primaryColor = snapPrimary,
+                primaryContainerColor = snapPrimaryContainer,
+                secondaryColor = snapSecondary,
+                outlineColor = snapOutline,
+                goldColor = snapGold,
+                fillPath = snapFill,
+                primaryPath = snapPrimaryPath,
+                secondaryPath = snapSecondaryPath,
+                accentPath = snapAccentPath
+            ) ?: return@execute
+            if (ambientRenderGeneration.get() != generation) {
+                if (!rendered.isRecycled) rendered.recycle()
+                return@execute
+            }
+            mainHandler.post {
+                if (ambientRenderGeneration.get() != generation) {
+                    if (!rendered.isRecycled) rendered.recycle()
+                    return@post
+                }
+                ambientRenderer.swapBitmap(rendered)
+                invalidateSelf()
+            }
         }
     }
 
@@ -353,5 +395,12 @@ class HisnGeometricBackdropDrawable : Drawable() {
 
     companion object {
         private const val TOP_VEIL_HEIGHT_FRACTION = 0.16f
+        private val mainHandler = Handler(Looper.getMainLooper())
+        private val ambientExecutor = Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "HisnBackdropAmbient").apply {
+                isDaemon = true
+                priority = Thread.MIN_PRIORITY
+            }
+        }
     }
 }

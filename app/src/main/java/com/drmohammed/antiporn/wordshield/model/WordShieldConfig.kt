@@ -79,7 +79,7 @@ data class WordShieldConfig(
         val targetSet = cleanTargetPackages.toSet()
         val cleanExcludedPackages = excludedPackages
             .map { it.trim() }
-            .filter { it.isNotEmpty() && it !in targetSet }
+            .filter { it.isNotEmpty() && (scopeMode == WordShieldScopeMode.ALL_APPS || it !in targetSet) }
             .distinct()
         return copy(
             blockedWords = cleanedWords,

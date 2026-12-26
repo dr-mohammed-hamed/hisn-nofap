@@ -22,21 +22,25 @@ import kotlin.math.sqrt
  */
 internal class HisnBackdropAmbientRenderer {
 
+    @Volatile
     private var ambientBitmap: Bitmap? = null
-
-    private val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val blurFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-    }
-    private val blurStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeCap = Paint.Cap.ROUND
-        strokeJoin = Paint.Join.ROUND
-    }
 
     fun getBitmap(): Bitmap? = ambientBitmap?.takeUnless { it.isRecycled }
 
-    fun rebuild(
+    fun swapBitmap(next: Bitmap?) {
+        val prev = ambientBitmap
+        ambientBitmap = next
+        if (prev != null && prev !== next && !prev.isRecycled) {
+            prev.recycle()
+        }
+    }
+
+    /**
+     * Thread-safe offscreen ambient aura & soft-blur rasterizer.
+     * Allocates local paint objects and returns a freshly rendered [Bitmap] (or `null` on invalid
+     * dimensions / extreme aspect ratios / OOM) so callers can run it off the Main thread.
+     */
+    fun renderOffscreen(
         fullW: Int,
         fullH: Int,
         themeId: PlusThemeId,
@@ -52,11 +56,8 @@ internal class HisnBackdropAmbientRenderer {
         primaryPath: Path,
         secondaryPath: Path,
         accentPath: Path
-    ) {
-        if (fullW <= 0 || fullH <= 0) {
-            release()
-            return
-        }
+    ): Bitmap? {
+        if (fullW <= 0 || fullH <= 0) return null
         val safeDensity = if (density.isFinite()) density.coerceIn(1f, 8f) else 2f
 
         val rawW = (fullW * AMBIENT_SCALE).roundToInt().coerceAtLeast(1)
@@ -69,6 +70,11 @@ internal class HisnBackdropAmbientRenderer {
         }
         var bmpW = (rawW * capFactor).roundToInt().coerceAtLeast(1)
         var bmpH = (rawH * capFactor).roundToInt().coerceAtLeast(1)
+        if (bmpW > MAX_AMBIENT_DIM || bmpH > MAX_AMBIENT_DIM) {
+            val dimScale = MAX_AMBIENT_DIM.toFloat() / max(bmpW, bmpH).toFloat()
+            bmpW = (bmpW * dimScale).roundToInt().coerceAtLeast(1)
+            bmpH = (bmpH * dimScale).roundToInt().coerceAtLeast(1)
+        }
         if (bmpW.toLong() * bmpH.toLong() > MAX_AMBIENT_PIXELS) {
             if (bmpW >= bmpH) {
                 bmpW = (MAX_AMBIENT_PIXELS / bmpH.toLong()).toInt().coerceAtLeast(1)
@@ -76,29 +82,30 @@ internal class HisnBackdropAmbientRenderer {
                 bmpH = (MAX_AMBIENT_PIXELS / bmpW.toLong()).toInt().coerceAtLeast(1)
             }
         }
+        if (bmpW > MAX_AMBIENT_DIM || bmpH > MAX_AMBIENT_DIM) return null
 
-        val existing = ambientBitmap
-        val bitmap = if (existing != null && !existing.isRecycled && existing.width == bmpW && existing.height == bmpH) {
-            existing.eraseColor(Color.TRANSPARENT)
-            existing
-        } else {
-            release()
-            try {
-                Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
-            } catch (e: OutOfMemoryError) {
-                Timber.tag(TAG).w(e, "OOM creating ambient bitmap ${bmpW}x${bmpH}; falling back to vector paths")
-                return
-            } catch (e: IllegalArgumentException) {
-                Timber.tag(TAG).w(e, "Invalid ambient bitmap dimensions ${bmpW}x${bmpH}")
-                return
-            }
+        val bitmap = try {
+            Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
+        } catch (e: OutOfMemoryError) {
+            Timber.tag(TAG).w(e, "OOM creating ambient bitmap ${bmpW}x${bmpH}; falling back to vector paths")
+            return null
+        } catch (e: IllegalArgumentException) {
+            Timber.tag(TAG).w(e, "Invalid ambient bitmap dimensions ${bmpW}x${bmpH}")
+            return null
         }
-        ambientBitmap = bitmap
 
         val scaleX = bmpW.toFloat() / fullW.toFloat()
         val scaleY = bmpH.toFloat() / fullH.toFloat()
         val bw = bmpW.toFloat()
         val bh = bmpH.toFloat()
+
+        val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val blurFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        val blurStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
 
         var completed = false
         var offscreen: Canvas? = null
@@ -123,12 +130,12 @@ internal class HisnBackdropAmbientRenderer {
             val containerWash = if (Color.alpha(primaryContainerColor) > 0) primaryContainerColor else primaryColor
 
             // Modern soft mesh-like aura balanced around header, edges, and above floating nav.
-            drawSoftHalo(canvas, bw * 0.86f, bh * 0.12f, baseDim * 0.44f, primaryColor, 0.72f)
-            drawSoftHalo(canvas, bw * 0.14f, bh * 0.18f, baseDim * 0.36f, containerWash, 0.62f)
-            drawSoftHalo(canvas, bw * 0.08f, bh * 0.52f, baseDim * 0.30f, secondaryColor, 0.42f)
-            drawSoftHalo(canvas, bw * 0.92f, bh * 0.58f, baseDim * 0.30f, containerWash, 0.40f)
-            drawSoftHalo(canvas, bw * 0.18f, bh * 0.82f, baseDim * 0.40f, primaryColor, 0.64f)
-            drawSoftHalo(canvas, bw * 0.84f, bh * 0.84f, baseDim * 0.32f, haloAccent, 0.46f)
+            drawSoftHalo(haloPaint, canvas, bw * 0.86f, bh * 0.12f, baseDim * 0.44f, primaryColor, 0.72f)
+            drawSoftHalo(haloPaint, canvas, bw * 0.14f, bh * 0.18f, baseDim * 0.36f, containerWash, 0.62f)
+            drawSoftHalo(haloPaint, canvas, bw * 0.08f, bh * 0.52f, baseDim * 0.30f, secondaryColor, 0.42f)
+            drawSoftHalo(haloPaint, canvas, bw * 0.92f, bh * 0.58f, baseDim * 0.30f, containerWash, 0.40f)
+            drawSoftHalo(haloPaint, canvas, bw * 0.18f, bh * 0.82f, baseDim * 0.40f, primaryColor, 0.64f)
+            drawSoftHalo(haloPaint, canvas, bw * 0.84f, bh * 0.84f, baseDim * 0.32f, haloAccent, 0.46f)
 
             if (includeBlurGeometry) {
                 val rawBlur = (6.5f * safeDensity) * scaleX
@@ -166,8 +173,10 @@ internal class HisnBackdropAmbientRenderer {
                 }
             }
             completed = true
+            return bitmap
         } catch (e: OutOfMemoryError) {
             Timber.tag(TAG).w(e, "OOM rendering ambient bitmap ${bmpW}x${bmpH}; falling back to vector paths")
+            return null
         } finally {
             blurFillPaint.maskFilter = null
             blurStrokePaint.maskFilter = null
@@ -175,21 +184,18 @@ internal class HisnBackdropAmbientRenderer {
             if (rtlSave >= 0) {
                 offscreen?.restoreToCount(rtlSave)
             }
-            if (!completed) {
-                release()
+            if (!completed && !bitmap.isRecycled) {
+                bitmap.recycle()
             }
         }
     }
 
     fun release() {
-        val bmp = ambientBitmap
-        ambientBitmap = null
-        if (bmp != null && !bmp.isRecycled) {
-            bmp.recycle()
-        }
+        swapBitmap(null)
     }
 
     private fun drawSoftHalo(
+        haloPaint: Paint,
         canvas: Canvas,
         cx: Float,
         cy: Float,
@@ -225,5 +231,6 @@ internal class HisnBackdropAmbientRenderer {
         private const val TAG = "Hisn_Backdrop"
         private const val AMBIENT_SCALE = 0.35f
         private const val MAX_AMBIENT_PIXELS = 340_000L // ~1.36 MB max ARGB_8888
+        private const val MAX_AMBIENT_DIM = 2_048
     }
 }

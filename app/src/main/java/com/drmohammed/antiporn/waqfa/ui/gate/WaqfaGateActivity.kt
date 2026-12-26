@@ -64,6 +64,7 @@ class WaqfaGateActivity : AppCompatActivity() {
     private var targetPackageName: String = ""
     private var appName: String = ""
     private var isPreviewMode: Boolean = false
+    private var appliedWaqfaOverlayRes: Int? = null
     private var previewCompletionHandled: Boolean = false
     private var lastRenderedBreathingComplete: Boolean? = null
     private var lastRenderedDetailsRevealed: Boolean? = null
@@ -83,6 +84,7 @@ class WaqfaGateActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val overlayRes = applyWaqfaVisualThemeOverlay()
+        appliedWaqfaOverlayRes = overlayRes
         if (overlayRes == R.style.ThemeOverlay_Hisn_Waqfa_NightSerenity) {
             enableEdgeToEdge(
                 statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
@@ -154,7 +156,6 @@ class WaqfaGateActivity : AppCompatActivity() {
         val isPlusActive = koin?.getOrNull<PlusEntitlementManager>()?.isPlusActiveNow() == true
         val prefs = koin?.getOrNull<PlusAppearanceStore>()?.currentPrefs() ?: PlusAppearancePrefs()
         val effectiveTheme = PlusThemeApplier.resolveTheme(isPlusActive, prefs.themeId)
-        val effectiveBackdrop = PlusThemeApplier.resolveBackdropStyle(isPlusActive, prefs.backdropStyleId)
         val previewOverride = if (isPreviewMode) {
             intent?.getStringExtra(EXTRA_PREVIEW_WAQFA_STYLE)?.let { PlusWaqfaStyleId.fromWire(it) }
         } else {
@@ -162,17 +163,39 @@ class WaqfaGateActivity : AppCompatActivity() {
         }
         val effectiveWaqfaStyle = previewOverride
             ?: if (isPlusActive) prefs.waqfaStyleId else PlusWaqfaStyleId.CLASSIC
-        val isNightSerenity = effectiveWaqfaStyle == PlusWaqfaStyleId.NIGHT_SERENITY
-        val backdropTheme = if (effectiveWaqfaStyle == PlusWaqfaStyleId.CLASSIC) {
-            effectiveTheme
+        val resolvedOverlayRes = PlusHomeAndWaqfaResolver.resolveWaqfaThemeOverlayRes(
+            isPlusActive = isPlusActive,
+            prefs = prefs,
+            previewOverride = previewOverride
+        )
+        val effectiveBackdrop = if (effectiveWaqfaStyle == PlusWaqfaStyleId.PURE_MINIMAL) {
+            com.drmohammed.antiporn.plus.model.PlusBackdropStyleId.OFF
         } else {
-            PlusThemeId.DEFAULT_EMERALD
+            PlusThemeApplier.resolveBackdropStyle(isPlusActive, prefs.backdropStyleId)
+        }
+        val isNightSerenity = effectiveWaqfaStyle == PlusWaqfaStyleId.NIGHT_SERENITY
+        val backdropTheme = when (effectiveWaqfaStyle) {
+            PlusWaqfaStyleId.WARM_PAPER -> PlusThemeId.WARM_PARCHMENT
+            PlusWaqfaStyleId.PURE_MINIMAL -> PlusThemeId.MINIMAL_SLATE
+            else -> effectiveTheme
+        }
+        val tokenContext = if (resolvedOverlayRes != appliedWaqfaOverlayRes) {
+            android.view.ContextThemeWrapper(
+                createConfigurationContext(resources.configuration),
+                R.style.Theme_Antiporn
+            ).apply {
+                if (resolvedOverlayRes != null) {
+                    theme.applyStyle(resolvedOverlayRes, true)
+                }
+            }
+        } else {
+            this
         }
         binding.themeBackdropWaqfa.configure(
             themeId = backdropTheme,
             styleId = effectiveBackdrop,
             isWaqfaMode = true,
-            contextForTokens = this,
+            contextForTokens = tokenContext,
             forceNight = if (isNightSerenity) true else null
         )
     }

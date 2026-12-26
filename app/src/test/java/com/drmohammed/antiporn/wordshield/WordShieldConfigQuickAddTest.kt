@@ -156,4 +156,21 @@ class WordShieldConfigQuickAddTest {
         assertFalse(config.containsAllWordsIgnoreCase(listOf("alpha", "beta")))
         assertTrue(WordShieldConfig(isEnabled = true, blockedWords = listOf("a")).containsAllWordsIgnoreCase(listOf("a")))
     }
+
+    @Test
+    fun normalized_preservesExcludedOverlapInAllAppsMode_andFiltersInSmartAutoMode() {
+        val pkg = "com.example.chat"
+        val allApps = WordShieldConfig(
+            isEnabled = true,
+            scopeMode = com.drmohammed.antiporn.wordshield.model.WordShieldScopeMode.ALL_APPS,
+            targetPackages = listOf(pkg),
+            excludedPackages = listOf(pkg)
+        ).normalized()
+        assertEquals(listOf(pkg), allApps.excludedPackages)
+
+        val smartAuto = allApps.copy(
+            scopeMode = com.drmohammed.antiporn.wordshield.model.WordShieldScopeMode.SMART_AUTO
+        ).normalized()
+        assertTrue(smartAuto.excludedPackages.isEmpty())
+    }
 }

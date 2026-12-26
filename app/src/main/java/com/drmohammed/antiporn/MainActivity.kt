@@ -103,6 +103,7 @@ class MainActivity : AppCompatActivity(),
     private val plusEntitlementManager: PlusEntitlementManager by inject()
     private val plusAppearanceStore: PlusAppearanceStore by inject()
     private var appliedBackdropThemeId: com.drmohammed.antiporn.plus.model.PlusThemeId? = null
+    private var hasRequestedThemeRecreate: Boolean = false
     private var hasAppliedInitialBackdropVeil = false
 
     private var splashController: SplashAnimationController? = null
@@ -465,7 +466,12 @@ class MainActivity : AppCompatActivity(),
                         if (initialTheme == null) {
                             appliedBackdropThemeId = effectiveTheme
                         } else if (effectiveTheme != initialTheme) {
-                            // Theme changed while stopped; PlusThemeApplier.onActivityResumed will recreate.
+                            if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+                                !isFinishing && !isDestroyed && !hasRequestedThemeRecreate
+                            ) {
+                                hasRequestedThemeRecreate = true
+                                recreate()
+                            }
                             return@collectLatest
                         }
                         binding.themeBackdropMain.configure(

@@ -432,6 +432,7 @@ class WordShieldAccessibilityModule internal constructor(
                 trailingSlot.schedule(service, pkg, TRAILING_CHECK_DELAY_MS)
             }
         } else {
+            if (shouldAbort()) return ModuleDispatchResult.IGNORED
             if (!throttleUrlBar) {
                 urlBarThrottle.markAction("urlbar:$pkg")
             }

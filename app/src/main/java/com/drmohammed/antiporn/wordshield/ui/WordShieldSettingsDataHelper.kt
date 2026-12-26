@@ -1,6 +1,7 @@
 package com.drmohammed.antiporn.wordshield.ui
 
 import android.app.Application
+import android.content.pm.PackageManager
 import com.drmohammed.antiporn.accessibility.control.AccessibilityPolicyCoordinator
 import com.drmohammed.antiporn.accessibility.control.AccessibilityReconcileResult
 import com.drmohammed.antiporn.accessibility.control.OnDemandA11yController
@@ -102,12 +103,12 @@ internal object WordShieldSettingsDataHelper {
                 firestore.collection("inventories").document(wardId).get().await()
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                Timber.tag(TAG).w(e, "Network fetch failed for ward inventory (%s), trying cache", wardId)
+                Timber.tag(TAG).w(e, "Network fetch failed for ward inventory, trying cache")
                 try {
                     firestore.collection("inventories").document(wardId).get(Source.CACHE).await()
                 } catch (cacheEx: Exception) {
                     if (cacheEx is CancellationException) throw cacheEx
-                    Timber.tag(TAG).w(cacheEx, "Cache fetch failed for ward inventory (%s)", wardId)
+                    Timber.tag(TAG).w(cacheEx, "Cache fetch failed for ward inventory")
                     null
                 }
             }
@@ -124,7 +125,7 @@ internal object WordShieldSettingsDataHelper {
             RemoteInventoryResult(appNames = names, detectedBrowsers = browsers)
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            Timber.tag(TAG).w(e, "Failed loading remote inventory browsers for wardId=%s", wardId)
+            Timber.tag(TAG).w(e, "Failed loading remote inventory browsers (hasWardId=%s)", wardId.isNotBlank())
             null
         }
     }
@@ -146,10 +147,15 @@ internal object WordShieldSettingsDataHelper {
             val resolvedName = if (isRemote) {
                 remoteAppNames[pkg] ?: pkg.substringAfterLast('.')
             } else {
-                runCatching {
+                try {
                     val info = pm.getApplicationInfo(pkg, 0)
                     pm.getApplicationLabel(info).toString().takeIf { it.isNotBlank() }
-                }.getOrNull() ?: pkg.substringAfterLast('.')
+                } catch (_: PackageManager.NameNotFoundException) {
+                    null
+                } catch (e: Exception) {
+                    Timber.tag(TAG).w(e, "Failed resolving app label for %s", pkg)
+                    null
+                } ?: pkg.substringAfterLast('.')
             }
             WordShieldAppPreview(packageName = pkg, appName = resolvedName)
         }.sortedBy { it.appName.lowercase(Locale.ROOT) }

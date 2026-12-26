@@ -94,4 +94,9 @@ object ShieldSaveActivationGuard {
         val appContext = context.applicationContext
         Toast.makeText(appContext, appContext.withAppLocale().getString(messageRes), Toast.LENGTH_SHORT).show()
     }
+
+    fun showLongToast(context: Context, message: CharSequence) {
+        val appContext = context.applicationContext
+        Toast.makeText(appContext, message, Toast.LENGTH_LONG).show()
+    }
 }

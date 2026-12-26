@@ -127,7 +127,7 @@ class HisnThemeBackdropView @JvmOverloads constructor(
         veilAnimator?.cancel()
         veilAnimator = null
 
-        if (!animate || !isAttachedToWindow || abs(target - current) < 0.002f) {
+        if (!animate || !isAttachedToWindow || visibility != VISIBLE || abs(target - current) < 0.002f) {
             backdropDrawable.setVeilMultiplier(target)
             return
         }
@@ -179,15 +179,33 @@ class HisnThemeBackdropView @JvmOverloads constructor(
      * the view configured so the next draw rebuilds it automatically.
      */
     fun releaseTransientResources() {
-        veilAnimator?.cancel()
-        veilAnimator = null
-        backdropDrawable.setVeilMultiplier(targetVeilMultiplier, invalidate = false)
+        stopVeilAnimatorAndSnap(invalidate = false)
         backdropDrawable.release()
+    }
+
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        if (visibility != VISIBLE) {
+            stopVeilAnimatorAndSnap(invalidate = true)
+        }
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (visibility != VISIBLE) {
+            stopVeilAnimatorAndSnap(invalidate = true)
+        }
     }
 
     override fun onDetachedFromWindow() {
         releaseTransientResources()
         super.onDetachedFromWindow()
+    }
+
+    private fun stopVeilAnimatorAndSnap(invalidate: Boolean) {
+        veilAnimator?.cancel()
+        veilAnimator = null
+        backdropDrawable.setVeilMultiplier(targetVeilMultiplier, invalidate = invalidate)
     }
 
     private fun pushConfigToDrawable() {

@@ -2097,7 +2097,12 @@
     <string name="word_shield_scope_smart_auto_desc">Browsers + selected apps (keeps device fast and banking apps working)</string>
     <string name="word_shield_scope_all_apps">All Apps</string>
     <string name="word_shield_scope_all_apps_desc">Monitors all apps except excluded ones</string>
-    <string name="word_shield_scope_all_apps_desc_with_excluded">%1$s (%2$d)</string>
+    <string name="word_shield_scope_all_apps_desc_with_excluded">Excluded (%2$d): %1$s</string>
+    <string name="word_shield_scope_all_apps_excluded_loading">Excluded: %1$d</string>
+    <string name="word_shield_list_separator">, </string>
+    <string name="word_shield_show_words_cd">Show blocked words</string>
+    <string name="word_shield_hide_words_cd">Hide blocked words</string>
+    <string name="word_shield_pending_input_mixed_saved_hint">Added %1$d word(s) and saved; skipped %2$d duplicate or invalid</string>
     <string name="word_shield_scope_summary_count">%d apps selected (browsers &amp; apps)</string>
     <string name="word_shield_picker_title">Word Shield Apps</string>
     <string name="word_shield_picker_desc">Browsers, search, and social apps are selected automatically. You can add or uncheck any app.</string>

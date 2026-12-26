@@ -97,6 +97,8 @@ class PlusCustomizationActivity : AppCompatActivity() {
                 heroStyleId = restoredHero,
                 waqfaStyleId = restoredWaqfa
             )
+        } else {
+            viewModel.markInitialLaunchWithoutBundle()
         }
         iconsAndBrandingBinder = PlusIconsAndBrandingSectionBinder(
             this, binding,
