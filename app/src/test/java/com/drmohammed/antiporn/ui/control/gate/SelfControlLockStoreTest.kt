@@ -353,6 +353,75 @@ class SelfControlLockStoreTest {
     }
 
     @Test
+    fun stackedSectionGrantsKeepParentValidWithoutCrossSectionBypass() {
+        val store = createStore()
+        // Unlock WEB_FILTER and start its session
+        store.grantVerifiedAccessWindow(SelfControlSection.WEB_FILTER, durationMs = 60_000L)
+        assertTrue(store.beginVerifiedActivitySession(SelfControlSection.WEB_FILTER))
+        assertTrue(store.hasVerifiedAccessWindow(SelfControlSection.WEB_FILTER))
+
+        // Strict V3 isolation: WEB_FILTER grant must NOT unlock HIDDEN_BROWSER_SHIELD
+        assertFalse(store.hasVerifiedAccessWindow(SelfControlSection.HIDDEN_BROWSER_SHIELD))
+
+        // Independently unlock HIDDEN_BROWSER_SHIELD, start child session, and stop parent (onStop during navigation)
+        store.grantVerifiedAccessWindow(SelfControlSection.HIDDEN_BROWSER_SHIELD, durationMs = 60_000L)
+        assertTrue(store.beginVerifiedActivitySession(SelfControlSection.HIDDEN_BROWSER_SHIELD))
+        store.endVerifiedActivitySession(SelfControlSection.WEB_FILTER)
+
+        // Stay inside HIDDEN_BROWSER_SHIELD longer than the 60s background window (under 10m hard cap)
+        elapsedMs += 180_000L
+        assertTrue(store.hasVerifiedAccessWindow(SelfControlSection.HIDDEN_BROWSER_SHIELD))
+        assertTrue(store.hasVerifiedAccessWindow(SelfControlSection.WEB_FILTER))
+
+        // Return to WEB_FILTER and close child session
+        assertTrue(store.beginVerifiedActivitySession(SelfControlSection.WEB_FILTER))
+        store.endVerifiedActivitySession(SelfControlSection.HIDDEN_BROWSER_SHIELD)
+        assertTrue(store.hasVerifiedAccessWindow(SelfControlSection.WEB_FILTER))
+
+        // Revoking clears all stacked grants immediately (e.g., returning to MainActivity)
+        store.revokeVerifiedAccessWindow()
+        assertFalse(store.hasVerifiedAccessWindow(SelfControlSection.WEB_FILTER))
+        assertFalse(store.hasVerifiedAccessWindow(SelfControlSection.HIDDEN_BROWSER_SHIELD))
+    }
+
+    @Test
+    fun consumeVerifiedAccessWindowRemovesAllCompatibleGrants() {
+        val store = createStore()
+        store.grantVerifiedAccessWindow(SelfControlSection.GENERAL, durationMs = 60_000L)
+        store.grantVerifiedAccessWindow(SelfControlSection.FORTRESS_UNLOCK, durationMs = 60_000L)
+
+        assertTrue(store.consumeVerifiedAccessWindow(SelfControlSection.FORTRESS_UNLOCK))
+        assertFalse(store.hasVerifiedAccessWindow(SelfControlSection.FORTRESS_UNLOCK))
+        assertFalse(store.hasVerifiedAccessWindow(SelfControlSection.GENERAL))
+        assertFalse(store.consumeVerifiedAccessWindow(SelfControlSection.FORTRESS_UNLOCK))
+    }
+
+    @Test
+    fun endVerifiedActivitySessionDecrementsActiveCompatibleGrantInsteadOfLeakingIt() {
+        val store = createStore()
+        store.grantVerifiedAccessWindow(SelfControlSection.GENERAL, durationMs = 60_000L)
+        assertTrue(store.beginVerifiedActivitySession(SelfControlSection.WEB_FILTER))
+
+        // Add a section-specific grant while GENERAL holds activeStartedCount = 1
+        store.grantVerifiedAccessWindow(SelfControlSection.WEB_FILTER, durationMs = 60_000L)
+
+        // Ending WEB_FILTER must decrement GENERAL's activeStartedCount so both expire after window
+        store.endVerifiedActivitySession(SelfControlSection.WEB_FILTER)
+        elapsedMs += 61_000L
+        assertFalse(store.hasVerifiedAccessWindow(SelfControlSection.WEB_FILTER))
+        assertFalse(store.hasVerifiedAccessWindow(SelfControlSection.GENERAL))
+    }
+
+    @Test
+    fun grantVerifiedAccessWindowIgnoresNonPositiveElapsedTime() {
+        elapsedMs = 0L
+        val store = createStore()
+        store.grantVerifiedAccessWindow(SelfControlSection.WEB_FILTER, durationMs = 60_000L)
+        elapsedMs = 1_000L
+        assertFalse(store.hasVerifiedAccessWindow(SelfControlSection.WEB_FILTER))
+    }
+
+    @Test
     fun secretCodeCooldownReanchorsAfterRebootInsteadOfWaitingDays() = runBlocking {
         isTrusted = false
         trustedTimeMs = 0L

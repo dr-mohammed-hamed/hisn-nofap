@@ -8,6 +8,7 @@ import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.databinding.ActivityWebFilterSettingsBinding
 import com.drmohammed.antiporn.ui.accountability.GuardianOptionLockHelper
+import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
 import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
 import com.drmohammed.antiporn.ui.control.gate.engine.PolicyWeakeningDiffEvaluator
 import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlGuard
@@ -27,7 +28,7 @@ import java.util.Locale
 internal class WebFilterOptionLockDelegate(
     private val activity: AppCompatActivity,
     private val lockStore: SelfControlLockStore,
-    selfControlGuard: SelfControlGuard,
+    private val selfControlGuard: SelfControlGuard,
     private val policyRepository: PolicyRepository,
     private val isRemote: Boolean,
     private val viewModel: WebFilterViewModel
@@ -56,7 +57,11 @@ internal class WebFilterOptionLockDelegate(
     var dnsPickerUnlockedOnce = false
     var authorizedSiteRulesSnapshot: Pair<Set<String>, Set<String>>? = null
 
-    fun startObservingAndReattach(savedInstanceState: Bundle?, onSaveAllowed: () -> Unit) {
+    fun startObservingAndReattach(
+        savedInstanceState: Bundle?,
+        onSaveAllowed: () -> Unit,
+        onOpenHiddenBrowserGranted: () -> Unit
+    ) {
         if (isRemote) return
         optionLockHelper.observeLockStoreUpdates()
         optionLockHelper.registerSaveChainHandler(
@@ -65,11 +70,41 @@ internal class WebFilterOptionLockDelegate(
             onSaveAllowed
         )
         optionLockHelper.reattachPendingUnlocks(savedInstanceState)
+        val savedOpenHbBundle = savedInstanceState?.getBundle(KEY_PENDING_OPEN_HB_FLOW)
+        selfControlGuard.reattachPendingUnlock(
+            activity = activity,
+            fragmentManager = activity.supportFragmentManager,
+            lifecycleOwner = activity,
+            requestKey = REQ_UNLOCK_OPEN_HIDDEN_BROWSER,
+            savedPendingBundle = savedOpenHbBundle
+        ) { result ->
+            if (result.granted) {
+                onOpenHiddenBrowserGranted()
+            }
+        }
     }
 
     fun exportPendingUnlocks(outState: Bundle) {
         if (!isRemote) {
             optionLockHelper.exportPendingUnlocks(outState)
+            selfControlGuard.exportPendingFlow(REQ_UNLOCK_OPEN_HIDDEN_BROWSER)?.let {
+                outState.putBundle(KEY_PENDING_OPEN_HB_FLOW, it)
+            }
+        }
+    }
+
+    fun requestOpenHiddenBrowser(onGranted: () -> Unit) {
+        selfControlGuard.requireUnlockForTarget(
+            activity = activity,
+            fragmentManager = activity.supportFragmentManager,
+            lifecycleOwner = activity,
+            requestKey = REQ_UNLOCK_OPEN_HIDDEN_BROWSER,
+            targetId = LockTargetIds.PAGE_HIDDEN_BROWSER,
+            section = SelfControlSection.HIDDEN_BROWSER_SHIELD
+        ) { result ->
+            if (result.granted) {
+                onGranted()
+            }
         }
     }
 
@@ -110,6 +145,13 @@ internal class WebFilterOptionLockDelegate(
                     isCompactIconOnly = true
                 )
             }
+            guardianOptionLockHelper.attachTargetLockPill(
+                pill = binding.includeHiddenBrowserSummary.pillLockHiddenBrowser,
+                targetId = LockTargetIds.PAGE_HIDDEN_BROWSER,
+                title = LockTargetLabelResolver.resolveTargetLabel(activity, LockTargetIds.PAGE_HIDDEN_BROWSER),
+                showUnlockedLabel = false,
+                isCompactIconOnly = true
+            )
             return
         }
         optionLockHelper.bindToolbarPageLock(
@@ -130,6 +172,20 @@ internal class WebFilterOptionLockDelegate(
                 hideWhenUnlocked = false
             )
         }
+        val isHbGuardianLocked = !SelfControlAccessGateRegistry.isSectionPermitted(
+            activity,
+            SelfControlSection.HIDDEN_BROWSER_SHIELD
+        )
+        optionLockHelper.attachTargetLockPill(
+            pill = binding.includeHiddenBrowserSummary.pillLockHiddenBrowser,
+            targetId = LockTargetIds.PAGE_HIDDEN_BROWSER,
+            title = LockTargetLabelResolver.resolveTargetLabel(activity, LockTargetIds.PAGE_HIDDEN_BROWSER),
+            section = SelfControlSection.HIDDEN_BROWSER_SHIELD,
+            isGuardianLocked = isHbGuardianLocked,
+            showUnlockedLabel = false,
+            isCompactIconOnly = true,
+            hideWhenUnlocked = true
+        )
     }
 
     fun isLocalTargetLocked(targetId: String): Boolean {
@@ -255,5 +311,7 @@ internal class WebFilterOptionLockDelegate(
 
     companion object {
         const val REQ_UNLOCK_WEB_SAVE = "req_wf_unlock_save"
+        const val REQ_UNLOCK_OPEN_HIDDEN_BROWSER = "req_wf_open_hidden_browser"
+        private const val KEY_PENDING_OPEN_HB_FLOW = "key_wf_pending_open_hb_flow"
     }
 }

@@ -28,17 +28,45 @@ internal class VerifiedAccessGrantCoordinator(
         val satisfiedLockTypes: Set<SelfControlLockType> = emptySet()
     )
 
-    @Volatile
-    private var verifiedGrant: VerifiedGrant? = null
+    private val verifiedGrants = mutableMapOf<SelfControlSection, VerifiedGrant>()
 
     private val verifiedTargetGrants = ConcurrentHashMap<String, ScopedTargetGrant>()
 
-    private fun isGrantUnexpiredLocked(grant: VerifiedGrant, now: Long): Boolean =
+    private fun hasAnyActiveSessionLocked(now: Long): Boolean =
+        now > 0L && verifiedGrants.values.any { grant ->
+            grant.activeStartedCount > 0 && now < grant.hardCapExpiresAtElapsedMs
+        }
+
+    private fun isGrantUnexpiredLocked(
+        grant: VerifiedGrant,
+        now: Long,
+        hasActiveStackSession: Boolean
+    ): Boolean =
         now > 0L && now < grant.hardCapExpiresAtElapsedMs && (
             grant.activeStartedCount > 0 ||
+                hasActiveStackSession ||
                 (now < grant.expiresAtElapsedMs &&
                     grant.expiresAtElapsedMs - now <= SelfControlLockStore.VERIFIED_ACCESS_WINDOW_MS)
             )
+
+    private fun pruneExpiredGrantsLocked(now: Long) {
+        val hasActive = hasAnyActiveSessionLocked(now)
+        val iter = verifiedGrants.entries.iterator()
+        while (iter.hasNext()) {
+            if (!isGrantUnexpiredLocked(iter.next().value, now, hasActive)) {
+                iter.remove()
+            }
+        }
+    }
+
+    private fun resolveCompatibleGrantKeyLocked(
+        section: SelfControlSection,
+        now: Long
+    ): SelfControlSection? {
+        pruneExpiredGrantsLocked(now)
+        if (verifiedGrants.containsKey(section)) return section
+        return verifiedGrants.keys.firstOrNull { isSectionCompatible(it, section) }
+    }
 
     private fun isSectionCompatible(
         grantedSection: SelfControlSection,
@@ -63,36 +91,33 @@ internal class VerifiedAccessGrantCoordinator(
         if (durationMs <= 0L) return
         val boundedMs = durationMs.coerceAtMost(SelfControlLockStore.VERIFIED_ACCESS_WINDOW_MS)
         val now = elapsedRealtimeProvider()
+        if (now <= 0L) return
         synchronized(lockSetGuard) {
             ensureMigrated()
-            val prev = verifiedGrant
-            val mergedSatisfied = if (
-                prev != null &&
-                isGrantUnexpiredLocked(prev, now) &&
-                isSectionCompatible(prev.section, section)
-            ) {
+            pruneExpiredGrantsLocked(now)
+            val prevKey = resolveCompatibleGrantKeyLocked(section, now)
+            val prev = prevKey?.let { verifiedGrants[it] }
+            val mergedSatisfied = if (prev != null) {
                 prev.satisfiedLockTypes + satisfiedLockTypes
             } else {
                 satisfiedLockTypes
             }
-            verifiedGrant = VerifiedGrant(
+            val existingSame = verifiedGrants[section]
+            verifiedGrants[section] = VerifiedGrant(
                 section = section,
                 expiresAtElapsedMs = now + boundedMs,
                 hardCapExpiresAtElapsedMs = now + SelfControlLockStore.HARD_SESSION_CAP_MS,
+                activeStartedCount = existingSame?.activeStartedCount ?: 0,
+                backgroundedAtElapsedMs = existingSame?.backgroundedAtElapsedMs ?: 0L,
                 satisfiedLockTypes = mergedSatisfied
             )
         }
     }
 
     fun getPageSatisfiedLocks(section: SelfControlSection): Set<SelfControlLockType> = synchronized(lockSetGuard) {
-        val grant = verifiedGrant ?: return@synchronized emptySet()
-        if (!isSectionCompatible(grant.section, section)) return@synchronized emptySet()
         val now = elapsedRealtimeProvider()
-        if (!isGrantUnexpiredLocked(grant, now)) {
-            verifiedGrant = null
-            return@synchronized emptySet()
-        }
-        grant.satisfiedLockTypes
+        val key = resolveCompatibleGrantKeyLocked(section, now) ?: return@synchronized emptySet()
+        verifiedGrants[key]?.satisfiedLockTypes ?: emptySet()
     }
 
     fun grantVerifiedTargetAccess(
@@ -116,14 +141,10 @@ internal class VerifiedAccessGrantCoordinator(
     }
 
     fun beginVerifiedActivitySession(section: SelfControlSection): Boolean = synchronized(lockSetGuard) {
-        val grant = verifiedGrant ?: return@synchronized false
-        if (!isSectionCompatible(grant.section, section)) return@synchronized false
         val now = elapsedRealtimeProvider()
-        if (!isGrantUnexpiredLocked(grant, now)) {
-            verifiedGrant = null
-            return@synchronized false
-        }
-        verifiedGrant = grant.copy(
+        val key = resolveCompatibleGrantKeyLocked(section, now) ?: return@synchronized false
+        val grant = verifiedGrants[key] ?: return@synchronized false
+        verifiedGrants[key] = grant.copy(
             activeStartedCount = grant.activeStartedCount + 1,
             backgroundedAtElapsedMs = 0L
         )
@@ -131,55 +152,76 @@ internal class VerifiedAccessGrantCoordinator(
     }
 
     fun endVerifiedActivitySession(section: SelfControlSection) = synchronized(lockSetGuard) {
-        val grant = verifiedGrant ?: return@synchronized
-        if (!isSectionCompatible(grant.section, section)) return@synchronized
+        val now = elapsedRealtimeProvider()
+        val key = verifiedGrants.entries.firstOrNull { it.key == section && it.value.activeStartedCount > 0 }?.key
+            ?: verifiedGrants.entries.firstOrNull { isSectionCompatible(it.key, section) && it.value.activeStartedCount > 0 }?.key
+            ?: verifiedGrants.keys.firstOrNull { it == section }
+            ?: verifiedGrants.keys.firstOrNull { isSectionCompatible(it, section) }
+            ?: return@synchronized
+        val grant = verifiedGrants[key] ?: return@synchronized
         val nextCount = (grant.activeStartedCount - 1).coerceAtLeast(0)
         if (nextCount == 0) {
-            val bgAt = elapsedRealtimeProvider()
             val nextExpiry = minOf(
-                bgAt + SelfControlLockStore.VERIFIED_ACCESS_WINDOW_MS,
+                now + SelfControlLockStore.VERIFIED_ACCESS_WINDOW_MS,
                 grant.hardCapExpiresAtElapsedMs
             )
-            verifiedGrant = if (bgAt <= 0L || nextExpiry <= bgAt) {
-                null
+            if (now <= 0L || nextExpiry <= now) {
+                verifiedGrants.remove(key)
             } else {
-                grant.copy(
+                verifiedGrants[key] = grant.copy(
                     activeStartedCount = 0,
-                    backgroundedAtElapsedMs = bgAt,
+                    backgroundedAtElapsedMs = now,
                     expiresAtElapsedMs = nextExpiry
                 )
             }
+            if (!hasAnyActiveSessionLocked(now)) {
+                val updates = verifiedGrants.entries.mapNotNull { (sec, g) ->
+                    if (sec == key) return@mapNotNull null
+                    if (now <= 0L || now >= g.hardCapExpiresAtElapsedMs) {
+                        return@mapNotNull sec to null
+                    }
+                    if (g.activeStartedCount == 0 && g.backgroundedAtElapsedMs <= 0L && now >= g.expiresAtElapsedMs) {
+                        return@mapNotNull sec to null
+                    }
+                    val parentExpiry = minOf(
+                        now + SelfControlLockStore.VERIFIED_ACCESS_WINDOW_MS,
+                        g.hardCapExpiresAtElapsedMs
+                    )
+                    if (parentExpiry <= now) {
+                        sec to null
+                    } else if (g.expiresAtElapsedMs < parentExpiry) {
+                        sec to g.copy(backgroundedAtElapsedMs = now, expiresAtElapsedMs = parentExpiry)
+                    } else {
+                        null
+                    }
+                }
+                for ((sec, updated) in updates) {
+                    if (updated == null) verifiedGrants.remove(sec) else verifiedGrants[sec] = updated
+                }
+            }
         } else {
-            verifiedGrant = grant.copy(activeStartedCount = nextCount)
+            verifiedGrants[key] = grant.copy(activeStartedCount = nextCount)
         }
     }
 
     fun hasVerifiedAccessWindow(section: SelfControlSection?): Boolean = synchronized(lockSetGuard) {
-        val grant = verifiedGrant ?: return@synchronized false
         val now = elapsedRealtimeProvider()
-        if (!isGrantUnexpiredLocked(grant, now)) {
-            verifiedGrant = null
-            return@synchronized false
-        }
-        section == null || isSectionCompatible(grant.section, section)
+        pruneExpiredGrantsLocked(now)
+        if (verifiedGrants.isEmpty()) return@synchronized false
+        section == null || resolveCompatibleGrantKeyLocked(section, now) != null
     }
 
     fun consumeVerifiedAccessWindow(section: SelfControlSection): Boolean = synchronized(lockSetGuard) {
-        val grant = verifiedGrant ?: return@synchronized false
         val now = elapsedRealtimeProvider()
-        if (!isGrantUnexpiredLocked(grant, now)) {
-            verifiedGrant = null
-            return@synchronized false
-        }
-        if (!isSectionCompatible(grant.section, section)) {
-            return@synchronized false
-        }
-        verifiedGrant = null
+        pruneExpiredGrantsLocked(now)
+        val matchingKeys = verifiedGrants.keys.filter { isSectionCompatible(it, section) }
+        if (matchingKeys.isEmpty()) return@synchronized false
+        matchingKeys.forEach { verifiedGrants.remove(it) }
         true
     }
 
     fun revokeAllLocked() {
-        verifiedGrant = null
+        verifiedGrants.clear()
         verifiedTargetGrants.clear()
     }
 

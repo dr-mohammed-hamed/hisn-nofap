@@ -172,7 +172,11 @@ class WebFilterSettingsActivity : AppCompatActivity() {
             isRemote = isRemote,
             viewModel = viewModel
         )
-        lockDelegate.startObservingAndReattach(savedInstanceState) { viewModel.saveChanges() }
+        lockDelegate.startObservingAndReattach(
+            savedInstanceState = savedInstanceState,
+            onSaveAllowed = { viewModel.saveChanges() },
+            onOpenHiddenBrowserGranted = { launchHiddenBrowserSettings() }
+        )
         savedInstanceState?.let {
             if (it.containsKey(STATE_PENDING_VPN_CONSENT_SOURCE)) {
                 pendingVpnConsentSource = VpnConsentSource.entries.getOrNull(it.getInt(STATE_PENDING_VPN_CONSENT_SOURCE, -1))
@@ -731,15 +735,26 @@ class WebFilterSettingsActivity : AppCompatActivity() {
             config = config,
             isLockedByGuardian = isLockedByGuardian,
             onOpenSettings = {
-                val intent = HiddenBrowserSummaryCardBinder.createLaunchIntent(
-                    context = this,
-                    isRemote = state.isRemote,
-                    wardId = state.wardId,
-                    policy = state.initialPolicy
-                )
-                hiddenBrowserLauncher.launch(intent)
+                if (state.isRemote) {
+                    launchHiddenBrowserSettings()
+                } else {
+                    lockDelegate.requestOpenHiddenBrowser {
+                        launchHiddenBrowserSettings()
+                    }
+                }
             }
         )
+    }
+
+    private fun launchHiddenBrowserSettings() {
+        val state = viewModel.uiState.value
+        val intent = HiddenBrowserSummaryCardBinder.createLaunchIntent(
+            context = this,
+            isRemote = state.isRemote,
+            wardId = state.wardId,
+            policy = state.initialPolicy
+        )
+        hiddenBrowserLauncher.launch(intent)
     }
 
     private fun renderEngineBanner(state: WebFilterUiState) = with(binding) {
