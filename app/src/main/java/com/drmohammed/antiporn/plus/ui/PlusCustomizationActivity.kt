@@ -52,6 +52,9 @@ class PlusCustomizationActivity : AppCompatActivity() {
     private var lastRenderedSavedThemeId: PlusThemeId? = null
     private var lastRenderedFontId: PlusFontId? = null
     private var lastRenderedSavedFontId: PlusFontId? = null
+    private var lastRenderedPreviewThemeId: PlusThemeId? = null
+    private var lastRenderedPreviewFontId: PlusFontId? = null
+    private var lastRenderedPreviewBackdropStyleId: PlusBackdropStyleId? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -211,7 +214,15 @@ class PlusCustomizationActivity : AppCompatActivity() {
             suppressBackdropChipCallback = false
         }
 
-        renderLivePreviewCard(state.previewThemeId, state.previewFontId, state.previewBackdropStyleId)
+        if (lastRenderedPreviewThemeId != state.previewThemeId ||
+            lastRenderedPreviewFontId != state.previewFontId ||
+            lastRenderedPreviewBackdropStyleId != state.previewBackdropStyleId
+        ) {
+            lastRenderedPreviewThemeId = state.previewThemeId
+            lastRenderedPreviewFontId = state.previewFontId
+            lastRenderedPreviewBackdropStyleId = state.previewBackdropStyleId
+            renderLivePreviewCard(state.previewThemeId, state.previewFontId, state.previewBackdropStyleId)
+        }
         if (lastRenderedThemeId != state.previewThemeId ||
             lastRenderedSavedThemeId != state.savedPrefs.themeId
         ) {
@@ -242,6 +253,7 @@ class PlusCustomizationActivity : AppCompatActivity() {
             isWaqfaMode = false,
             contextForTokens = themedContext
         )
+        val canvasColor = resolveThemeColor(themedContext, com.google.android.material.R.attr.colorSurface)
         val surfaceColor = resolveThemeColor(themedContext, com.google.android.material.R.attr.colorSurfaceContainer)
         val onSurface = resolveThemeColor(themedContext, com.google.android.material.R.attr.colorOnSurface)
         val onSurfaceVariant = resolveThemeColor(themedContext, com.google.android.material.R.attr.colorOnSurfaceVariant)
@@ -249,8 +261,10 @@ class PlusCustomizationActivity : AppCompatActivity() {
         val onPrimary = resolveThemeColor(themedContext, com.google.android.material.R.attr.colorOnPrimary)
         val outline = resolveThemeColor(themedContext, com.google.android.material.R.attr.colorOutlineVariant)
 
-        binding.cardLivePreview.setCardBackgroundColor(surfaceColor)
+        binding.cardLivePreview.setCardBackgroundColor(canvasColor)
         binding.cardLivePreview.strokeColor = outline
+        binding.cardLivePreviewInner.setCardBackgroundColor(surfaceColor)
+        binding.cardLivePreviewInner.strokeColor = outline
         binding.tvPreviewBadge.setTextColor(
             resolveThemeColor(themedContext, R.attr.colorOnPlusGoldContainer)
         )

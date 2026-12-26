@@ -21,8 +21,8 @@ import kotlin.math.roundToInt
 /**
  * Lightweight hybrid geometric backdrop renderer for Hisn Plus themes (API 24–36 safe).
  *
- * Delegates vector path construction to [HisnBackdropGeometryBuilder] and optional downscaled
- * soft-blur ambient rendering to [HisnBackdropAmbientRenderer], keeping zero allocations in [draw].
+ * Combines a soft ambient aura, subtle tonal geometric [fillPath] facets, crisp multi-layer
+ * architectural strokes, and a gentle center reading veil with zero allocations in [draw].
  */
 class HisnGeometricBackdropDrawable : Drawable() {
 
@@ -33,11 +33,14 @@ class HisnGeometricBackdropDrawable : Drawable() {
     private var isWaqfaMode: Boolean = false
 
     private var primaryColor: Int = Color.TRANSPARENT
+    private var primaryContainerColor: Int = Color.TRANSPARENT
     private var secondaryColor: Int = Color.TRANSPARENT
     private var surfaceColor: Int = Color.TRANSPARENT
     private var outlineColor: Int = Color.TRANSPARENT
     private var goldColor: Int = Color.TRANSPARENT
     private var density: Float = 2f
+    private var currentSpec: HisnBackdropStyleSpec =
+        HisnBackdropStyleSpec.resolve(themeId, styleId, isNight, isWaqfaMode)
 
     private var veilMultiplier: Float = 1f
     private var masterAlpha: Int = 255
@@ -49,11 +52,15 @@ class HisnGeometricBackdropDrawable : Drawable() {
     private val ambientRenderer = HisnBackdropAmbientRenderer()
     private val ambientDestRect = Rect()
 
+    private val fillPath = Path()
     private val primaryPath = Path()
     private val secondaryPath = Path()
     private val accentPath = Path()
 
     private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val facetFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
     private val primaryStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
@@ -82,25 +89,27 @@ class HisnGeometricBackdropDrawable : Drawable() {
         isRtl: Boolean,
         isWaqfaMode: Boolean,
         primaryColor: Int,
+        primaryContainerColor: Int,
         secondaryColor: Int,
         surfaceColor: Int,
         outlineColor: Int,
         goldColor: Int,
         density: Float
     ): Boolean {
-        val safeDensity = if (density.isFinite()) density.coerceAtLeast(1f) else 2f
-        val changed =
+        val safeDensity = if (density.isFinite()) density.coerceIn(1f, 8f) else 2f
+        val geometryChanged =
             this.themeId != themeId ||
                 this.styleId != styleId ||
                 this.isNight != isNight ||
                 this.isRtl != isRtl ||
-                this.isWaqfaMode != isWaqfaMode ||
                 this.primaryColor != primaryColor ||
+                this.primaryContainerColor != primaryContainerColor ||
                 this.secondaryColor != secondaryColor ||
                 this.surfaceColor != surfaceColor ||
                 this.outlineColor != outlineColor ||
                 this.goldColor != goldColor ||
                 this.density != safeDensity
+        val changed = geometryChanged || this.isWaqfaMode != isWaqfaMode
 
         if (!changed) return false
 
@@ -110,14 +119,18 @@ class HisnGeometricBackdropDrawable : Drawable() {
         this.isRtl = isRtl
         this.isWaqfaMode = isWaqfaMode
         this.primaryColor = primaryColor
+        this.primaryContainerColor = primaryContainerColor
         this.secondaryColor = secondaryColor
         this.surfaceColor = surfaceColor
         this.outlineColor = outlineColor
         this.goldColor = goldColor
         this.density = safeDensity
-        this.isDirty = true
+        this.currentSpec = HisnBackdropStyleSpec.resolve(themeId, styleId, isNight, isWaqfaMode)
+        if (geometryChanged) {
+            this.isDirty = true
+        }
 
-        if (styleId == PlusBackdropStyleId.OFF) {
+        if (!currentSpec.useAmbientLayer) {
             ambientRenderer.release()
         }
         invalidateSelf()
@@ -149,79 +162,73 @@ class HisnGeometricBackdropDrawable : Drawable() {
         val effectiveVeil = veilMultiplier * (masterAlpha / 255f)
         if (effectiveVeil <= 0.002f) return
 
-        ensurePrepared(w, h)
+        val spec = currentSpec
+        ensurePrepared(w, h, spec)
 
         val saveCount = canvas.save()
-        canvas.translate(bounds.left.toFloat(), bounds.top.toFloat())
-        canvas.clipRect(0, 0, w, h)
+        try {
+            canvas.translate(bounds.left.toFloat(), bounds.top.toFloat())
+            canvas.clipRect(0, 0, w, h)
 
-        val isAmoledNight = themeId == PlusThemeId.MIDNIGHT_AMOLED && isNight
-        val waqfaFactor = if (isWaqfaMode) 0.85f else 1f
-        val themeFactor = when (themeId) {
-            PlusThemeId.MINIMAL_SLATE -> 0.65f
-            PlusThemeId.WARM_PARCHMENT -> 0.90f
-            else -> 1.0f
-        }
-        val combinedFactor = effectiveVeil * waqfaFactor * themeFactor
+            val ambient = ambientRenderer.getBitmap()
+            if (spec.useAmbientLayer && ambient != null && spec.ambientAlpha > 0f) {
+                bitmapPaint.alpha = alphaByte(spec.ambientAlpha * effectiveVeil)
+                ambientDestRect.set(0, 0, w, h)
+                canvas.drawBitmap(ambient, null, ambientDestRect, bitmapPaint)
+            }
 
-        val ambient = ambientRenderer.getBitmap()
-        if (styleId == PlusBackdropStyleId.SOFT_BLUR && !isAmoledNight && ambient != null) {
-            val ambientAlpha = if (isNight) 0.085f else 0.075f
-            bitmapPaint.alpha = alphaByte(ambientAlpha * combinedFactor)
-            ambientDestRect.set(0, 0, w, h)
-            canvas.drawBitmap(ambient, null, ambientDestRect, bitmapPaint)
-        }
-
-        val baseStrokeAlpha = when {
-            isAmoledNight && styleId == PlusBackdropStyleId.SOFT_BLUR -> 0.062f
-            isAmoledNight -> 0.075f
-            styleId == PlusBackdropStyleId.SOFT_BLUR && isNight -> 0.072f
-            styleId == PlusBackdropStyleId.SOFT_BLUR -> 0.055f
-            isNight -> 0.100f
-            else -> 0.090f
-        }
-
-        primaryStrokePaint.strokeWidth = dp(if (styleId == PlusBackdropStyleId.SHARP) 1.15f else 1.0f)
-        secondaryStrokePaint.strokeWidth = dp(0.9f)
-        accentStrokePaint.strokeWidth = dp(0.85f)
-
-        primaryStrokePaint.color = withAlpha(primaryColor, baseStrokeAlpha * combinedFactor)
-        secondaryStrokePaint.color = withAlpha(
-            if (themeId == PlusThemeId.MINIMAL_SLATE) outlineColor else secondaryColor,
-            baseStrokeAlpha * 0.78f * combinedFactor
-        )
-        accentStrokePaint.color = withAlpha(
-            when (themeId) {
+            val fillColor = if (themeId == PlusThemeId.MINIMAL_SLATE) outlineColor else primaryColor
+            val secondaryStrokeColor = if (themeId == PlusThemeId.MINIMAL_SLATE) outlineColor else secondaryColor
+            val accentStrokeColor = when (themeId) {
                 PlusThemeId.DEFAULT_EMERALD,
                 PlusThemeId.WARM_PARCHMENT -> goldColor
                 PlusThemeId.MIDNIGHT_AMOLED -> primaryColor
                 PlusThemeId.DEEP_SAPPHIRE -> secondaryColor
                 PlusThemeId.MINIMAL_SLATE -> outlineColor
-            },
-            baseStrokeAlpha * 0.72f * combinedFactor
-        )
+            }
 
-        val geoSave = canvas.save()
-        if (isRtl) {
-            canvas.scale(-1f, 1f, w * 0.5f, h * 0.5f)
+            primaryStrokePaint.strokeWidth = dp(spec.primaryStrokeDp)
+            secondaryStrokePaint.strokeWidth = dp(spec.secondaryStrokeDp)
+            accentStrokePaint.strokeWidth = dp(spec.accentStrokeDp)
+
+            val geoSave = canvas.save()
+            try {
+                if (isRtl) {
+                    canvas.scale(-1f, 1f, w * 0.5f, h * 0.5f)
+                }
+                if (spec.fillAlpha > 0f && Color.alpha(fillColor) > 0) {
+                    facetFillPaint.color = withAlpha(fillColor, spec.fillAlpha * effectiveVeil)
+                    canvas.drawPath(fillPath, facetFillPaint)
+                }
+                if (spec.secondaryStrokeAlpha > 0f && Color.alpha(secondaryStrokeColor) > 0) {
+                    secondaryStrokePaint.color = withAlpha(secondaryStrokeColor, spec.secondaryStrokeAlpha * effectiveVeil)
+                    canvas.drawPath(secondaryPath, secondaryStrokePaint)
+                }
+                if (spec.primaryStrokeAlpha > 0f && Color.alpha(primaryColor) > 0) {
+                    primaryStrokePaint.color = withAlpha(primaryColor, spec.primaryStrokeAlpha * effectiveVeil)
+                    canvas.drawPath(primaryPath, primaryStrokePaint)
+                }
+                if (spec.accentStrokeAlpha > 0f && Color.alpha(accentStrokeColor) > 0) {
+                    accentStrokePaint.color = withAlpha(accentStrokeColor, spec.accentStrokeAlpha * effectiveVeil)
+                    canvas.drawPath(accentPath, accentStrokePaint)
+                }
+            } finally {
+                canvas.restoreToCount(geoSave)
+            }
+
+            // Gentle center & top safe-zone veils keep headers and core reading column calm without erasing edges.
+            if (spec.useCenterVeil && Color.alpha(surfaceColor) > 0) {
+                if (spec.centerVeilAlpha > 0f) {
+                    centerSafeZonePaint.alpha = alphaByte(spec.centerVeilAlpha * effectiveVeil)
+                    canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), centerSafeZonePaint)
+                }
+                val topAlpha = if (isNight) 0.36f else 0.42f
+                topSafeZonePaint.alpha = alphaByte(topAlpha * effectiveVeil)
+                canvas.drawRect(0f, 0f, w.toFloat(), h * TOP_VEIL_HEIGHT_FRACTION, topSafeZonePaint)
+            }
+        } finally {
+            canvas.restoreToCount(saveCount)
         }
-        canvas.drawPath(secondaryPath, secondaryStrokePaint)
-        canvas.drawPath(primaryPath, primaryStrokePaint)
-        canvas.drawPath(accentPath, accentStrokePaint)
-        canvas.restoreToCount(geoSave)
-
-        // Safe-zone vignette mask keeps central reading column & top header calm.
-        if (!isAmoledNight && surfaceColor != Color.TRANSPARENT) {
-            val maskAlpha = if (isNight) 0.58f else 0.64f
-            centerSafeZonePaint.alpha = alphaByte(maskAlpha * effectiveVeil)
-            canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), centerSafeZonePaint)
-
-            val topAlpha = if (isNight) 0.45f else 0.52f
-            topSafeZonePaint.alpha = alphaByte(topAlpha * effectiveVeil)
-            canvas.drawRect(0f, 0f, w.toFloat(), h * 0.20f, topSafeZonePaint)
-        }
-
-        canvas.restoreToCount(saveCount)
     }
 
     override fun setAlpha(alpha: Int) {
@@ -236,9 +243,12 @@ class HisnGeometricBackdropDrawable : Drawable() {
 
     override fun setColorFilter(colorFilter: ColorFilter?) {
         bitmapPaint.colorFilter = colorFilter
+        facetFillPaint.colorFilter = colorFilter
         primaryStrokePaint.colorFilter = colorFilter
         secondaryStrokePaint.colorFilter = colorFilter
         accentStrokePaint.colorFilter = colorFilter
+        topSafeZonePaint.colorFilter = colorFilter
+        centerSafeZonePaint.colorFilter = colorFilter
         invalidateSelf()
     }
 
@@ -255,7 +265,7 @@ class HisnGeometricBackdropDrawable : Drawable() {
         }
     }
 
-    private fun ensurePrepared(w: Int, h: Int) {
+    private fun ensurePrepared(w: Int, h: Int, spec: HisnBackdropStyleSpec) {
         if (!isDirty && w == lastPreparedWidth && h == lastPreparedHeight) return
         isDirty = false
         lastPreparedWidth = w
@@ -267,24 +277,32 @@ class HisnGeometricBackdropDrawable : Drawable() {
             w = w.toFloat(),
             h = h.toFloat(),
             density = density,
+            fillPath = fillPath,
             primaryPath = primaryPath,
             secondaryPath = secondaryPath,
             accentPath = accentPath
         )
-        rebuildSafeZoneShaders(w.toFloat(), h.toFloat())
+        if (spec.useCenterVeil && Color.alpha(surfaceColor) > 0) {
+            rebuildVeilShaders(w.toFloat(), h.toFloat())
+        } else {
+            topSafeZonePaint.shader = null
+            centerSafeZonePaint.shader = null
+        }
 
-        val isAmoledNight = themeId == PlusThemeId.MIDNIGHT_AMOLED && isNight
-        if (styleId == PlusBackdropStyleId.SOFT_BLUR && !isAmoledNight) {
+        if (spec.useAmbientLayer) {
             ambientRenderer.rebuild(
                 fullW = w,
                 fullH = h,
                 themeId = themeId,
                 isRtl = isRtl,
+                includeBlurGeometry = styleId == PlusBackdropStyleId.SOFT_BLUR,
                 density = density,
                 primaryColor = primaryColor,
+                primaryContainerColor = primaryContainerColor,
                 secondaryColor = secondaryColor,
                 outlineColor = outlineColor,
                 goldColor = goldColor,
+                fillPath = fillPath,
                 primaryPath = primaryPath,
                 secondaryPath = secondaryPath,
                 accentPath = accentPath
@@ -294,27 +312,25 @@ class HisnGeometricBackdropDrawable : Drawable() {
         }
     }
 
-    private fun rebuildSafeZoneShaders(w: Float, h: Float) {
+    private fun rebuildVeilShaders(w: Float, h: Float) {
         val opaqueSurface = withAlpha(surfaceColor, 1f)
         val transparentSurface = withAlpha(surfaceColor, 0f)
-
+        val radius = max(w * 0.62f, h * 0.36f)
         topSafeZonePaint.shader = LinearGradient(
             0f,
             0f,
             0f,
-            h * 0.20f,
-            intArrayOf(opaqueSurface, withAlpha(surfaceColor, 0.5f), transparentSurface),
+            h * TOP_VEIL_HEIGHT_FRACTION,
+            intArrayOf(opaqueSurface, withAlpha(surfaceColor, 0.45f), transparentSurface),
             floatArrayOf(0f, 0.55f, 1f),
             Shader.TileMode.CLAMP
         )
-
-        val radius = max(w, h) * 0.58f
         centerSafeZonePaint.shader = RadialGradient(
             w * 0.5f,
-            h * 0.44f,
+            h * 0.48f,
             radius,
-            intArrayOf(opaqueSurface, withAlpha(surfaceColor, 0.48f), transparentSurface),
-            floatArrayOf(0f, 0.58f, 1f),
+            intArrayOf(opaqueSurface, withAlpha(surfaceColor, 0.38f), transparentSurface),
+            floatArrayOf(0f, 0.56f, 1f),
             Shader.TileMode.CLAMP
         )
     }
@@ -326,6 +342,14 @@ class HisnGeometricBackdropDrawable : Drawable() {
         return (fraction.coerceIn(0f, 1f) * 255f).roundToInt()
     }
 
-    private fun withAlpha(color: Int, alphaFraction: Float): Int =
-        ColorUtils.setAlphaComponent(color, alphaByte(alphaFraction))
+    private fun withAlpha(color: Int, alphaFraction: Float): Int {
+        val srcAlpha = Color.alpha(color)
+        if (srcAlpha == 0 || !alphaFraction.isFinite()) return Color.TRANSPARENT
+        val outAlpha = (srcAlpha * alphaFraction.coerceIn(0f, 1f)).roundToInt().coerceIn(0, 255)
+        return ColorUtils.setAlphaComponent(color, outAlpha)
+    }
+
+    companion object {
+        private const val TOP_VEIL_HEIGHT_FRACTION = 0.16f
+    }
 }

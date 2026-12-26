@@ -31,6 +31,7 @@ import com.drmohammed.antiporn.plus.domain.PlusEntitlementManager
 import com.drmohammed.antiporn.plus.domain.PlusHomeAndWaqfaResolver
 import com.drmohammed.antiporn.plus.domain.PlusThemeApplier
 import com.drmohammed.antiporn.plus.model.PlusAppearancePrefs
+import com.drmohammed.antiporn.plus.model.PlusThemeId
 import com.drmohammed.antiporn.plus.model.PlusWaqfaStyleId
 import com.drmohammed.antiporn.ui.common.HisnHaptics
 import com.drmohammed.antiporn.ui.common.TextInputDialogFragment
@@ -162,8 +163,13 @@ class WaqfaGateActivity : AppCompatActivity() {
         val effectiveWaqfaStyle = previewOverride
             ?: if (isPlusActive) prefs.waqfaStyleId else PlusWaqfaStyleId.CLASSIC
         val isNightSerenity = effectiveWaqfaStyle == PlusWaqfaStyleId.NIGHT_SERENITY
+        val backdropTheme = if (effectiveWaqfaStyle == PlusWaqfaStyleId.CLASSIC) {
+            effectiveTheme
+        } else {
+            PlusThemeId.DEFAULT_EMERALD
+        }
         binding.themeBackdropWaqfa.configure(
-            themeId = effectiveTheme,
+            themeId = backdropTheme,
             styleId = effectiveBackdrop,
             isWaqfaMode = true,
             contextForTokens = this,

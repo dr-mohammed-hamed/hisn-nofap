@@ -8,7 +8,6 @@ import android.graphics.Color
 import android.graphics.drawable.Drawable
 import android.util.AttributeSet
 import android.view.View
-import androidx.core.view.ViewCompat
 import androidx.interpolator.view.animation.FastOutSlowInInterpolator
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.plus.model.PlusBackdropStyleId
@@ -40,6 +39,7 @@ class HisnThemeBackdropView @JvmOverloads constructor(
     private var currentIsWaqfaMode: Boolean = false
     private var currentIsNight: Boolean = false
     private var currentPrimaryColor: Int = Color.TRANSPARENT
+    private var currentPrimaryContainerColor: Int = Color.TRANSPARENT
     private var currentSecondaryColor: Int = Color.TRANSPARENT
     private var currentSurfaceColor: Int = Color.TRANSPARENT
     private var currentOutlineColor: Int = Color.TRANSPARENT
@@ -76,6 +76,11 @@ class HisnThemeBackdropView @JvmOverloads constructor(
             androidx.appcompat.R.attr.colorPrimary,
             surfaceColor
         )
+        val primaryContainerColor = MaterialColors.getColor(
+            tokenContext,
+            com.google.android.material.R.attr.colorPrimaryContainer,
+            primaryColor
+        )
         val secondaryColor = MaterialColors.getColor(
             tokenContext,
             com.google.android.material.R.attr.colorSecondary,
@@ -99,6 +104,7 @@ class HisnThemeBackdropView @JvmOverloads constructor(
         currentIsWaqfaMode = isWaqfaMode
         currentIsNight = isNight
         currentPrimaryColor = primaryColor
+        currentPrimaryContainerColor = primaryContainerColor
         currentSecondaryColor = secondaryColor
         currentSurfaceColor = surfaceColor
         currentOutlineColor = outlineColor
@@ -177,23 +183,21 @@ class HisnThemeBackdropView @JvmOverloads constructor(
     }
 
     private fun pushConfigToDrawable() {
-        val isRtl = ViewCompat.getLayoutDirection(this) == ViewCompat.LAYOUT_DIRECTION_RTL
-        val changed = backdropDrawable.updateConfig(
+        val isRtl = layoutDirection == LAYOUT_DIRECTION_RTL
+        backdropDrawable.updateConfig(
             themeId = currentThemeId,
             styleId = currentStyleId,
             isNight = currentIsNight,
             isRtl = isRtl,
             isWaqfaMode = currentIsWaqfaMode,
             primaryColor = currentPrimaryColor,
+            primaryContainerColor = currentPrimaryContainerColor,
             secondaryColor = currentSecondaryColor,
             surfaceColor = currentSurfaceColor,
             outlineColor = currentOutlineColor,
             goldColor = currentGoldColor,
             density = resources.displayMetrics.density
         )
-        if (changed) {
-            invalidate()
-        }
     }
 
     companion object {

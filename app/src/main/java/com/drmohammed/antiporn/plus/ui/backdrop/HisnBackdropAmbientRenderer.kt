@@ -16,7 +16,7 @@ import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /**
- * Offscreen downscaled (`0.35x`, memory-capped) soft-blur ambient layer renderer
+ * Offscreen downscaled (`0.35x`, memory-capped) modern ambient aura & soft-blur renderer
  * for [HisnGeometricBackdropDrawable]. Guards against OOM and ensures reusable
  * paint state cleanup on every exit path.
  */
@@ -25,6 +25,9 @@ internal class HisnBackdropAmbientRenderer {
     private var ambientBitmap: Bitmap? = null
 
     private val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val blurFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
     private val blurStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
@@ -38,11 +41,14 @@ internal class HisnBackdropAmbientRenderer {
         fullH: Int,
         themeId: PlusThemeId,
         isRtl: Boolean,
+        includeBlurGeometry: Boolean,
         density: Float,
         primaryColor: Int,
+        primaryContainerColor: Int,
         secondaryColor: Int,
         outlineColor: Int,
         goldColor: Int,
+        fillPath: Path,
         primaryPath: Path,
         secondaryPath: Path,
         accentPath: Path
@@ -51,7 +57,7 @@ internal class HisnBackdropAmbientRenderer {
             release()
             return
         }
-        val safeDensity = if (density.isFinite()) density.coerceAtLeast(1f) else 2f
+        val safeDensity = if (density.isFinite()) density.coerceIn(1f, 8f) else 2f
 
         val rawW = (fullW * AMBIENT_SCALE).roundToInt().coerceAtLeast(1)
         val rawH = (fullH * AMBIENT_SCALE).roundToInt().coerceAtLeast(1)
@@ -61,8 +67,15 @@ internal class HisnBackdropAmbientRenderer {
         } else {
             1f
         }
-        val bmpW = (rawW * capFactor).roundToInt().coerceAtLeast(1)
-        val bmpH = (rawH * capFactor).roundToInt().coerceAtLeast(1)
+        var bmpW = (rawW * capFactor).roundToInt().coerceAtLeast(1)
+        var bmpH = (rawH * capFactor).roundToInt().coerceAtLeast(1)
+        if (bmpW.toLong() * bmpH.toLong() > MAX_AMBIENT_PIXELS) {
+            if (bmpW >= bmpH) {
+                bmpW = (MAX_AMBIENT_PIXELS / bmpH.toLong()).toInt().coerceAtLeast(1)
+            } else {
+                bmpH = (MAX_AMBIENT_PIXELS / bmpW.toLong()).toInt().coerceAtLeast(1)
+            }
+        }
 
         val existing = ambientBitmap
         val bitmap = if (existing != null && !existing.isRecycled && existing.width == bmpW && existing.height == bmpH) {
@@ -73,10 +86,10 @@ internal class HisnBackdropAmbientRenderer {
             try {
                 Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
             } catch (e: OutOfMemoryError) {
-                Timber.tag(TAG).w(e, "OOM creating ambient bitmap %dx%d; falling back to vector paths", bmpW, bmpH)
+                Timber.tag(TAG).w(e, "OOM creating ambient bitmap ${bmpW}x${bmpH}; falling back to vector paths")
                 return
             } catch (e: IllegalArgumentException) {
-                Timber.tag(TAG).w(e, "Invalid ambient bitmap dimensions %dx%d", bmpW, bmpH)
+                Timber.tag(TAG).w(e, "Invalid ambient bitmap dimensions ${bmpW}x${bmpH}")
                 return
             }
         }
@@ -84,16 +97,21 @@ internal class HisnBackdropAmbientRenderer {
 
         val scaleX = bmpW.toFloat() / fullW.toFloat()
         val scaleY = bmpH.toFloat() / fullH.toFloat()
-        val offscreen = Canvas(bitmap)
         val bw = bmpW.toFloat()
         val bh = bmpH.toFloat()
 
-        val rtlSave = if (isRtl) {
-            offscreen.save().also { offscreen.scale(-1f, 1f, bw * 0.5f, bh * 0.5f) }
-        } else {
-            -1
-        }
+        var completed = false
+        var offscreen: Canvas? = null
+        var rtlSave = -1
         try {
+            val canvas = Canvas(bitmap)
+            offscreen = canvas
+            rtlSave = if (isRtl) {
+                canvas.save().also { canvas.scale(-1f, 1f, bw * 0.5f, bh * 0.5f) }
+            } else {
+                -1
+            }
+
             val haloAccent = when (themeId) {
                 PlusThemeId.DEFAULT_EMERALD,
                 PlusThemeId.WARM_PARCHMENT -> goldColor
@@ -101,35 +119,64 @@ internal class HisnBackdropAmbientRenderer {
                 PlusThemeId.MIDNIGHT_AMOLED -> primaryColor
                 PlusThemeId.MINIMAL_SLATE -> outlineColor
             }
+            val baseDim = max(bw, bh)
+            val containerWash = if (Color.alpha(primaryContainerColor) > 0) primaryContainerColor else primaryColor
 
-            drawSoftHalo(offscreen, bw * 0.88f, bh * 0.08f, max(bw, bh) * 0.42f, primaryColor, 0.72f)
-            drawSoftHalo(offscreen, bw * 0.12f, bh * 0.14f, max(bw, bh) * 0.34f, secondaryColor, 0.50f)
-            drawSoftHalo(offscreen, bw * 0.16f, bh * 0.90f, max(bw, bh) * 0.40f, primaryColor, 0.60f)
-            drawSoftHalo(offscreen, bw * 0.86f, bh * 0.86f, max(bw, bh) * 0.32f, haloAccent, 0.45f)
+            // Modern soft mesh-like aura balanced around header, edges, and above floating nav.
+            drawSoftHalo(canvas, bw * 0.86f, bh * 0.12f, baseDim * 0.44f, primaryColor, 0.72f)
+            drawSoftHalo(canvas, bw * 0.14f, bh * 0.18f, baseDim * 0.36f, containerWash, 0.62f)
+            drawSoftHalo(canvas, bw * 0.08f, bh * 0.52f, baseDim * 0.30f, secondaryColor, 0.42f)
+            drawSoftHalo(canvas, bw * 0.92f, bh * 0.58f, baseDim * 0.30f, containerWash, 0.40f)
+            drawSoftHalo(canvas, bw * 0.18f, bh * 0.82f, baseDim * 0.40f, primaryColor, 0.64f)
+            drawSoftHalo(canvas, bw * 0.84f, bh * 0.84f, baseDim * 0.32f, haloAccent, 0.46f)
 
-            val rawBlur = (8f * safeDensity) * scaleX
-            val blurRadius = if (rawBlur.isFinite()) rawBlur.coerceIn(2f, 24f) else 2f
-            val rawStroke = (2.6f * safeDensity) * scaleX
-            blurStrokePaint.maskFilter = BlurMaskFilter(blurRadius, BlurMaskFilter.Blur.NORMAL)
-            blurStrokePaint.strokeWidth = if (rawStroke.isFinite()) rawStroke.coerceAtLeast(1.2f) else 1.2f
+            if (includeBlurGeometry) {
+                val rawBlur = (6.5f * safeDensity) * scaleX
+                val blurRadius = if (rawBlur.isFinite()) rawBlur.coerceIn(2f, 20f) else 2f
+                val rawStroke = (2.8f * safeDensity) * scaleX
 
-            val pathSave = offscreen.save()
-            try {
-                offscreen.scale(scaleX, scaleY)
-                blurStrokePaint.color = withAlpha(primaryColor, 0.85f)
-                offscreen.drawPath(primaryPath, blurStrokePaint)
-                blurStrokePaint.color = withAlpha(secondaryColor, 0.65f)
-                offscreen.drawPath(secondaryPath, blurStrokePaint)
-                blurStrokePaint.color = withAlpha(haloAccent, 0.55f)
-                offscreen.drawPath(accentPath, blurStrokePaint)
-            } finally {
-                offscreen.restoreToCount(pathSave)
+                blurFillPaint.maskFilter = BlurMaskFilter(blurRadius * 1.15f, BlurMaskFilter.Blur.NORMAL)
+                blurStrokePaint.maskFilter = BlurMaskFilter(blurRadius, BlurMaskFilter.Blur.NORMAL)
+                blurStrokePaint.strokeWidth = if (rawStroke.isFinite()) rawStroke.coerceAtLeast(1.3f) else 1.3f
+
+                val fillBaseColor = if (themeId == PlusThemeId.MINIMAL_SLATE) outlineColor else primaryColor
+                val secondaryStrokeBaseColor = if (themeId == PlusThemeId.MINIMAL_SLATE) outlineColor else secondaryColor
+
+                val pathSave = canvas.save()
+                try {
+                    canvas.scale(scaleX, scaleY)
+                    if (Color.alpha(fillBaseColor) > 0) {
+                        blurFillPaint.color = withAlpha(fillBaseColor, 0.34f)
+                        canvas.drawPath(fillPath, blurFillPaint)
+                    }
+                    if (Color.alpha(primaryColor) > 0) {
+                        blurStrokePaint.color = withAlpha(primaryColor, 0.78f)
+                        canvas.drawPath(primaryPath, blurStrokePaint)
+                    }
+                    if (Color.alpha(secondaryStrokeBaseColor) > 0) {
+                        blurStrokePaint.color = withAlpha(secondaryStrokeBaseColor, 0.58f)
+                        canvas.drawPath(secondaryPath, blurStrokePaint)
+                    }
+                    if (Color.alpha(haloAccent) > 0) {
+                        blurStrokePaint.color = withAlpha(haloAccent, 0.55f)
+                        canvas.drawPath(accentPath, blurStrokePaint)
+                    }
+                } finally {
+                    canvas.restoreToCount(pathSave)
+                }
             }
+            completed = true
+        } catch (e: OutOfMemoryError) {
+            Timber.tag(TAG).w(e, "OOM rendering ambient bitmap ${bmpW}x${bmpH}; falling back to vector paths")
         } finally {
+            blurFillPaint.maskFilter = null
             blurStrokePaint.maskFilter = null
             haloPaint.shader = null
             if (rtlSave >= 0) {
-                offscreen.restoreToCount(rtlSave)
+                offscreen?.restoreToCount(rtlSave)
+            }
+            if (!completed) {
+                release()
             }
         }
     }
@@ -150,17 +197,17 @@ internal class HisnBackdropAmbientRenderer {
         color: Int,
         peakAlpha: Float
     ) {
-        if (!radius.isFinite() || radius <= 1f || color == Color.TRANSPARENT) return
+        if (!radius.isFinite() || radius <= 1f || Color.alpha(color) == 0) return
         haloPaint.shader = RadialGradient(
             cx,
             cy,
             radius,
             intArrayOf(
                 withAlpha(color, peakAlpha),
-                withAlpha(color, peakAlpha * 0.36f),
+                withAlpha(color, peakAlpha * 0.38f),
                 withAlpha(color, 0f)
             ),
-            floatArrayOf(0f, 0.48f, 1f),
+            floatArrayOf(0f, 0.50f, 1f),
             Shader.TileMode.CLAMP
         )
         canvas.drawCircle(cx, cy, radius, haloPaint)
@@ -168,8 +215,10 @@ internal class HisnBackdropAmbientRenderer {
     }
 
     private fun withAlpha(color: Int, alphaFraction: Float): Int {
-        val byte = if (alphaFraction.isFinite()) (alphaFraction.coerceIn(0f, 1f) * 255f).roundToInt() else 0
-        return ColorUtils.setAlphaComponent(color, byte)
+        val srcAlpha = Color.alpha(color)
+        if (srcAlpha == 0 || !alphaFraction.isFinite()) return Color.TRANSPARENT
+        val outAlpha = (srcAlpha * alphaFraction.coerceIn(0f, 1f)).roundToInt().coerceIn(0, 255)
+        return ColorUtils.setAlphaComponent(color, outAlpha)
     }
 
     companion object {
