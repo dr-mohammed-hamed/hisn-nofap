@@ -425,7 +425,11 @@ class WordShieldAccessibilityModule internal constructor(
             return ModuleDispatchResult.ACTION_TAKEN
         }
         val urlBarAllowed = !throttleUrlBar || urlBarThrottle.shouldAllow("urlbar:$pkg", URL_BAR_THROTTLE_MS)
-        if (urlBarAllowed && checkSemanticOrUrlBarMatch(service, pkg, snapshot, shouldAbort)) {
+        if (!urlBarAllowed) {
+            if (!shouldAbort()) {
+                trailingSlot.schedule(service, pkg, TRAILING_CHECK_DELAY_MS)
+            }
+        } else if (checkSemanticOrUrlBarMatch(service, pkg, snapshot, shouldAbort)) {
             if (shouldAbort()) return ModuleDispatchResult.IGNORED
             completeTrigger(service, event, pkg, snapshot, requireForegroundForTrigger)
             return ModuleDispatchResult.ACTION_TAKEN
@@ -556,9 +560,15 @@ class WordShieldAccessibilityModule internal constructor(
             evaluateCurrentState(service, null, pkg, allowUrlBar = true)
         }
         postWakeSlot.schedule(service, pkg, POST_WAKE_SAFETY_DELAY_MS)
+        scheduleNavigationSafetyScans(service, pkg, NAVIGATION_SETTLE_DELAYS_MS.filter { it > POST_WAKE_SAFETY_DELAY_MS })
     }
 
-    private fun scheduleNavigationSafetyScans(service: AccessibilityService, pkg: String) {
+    private fun scheduleNavigationSafetyScans(
+        service: AccessibilityService,
+        pkg: String,
+        delaysMs: List<Long> = NAVIGATION_SETTLE_DELAYS_MS
+    ) {
+        if (delaysMs.isEmpty()) return
         if (pkg.isBlank() || pkg == ownPackageProvider(service) || BankingAppRegistry.isAllowed(pkg)) return
         val snapshot = state
         val appContext = resolveAppContext(service)
@@ -575,7 +585,7 @@ class WordShieldAccessibilityModule internal constructor(
         }
         val serviceRef = WeakReference(service)
 
-        for (delayMs in NAVIGATION_SETTLE_DELAYS_MS) {
+        for (delayMs in delaysMs) {
             lateinit var runnable: Runnable
             runnable = Runnable {
                 try {
@@ -691,7 +701,7 @@ class WordShieldAccessibilityModule internal constructor(
         internal const val TRAILING_CHECK_DELAY_MS = 180L
         internal const val POST_WAKE_SAFETY_DELAY_MS = 350L
         internal const val POST_SUBMIT_DELAY_MS = 400L
-        internal val NAVIGATION_SETTLE_DELAYS_MS = listOf(350L, 950L, 1800L)
+        internal val NAVIGATION_SETTLE_DELAYS_MS = listOf(350L, 950L, 1800L, 3200L)
         internal const val URL_BAR_THROTTLE_MS = 300L
         internal const val POST_TRIGGER_COOLDOWN_MS = 500L
         internal const val NON_EDITABLE_ERASE_SUPPRESS_TTL_MS = 15_000L

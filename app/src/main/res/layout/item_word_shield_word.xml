@@ -6,35 +6,41 @@
     style="@style/Widget.Hisn.Card.Badge"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginBottom="6dp"
-    app:cardCornerRadius="@dimen/hisn_radius_sm">
+    android:layout_marginBottom="4dp"
+    app:cardBackgroundColor="?attr/colorSurfaceVariant"
+    app:cardCornerRadius="@dimen/hisn_radius_sm"
+    app:strokeWidth="0dp">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:minHeight="44dp"
+        android:gravity="center_vertical|start"
+        android:minHeight="40dp"
         android:orientation="horizontal"
-        android:paddingStart="14dp"
-        android:paddingEnd="6dp"
-        android:paddingVertical="4dp">
+        android:paddingHorizontal="12dp"
+        android:paddingVertical="6dp">
 
         <TextView
             android:id="@+id/tvWordItem"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
+            android:ellipsize="end"
+            android:gravity="center_vertical|start"
+            android:maxLines="1"
+            android:textAlignment="viewStart"
             android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
             android:textColor="?attr/colorOnSurface"
             tools:text="example" />
 
         <ImageButton
             android:id="@+id/btnRemoveWord"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
+            android:layout_width="32dp"
+            android:layout_height="32dp"
+            android:layout_marginStart="8dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="@string/word_shield_remove_word_cd"
-            android:padding="12dp"
+            android:padding="6dp"
             android:scaleType="centerInside"
             android:src="@drawable/ic_close"
             app:tint="?attr/colorOnSurfaceVariant" />

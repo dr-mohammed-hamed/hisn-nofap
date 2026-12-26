@@ -20,7 +20,8 @@
         app:title="@string/word_shield_title"
         app:titleTextColor="?attr/colorOnSurface" />
 
-    <ScrollView
+    <androidx.core.widget.NestedScrollView
+        android:id="@+id/scrollWordShield"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
@@ -31,21 +32,21 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:padding="16dp">
+            android:padding="@dimen/hisn_screen_horizontal_padding">
 
-            <!-- Card 1: Master Switch + Engine Status -->
+            <!-- Card 1: Master Switch -->
             <com.google.android.material.card.MaterialCardView
+                android:id="@+id/cardWordShieldMaster"
                 style="@style/Widget.Hisn.Card.Elevated"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                app:cardCornerRadius="20dp">
+                android:layout_height="wrap_content">
 
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
-                    android:padding="16dp">
+                    android:padding="@dimen/hisn_card_padding">
 
                     <LinearLayout
                         android:layout_width="0dp"
@@ -87,14 +88,17 @@
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
-            <!-- 1b. Accessibility Engine Status Pill Card -->
+            <!-- Conditional Error-Only Engine Status Banner (missing permission only) -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/cardWordShieldEngineStatus"
-                style="@style/Widget.Hisn.Card.InteractiveTile"
+                style="@style/Widget.Hisn.Card.StatusWarning"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                app:cardCornerRadius="14dp">
+                android:layout_marginTop="@dimen/hisn_card_gap"
+                android:clickable="true"
+                android:focusable="true"
+                android:visibility="gone"
+                tools:visibility="visible">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -107,12 +111,12 @@
 
                     <ImageView
                         android:id="@+id/ivWordShieldEngineStatus"
-                        android:layout_width="18dp"
-                        android:layout_height="18dp"
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
                         android:layout_marginEnd="10dp"
                         android:contentDescription="@null"
-                        android:src="@drawable/ic_shield_word"
-                        app:tint="?attr/colorPrimary" />
+                        android:src="@drawable/ic_warning_amber"
+                        app:tint="?attr/colorCaution" />
 
                     <TextView
                         android:id="@+id/tvWordShieldEngineStatus"
@@ -120,65 +124,25 @@
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
-                        android:textColor="?attr/colorOnSurface"
-                        tools:text="@string/word_shield_engine_status_active" />
+                        android:textColor="?attr/colorOnCautionContainer"
+                        tools:text="@string/shield_status_saved_pending_a11y" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
-            <!-- 1c. Remote QR Capability Warning Card (Conditional for Guardian) -->
+            <!-- Card 2: Monitoring Scope & Target Apps -->
             <com.google.android.material.card.MaterialCardView
-                android:id="@+id/cardWordShieldRemoteWarning"
-                style="@style/Widget.Hisn.Card.StatusWarning"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:visibility="gone"
-                app:cardCornerRadius="14dp"
-                tools:visibility="visible">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="top"
-                    android:orientation="horizontal"
-                    android:padding="14dp">
-
-                    <ImageView
-                        android:layout_width="20dp"
-                        android:layout_height="20dp"
-                        android:layout_marginTop="2dp"
-                        android:layout_marginEnd="10dp"
-                        android:contentDescription="@null"
-                        android:src="@drawable/ic_warning_amber"
-                        app:tint="@color/shield_amber_calm" />
-
-                    <TextView
-                        android:id="@+id/tvWordShieldRemoteWarning"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:lineSpacingExtra="2dp"
-                        android:text="@string/word_shield_remote_warning_a11y_qr"
-                        android:textAppearance="@style/TextAppearance.Hisn.Caption"
-                        android:textColor="?attr/colorOnSurface" />
-                </LinearLayout>
-            </com.google.android.material.card.MaterialCardView>
-
-            <!-- Card 2: Blocked Words List -->
-            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/cardWordShieldScope"
                 style="@style/Widget.Hisn.Card.Surface"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
-                app:cardCornerRadius="20dp">
+                android:layout_marginTop="@dimen/hisn_card_gap">
 
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
-                    android:padding="16dp">
+                    android:padding="@dimen/hisn_card_padding">
 
-                    <!-- Header + Word Count + Eye Toggle -->
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -186,10 +150,157 @@
                         android:orientation="horizontal">
 
                         <TextView
+                            android:id="@+id/tvScopeTitle"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:ellipsize="end"
+                            android:maxLines="2"
+                            android:text="@string/word_shield_scope_header"
+                            android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
+                            android:textColor="?attr/colorOnSurface" />
+
+                        <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
+                            android:id="@+id/pillLockWsScope"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:visibility="gone" />
+                    </LinearLayout>
+
+                    <RadioGroup
+                        android:id="@+id/rgScopeMode"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:orientation="vertical">
+
+                        <com.google.android.material.radiobutton.MaterialRadioButton
+                            android:id="@+id/rbScopeSmart"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:minHeight="44dp"
+                            android:text="@string/word_shield_scope_smart_auto"
+                            android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
+                            android:textColor="?attr/colorOnSurface"
+                            app:buttonTint="?attr/colorPrimary" />
+
+                        <com.google.android.material.radiobutton.MaterialRadioButton
+                            android:id="@+id/rbScopeAll"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:minHeight="44dp"
+                            android:text="@string/word_shield_scope_all_apps"
+                            android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
+                            android:textColor="?attr/colorOnSurface"
+                            app:buttonTint="?attr/colorPrimary" />
+                    </RadioGroup>
+
+                    <!-- Interactive App Preview Tile (Waqfa stacked icons pattern) -->
+                    <com.google.android.material.card.MaterialCardView
+                        android:id="@+id/cardScopeAppsPreview"
+                        style="@style/Widget.Hisn.Card.InteractiveTile"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        app:cardBackgroundColor="?attr/colorSurfaceContainerLow">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:minHeight="60dp"
+                            android:orientation="horizontal"
+                            android:paddingHorizontal="14dp"
+                            android:paddingVertical="12dp">
+
+                            <LinearLayout
+                                android:id="@+id/layoutScopeAppIcons"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginEnd="12dp"
+                                android:clipChildren="false"
+                                android:clipToPadding="false"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal" />
+
+                            <LinearLayout
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginEnd="8dp"
+                                android:layout_weight="1"
+                                android:orientation="vertical">
+
+                                <TextView
+                                    android:id="@+id/tvScopeAppsTitle"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:ellipsize="end"
+                                    android:maxLines="1"
+                                    android:textAlignment="viewStart"
+                                    android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                                    android:textColor="?attr/colorOnSurface"
+                                    tools:text="20 تطبيقاً محدداً" />
+
+                                <TextView
+                                    android:id="@+id/tvScopeAppsSummary"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="2dp"
+                                    android:ellipsize="end"
+                                    android:maxLines="2"
+                                    android:textAlignment="viewStart"
+                                    android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+                                    android:textColor="?attr/colorOnSurfaceVariant"
+                                    tools:text="Chrome, YouTube + 18" />
+                            </LinearLayout>
+
+                            <ImageView
+                                android:layout_width="20dp"
+                                android:layout_height="20dp"
+                                android:contentDescription="@null"
+                                android:src="@drawable/ic_chevron_forward"
+                                app:tint="?attr/colorOnSurfaceVariant" />
+                        </LinearLayout>
+                    </com.google.android.material.card.MaterialCardView>
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <!-- Card 3: Blocked Words (Collapsible; Quick-Add Always Visible) -->
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/cardWordShieldWords"
+                style="@style/Widget.Hisn.Card.Surface"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/hisn_card_gap">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
+
+                    <!-- Collapsible Header -->
+                    <LinearLayout
+                        android:id="@+id/layoutWordsHeader"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:background="?attr/selectableItemBackground"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:minHeight="56dp"
+                        android:orientation="horizontal"
+                        android:paddingStart="@dimen/hisn_card_padding"
+                        android:paddingEnd="10dp"
+                        android:paddingVertical="8dp">
+
+                        <TextView
+                            android:id="@+id/tvBlockedWordsTitle"
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_marginEnd="6dp"
                             android:layout_weight="1"
+                            android:ellipsize="end"
+                            android:maxLines="1"
                             android:text="@string/word_shield_words_header"
                             android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
                             android:textColor="?attr/colorOnSurface" />
@@ -198,14 +309,13 @@
                             android:id="@+id/pillLockWsWords"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:layout_marginEnd="4dp"
                             android:visibility="gone" />
 
                         <TextView
                             android:id="@+id/tvWordCount"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:layout_marginEnd="6dp"
+                            android:layout_marginEnd="2dp"
                             android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
                             android:textColor="?attr/colorOnSurfaceVariant"
                             tools:text="(0)" />
@@ -218,17 +328,28 @@
                             android:contentDescription="@string/word_shield_toggle_visibility_cd"
                             android:padding="12dp"
                             android:scaleType="centerInside"
-                            android:src="@drawable/ic_visibility"
+                            android:src="@drawable/ic_visibility_off"
+                            app:tint="?attr/colorOnSurfaceVariant" />
+
+                        <ImageView
+                            android:id="@+id/ivWordsExpandChevron"
+                            android:layout_width="20dp"
+                            android:layout_height="20dp"
+                            android:layout_marginStart="2dp"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_expand_more"
                             app:tint="?attr/colorOnSurfaceVariant" />
                     </LinearLayout>
 
-                    <!-- Input Field + Add Button -->
+                    <!-- Always-Visible Quick-Add Row -->
                     <LinearLayout
+                        android:id="@+id/layoutQuickAddRow"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
                         android:gravity="center_vertical"
-                        android:orientation="horizontal">
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="@dimen/hisn_card_padding"
+                        android:paddingBottom="14dp">
 
                         <com.google.android.material.textfield.TextInputLayout
                             android:id="@+id/tilAddWord"
@@ -247,8 +368,10 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:imeOptions="actionDone"
-                                android:inputType="textMultiLine"
-                                android:maxLines="3"
+                                android:inputType="textNoSuggestions"
+                                android:maxLines="1"
+                                android:singleLine="true"
+                                android:textAlignment="viewStart"
                                 android:textAppearance="@style/TextAppearance.Hisn.BodyMedium" />
                         </com.google.android.material.textfield.TextInputLayout>
 
@@ -257,346 +380,403 @@
                             style="@style/Widget.Hisn.Button.Primary"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:minHeight="52dp"
                             android:layout_marginStart="8dp"
+                            android:minHeight="52dp"
                             android:text="@string/word_shield_add_btn" />
                     </LinearLayout>
 
-                    <!-- Empty State -->
-                    <TextView
-                        android:id="@+id/tvEmptyWords"
+                    <!-- Collapsible Body (Collapsed by Default) -->
+                    <LinearLayout
+                        android:id="@+id/layoutWordsCollapsibleBody"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="16dp"
-                        android:gravity="center"
-                        android:paddingVertical="12dp"
-                        android:text="@string/word_shield_empty_list"
-                        android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
-                        android:textColor="?attr/colorOnSurfaceVariant"
-                        android:visibility="visible" />
+                        android:orientation="vertical"
+                        android:visibility="gone"
+                        tools:visibility="visible">
 
-                    <!-- Word List -->
-                    <androidx.recyclerview.widget.RecyclerView
-                        android:id="@+id/rvBlockedWords"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="12dp"
-                        android:nestedScrollingEnabled="false"
-                        android:overScrollMode="never"
-                        android:visibility="gone" />
+                        <View
+                            android:layout_width="match_parent"
+                            android:layout_height="1dp"
+                            android:layout_marginHorizontal="@dimen/hisn_card_padding"
+                            android:background="?attr/colorOutlineVariant" />
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical"
+                            android:paddingHorizontal="@dimen/hisn_card_padding"
+                            android:paddingTop="12dp"
+                            android:paddingBottom="14dp">
+
+                            <!-- Inline Search (Shown Only When blockedWords.size > 10) -->
+                            <com.google.android.material.textfield.TextInputLayout
+                                android:id="@+id/tilSearchWords"
+                                style="@style/Widget.Hisn.SearchInput"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginBottom="10dp"
+                                android:hint="@string/word_shield_search_words_hint"
+                                android:visibility="gone"
+                                app:endIconMode="clear_text"
+                                app:startIconDrawable="@drawable/ic_search"
+                                tools:visibility="visible">
+
+                                <com.google.android.material.textfield.TextInputEditText
+                                    android:id="@+id/etSearchWords"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:imeOptions="actionSearch"
+                                    android:inputType="textNoSuggestions"
+                                    android:maxLines="1"
+                                    android:singleLine="true"
+                                    android:textAlignment="viewStart"
+                                    android:textAppearance="@style/TextAppearance.Hisn.BodyMedium" />
+                            </com.google.android.material.textfield.TextInputLayout>
+
+                            <!-- Bounded Scrollable List Container -->
+                            <androidx.constraintlayout.widget.ConstraintLayout
+                                android:id="@+id/layoutWordsListContainer"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content">
+
+                                <androidx.recyclerview.widget.RecyclerView
+                                    android:id="@+id/rvBlockedWords"
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:clipToPadding="false"
+                                    android:fadeScrollbars="false"
+                                    android:nestedScrollingEnabled="true"
+                                    android:paddingBottom="2dp"
+                                    android:scrollbars="vertical"
+                                    android:visibility="gone"
+                                    app:layout_constrainedHeight="true"
+                                    app:layout_constraintBottom_toBottomOf="parent"
+                                    app:layout_constraintEnd_toEndOf="parent"
+                                    app:layout_constraintHeight_max="260dp"
+                                    app:layout_constraintStart_toStartOf="parent"
+                                    app:layout_constraintTop_toTopOf="parent"
+                                    tools:visibility="visible" />
+                            </androidx.constraintlayout.widget.ConstraintLayout>
+
+                            <!-- Empty State -->
+                            <TextView
+                                android:id="@+id/tvEmptyWords"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:gravity="center"
+                                android:paddingVertical="12dp"
+                                android:text="@string/word_shield_empty_list"
+                                android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+                                android:textColor="?attr/colorOnSurfaceVariant"
+                                android:visibility="visible" />
+
+                            <!-- No Search Results State -->
+                            <TextView
+                                android:id="@+id/tvSearchNoResults"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:gravity="center"
+                                android:paddingVertical="12dp"
+                                android:text="@string/word_shield_search_no_results"
+                                android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+                                android:textColor="?attr/colorOnSurfaceVariant"
+                                android:visibility="gone" />
+                        </LinearLayout>
+                    </LinearLayout>
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
-            <!-- Card 3: Reaction Upon Detection -->
+            <!-- Card 4: Reaction Upon Detection (Collapsible) -->
             <com.google.android.material.card.MaterialCardView
+                android:id="@+id/cardWordShieldReaction"
                 style="@style/Widget.Hisn.Card.Surface"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
-                app:cardCornerRadius="20dp">
+                android:layout_marginTop="@dimen/hisn_card_gap">
 
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:padding="16dp">
+                    android:orientation="vertical">
 
+                    <!-- Collapsible Header with Live Active Reaction Summary -->
                     <LinearLayout
+                        android:id="@+id/layoutReactionHeader"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
+                        android:background="?attr/selectableItemBackground"
+                        android:clickable="true"
+                        android:focusable="true"
                         android:gravity="center_vertical"
-                        android:orientation="horizontal">
+                        android:minHeight="56dp"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="@dimen/hisn_card_padding"
+                        android:paddingVertical="12dp">
 
                         <TextView
+                            android:id="@+id/tvReactionTitle"
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
+                            android:layout_marginEnd="8dp"
                             android:layout_weight="1"
+                            android:ellipsize="end"
+                            android:maxLines="1"
                             android:text="@string/word_shield_reaction_header"
                             android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
                             android:textColor="?attr/colorOnSurface" />
+
+                        <TextView
+                            android:id="@+id/tvReactionSummary"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="4dp"
+                            android:ellipsize="end"
+                            android:maxWidth="140dp"
+                            android:maxLines="1"
+                            android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+                            android:textColor="?attr/colorOnSurfaceVariant"
+                            tools:text="تجميد 5 د" />
 
                         <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
                             android:id="@+id/pillLockWsReaction"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:visibility="gone" />
+
+                        <ImageView
+                            android:id="@+id/ivReactionExpandChevron"
+                            android:layout_width="20dp"
+                            android:layout_height="20dp"
+                            android:layout_marginStart="2dp"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_expand_more"
+                            app:tint="?attr/colorOnSurfaceVariant" />
                     </LinearLayout>
 
-                    <RadioGroup
-                        android:id="@+id/rgWordShieldReaction"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:orientation="vertical">
-
-                        <com.google.android.material.radiobutton.MaterialRadioButton
-                            android:id="@+id/rbReactionEraseOnly"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:text="@string/word_shield_reaction_erase_only"
-                            android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
-                            android:textColor="?attr/colorOnSurface" />
-
-                        <com.google.android.material.radiobutton.MaterialRadioButton
-                            android:id="@+id/rbReactionExitOnly"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:text="@string/word_shield_reaction_exit_only"
-                            android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
-                            android:textColor="?attr/colorOnSurface" />
-
-                        <com.google.android.material.radiobutton.MaterialRadioButton
-                            android:id="@+id/rbReactionExitAndFreeze"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:text="@string/word_shield_reaction_exit_and_freeze"
-                            android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
-                            android:textColor="?attr/colorOnSurface" />
-
-                        <com.google.android.material.radiobutton.MaterialRadioButton
-                            android:id="@+id/rbReactionApplyFortress"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:text="@string/word_shield_reaction_apply_fortress"
-                            android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
-                            android:textColor="?attr/colorOnSurface" />
-                    </RadioGroup>
-
-                    <!-- Conditional Freeze Duration Preset Chips -->
-                    <com.google.android.material.chip.ChipGroup
-                        android:id="@+id/cgWordShieldFreezePresets"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
-                        android:visibility="gone"
-                        app:chipSpacingHorizontal="6dp"
-                        app:chipSpacingVertical="4dp"
-                        app:selectionRequired="true"
-                        app:singleSelection="true"
-                        tools:visibility="visible">
-
-                        <com.google.android.material.chip.Chip
-                            android:id="@+id/chipWsFreeze5m"
-                            style="@style/Widget.Hisn.Chip.Filter"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="@string/word_shield_freeze_chip_5m" />
-
-                        <com.google.android.material.chip.Chip
-                            android:id="@+id/chipWsFreeze15m"
-                            style="@style/Widget.Hisn.Chip.Filter"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="@string/word_shield_freeze_chip_15m" />
-
-                        <com.google.android.material.chip.Chip
-                            android:id="@+id/chipWsFreeze30m"
-                            style="@style/Widget.Hisn.Chip.Filter"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="@string/word_shield_freeze_chip_30m" />
-
-                        <com.google.android.material.chip.Chip
-                            android:id="@+id/chipWsFreeze1h"
-                            style="@style/Widget.Hisn.Chip.Filter"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="@string/word_shield_freeze_chip_1h" />
-
-                        <com.google.android.material.chip.Chip
-                            android:id="@+id/chipWsFreezeCustom"
-                            style="@style/Widget.Hisn.Chip.Filter"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="@string/word_shield_freeze_chip_custom" />
-                    </com.google.android.material.chip.ChipGroup>
-
-                    <!-- Conditional Freeze Duration Input -->
-                    <com.google.android.material.textfield.TextInputLayout
-                        android:id="@+id/tilFreezeDuration"
-                        style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
-                        android:hint="@string/word_shield_freeze_duration_label"
-                        android:visibility="gone"
-                        app:boxCornerRadiusBottomEnd="12dp"
-                        app:boxCornerRadiusBottomStart="12dp"
-                        app:boxCornerRadiusTopEnd="12dp"
-                        app:boxCornerRadiusTopStart="12dp"
-                        tools:visibility="visible">
-
-                        <com.google.android.material.textfield.TextInputEditText
-                            android:id="@+id/etFreezeDuration"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:hint="@string/word_shield_freeze_duration_hint"
-                            android:inputType="number"
-                            android:maxLength="4"
-                            android:textAppearance="@style/TextAppearance.Hisn.BodyMedium" />
-                    </com.google.android.material.textfield.TextInputLayout>
-
-                    <!-- Conditional Fortress Dropdown -->
-                    <com.google.android.material.textfield.TextInputLayout
-                        android:id="@+id/tilTargetFortress"
-                        style="@style/Widget.Material3.TextInputLayout.OutlinedBox.ExposedDropdownMenu"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
-                        android:hint="@string/word_shield_fortress_dropdown_label"
-                        android:visibility="gone"
-                        app:boxCornerRadiusBottomEnd="12dp"
-                        app:boxCornerRadiusBottomStart="12dp"
-                        app:boxCornerRadiusTopEnd="12dp"
-                        app:boxCornerRadiusTopStart="12dp"
-                        tools:visibility="visible">
-
-                        <com.google.android.material.textfield.MaterialAutoCompleteTextView
-                            android:id="@+id/actvTargetFortress"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:inputType="none"
-                            android:textAppearance="@style/TextAppearance.Hisn.BodyMedium" />
-                    </com.google.android.material.textfield.TextInputLayout>
-
-                    <!-- High-Impact Reaction Caution Callout -->
-                    <TextView
-                        android:id="@+id/tvWordShieldHighImpactCaution"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="12dp"
-                        android:background="@drawable/bg_callout_caution_rounded"
-                        android:padding="12dp"
-                        android:text="@string/word_shield_high_impact_caution"
-                        android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
-                        android:textColor="?attr/colorOnCautionContainer"
-                        android:visibility="gone"
-                        tools:visibility="visible" />
-                </LinearLayout>
-            </com.google.android.material.card.MaterialCardView>
-
-            <!-- Card 4: Monitoring Scope & Target Apps -->
-            <com.google.android.material.card.MaterialCardView
-                style="@style/Widget.Hisn.Card.Surface"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
-                app:cardCornerRadius="20dp">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:padding="16dp">
-
+                    <!-- Collapsible Body (Collapsed by Default) -->
                     <LinearLayout
+                        android:id="@+id/layoutReactionCollapsibleBody"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
+                        android:orientation="vertical"
+                        android:visibility="gone"
+                        tools:visibility="visible">
 
-                        <TextView
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:text="@string/word_shield_scope_header"
-                            android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
-                            android:textColor="?attr/colorOnSurface" />
+                        <View
+                            android:layout_width="match_parent"
+                            android:layout_height="1dp"
+                            android:layout_marginHorizontal="@dimen/hisn_card_padding"
+                            android:background="?attr/colorOutlineVariant" />
 
-                        <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
-                            android:id="@+id/pillLockWsScope"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:visibility="gone" />
-                    </LinearLayout>
-
-                    <RadioGroup
-                        android:id="@+id/rgWordShieldScope"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:orientation="vertical">
-
-                        <com.google.android.material.radiobutton.MaterialRadioButton
-                            android:id="@+id/rbScopeSmartAuto"
+                        <LinearLayout
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="@string/word_shield_scope_smart_auto"
-                            android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
-                            android:textColor="?attr/colorOnSurface" />
+                            android:orientation="vertical"
+                            android:paddingHorizontal="@dimen/hisn_card_padding"
+                            android:paddingVertical="10dp">
 
-                        <TextView
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginStart="32dp"
-                            android:layout_marginBottom="8dp"
-                            android:text="@string/word_shield_scope_smart_auto_desc"
-                            android:textAppearance="@style/TextAppearance.Hisn.Caption"
-                            android:textColor="?attr/colorOnSurfaceVariant" />
+                            <RadioGroup
+                                android:id="@+id/rgReaction"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:orientation="vertical">
 
-                        <com.google.android.material.radiobutton.MaterialRadioButton
-                            android:id="@+id/rbScopeAllApps"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:text="@string/word_shield_scope_all_apps"
-                            android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
-                            android:textColor="?attr/colorOnSurface" />
+                                <com.google.android.material.radiobutton.MaterialRadioButton
+                                    android:id="@+id/rbReactionEraseOnly"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:minHeight="48dp"
+                                    android:text="@string/word_shield_reaction_erase_only"
+                                    android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
+                                    android:textColor="?attr/colorOnSurface"
+                                    app:buttonTint="?attr/colorPrimary" />
 
-                        <TextView
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginStart="32dp"
-                            android:text="@string/word_shield_scope_all_apps_desc"
-                            android:textAppearance="@style/TextAppearance.Hisn.Caption"
-                            android:textColor="?attr/colorOnSurfaceVariant" />
-                    </RadioGroup>
+                                <com.google.android.material.radiobutton.MaterialRadioButton
+                                    android:id="@+id/rbReactionExitOnly"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:minHeight="48dp"
+                                    android:text="@string/word_shield_reaction_exit_only"
+                                    android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
+                                    android:textColor="?attr/colorOnSurface"
+                                    app:buttonTint="?attr/colorPrimary" />
 
-                    <LinearLayout
-                        android:id="@+id/layoutWordShieldAppSelector"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="12dp"
-                        android:orientation="vertical">
+                                <com.google.android.material.radiobutton.MaterialRadioButton
+                                    android:id="@+id/rbReactionExitAndFreeze"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:minHeight="48dp"
+                                    android:text="@string/word_shield_reaction_exit_and_freeze"
+                                    android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
+                                    android:textColor="?attr/colorOnSurface"
+                                    app:buttonTint="?attr/colorPrimary" />
 
-                        <TextView
-                            android:id="@+id/tvWordShieldScopeSummary"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginBottom="8dp"
-                            android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
-                            android:textColor="?attr/colorPrimary"
-                            tools:text="20 تطبيقاً محدداً (المتصفحات والتطبيقات)" />
+                                <com.google.android.material.radiobutton.MaterialRadioButton
+                                    android:id="@+id/rbReactionApplyFortress"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:minHeight="48dp"
+                                    android:text="@string/word_shield_reaction_apply_fortress"
+                                    android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
+                                    android:textColor="?attr/colorOnSurface"
+                                    app:buttonTint="?attr/colorPrimary" />
+                            </RadioGroup>
 
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btnSelectWordShieldApps"
-                            style="@style/Widget.Hisn.Button.Outlined"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:text="@string/word_shield_select_apps_btn"
-                            android:textAppearance="@style/TextAppearance.Hisn.LabelLarge" />
+                            <!-- Conditional Freeze Duration Section -->
+                            <LinearLayout
+                                android:id="@+id/layoutFreezeDuration"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="8dp"
+                                android:orientation="vertical"
+                                android:visibility="gone"
+                                tools:visibility="visible">
+
+                                <com.google.android.material.chip.ChipGroup
+                                    android:id="@+id/cgWordShieldFreezePresets"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    app:chipSpacingHorizontal="6dp"
+                                    app:chipSpacingVertical="4dp"
+                                    app:selectionRequired="true"
+                                    app:singleSelection="true">
+
+                                    <com.google.android.material.chip.Chip
+                                        android:id="@+id/chipWsFreeze5m"
+                                        style="@style/Widget.Hisn.Chip.Filter"
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:text="@string/word_shield_freeze_chip_5m" />
+
+                                    <com.google.android.material.chip.Chip
+                                        android:id="@+id/chipWsFreeze15m"
+                                        style="@style/Widget.Hisn.Chip.Filter"
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:text="@string/word_shield_freeze_chip_15m" />
+
+                                    <com.google.android.material.chip.Chip
+                                        android:id="@+id/chipWsFreeze30m"
+                                        style="@style/Widget.Hisn.Chip.Filter"
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:text="@string/word_shield_freeze_chip_30m" />
+
+                                    <com.google.android.material.chip.Chip
+                                        android:id="@+id/chipWsFreeze1h"
+                                        style="@style/Widget.Hisn.Chip.Filter"
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:text="@string/word_shield_freeze_chip_1h" />
+
+                                    <com.google.android.material.chip.Chip
+                                        android:id="@+id/chipWsFreezeCustom"
+                                        style="@style/Widget.Hisn.Chip.Filter"
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:text="@string/word_shield_freeze_chip_custom" />
+                                </com.google.android.material.chip.ChipGroup>
+
+                                <com.google.android.material.textfield.TextInputLayout
+                                    android:id="@+id/tilFreezeDuration"
+                                    style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="10dp"
+                                    android:hint="@string/word_shield_freeze_duration_label"
+                                    android:visibility="gone"
+                                    app:boxCornerRadiusBottomEnd="12dp"
+                                    app:boxCornerRadiusBottomStart="12dp"
+                                    app:boxCornerRadiusTopEnd="12dp"
+                                    app:boxCornerRadiusTopStart="12dp"
+                                    tools:visibility="visible">
+
+                                    <com.google.android.material.textfield.TextInputEditText
+                                        android:id="@+id/etFreezeDuration"
+                                        android:layout_width="match_parent"
+                                        android:layout_height="wrap_content"
+                                        android:hint="@string/word_shield_freeze_duration_hint"
+                                        android:inputType="number"
+                                        android:maxLength="4"
+                                        android:textAlignment="viewStart"
+                                        android:textAppearance="@style/TextAppearance.Hisn.BodyMedium" />
+                                </com.google.android.material.textfield.TextInputLayout>
+                            </LinearLayout>
+
+                            <!-- Conditional Fortress Picker Section -->
+                            <LinearLayout
+                                android:id="@+id/layoutFortressPicker"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="8dp"
+                                android:orientation="vertical"
+                                android:visibility="gone"
+                                tools:visibility="visible">
+
+                                <com.google.android.material.textfield.TextInputLayout
+                                    android:id="@+id/tilTargetFortress"
+                                    style="@style/Widget.Material3.TextInputLayout.OutlinedBox.ExposedDropdownMenu"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:hint="@string/word_shield_fortress_dropdown_label"
+                                    app:boxCornerRadiusBottomEnd="12dp"
+                                    app:boxCornerRadiusBottomStart="12dp"
+                                    app:boxCornerRadiusTopEnd="12dp"
+                                    app:boxCornerRadiusTopStart="12dp">
+
+                                    <com.google.android.material.textfield.MaterialAutoCompleteTextView
+                                        android:id="@+id/actvTargetFortress"
+                                        android:layout_width="match_parent"
+                                        android:layout_height="wrap_content"
+                                        android:inputType="none"
+                                        android:textAlignment="viewStart"
+                                        android:textAppearance="@style/TextAppearance.Hisn.BodyMedium" />
+                                </com.google.android.material.textfield.TextInputLayout>
+                            </LinearLayout>
+
+                            <!-- High-Impact Reaction Caution Callout -->
+                            <TextView
+                                android:id="@+id/tvReactionCaution"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="12dp"
+                                android:background="@drawable/bg_callout_caution_rounded"
+                                android:padding="12dp"
+                                android:text="@string/word_shield_high_impact_caution"
+                                android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+                                android:textColor="?attr/colorOnCautionContainer"
+                                android:visibility="gone"
+                                tools:visibility="visible" />
+                        </LinearLayout>
                     </LinearLayout>
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
         </LinearLayout>
-    </ScrollView>
+    </androidx.core.widget.NestedScrollView>
 
-    <!-- Sticky Bottom Save Button -->
-    <LinearLayout
+    <!-- Sticky Bottom Save Bar -->
+    <com.google.android.material.card.MaterialCardView
         android:id="@+id/cardBottomBarWordShield"
+        style="@style/Widget.Hisn.Card.StickyBar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="?attr/colorSurfaceContainer"
-        android:padding="16dp"
         android:visibility="gone"
         tools:visibility="visible">
 
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnSaveWordShieldSettings"
-            style="@style/Widget.Hisn.Button.Primary"
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:minHeight="52dp"
-            android:text="@string/word_shield_save_btn"
-            android:textAppearance="@style/TextAppearance.Hisn.TitleSmall" />
-    </LinearLayout>
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnSaveWordShield"
+                style="@style/Widget.Hisn.Button.Primary"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="54dp"
+                android:text="@string/word_shield_save_btn"
+                android:textAppearance="@style/TextAppearance.Hisn.TitleSmall" />
+        </LinearLayout>
+    </com.google.android.material.card.MaterialCardView>
 </LinearLayout>

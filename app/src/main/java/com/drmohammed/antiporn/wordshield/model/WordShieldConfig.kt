@@ -1,5 +1,6 @@
 package com.drmohammed.antiporn.wordshield.model
 
+import com.drmohammed.antiporn.wordshield.engine.WordTextNormalizer
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
@@ -52,12 +53,12 @@ data class WordShieldConfig(
 ) {
 
     /**
-     * Returns true when Word Shield is enabled and has at least one non-blank blocked word.
+     * Returns true when Word Shield is enabled and has at least one valid blocked word.
      */
-    fun isEffectivelyActive(): Boolean = isEnabled && blockedWords.any { it.isNotBlank() }
+    fun isEffectivelyActive(): Boolean = isEnabled && blockedWords.any { isValidWord(it) }
 
     /**
-     * Returns a sanitized copy with trimmed non-blank words deduplicated case-insensitively
+     * Returns a sanitized copy with trimmed valid words deduplicated via [canonicalWordKey]
      * (preserving original order, with no max count limit), duration clamped to [1..1440],
      * and [targetFortressId] trimmed (or null if blank).
      */
@@ -66,8 +67,8 @@ data class WordShieldConfig(
         val cleanedWords = ArrayList<String>(blockedWords.size)
         for (raw in blockedWords) {
             val trimmed = raw.trim()
-            if (trimmed.isEmpty()) continue
-            val key = trimmed.lowercase(Locale.ROOT)
+            val key = canonicalWordKey(trimmed)
+            if (key.length < MIN_NORMALIZED_WORD_LENGTH) continue
             if (seen.add(key)) {
                 cleanedWords.add(trimmed)
             }
@@ -99,12 +100,12 @@ data class WordShieldConfig(
     }
 
     /**
-     * Returns true if every word in [words] is already present in [blockedWords] (case-insensitive).
+     * Returns true if every valid word in [words] is already present in [blockedWords] (canonicalized).
      */
     fun containsAllWordsIgnoreCase(words: Collection<String>): Boolean {
         if (words.isEmpty()) return true
-        val existingKeys = blockedWords.mapTo(HashSet(blockedWords.size)) { it.lowercase(Locale.ROOT) }
-        return words.all { it.trim().lowercase(Locale.ROOT) in existingKeys }
+        val existingKeys = blockedWords.map { canonicalWordKey(it) }.filter { it.isNotEmpty() }.toHashSet()
+        return words.all { canonicalWordKey(it) in existingKeys }
     }
 
     fun toMap(): Map<String, Any?> {
@@ -141,6 +142,22 @@ data class WordShieldConfig(
         const val DEFAULT_FREEZE_MINUTES = 5
         const val MIN_FREEZE_MINUTES = 1
         const val MAX_FREEZE_MINUTES = 1440
+        const val MIN_NORMALIZED_WORD_LENGTH = 2
+
+        /**
+         * Returns the canonical normalized key for deduplication and diff comparisons.
+         */
+        fun canonicalWordKey(raw: String): String {
+            val trimmed = raw.trim()
+            if (trimmed.isEmpty()) return ""
+            return WordTextNormalizer.normalizePattern(trimmed).second
+        }
+
+        /**
+         * Returns true when [raw] has at least [MIN_NORMALIZED_WORD_LENGTH] normalized characters.
+         */
+        fun isValidWord(raw: String): Boolean =
+            canonicalWordKey(raw).length >= MIN_NORMALIZED_WORD_LENGTH
 
         /**
          * Splits quick-add input on newlines, carriage returns, English commas, and Arabic commas.

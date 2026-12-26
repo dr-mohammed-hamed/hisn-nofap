@@ -84,4 +84,9 @@ object ShieldSaveActivationGuard {
         val msg = localized.getString(msgRes, shieldName)
         Toast.makeText(appContext, msg, Toast.LENGTH_LONG).show()
     }
+
+    fun showShortToast(context: Context, @StringRes messageRes: Int) {
+        val appContext = context.applicationContext
+        Toast.makeText(appContext, appContext.withAppLocale().getString(messageRes), Toast.LENGTH_SHORT).show()
+    }
 }

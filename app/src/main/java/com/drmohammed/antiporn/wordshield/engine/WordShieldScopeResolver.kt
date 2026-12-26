@@ -134,11 +134,11 @@ object WordShieldScopeResolver {
         if (context != null && LauncherPackageCache.isDefaultLauncher(context, packageName)) {
             return false
         }
-        if (config.scopeMode == WordShieldScopeMode.ALL_APPS) {
-            return true
-        }
         if (packageName in config.excludedPackages) {
             return false
+        }
+        if (config.scopeMode == WordShieldScopeMode.ALL_APPS) {
+            return true
         }
         if (packageName in config.targetPackages ||
             packageName in DEFAULT_SMART_SCOPE_PACKAGES

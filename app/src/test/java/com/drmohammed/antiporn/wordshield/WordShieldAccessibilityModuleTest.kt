@@ -390,10 +390,10 @@ class WordShieldAccessibilityModuleTest {
         module.schedulePostWakeSafetyScan(service, "com.android.chrome")
 
         assertTrue(triggeredPackages.isEmpty())
-        assertEquals(350L, scheduledDelayMs)
-        assertEquals(1, scheduledCount)
+        assertEquals(WordShieldAccessibilityModule.NAVIGATION_SETTLE_DELAYS_MS.last(), scheduledDelayMs)
+        assertEquals(WordShieldAccessibilityModule.NAVIGATION_SETTLE_DELAYS_MS.size, scheduledCount)
 
-        // User finishes typing/submitting blocked word during the 350ms binder connect window
+        // User finishes typing/submitting blocked word during the binder connect window
         fakeUrlBarText = "https://xnxx.com"
         fakeClockMs = 1_350L
         scheduledRunnable?.run()
@@ -824,7 +824,7 @@ class WordShieldAccessibilityModuleTest {
             alreadyBlockedByHigherPriority = false
         )
         assertEquals(ModuleDispatchResult.IGNORED, initialResult)
-        assertEquals(listOf(350L, 950L, 1800L), scheduled.map { it.first })
+        assertEquals(listOf(350L, 950L, 1800L, 3200L), scheduled.map { it.first })
         assertTrue(triggeredPackages.isEmpty())
 
         // 350ms fire: page still loading
@@ -888,7 +888,7 @@ class WordShieldAccessibilityModuleTest {
             extractedText = "Open link"
         )
         assertEquals(ModuleDispatchResult.OBSERVED, module.onEvent(service, event, false))
-        assertEquals(listOf(350L, 950L, 1800L), scheduled.map { it.first })
+        assertEquals(listOf(350L, 950L, 1800L, 3200L), scheduled.map { it.first })
 
         // User switches away before settling scan fires -> must cancel cleanly
         module.onForegroundStateReset("com.google.android.youtube")
@@ -917,5 +917,89 @@ class WordShieldAccessibilityModuleTest {
         )
         assertEquals(ModuleDispatchResult.ACTION_TAKEN, result)
         assertEquals(listOf("com.google.android.googlequicksearchbox"), triggeredPackages)
+    }
+
+    @Test
+    fun urlBarThrottle_schedulesTrailingCheckInsteadOfSilentDrop() {
+        val service = dummyService()
+        val module = createModule(enableWord = "xnxx", serviceProvider = { service })
+        val event = allocateDummyEvent()
+        fakePkg = "com.android.chrome"
+        fakeEventType = AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+        fakeEditableFocus = false
+        fakeImeVisible = false
+        fakeDeepBrowser = true
+
+        // t=1_000L: benign URL consumes both content throttle (150ms) and URL-bar throttle (300ms)
+        fakeUrlBarText = "https://google.com"
+        assertEquals(ModuleDispatchResult.IGNORED, module.onEvent(service, event, false))
+        assertEquals(0, scheduledCount)
+        assertTrue(triggeredPackages.isEmpty())
+
+        // t=1_200L: passes content throttle (200ms >= 150ms) but blocked by URL-bar throttle (200ms < 300ms)
+        // Must schedule trailing check instead of silently dropping
+        fakeClockMs = 1_200L
+        fakeUrlBarText = "https://xnxx.com"
+        assertEquals(ModuleDispatchResult.IGNORED, module.onEvent(service, event, false))
+        assertEquals(1, scheduledCount)
+        assertEquals(WordShieldAccessibilityModule.TRAILING_CHECK_DELAY_MS, scheduledDelayMs)
+        assertTrue(triggeredPackages.isEmpty())
+
+        // Trailing check executes and triggers on the first click without needing a second click
+        fakeClockMs = 1_380L
+        scheduledRunnable?.run()
+        assertEquals(listOf("com.android.chrome"), triggeredPackages)
+    }
+
+    @Test
+    fun postWakeSafetyScan_schedulesNavigationSettleChecksIncluding3200ms() {
+        val scheduled = mutableListOf<Pair<Long, Runnable>>()
+        val service = dummyService()
+        val module = WordShieldAccessibilityModule(
+            activeServiceProvider = { service },
+            clockMs = { fakeClockMs },
+            eventPackageNameProvider = { fakePkg },
+            eventWindowIdProvider = { 42 },
+            eventTypeProvider = { fakeEventType },
+            eventRemovedCountProvider = { fakeRemovedCount },
+            eventAddedCountProvider = { fakeAddedCount },
+            isPasswordEventProvider = { fakeIsPassword },
+            ownPackageProvider = { "com.drmohammed.antiporn" },
+            selfSuppressionChecker = { _, _ -> fakeSelfSuppressed },
+            editableFocusChecker = { _, pkg -> fakeEditableFocusByPkg[pkg] ?: fakeEditableFocus },
+            imeVisibleChecker = { fakeImeVisible },
+            inputTextExtractor = { _, _, _ -> fakeExtractedText },
+            clickExtractor = { fakeClickResult },
+            reactionExecutor = { _, _, pkg, _, _ -> triggeredPackages.add(pkg) },
+            deepBrowserChecker = { _, _ -> fakeDeepBrowser },
+            urlBarExtractor = { _, _ -> fakeUrlBarText },
+            semanticQueryExtractor = { _, _ -> fakeSemanticQueryText },
+            trailingScheduler = { delayMs, runnable -> scheduled.add(delayMs to runnable) }
+        ).apply {
+            onPolicyUpdated(
+                DevicePolicyBundle.defaultPolicy().copy(
+                    wordShieldConfig = WordShieldConfig(
+                        isEnabled = true,
+                        blockedWords = listOf("xnxx")
+                    )
+                )
+            )
+        }
+
+        assertTrue(WordShieldAccessibilityModule.NAVIGATION_SETTLE_DELAYS_MS.contains(3200L))
+        fakeEditableFocus = false
+        fakeDeepBrowser = true
+        fakeUrlBarText = "https://google.com"
+
+        module.schedulePostWakeSafetyScan(service, "com.android.chrome")
+
+        assertEquals(listOf(350L, 950L, 1800L, 3200L), scheduled.map { it.first })
+        assertTrue(triggeredPackages.isEmpty())
+
+        // Simulate slow cold DNS/TLS/redirect finishing right before the 3200ms check
+        fakeUrlBarText = "https://xnxx.com"
+        fakeClockMs = 4_200L
+        scheduled.last().second.run()
+        assertEquals(listOf("com.android.chrome"), triggeredPackages)
     }
 }

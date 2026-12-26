@@ -2360,7 +2360,7 @@
     <string name="self_control_perm_hidden_browser_desc">السماح للمكفول باختيار التطبيقات وتفعيل أو إيقاف درع المتصفحات المخفية</string>
     <string name="word_shield_active_desc">نشط لحظر %d كلمة</string>
     <string name="word_shield_master_switch">تفعيل درع الكلمات</string>
-    <string name="word_shield_master_switch_desc">يرصد الكلمات المحظورة محلياً على جهازك دون إرسال أي بيانات.</string>
+    <string name="word_shield_master_switch_desc">يرصد الكلمات التي تحددها ويقوم بردة الفعل التي تختارها</string>
     <string name="word_shield_engine_status_active">محرك درع الكلمات نشط (خدمة الوصول تعمل)</string>
     <string name="word_shield_engine_status_active_toast">درع الكلمات نشط الآن.</string>
     <string name="word_shield_engine_status_remote_active">خدمة الوصول نشطة على جهاز المكفول</string>
@@ -2392,11 +2392,27 @@
     <string name="word_shield_scope_smart_auto">النطاق الذكي (موصى به)</string>
     <string name="word_shield_scope_smart_auto_desc">المتصفحات + التطبيقات المختارة (يحافظ على سرعة الهاتف وعمل تطبيقات البنوك تلقائياً)</string>
     <string name="word_shield_scope_all_apps">جميع التطبيقات</string>
-    <string name="word_shield_scope_all_apps_desc">يراقب جميع التطبيقات باستثناء التطبيقات البنكية والشاشة الرئيسية.</string>
+    <string name="word_shield_scope_all_apps_desc">تعمل المراقبة على جميع التطبيقات ما عدا المستثناة</string>
     <string name="word_shield_select_apps_btn">اختيار التطبيقات المستهدفة</string>
     <string name="word_shield_scope_summary_count">%d تطبيقاً محدداً (المتصفحات والتطبيقات)</string>
     <string name="word_shield_picker_title">تطبيقات درع الكلمات</string>
     <string name="word_shield_picker_desc">المتصفحات وتطبيقات البحث والتواصل محددة تلقائياً. يمكنك إضافة أو إلغاء تحديد أي تطبيق.</string>
+    <string name="word_shield_words_expand_cd">عرض أو إخفاء قائمة الكلمات</string>
+    <string name="word_shield_reaction_expand_cd">عرض أو إخفاء خيارات رد الفعل</string>
+    <string name="word_shield_search_words_hint">ابحث في الكلمات المحظورة…</string>
+    <string name="word_shield_search_no_results">لا توجد كلمات مطابقة للبحث</string>
+    <string name="word_shield_reveal_to_delete_hint">أظهر الكلمات أولاً (أيقونة العين) لتتمكن من الحذف</string>
+    <string name="word_shield_word_removed_undo">تم حذف الكلمة</string>
+    <string name="word_shield_undo_action">تراجع</string>
+    <string name="word_shield_add_result_added">تمت إضافة %1$d كلمة</string>
+    <string name="word_shield_add_result_mixed">تمت إضافة %1$d وتجاهل %2$d مكررة أو غير صالحة</string>
+    <string name="word_shield_add_result_none">لم تُضَف كلمات جديدة (مكررة أو قصيرة جداً)</string>
+    <string name="word_shield_reaction_summary_erase">مسح فقط</string>
+    <string name="word_shield_reaction_summary_exit">إغلاق فقط</string>
+    <string name="word_shield_reaction_summary_freeze">تجميد %1$d د</string>
+    <string name="word_shield_reaction_summary_fortress">حصن: %1$s</string>
+    <string name="word_shield_scope_no_apps_selected">اضغط لاختيار التطبيقات المراقبة</string>
+    <string name="word_shield_pending_input_unsaved_hint">لديك كلمة مكتوبة لم تُضَف بعد؛ تمت إضافتها وحفظها</string>
 
     <!-- Dual-Mode (Allowlist / Blocklist) for Fortresses & Night Curfew -->
     <string name="curfew_picker_title_blocklist">التطبيقات المحظورة</string>
