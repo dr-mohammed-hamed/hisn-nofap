@@ -21,8 +21,11 @@ import com.drmohammed.antiporn.fortress.engine.FortressActivationCoordinator
 import com.drmohammed.antiporn.fortress.engine.FortressSessionController
 import com.drmohammed.antiporn.fortress.model.FortressProfile
 import com.drmohammed.antiporn.plus.data.PlusAppearanceStore
+import com.drmohammed.antiporn.plus.data.PlusInstallIdProvider
+import com.drmohammed.antiporn.plus.domain.HomePlusPromptState
 import com.drmohammed.antiporn.plus.domain.PlusEntitlementManager
 import com.drmohammed.antiporn.plus.domain.PlusHomeAndWaqfaResolver
+import com.drmohammed.antiporn.plus.domain.PlusHomePromptScheduler
 import com.drmohammed.antiporn.ui.ProtectionUiState
 import com.drmohammed.antiporn.ui.shields.ActiveShieldsEvaluator
 import com.drmohammed.antiporn.waqfa.data.WaqfaDhikrStats
@@ -53,7 +56,9 @@ class HomeViewModel(
     private val usageAnalyticsRepository: com.drmohammed.antiporn.analytics.data.UsageAnalyticsRepository? = null,
     private val waqfaDhikrStatsStore: WaqfaDhikrStatsStore? = null,
     private val plusEntitlementManager: PlusEntitlementManager? = null,
-    private val plusAppearanceStore: PlusAppearanceStore? = null
+    private val plusAppearanceStore: PlusAppearanceStore? = null,
+    private val plusInstallIdProvider: PlusInstallIdProvider? = null,
+    private val plusHomePromptScheduler: PlusHomePromptScheduler? = null
 ) : AndroidViewModel(application) {
 
     private val _uiState = MutableStateFlow(HomeUiState())
@@ -88,15 +93,72 @@ class HomeViewModel(
 
     private fun observePlusPresentation() {
         val manager = plusEntitlementManager ?: return
-        val store = plusAppearanceStore ?: return
+        val store = plusAppearanceStore
+        if (store != null) {
+            viewModelScope.launch {
+                combine(manager.snapshot, store.prefsFlow) { account, prefs ->
+                    PlusHomeAndWaqfaResolver.resolveHomePresentation(
+                        isPlusActive = account.isPlusActive,
+                        prefs = prefs
+                    )
+                }.collect { presentation ->
+                    _uiState.update { it.copy(plusHomePresentation = presentation) }
+                }
+            }
+        }
         viewModelScope.launch {
-            combine(manager.snapshot, store.prefsFlow) { account, prefs ->
-                PlusHomeAndWaqfaResolver.resolveHomePresentation(
+            manager.snapshot.collect {
+                refreshHomePlusPrompt()
+            }
+        }
+    }
+
+    private val promptGeneration = java.util.concurrent.atomic.AtomicLong(0L)
+    private var promptEvalJob: kotlinx.coroutines.Job? = null
+
+    fun refreshHomePlusPrompt() {
+        val scheduler = plusHomePromptScheduler ?: return
+        val manager = plusEntitlementManager ?: return
+        val generation = promptGeneration.incrementAndGet()
+        promptEvalJob?.cancel()
+        promptEvalJob = viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val isDo = ProtectionEngine.isDeviceOwner(getApplication())
+                if (isDo) {
+                    plusInstallIdProvider?.recordDeviceOwnerActivatedIfNeeded()
+                }
+                val account = manager.snapshot.value
+                val promptState = scheduler.evaluateCurrent(
+                    isDeviceOwner = isDo,
                     isPlusActive = account.isPlusActive,
-                    prefs = prefs
+                    hasPendingRequest = manager.hasPendingPaymentRequest()
                 )
-            }.collect { presentation ->
-                _uiState.update { it.copy(plusHomePresentation = presentation) }
+                if (promptGeneration.get() == generation) {
+                    _uiState.update { it.copy(homePlusPromptState = promptState) }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "Failed evaluating Home Plus prompt state")
+            }
+        }
+    }
+
+    fun dismissHomePlusPrompt() {
+        val scheduler = plusHomePromptScheduler ?: return
+        promptGeneration.incrementAndGet()
+        promptEvalJob?.cancel()
+        _uiState.update { it.copy(homePlusPromptState = HomePlusPromptState.HIDDEN) }
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val committed = scheduler.dismissCurrentPrompt()
+                if (!committed) {
+                    Timber.tag(TAG).w("Home Plus prompt dismissal did not persist to disk")
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "Failed dismissing Home Plus prompt")
             }
         }
     }
@@ -327,6 +389,7 @@ class HomeViewModel(
                             )
                         }
                     }
+                    refreshHomePlusPrompt()
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: Exception) {

@@ -26,6 +26,10 @@ export function createMockSql() {
         tables.config_state.set(params[0], { key: params[0], value_json: params[1], updated_at_ms: params[2] });
         return toArr([]);
       }
+      if (sql.startsWith("DELETE FROM config_state WHERE key = ?")) {
+        const existed = tables.config_state.delete(params[0]);
+        return toArr([], existed ? 1 : 0);
+      }
 
       if (sql.startsWith("SELECT request_id FROM payment_requests WHERE install_id = ? AND status = 'PENDING'")) {
         const hit = [...tables.payment_requests.values()].find((r) => r.install_id === params[0] && r.status === "PENDING");

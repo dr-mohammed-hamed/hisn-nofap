@@ -26,7 +26,10 @@ import java.util.concurrent.atomic.AtomicBoolean
 class PlusEntitlementManager(
     private val entitlementStore: PlusEntitlementStore,
     private val apiClient: PlusApiClient,
-    private val installIdProvider: PlusInstallIdProvider
+    private val installIdProvider: PlusInstallIdProvider,
+    private val onPendingStateChanged: (isPending: Boolean, submittedAtMs: Long) -> Unit = { _, _ -> },
+    private val onBecameActive: () -> Unit = {},
+    private val nowMsProvider: () -> Long = { System.currentTimeMillis() }
 ) {
     private val mutationMutex = Mutex()
 
@@ -75,6 +78,8 @@ class PlusEntitlementManager(
     fun getUnwelcomedActivation(): PlusEntitlementState.Active? =
         entitlementStore.getUnwelcomedActiveEntitlement()
 
+    fun getMeterBaseline() = entitlementStore.getMeterBaseline()
+
     suspend fun markActivationWelcomed(licenseId: String, epoch: Int): Boolean =
         entitlementStore.markActivationWelcomed(licenseId, epoch)
 
@@ -88,6 +93,7 @@ class PlusEntitlementManager(
                 mutationMutex.lock()
             }
             try {
+                val wasActive = _snapshot.value.isPlusActive
                 _snapshot.value = _snapshot.value.copy(isRefreshing = true)
                 installIdProvider.recordDeviceOwnerActivatedIfNeeded()
                 val doAgeDays = installIdProvider.computeDeviceOwnerAgeDays()
@@ -130,9 +136,35 @@ class PlusEntitlementManager(
                     giftVaultAvailable = remote.giftVaultAvailable
                 )
 
+                val preliminarySnapshot = entitlementStore.currentSnapshot()
+                val latestStatus = preliminarySnapshot.latestRequest?.status
+                val isPendingNow = !preliminarySnapshot.isPlusActive &&
+                    latestStatus.equals("PENDING", ignoreCase = true)
+                if (!preliminarySnapshot.isPlusActive && !isPendingNow) {
+                    entitlementStore.clearMeterBaseline()
+                }
+
                 val updated = entitlementStore.currentSnapshot().copy(isRefreshing = false)
                 _snapshot.value = updated
                 handleDowngradeIfNeeded(updated.isPlusActive)
+                if (!wasActive && updated.isPlusActive) {
+                    safeInvokeCallback("onBecameActive", onBecameActive)
+                }
+                if (isPendingNow) {
+                    var submittedAt = entitlementStore.getMeterBaseline().submittedAtMs
+                    if (submittedAt <= 0L) {
+                        submittedAt = nowMsProvider()
+                        val existing = entitlementStore.getMeterBaseline()
+                        entitlementStore.saveMeterBaseline(
+                            supportersCount = existing.supportersCountAtSubmit,
+                            configUpdatedAtMs = existing.configUpdatedAtSubmitMs,
+                            submittedAtMs = submittedAt
+                        )
+                    }
+                    safeInvokePendingCallback(true, submittedAt)
+                } else {
+                    safeInvokePendingCallback(false, 0L)
+                }
                 Result.success(updated)
             } finally {
                 val latest = entitlementStore.currentSnapshot().copy(isRefreshing = false)
@@ -149,9 +181,13 @@ class PlusEntitlementManager(
         note: String? = null,
         giftMode: PlusGiftMode = PlusGiftMode.SELF,
         receiptBytes: ByteArray? = null,
-        receiptMimeType: String? = null
+        receiptMimeType: String? = null,
+        meterSupportersCount: Int = -1,
+        meterConfigUpdatedAtMs: Long = -1L,
+        submittedAtMs: Long = nowMsProvider()
     ): Result<PlusSubmitRequestResult> = withContext(Dispatchers.IO) {
         mutationMutex.withLock {
+            val wasActive = _snapshot.value.isPlusActive
             val result = apiClient.submitPaymentRequest(
                 planId = planId,
                 channelId = channelId,
@@ -164,9 +200,19 @@ class PlusEntitlementManager(
             )
             result.getOrNull()?.let { submitted ->
                 entitlementStore.savePendingRequest(submitted.request)
+                val isPersonalActivation = giftMode == PlusGiftMode.SELF && !wasActive
+                val existingBaseline = entitlementStore.getMeterBaseline()
+                entitlementStore.saveMeterBaseline(
+                    supportersCount = if (isPersonalActivation) meterSupportersCount else existingBaseline.supportersCountAtSubmit,
+                    configUpdatedAtMs = if (isPersonalActivation) meterConfigUpdatedAtMs else existingBaseline.configUpdatedAtSubmitMs,
+                    submittedAtMs = submittedAtMs
+                )
                 _snapshot.value = entitlementStore.currentSnapshot().copy(
                     isRefreshing = _snapshot.value.isRefreshing
                 )
+                if (!wasActive) {
+                    safeInvokePendingCallback(true, submittedAtMs)
+                }
             }
             result
         }
@@ -175,16 +221,27 @@ class PlusEntitlementManager(
     suspend fun redeemGiftCode(code: String): Result<PlusAccountSnapshot> =
         withContext(Dispatchers.IO) {
             mutationMutex.withLock {
+                val wasActive = _snapshot.value.isPlusActive
+                val wasPendingSelf = !wasActive &&
+                    _snapshot.value.latestRequest?.status.equals("PENDING", ignoreCase = true) &&
+                    _snapshot.value.latestRequest?.giftMode == PlusGiftMode.SELF
                 val remote = apiClient.redeemGiftCode(code).getOrElse { return@withLock Result.failure(it) }
                 val verify = entitlementStore.saveVerifiedToken(remote.token)
                 if (verify is TokenVerificationResult.Invalid) {
                     return@withLock Result.failure(IllegalStateException("Gift token verification failed: ${verify.reason}"))
+                }
+                if (!wasPendingSelf) {
+                    entitlementStore.clearMeterBaseline()
                 }
                 val updated = entitlementStore.currentSnapshot().copy(
                     isRefreshing = _snapshot.value.isRefreshing
                 )
                 _snapshot.value = updated
                 notifyEntitlementChangedIfNeeded(updated.isPlusActive)
+                if (!wasActive && updated.isPlusActive) {
+                    safeInvokeCallback("onBecameActive", onBecameActive)
+                }
+                safeInvokePendingCallback(false, 0L)
                 Result.success(updated)
             }
         }
@@ -192,12 +249,19 @@ class PlusEntitlementManager(
     suspend fun claimGiftVault(): Result<PlusAccountSnapshot> =
         withContext(Dispatchers.IO) {
             mutationMutex.withLock {
+                val wasActive = _snapshot.value.isPlusActive
+                val wasPendingSelf = !wasActive &&
+                    _snapshot.value.latestRequest?.status.equals("PENDING", ignoreCase = true) &&
+                    _snapshot.value.latestRequest?.giftMode == PlusGiftMode.SELF
                 installIdProvider.recordDeviceOwnerActivatedIfNeeded()
                 val doAgeDays = installIdProvider.computeDeviceOwnerAgeDays()
                 val remote = apiClient.claimGiftVault(doAgeDays).getOrElse { return@withLock Result.failure(it) }
                 val verify = entitlementStore.saveVerifiedToken(remote.token)
                 if (verify is TokenVerificationResult.Invalid) {
                     return@withLock Result.failure(IllegalStateException("Vault token verification failed: ${verify.reason}"))
+                }
+                if (!wasPendingSelf) {
+                    entitlementStore.clearMeterBaseline()
                 }
                 val freshLatestRequest = entitlementStore.currentSnapshot().latestRequest
                 entitlementStore.updateSyncMetadata(
@@ -209,6 +273,10 @@ class PlusEntitlementManager(
                 )
                 _snapshot.value = updated
                 notifyEntitlementChangedIfNeeded(updated.isPlusActive)
+                if (!wasActive && updated.isPlusActive) {
+                    safeInvokeCallback("onBecameActive", onBecameActive)
+                }
+                safeInvokePendingCallback(false, 0L)
                 Result.success(updated)
             }
         }
@@ -249,6 +317,22 @@ class PlusEntitlementManager(
             } catch (t: Throwable) {
                 Timber.tag(TAG).w(t, "Error in Plus entitlement changed listener")
             }
+        }
+    }
+
+    private fun safeInvokeCallback(name: String, block: () -> Unit) {
+        try {
+            block()
+        } catch (t: Throwable) {
+            Timber.tag(TAG).w(t, "Error in Plus callback %s", name)
+        }
+    }
+
+    private fun safeInvokePendingCallback(isPending: Boolean, submittedAtMs: Long) {
+        try {
+            onPendingStateChanged(isPending, submittedAtMs)
+        } catch (t: Throwable) {
+            Timber.tag(TAG).w(t, "Error in Plus callback onPendingStateChanged")
         }
     }
 

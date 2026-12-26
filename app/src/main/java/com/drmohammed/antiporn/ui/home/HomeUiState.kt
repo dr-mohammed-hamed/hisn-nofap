@@ -2,6 +2,7 @@ package com.drmohammed.antiporn.ui.home
 
 import com.drmohammed.antiporn.fortress.model.ActiveFortressSession
 import com.drmohammed.antiporn.fortress.model.FortressesConfig
+import com.drmohammed.antiporn.plus.domain.HomePlusPromptState
 import com.drmohammed.antiporn.plus.domain.PlusHomePresentation
 import com.drmohammed.antiporn.ui.ProtectionUiState
 
@@ -27,5 +28,6 @@ data class HomeUiState(
     val isApplying: Boolean = false,
     val hasUsageAccess: Boolean = true,
     val dhikrSummary: HomeDhikrSummaryUiState = HomeDhikrSummaryUiState(),
-    val plusHomePresentation: PlusHomePresentation = PlusHomePresentation()
+    val plusHomePresentation: PlusHomePresentation = PlusHomePresentation(),
+    val homePlusPromptState: HomePlusPromptState = HomePlusPromptState.HIDDEN
 )

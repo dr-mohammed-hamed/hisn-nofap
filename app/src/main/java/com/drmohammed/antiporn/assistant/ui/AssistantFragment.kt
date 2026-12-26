@@ -3,6 +3,7 @@ package com.drmohammed.antiporn.assistant.ui
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Bundle
 import android.os.SystemClock
@@ -42,6 +43,7 @@ import com.drmohammed.antiporn.assistant.domain.AssistantMode
 import com.drmohammed.antiporn.assistant.domain.SafeAiAction
 import com.drmohammed.antiporn.assistant.domain.decodeSampledBitmap
 import com.drmohammed.antiporn.databinding.FragmentAssistantBinding
+import com.drmohammed.antiporn.plus.ui.HisnPlusActivity
 import com.drmohammed.antiporn.ui.common.HisnFeedback
 import com.drmohammed.antiporn.ui.main.MainViewModel
 import com.google.android.material.card.MaterialCardView
@@ -320,6 +322,14 @@ class AssistantFragment : Fragment() {
                 submitCurrentInput()
             }
         }
+
+        binding.tvQuotaPlusHint.setOnClickListener {
+            val ctx = context ?: return@setOnClickListener
+            if (!isAdded || activity?.isFinishing == true || activity?.isDestroyed == true) return@setOnClickListener
+            startActivity(Intent(ctx, HisnPlusActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
+            })
+        }
     }
 
     private fun submitCurrentInput() {
@@ -398,6 +408,10 @@ class AssistantFragment : Fragment() {
         } else {
             binding.tvQuotaLowNotice.visibility = View.GONE
         }
+
+        val showPlusQuotaHint = !state.isPlusActive &&
+            (lowQuotaRes != null || state.remainingToday == 0 || state.imageRemainingToday == 0)
+        binding.tvQuotaPlusHint.visibility = if (showPlusQuotaHint) View.VISIBLE else View.GONE
 
         val err = state.errorBanner
         if (err.isNullOrBlank()) {

@@ -43,6 +43,8 @@ class SettingsHubListBuilderTest {
         otaStatusError = "Update error",
         diagnosticsTitle = "Diagnostics & Logs",
         diagnosticsSubtitle = "View logs or share report",
+        communityReportTitle = "Hisn Community & Loophole Reports",
+        communityReportSubtitle = "Report loopholes or suggestions on Telegram",
         supportTitle = "Support Developer",
         supportSubtitle = "Help sustain Hisn",
         footerFormat = { ver, code -> "Hisn v$ver ($code) · GPL-3.0" }
@@ -62,28 +64,28 @@ class SettingsHubListBuilderTest {
     }
 
     @Test
-    fun build_blankQuery_returnsIdentityFourGroupsSupportAndFooterInExactOrder() {
+    fun build_blankQuery_returnsIdentitySupportFourGroupsAndFooterInExactOrder() {
         val items = buildWith()
         assertEquals(7, items.size)
         assertTrue(items[0] is SettingsHubItem.IdentityCard)
-        assertEquals("group_protection", items[1].stableId)
-        assertEquals("group_general", items[2].stableId)
-        assertEquals("group_plus_customization", items[3].stableId)
-        assertEquals("group_system", items[4].stableId)
-        assertTrue(items[5] is SettingsHubItem.SupportBanner)
+        assertTrue(items[1] is SettingsHubItem.SupportBanner)
+        assertEquals("group_protection", items[2].stableId)
+        assertEquals("group_general", items[3].stableId)
+        assertEquals("group_plus_customization", items[4].stableId)
+        assertEquals("group_system", items[5].stableId)
         assertTrue(items[6] is SettingsHubItem.Footer)
     }
 
     @Test
     fun build_deviceOwnerActive_showsSuccessBadgeAndInactiveShowsWarningBadge() {
         val activeItems = buildWith(state = SettingsUiState(isDeviceOwner = true))
-        val activeProtection = activeItems[1] as SettingsHubItem.GroupCard
+        val activeProtection = activeItems[2] as SettingsHubItem.GroupCard
         val activeDoRow = activeProtection.rows.first { it.action == SettingsRowAction.DEVICE_OWNER }
         assertEquals("Active", activeDoRow.badgeText)
         assertEquals(SettingsBadgeTone.SUCCESS, activeDoRow.badgeTone)
 
         val inactiveItems = buildWith(state = SettingsUiState(isDeviceOwner = false))
-        val inactiveProtection = inactiveItems[1] as SettingsHubItem.GroupCard
+        val inactiveProtection = inactiveItems[2] as SettingsHubItem.GroupCard
         val inactiveDoRow = inactiveProtection.rows.first { it.action == SettingsRowAction.DEVICE_OWNER }
         assertEquals("Inactive", inactiveDoRow.badgeText)
         assertEquals(SettingsBadgeTone.WARNING, inactiveDoRow.badgeTone)
@@ -92,7 +94,7 @@ class SettingsHubListBuilderTest {
     @Test
     fun build_otaUpdateAvailable_showsPrimaryUpdateBadge() {
         val idleItems = buildWith(state = SettingsUiState(otaState = OtaUpdateState.Idle))
-        val idleSystem = idleItems[4] as SettingsHubItem.GroupCard
+        val idleSystem = idleItems[5] as SettingsHubItem.GroupCard
         val idleOtaRow = idleSystem.rows.first { it.action == SettingsRowAction.OTA_UPDATES }
         assertNull(idleOtaRow.badgeText)
         assertEquals(SettingsBadgeTone.NONE, idleOtaRow.badgeTone)
@@ -107,7 +109,7 @@ class SettingsHubListBuilderTest {
             releaseNotes = "Notes"
         )
         val availableItems = buildWith(state = SettingsUiState(otaState = OtaUpdateState.UpdateAvailable(updateInfo)))
-        val availableSystem = availableItems[4] as SettingsHubItem.GroupCard
+        val availableSystem = availableItems[5] as SettingsHubItem.GroupCard
         val availableOtaRow = availableSystem.rows.first { it.action == SettingsRowAction.OTA_UPDATES }
         assertEquals("Update", availableOtaRow.badgeText)
         assertEquals(SettingsBadgeTone.PRIMARY, availableOtaRow.badgeTone)
@@ -163,17 +165,17 @@ class SettingsHubListBuilderTest {
 
     @Test
     fun build_otaStateBranches_renderExpectedSubtitlesAndBadges() {
-        val checkingRow = (buildWith(state = SettingsUiState(otaState = OtaUpdateState.Checking))[4] as SettingsHubItem.GroupCard)
+        val checkingRow = (buildWith(state = SettingsUiState(otaState = OtaUpdateState.Checking))[5] as SettingsHubItem.GroupCard)
             .rows.first { it.action == SettingsRowAction.OTA_UPDATES }
         assertTrue(checkingRow.subtitle.contains("Checking..."))
         assertNull(checkingRow.badgeText)
 
-        val downloadingRow = (buildWith(state = SettingsUiState(otaState = OtaUpdateState.Downloading(42, downloadedBytes = 420L, totalBytes = 1000L)))[4] as SettingsHubItem.GroupCard)
+        val downloadingRow = (buildWith(state = SettingsUiState(otaState = OtaUpdateState.Downloading(42, downloadedBytes = 420L, totalBytes = 1000L)))[5] as SettingsHubItem.GroupCard)
             .rows.first { it.action == SettingsRowAction.OTA_UPDATES }
         assertTrue(downloadingRow.subtitle.contains("Downloading 42%"))
         assertNull(downloadingRow.badgeText)
 
-        val errorRow = (buildWith(state = SettingsUiState(otaState = OtaUpdateState.Error("network")))[4] as SettingsHubItem.GroupCard)
+        val errorRow = (buildWith(state = SettingsUiState(otaState = OtaUpdateState.Error("network")))[5] as SettingsHubItem.GroupCard)
             .rows.first { it.action == SettingsRowAction.OTA_UPDATES }
         assertTrue(errorRow.subtitle.contains("Update error"))
         assertNull(errorRow.badgeText)
@@ -189,7 +191,7 @@ class SettingsHubListBuilderTest {
                 aiFps = 12.5f
             )
         )
-        val activeRow = (activeItems[1] as SettingsHubItem.GroupCard).rows.first { it.action == SettingsRowAction.AI_SHIELD }
+        val activeRow = (activeItems[2] as SettingsHubItem.GroupCard).rows.first { it.action == SettingsRowAction.AI_SHIELD }
         assertEquals("Active · 12.5 FPS", activeRow.subtitle)
 
         val standbyItems = buildWith(
@@ -199,7 +201,7 @@ class SettingsHubListBuilderTest {
                 isAiStandbyReady = true
             )
         )
-        val standbyRow = (standbyItems[1] as SettingsHubItem.GroupCard).rows.first { it.action == SettingsRowAction.AI_SHIELD }
+        val standbyRow = (standbyItems[2] as SettingsHubItem.GroupCard).rows.first { it.action == SettingsRowAction.AI_SHIELD }
         assertEquals("Ready (Smart Standby)", standbyRow.subtitle)
 
         val stoppedItems = buildWith(
@@ -209,7 +211,22 @@ class SettingsHubListBuilderTest {
                 isAiStandbyReady = false
             )
         )
-        val stoppedRow = (stoppedItems[1] as SettingsHubItem.GroupCard).rows.first { it.action == SettingsRowAction.AI_SHIELD }
+        val stoppedRow = (stoppedItems[2] as SettingsHubItem.GroupCard).rows.first { it.action == SettingsRowAction.AI_SHIELD }
         assertEquals("Stopped", stoppedRow.subtitle)
+    }
+
+    @Test
+    fun build_searchCommunityOrLoopholeKeyword_returnsCommunityReportRow() {
+        val arItems = buildWith(query = "ثغرة")
+        assertEquals(1, arItems.size)
+        val arGroup = arItems[0] as SettingsHubItem.GroupCard
+        assertEquals("system", arGroup.groupId)
+        assertEquals(SettingsRowAction.COMMUNITY_REPORT, arGroup.rows[0].action)
+
+        val enItems = buildWith(query = "community")
+        assertEquals(1, enItems.size)
+        val enGroup = enItems[0] as SettingsHubItem.GroupCard
+        assertEquals("system", enGroup.groupId)
+        assertEquals(SettingsRowAction.COMMUNITY_REPORT, enGroup.rows[0].action)
     }
 }

@@ -86,9 +86,10 @@ data class PlusConfig(
         const val DEFAULT_INSTAPAY_HANDLE = "mh22887565"
         const val DEFAULT_INSTAPAY_URL = "https://ipn.eg/S/mh22887565/instapay/4zd31u"
         const val INSTAPAY_PACKAGE = "com.egyptianbanks.instapay"
+        const val DEFAULT_SUPPORT_TELEGRAM_URL = "https://t.me/hisn_org"
 
         fun defaultFallbackConfig(): PlusConfig = PlusConfig(
-            schemaVersion = 1,
+            schemaVersion = 2,
             updatedAtMs = 0L,
             plans = listOf(
                 PlusPlan(
@@ -100,22 +101,22 @@ data class PlusConfig(
                     enabled = true,
                     titleAr = "باقة 3 شهور (الأساسية)",
                     titleEn = "3-Month Plan (Primary)",
-                    subtitleAr = "150 ج.م كل 3 شهور • تعادل 50 ج.م/شهرياً",
-                    subtitleEn = "150 EGP every 3 months • 50 EGP/month",
-                    badgeAr = "الاختيار الأساسي",
-                    badgeEn = "Primary Choice"
+                    subtitleAr = "150 ج.م كل 3 شهور • أقل من 2 جنيه في اليوم (وفّر 30 ج.م)",
+                    subtitleEn = "150 EGP every 3 months • Less than 2 EGP/day (Save 30 EGP)",
+                    badgeAr = "أقل من 2 جنيه في اليوم",
+                    badgeEn = "Less than 2 EGP/day"
                 ),
                 PlusPlan(
-                    id = "monthly_50",
+                    id = "monthly_60",
                     durationDays = 30,
-                    priceEgp = 50,
-                    monthlyEquivalentEgp = 50,
+                    priceEgp = 60,
+                    monthlyEquivalentEgp = 60,
                     isDefault = false,
                     enabled = true,
-                    titleAr = "تجربة شهر واحد",
-                    titleEn = "1-Month Trial",
-                    subtitleAr = "50 ج.م لمدة 30 يوماً",
-                    subtitleEn = "50 EGP for 30 days"
+                    titleAr = "باقة شهر واحد",
+                    titleEn = "1-Month Plan",
+                    subtitleAr = "60 ج.م لمدة 30 يوماً",
+                    subtitleEn = "60 EGP for 30 days"
                 )
             ),
             transparencyMeter = PlusTransparencyMeter(
@@ -143,7 +144,7 @@ data class PlusConfig(
                 )
             ),
             giftVaultEnabled = true,
-            supportTelegramUrl = null
+            supportTelegramUrl = DEFAULT_SUPPORT_TELEGRAM_URL
         )
 
         fun fromJson(rawJson: String): PlusConfig? {
@@ -161,7 +162,11 @@ data class PlusConfig(
                     transparencyMeter = meter,
                     channels = channels,
                     giftVaultEnabled = root.optBoolean("giftVaultEnabled", true),
-                    supportTelegramUrl = root.optNullableString("supportTelegramUrl")
+                    supportTelegramUrl = if (root.has("supportTelegramUrl")) {
+                        root.optNullableString("supportTelegramUrl")
+                    } else {
+                        DEFAULT_SUPPORT_TELEGRAM_URL
+                    }
                 )
             } catch (_: Throwable) {
                 null
@@ -367,6 +372,12 @@ data class PlusConfigSnapshot(
     val source: PlusConfigSource = PlusConfigSource.FALLBACK,
     val isRefreshing: Boolean = false,
     val lastFetchedAtMs: Long = 0L
+)
+
+data class PlusMeterBaseline(
+    val supportersCountAtSubmit: Int = -1,
+    val configUpdatedAtSubmitMs: Long = -1L,
+    val submittedAtMs: Long = 0L
 )
 
 private fun JSONObject.optNullableString(key: String): String? {

@@ -15,10 +15,12 @@ object PlusActionValidator {
      */
     fun isSafeHttpsUrl(url: String): Boolean {
         val trimmed = url.trim()
-        if (trimmed.isEmpty()) return false
+        if (trimmed.isEmpty() || trimmed.contains('\\')) return false
         return try {
             val uri = URI(trimmed)
-            uri.scheme.equals("https", ignoreCase = true) && !uri.host.isNullOrBlank()
+            uri.scheme.equals("https", ignoreCase = true) &&
+                !uri.host.isNullOrBlank() &&
+                uri.userInfo == null
         } catch (_: Exception) {
             false
         }

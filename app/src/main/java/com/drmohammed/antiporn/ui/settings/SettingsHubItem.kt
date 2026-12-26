@@ -15,7 +15,8 @@ enum class SettingsRowAction {
     PLUS_HOME_LOCK,
     PLUS_WAQFA_THEMES,
     OTA_UPDATES,
-    DIAGNOSTICS
+    DIAGNOSTICS,
+    COMMUNITY_REPORT
 }
 
 enum class SettingsBadgeTone {

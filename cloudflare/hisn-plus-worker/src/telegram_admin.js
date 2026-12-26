@@ -3,6 +3,7 @@
 // ZERO-LOG: Never log sender references, personal notes, receipt bytes, or secrets.
 
 import { constantTimeEqual } from "./crypto.js";
+import { WALLET_ENABLED_INSTRUCTIONS_AR, WALLET_ENABLED_INSTRUCTIONS_EN } from "./defaults.js";
 
 const TELEGRAM_API_BASE = "https://api.telegram.org";
 const MAX_TELEGRAM_BODY_BYTES = 64 * 1024;
@@ -50,7 +51,7 @@ function giftModeLabelAr(giftMode) {
 
 function planLabelAr(planId) {
   if (planId === "quarterly_150") return "باقة 3 شهور";
-  if (planId === "monthly_50") return "باقة شهر";
+  if (planId === "monthly_60" || planId === "monthly_50") return "باقة شهر";
   return planId || "حصن بلس";
 }
 
@@ -79,6 +80,7 @@ function buildMainMenuView() {
       "🛡️ لوحة إدارة حصن بلس",
       "",
       "اختر ما تريد إدارته من الأزرار بالأسفل:",
+      "• لتحديث رابط الدعم: /setsupport https://t.me/...",
     ].join("\n"),
     replyMarkup: {
       inline_keyboard: [
@@ -118,6 +120,9 @@ function formatPaymentMessage(reqRecord) {
     `• مرجع المرسل: ${reqRecord.senderRef}`,
     `• الجهاز: ${reqRecord.installId}`,
   ];
+  if (reqRecord.aliasedFromPlan) {
+    lines.push(`• تنبيه: الطلب من نسخة قديمة (${reqRecord.aliasedFromPlan} ← ${reqRecord.planId})`);
+  }
   if (reqRecord.note) {
     lines.push(`• ملاحظة: ${reqRecord.note}`);
   }
@@ -214,8 +219,8 @@ async function setAdminPrompt(storeStub, prompt) {
   });
 }
 
-async function getAdminPrompt(storeStub) {
-  const res = await callStore(storeStub, "/admin/prompt");
+async function consumeAdminPrompt(storeStub) {
+  const res = await callStore(storeStub, "/admin/prompt/consume", { method: "POST" });
   return res.ok ? res.data?.prompt || null : null;
 }
 
@@ -391,7 +396,7 @@ async function buildChannelsView(storeStub) {
   });
   keyboard.push(homeButtonRow("menu:channels"));
   return {
-    text: `💳 قنوات الدفع:\n\n${lines.join("\n\n")}`,
+    text: `💳 قنوات الدفع:\n\n${lines.join("\n\n")}\n\n💡 لتفعيل المحفظة الإلكترونية (فودافون كاش)، اضغط «✏️ تعديل المحفظة» ثم أرسل الرقم وسيتم تفعيلها فوراً.`,
     replyMarkup: { inline_keyboard: keyboard },
   };
 }
@@ -696,22 +701,28 @@ async function processCallbackQuery(env, storeStub, cq) {
 
 async function handlePendingPromptReply(env, storeStub, chatId, text, prompt) {
   const parts = String(text || "").trim().split(/\s+/).filter(Boolean);
-  await setAdminPrompt(storeStub, null);
 
   if (prompt.action === "edit_channel" && prompt.channelId) {
     const [displayValue, actionUrl] = parts;
     if (!displayValue) {
       return await replyText(env, chatId, "⚠️ لم يتم إدخال قيمة. تم إلغاء التعديل.", buildMainMenuView().replyMarkup);
     }
+    const payload = {
+      id: prompt.channelId,
+      displayValue,
+      enabled: true,
+    };
+    if (actionUrl) {
+      payload.actionUrl = actionUrl;
+    }
+    if (prompt.channelId === "wallet_eg") {
+      payload.instructionsAr = WALLET_ENABLED_INSTRUCTIONS_AR;
+      payload.instructionsEn = WALLET_ENABLED_INSTRUCTIONS_EN;
+    }
     const res = await callStore(storeStub, "/config/channel", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        id: prompt.channelId,
-        displayValue,
-        actionUrl: actionUrl || null,
-        enabled: true,
-      }),
+      body: JSON.stringify(payload),
     });
     const channelsView = await buildChannelsView(storeStub);
     const prefix = res.ok
@@ -789,7 +800,7 @@ async function processCommand(env, storeStub, chatId, text) {
 
   // Handle plain-text replies (either fulfilling an active prompt or opening the main menu).
   if (!firstToken.startsWith("/")) {
-    const activePrompt = await getAdminPrompt(storeStub);
+    const activePrompt = await consumeAdminPrompt(storeStub);
     if (activePrompt) {
       return await handlePendingPromptReply(env, storeStub, chatId, trimmed, activePrompt);
     }
@@ -878,6 +889,31 @@ async function processCommand(env, storeStub, chatId, text) {
       env,
       chatId,
       res.ok ? `✅ القناة ${id} أصبحت ${enabled ? "مفعّلة" : "معطّلة"}.` : `⚠️ فشل: ${res.data?.error}`,
+      { inline_keyboard: [homeButtonRow()] }
+    );
+  }
+
+  if (cmd === "/setsupport") {
+    const rawUrl = parts[1] || "";
+    if (!rawUrl) {
+      return await replyText(
+        env,
+        chatId,
+        "الاستخدام:\n/setsupport https://t.me/your_support_handle",
+        { inline_keyboard: [homeButtonRow()] }
+      );
+    }
+    const res = await callStore(storeStub, "/config/support", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ supportTelegramUrl: rawUrl }),
+    });
+    return await replyText(
+      env,
+      chatId,
+      res.ok
+        ? `✅ تم تحديث رابط الدعم بنجاح:\n${res.data.supportTelegramUrl}`
+        : `⚠️ رابط غير صالح. يجب أن يبدأ بـ https:// (${res.data?.error || res.status})`,
       { inline_keyboard: [homeButtonRow()] }
     );
   }

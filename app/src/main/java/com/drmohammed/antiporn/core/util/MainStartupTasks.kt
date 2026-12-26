@@ -118,6 +118,11 @@ object MainStartupTasks {
             runStartupStep("DeviceUnlockTracker.register") {
                 GlobalContext.getOrNull()?.getOrNull<DeviceUnlockTracker>()?.register()
             }
+            runStartupStep("PlusInstallIdProvider.recordDO") {
+                GlobalContext.getOrNull()
+                    ?.getOrNull<com.drmohammed.antiporn.plus.data.PlusInstallIdProvider>()
+                    ?.recordDeviceOwnerActivatedIfNeeded()
+            }
             runStartupStep("ZeroTrustForegroundWatcher.syncWatcherState") {
                 ZeroTrustForegroundWatcher.syncWatcherState(application)
             }
@@ -164,6 +169,15 @@ object MainStartupTasks {
         CloudSyncWorker.schedule(application)
         WatchdogHealthWorker.schedule(application)
         PlusEntitlementSyncWorker.schedule(application)
+        val plusManager = GlobalContext.getOrNull()
+            ?.getOrNull<com.drmohammed.antiporn.plus.domain.PlusEntitlementManager>()
+        if (plusManager != null && !plusManager.snapshot.value.isPlusActive && plusManager.hasPendingPaymentRequest()) {
+            val submittedAtMs = plusManager.getMeterBaseline().submittedAtMs
+            val nowMs = com.drmohammed.antiporn.core.time.TrustedTimeProvider.currentTimeMillis(application)
+            if (!PlusEntitlementSyncWorker.isPendingPollExpired(submittedAtMs, nowMs)) {
+                PlusEntitlementSyncWorker.schedulePendingFastPoll(application)
+            }
+        }
         if (OtaChannelManager.isBetaEnabled(application)) {
             BetaTelemetryUploadWorker.schedule(application)
         }

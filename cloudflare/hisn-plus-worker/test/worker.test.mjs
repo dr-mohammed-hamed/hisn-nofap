@@ -140,8 +140,11 @@ describe("Hisn Plus Worker", () => {
     assert.equal(await verifyEd25519Bytes(bodyText, base64Decode(sigB64), rawPubB64), true);
 
     const cfg = JSON.parse(bodyText);
-    assert.equal(cfg.schemaVersion, 1);
+    assert.equal(cfg.schemaVersion, 2);
     assert.equal(cfg.plans[0].id, "quarterly_150");
+    assert.equal(cfg.plans[1].id, "monthly_60");
+    assert.equal(cfg.plans[1].priceEgp, 60);
+    assert.equal(cfg.supportTelegramUrl, "https://t.me/hisn_org");
     assert.equal(cfg.channels[0].id, "instapay_eg");
   });
 
@@ -161,7 +164,7 @@ describe("Hisn Plus Worker", () => {
 
     const form = new FormData();
     form.append("installId", "dev_image_00000002");
-    form.append("planId", "monthly_50");
+    form.append("planId", "monthly_60");
     form.append("channelId", "instapay_eg");
     form.append("senderRef", "mona");
     form.append("receipt", new Blob([makePngBytes()], { type: "image/png" }), "r.png");
@@ -174,7 +177,7 @@ describe("Hisn Plus Worker", () => {
 
     const badForm = new FormData();
     badForm.append("installId", "dev_badimg_0000003");
-    badForm.append("planId", "monthly_50");
+    badForm.append("planId", "monthly_60");
     badForm.append("channelId", "instapay_eg");
     badForm.append("senderRef", "bad");
     badForm.append("receipt", new Blob([new Uint8Array([1, 2, 3, 4])], { type: "image/png" }), "bad.png");
@@ -214,7 +217,7 @@ describe("Hisn Plus Worker", () => {
 
     // 2. DIRECT_CODE approve & redeem once
     const giftId = (await (await postJson(env, "/v1/requests", {
-      installId: "dev_donor_00000002", planId: "monthly_50", channelId: "instapay_eg", senderRef: "d", giftMode: "DIRECT_CODE",
+      installId: "dev_donor_00000002", planId: "monthly_60", channelId: "instapay_eg", senderRef: "d", giftMode: "DIRECT_CODE",
     }, "4.4.4.2")).json()).request.requestId;
     await approveCb(env, giftId, 30, "cq2");
     const giftCode = (await (await worker.fetch(
@@ -229,7 +232,7 @@ describe("Hisn Plus Worker", () => {
 
     // 3. VAULT approve & server-side device_first_seen >= 7 days gate (client doAgeDays ignored)
     const vaultId = (await (await postJson(env, "/v1/requests", {
-      installId: "dev_sadaqa_0000003", planId: "monthly_50", channelId: "instapay_eg", senderRef: "v", giftMode: "VAULT",
+      installId: "dev_sadaqa_0000003", planId: "monthly_60", channelId: "instapay_eg", senderRef: "v", giftMode: "VAULT",
     }, "4.4.4.3")).json()).request.requestId;
     await approveCb(env, vaultId, 30, "cq3");
 
@@ -288,7 +291,7 @@ describe("Hisn Plus Worker", () => {
 
     // 2. Callback on photo message uses editMessageCaption (not editMessageText)
     const reqId = (await (await postJson(env, "/v1/requests", {
-      installId: "dev_photo_cb_00001", planId: "monthly_50", channelId: "instapay_eg", senderRef: "<b>Alice</b>",
+      installId: "dev_photo_cb_00001", planId: "monthly_60", channelId: "instapay_eg", senderRef: "<b>Alice</b>",
     }, "9.9.9.8")).json()).request.requestId;
     tgCalls.length = 0;
     await postTg(env, {
@@ -329,7 +332,7 @@ describe("Hisn Plus Worker", () => {
 
     // 1. Missing signing key fails BEFORE mutating DO state
     const reqGift = await postJson(env, "/v1/requests", {
-      installId: "dev_donor2_0000001", planId: "monthly_50", channelId: "instapay_eg", senderRef: "d2", giftMode: "DIRECT_CODE",
+      installId: "dev_donor2_0000001", planId: "monthly_60", channelId: "instapay_eg", senderRef: "d2", giftMode: "DIRECT_CODE",
     }, "10.0.0.1");
     const giftReqId = (await reqGift.json()).request.requestId;
     await approveCb(env, giftReqId, 30, "cq_key");
@@ -363,7 +366,7 @@ describe("Hisn Plus Worker", () => {
     assert.equal((await badPlan.json()).error, "invalid_plan");
 
     const badChannel = await postJson(env, "/v1/requests", {
-      installId: "dev_c_000000000001", planId: "monthly_50", channelId: "wallet_eg", senderRef: "c",
+      installId: "dev_c_000000000001", planId: "monthly_60", channelId: "wallet_eg", senderRef: "c",
     }, "10.0.0.6");
     assert.equal(badChannel.status, 400);
     assert.equal((await badChannel.json()).error, "invalid_channel");
@@ -413,7 +416,7 @@ describe("Hisn Plus Worker", () => {
     const halfPng = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x00, 0x00, 0x00, 0x00]);
     const form = new FormData();
     form.append("installId", "dev_half_png_00001");
-    form.append("planId", "monthly_50");
+    form.append("planId", "monthly_60");
     form.append("channelId", "instapay_eg");
     form.append("senderRef", "hp");
     form.append("receipt", new Blob([halfPng], { type: "image/png" }), "bad.png");
@@ -437,7 +440,7 @@ describe("Hisn Plus Worker", () => {
     assert.equal((await anonRes.json()).error, "invalid_install_id");
 
     const badMode = await postJson(env, "/v1/requests", {
-      installId: "dev_mode_000000001", planId: "monthly_50", channelId: "instapay_eg", senderRef: "m", giftMode: "BAD_MODE",
+      installId: "dev_mode_000000001", planId: "monthly_60", channelId: "instapay_eg", senderRef: "m", giftMode: "BAD_MODE",
     }, "10.3.3.3");
     assert.equal(badMode.status, 400);
     assert.equal((await badMode.json()).error, "invalid_gift_mode");
@@ -452,7 +455,7 @@ describe("Hisn Plus Worker", () => {
 
     // 8. Admin /active lists active licenses and /revoke handles req_, lic_, installId safely
     const revReqId = (await (await postJson(env, "/v1/requests", {
-      installId: "dev_revoke_0000001", planId: "monthly_50", channelId: "instapay_eg", senderRef: "rev", giftMode: "SELF",
+      installId: "dev_revoke_0000001", planId: "monthly_60", channelId: "instapay_eg", senderRef: "rev", giftMode: "SELF",
     }, "10.4.4.4")).json()).request.requestId;
     await approveCb(env, revReqId, 30, "cq_rev");
 
@@ -462,7 +465,7 @@ describe("Hisn Plus Worker", () => {
 
     // Gift request by same active device MUST NOT revoke donor's personal license
     const donorGiftReqId = (await (await postJson(env, "/v1/requests", {
-      installId: "dev_revoke_0000001", planId: "monthly_50", channelId: "instapay_eg", senderRef: "gift", giftMode: "DIRECT_CODE",
+      installId: "dev_revoke_0000001", planId: "monthly_60", channelId: "instapay_eg", senderRef: "gift", giftMode: "DIRECT_CODE",
     }, "10.4.4.5")).json()).request.requestId;
     await approveCb(env, donorGiftReqId, 30, "cq_rev_gift");
 
@@ -652,5 +655,330 @@ describe("Hisn Plus Worker", () => {
     await sendAdminText("مرحبا");
     const fallbackCall = tgCalls.find((c) => c.url.endsWith("/sendMessage"));
     assert.ok(fallbackCall && fallbackCall.body.includes("لوحة إدارة حصن بلس"));
+  });
+
+  test("V2 migration: upgrades v1 config preserving admin channels & transparencyMeter", async () => {
+    const { env, sql } = createTestEnv();
+    // Bootstrap tables via an initial request
+    await worker.fetch(new Request("https://plus.test/v1/config", { headers: auth(env) }), env);
+
+    const legacyV1Config = {
+      schemaVersion: 1,
+      updatedAtMs: 123456,
+      plans: [
+        {
+          id: "quarterly_150",
+          durationDays: 90,
+          priceEgp: 150,
+          monthlyEquivalentEgp: 50,
+          isDefault: true,
+          enabled: true,
+          titleAr: "باقة 3 شهور (الأساسية)",
+          titleEn: "3-Month Plan (Primary)",
+          subtitleAr: "150 ج.م كل 3 شهور • تعادل 50 ج.م/شهرياً",
+          subtitleEn: "150 EGP every 3 months • 50 EGP/month",
+          badgeAr: "الاختيار الأساسي",
+          badgeEn: "Primary Choice",
+        },
+        {
+          id: "monthly_50",
+          durationDays: 30,
+          priceEgp: 50,
+          monthlyEquivalentEgp: 50,
+          isDefault: false,
+          enabled: false,
+          titleAr: "تجربة شهر واحد",
+          titleEn: "1-Month Trial",
+          subtitleAr: "50 ج.م لمدة 30 يوماً",
+          subtitleEn: "50 EGP for 30 days",
+          badgeAr: null,
+          badgeEn: null,
+        },
+      ],
+      transparencyMeter: {
+        enabled: true,
+        monthLabelAr: "ديسمبر",
+        monthLabelEn: "December",
+        coveragePercent: 72,
+        activeSupportersCount: 33,
+        noteAr: "ملاحظة مخصصة",
+        noteEn: "Custom note",
+      },
+      channels: [
+        {
+          id: "instapay_eg",
+          type: "INSTAPAY",
+          enabled: true,
+          titleAr: "إنستاباي",
+          titleEn: "InstaPay",
+          displayValue: "custom_handle",
+          actionUrl: "https://ipn.eg/S/custom_handle",
+        },
+        {
+          id: "wallet_eg",
+          type: "MOBILE_WALLET",
+          enabled: true,
+          titleAr: "محفظة",
+          titleEn: "Wallet",
+          displayValue: "01099887766",
+          actionUrl: null,
+        },
+      ],
+      giftVaultEnabled: false,
+      supportTelegramUrl: null,
+    };
+
+    sql.exec(
+      "INSERT INTO config_state (key, value_json, updated_at_ms) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value_json = ?, updated_at_ms = ?",
+      "plus_config_v1",
+      JSON.stringify(legacyV1Config),
+      123456,
+      JSON.stringify(legacyV1Config),
+      123456
+    );
+
+    const cfg = await (await worker.fetch(new Request("https://plus.test/v1/config", { headers: auth(env) }), env)).json();
+    assert.equal(cfg.schemaVersion, 2);
+    assert.equal(cfg.supportTelegramUrl, "https://t.me/hisn_org");
+    assert.equal(cfg.giftVaultEnabled, false);
+
+    // Preserved admin meter & channels
+    assert.equal(cfg.transparencyMeter.coveragePercent, 72);
+    assert.equal(cfg.transparencyMeter.activeSupportersCount, 33);
+    assert.equal(cfg.channels.find((c) => c.id === "instapay_eg").displayValue, "custom_handle");
+    assert.equal(cfg.channels.find((c) => c.id === "wallet_eg").displayValue, "01099887766");
+
+    // Migrated plans
+    const quarterly = cfg.plans.find((p) => p.id === "quarterly_150");
+    assert.equal(quarterly.badgeAr, "أقل من 2 جنيه في اليوم");
+    assert.equal(quarterly.badgeEn, "Less than 2 EGP/day");
+    assert.ok(quarterly.subtitleAr.includes("أقل من 2 جنيه في اليوم"));
+    assert.ok(quarterly.subtitleEn.includes("Less than 2 EGP/day"));
+
+    assert.equal(cfg.plans.find((p) => p.id === "monthly_50"), undefined);
+    const monthly = cfg.plans.find((p) => p.id === "monthly_60");
+    assert.ok(monthly);
+    assert.equal(monthly.priceEgp, 60);
+    assert.equal(monthly.monthlyEquivalentEgp, 60);
+    assert.equal(monthly.enabled, false); // preserved disabled state
+
+    // Persisted in DO storage as schemaVersion 2
+    const persisted = JSON.parse(
+      sql.exec("SELECT value_json FROM config_state WHERE key = ?", "plus_config_v1").toArray()[0].value_json
+    );
+    assert.equal(persisted.schemaVersion, 2);
+  });
+
+  test("V2 compatibility: legacy APK monthly_50 aliases to monthly_60 (60 EGP)", async () => {
+    const { env } = createTestEnv();
+    const res = await postJson(env, "/v1/requests", {
+      installId: "dev_legacy_00000001",
+      planId: "monthly_50",
+      channelId: "instapay_eg",
+      senderRef: "legacy_user",
+    }, "11.1.1.1");
+    assert.equal(res.status, 201);
+    const body = await res.json();
+    assert.equal(body.request.planId, "monthly_60");
+    assert.equal(body.request.amountEgp, 60);
+  });
+
+  test("V2 env DEFAULT_WALLET_NUMBER auto-enables wallet_eg", async () => {
+    const { env } = createTestEnv();
+    env.DEFAULT_WALLET_NUMBER = " 01011223344 ";
+    const cfg = await (await worker.fetch(new Request("https://plus.test/v1/config", { headers: auth(env) }), env)).json();
+    const wallet = cfg.channels.find((c) => c.id === "wallet_eg");
+    assert.ok(wallet);
+    assert.equal(wallet.enabled, true);
+    assert.equal(wallet.displayValue, "01011223344");
+    assert.ok(wallet.instructionsAr.includes("فودافون كاش"));
+  });
+
+  test("V2 supportTelegramUrl default, /config/support update, and /setsupport bot command", async () => {
+    const { env } = createTestEnv();
+    let cfg = await (await worker.fetch(new Request("https://plus.test/v1/config", { headers: auth(env) }), env)).json();
+    assert.equal(cfg.supportTelegramUrl, "https://t.me/hisn_org");
+
+    // Reject non-https URL
+    const badRes = await env.PLUS_STORE_DO.get("global").fetch("https://plus-store/config/support", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ supportTelegramUrl: "http://t.me/insecure" }),
+    });
+    assert.equal(badRes.status, 400);
+
+    // Update via Telegram bot /setsupport command
+    tgCalls.length = 0;
+    await postTg(env, {
+      message: {
+        chat: { id: Number(env.TELEGRAM_ADMIN_CHAT_ID) },
+        from: { id: Number(env.TELEGRAM_ADMIN_CHAT_ID) },
+        text: "/setsupport https://t.me/hisn_support_v2",
+      },
+    });
+    assert.ok(tgCalls.some((c) => c.url.endsWith("/sendMessage") && String(c.body).includes("https://t.me/hisn_support_v2")));
+
+    cfg = await (await worker.fetch(new Request("https://plus.test/v1/config", { headers: auth(env) }), env)).json();
+    assert.equal(cfg.supportTelegramUrl, "https://t.me/hisn_support_v2");
+
+    // Reset via null
+    const resetRes = await env.PLUS_STORE_DO.get("global").fetch("https://plus-store/config/support", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ supportTelegramUrl: null }),
+    });
+    assert.equal(resetRes.status, 200);
+    assert.equal((await resetRes.json()).supportTelegramUrl, "https://t.me/hisn_org");
+  });
+
+  test("Regression: wallet_eg activation replaces coming-soon instructions and instapay edit preserves actionUrl", async () => {
+    const { env } = createTestEnv();
+    const store = env.PLUS_STORE_DO.get("global");
+
+    // Enabling wallet_eg via /config/channel replaces stale "قريباً" / "Coming soon" instructions
+    const walletRes = await store.fetch("https://plus-store/config/channel", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: "wallet_eg", displayValue: "01099887766", enabled: true }),
+    });
+    assert.equal(walletRes.status, 200);
+    const wallet = (await walletRes.json()).channel;
+    assert.ok(wallet.instructionsAr.includes("فودافون كاش"));
+    assert.ok(!wallet.instructionsAr.includes("قريباً"));
+    assert.ok(wallet.instructionsEn.includes("Vodafone Cash"));
+    assert.ok(!wallet.instructionsEn.includes("Coming soon"));
+
+    // Telegram edit_channel for instapay_eg without actionUrl keeps existing URL
+    const beforeCfg = await (await store.fetch("https://plus-store/config")).json();
+    const origUrl = beforeCfg.channels.find((c) => c.id === "instapay_eg").actionUrl;
+    assert.ok(origUrl);
+
+    await store.fetch("https://plus-store/admin/prompt", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ prompt: { action: "edit_channel", channelId: "instapay_eg" } }),
+    });
+    await postTg(env, {
+      message: {
+        chat: { id: Number(env.TELEGRAM_ADMIN_CHAT_ID) },
+        from: { id: Number(env.TELEGRAM_ADMIN_CHAT_ID) },
+        text: "newhandle@instapay",
+      },
+    });
+    const afterCfg = await (await store.fetch("https://plus-store/config")).json();
+    const instaAfter = afterCfg.channels.find((c) => c.id === "instapay_eg");
+    assert.equal(instaAfter.displayValue, "newhandle@instapay");
+    assert.equal(instaAfter.actionUrl, origUrl);
+  });
+
+  test("Regression: v2 config does not re-enable cleared wallet_eg or overwrite custom quarterly_150 copy", async () => {
+    const { env, sql } = createTestEnv();
+    env.DEFAULT_WALLET_NUMBER = "01011223344";
+    const v2Custom = {
+      schemaVersion: 2,
+      updatedAtMs: 1234,
+      plans: [
+        {
+          id: "quarterly_150",
+          durationDays: 90,
+          priceEgp: 180,
+          monthlyEquivalentEgp: 60,
+          isDefault: true,
+          enabled: true,
+          titleAr: "باقة مخصصة",
+          titleEn: "Custom Plan",
+          subtitleAr: "سعر مخصص 180",
+          subtitleEn: "Custom 180",
+          badgeAr: "عرض",
+          badgeEn: "Offer",
+        },
+        {
+          id: "monthly_60",
+          durationDays: 30,
+          priceEgp: 60,
+          monthlyEquivalentEgp: 60,
+          isDefault: false,
+          enabled: true,
+          titleAr: "شهر",
+          titleEn: "Month",
+          subtitleAr: "60",
+          subtitleEn: "60",
+        },
+      ],
+      channels: [
+        {
+          id: "wallet_eg",
+          type: "MOBILE_WALLET",
+          enabled: false,
+          titleAr: "محفظة",
+          titleEn: "Wallet",
+          displayValue: "",
+          instructionsAr: "معطلة",
+          instructionsEn: "Disabled",
+        },
+      ],
+      supportTelegramUrl: "https://t.me/hisn_org",
+    };
+    sql.exec(
+      "INSERT INTO config_state (key, value_json, updated_at_ms) VALUES (?, ?, ?)",
+      "plus_config_v1",
+      JSON.stringify(v2Custom),
+      1234
+    );
+
+    const cfg = await (await worker.fetch(new Request("https://plus.test/v1/config", { headers: auth(env) }), env)).json();
+    assert.equal(cfg.channels.find((c) => c.id === "wallet_eg").enabled, false);
+    assert.equal(cfg.channels.find((c) => c.id === "wallet_eg").displayValue, "");
+    assert.equal(cfg.plans.find((p) => p.id === "quarterly_150").subtitleAr, "سعر مخصص 180");
+    assert.equal(cfg.updatedAtMs, 1234);
+  });
+
+  test("Regression: support URL rejects userinfo/non-telegram hosts/long URLs and prompt consume is atomic", async () => {
+    const { env } = createTestEnv();
+    const store = env.PLUS_STORE_DO.get("global");
+
+    for (const bad of [
+      "https://t.me@evil.example/hisn",
+      "https://evil.example/hisn_org",
+      `https://t.me/${"a".repeat(310)}`,
+    ]) {
+      const res = await store.fetch("https://plus-store/config/support", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ supportTelegramUrl: bad }),
+      });
+      assert.equal(res.status, 400, `expected 400 for ${bad}`);
+    }
+
+    await store.fetch("https://plus-store/admin/prompt", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ prompt: { action: "grant_direct" } }),
+    });
+    const first = await (await store.fetch("https://plus-store/admin/prompt/consume", { method: "POST" })).json();
+    const second = await (await store.fetch("https://plus-store/admin/prompt/consume", { method: "POST" })).json();
+    assert.equal(first.prompt?.action, "grant_direct");
+    assert.equal(second.prompt, null);
+  });
+
+  test("Regression: migrateConfigToV2 deduplicates monthly_50 when monthly_60 already exists", async () => {
+    const { env, sql } = createTestEnv();
+    const legacy = {
+      schemaVersion: 1,
+      plans: [
+        { id: "monthly_50", durationDays: 30, priceEgp: 50, enabled: true },
+        { id: "monthly_60", durationDays: 30, priceEgp: 60, enabled: true },
+      ],
+      channels: [],
+    };
+    sql.exec(
+      "INSERT INTO config_state (key, value_json, updated_at_ms) VALUES (?, ?, ?)",
+      "plus_config_v1",
+      JSON.stringify(legacy),
+      100
+    );
+    const cfg = await (await worker.fetch(new Request("https://plus.test/v1/config", { headers: auth(env) }), env)).json();
+    assert.equal(cfg.plans.filter((p) => p.id === "monthly_60").length, 1);
+    assert.equal(cfg.plans.filter((p) => p.id === "monthly_50").length, 0);
   });
 });

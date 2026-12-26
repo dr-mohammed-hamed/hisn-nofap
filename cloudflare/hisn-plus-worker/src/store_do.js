@@ -2,7 +2,13 @@
 // Plain class + fetch(request) without importing "cloudflare:workers" so Node.js unit tests
 // can import src/index.js directly without runtime shims.
 
-import { mergeConfigWithDefaults } from "./defaults.js";
+import {
+  WALLET_ENABLED_INSTRUCTIONS_AR,
+  WALLET_ENABLED_INSTRUCTIONS_EN,
+  mergeConfigWithDefaults,
+  migrateConfigToV2,
+  normalizeSupportTelegramUrl,
+} from "./defaults.js";
 import {
   CONFIG_KEY,
   DAY_MS,
@@ -70,15 +76,28 @@ export class HisnPlusStoreDO {
       .exec("SELECT value_json FROM config_state WHERE key = ?", CONFIG_KEY)
       .toArray();
     if (rows.length === 0) return mergeConfigWithDefaults(null, this.env);
+    let parsed;
     try {
-      return mergeConfigWithDefaults(JSON.parse(rows[0].value_json), this.env);
-    } catch {
+      parsed = JSON.parse(rows[0].value_json);
+    } catch (err) {
+      console.error(JSON.stringify({ event: "config_json_parse_failed", errorName: err?.name || "Error" }));
       return mergeConfigWithDefaults(null, this.env);
     }
+    const merged = mergeConfigWithDefaults(parsed, this.env);
+    const { config, migrated } = migrateConfigToV2(merged, this.env);
+    if (migrated) {
+      try {
+        return this.writeConfig(config, Date.now());
+      } catch (err) {
+        console.error(JSON.stringify({ event: "config_v2_migration_write_failed", errorName: err?.name || "Error" }));
+        return config;
+      }
+    }
+    return config;
   }
 
   writeConfig(config, nowMs = Date.now()) {
-    const next = { ...config, schemaVersion: 1, updatedAtMs: nowMs };
+    const next = { ...config, schemaVersion: 2, updatedAtMs: nowMs };
     const serialized = JSON.stringify(next);
     this.sql.exec(
       "INSERT INTO config_state (key, value_json, updated_at_ms) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value_json = ?, updated_at_ms = ?",
@@ -207,6 +226,25 @@ export class HisnPlusStoreDO {
         if (typeof body.enabled === "boolean") updated.enabled = body.enabled;
         if (typeof body.titleAr === "string" && body.titleAr.trim()) updated.titleAr = body.titleAr.trim().slice(0, 80);
         if (typeof body.instructionsAr === "string") updated.instructionsAr = body.instructionsAr.trim().slice(0, 240);
+        if (typeof body.instructionsEn === "string") updated.instructionsEn = body.instructionsEn.trim().slice(0, 240);
+        if (
+          id === "wallet_eg" &&
+          updated.enabled === true &&
+          String(updated.displayValue || "").trim().length > 0 &&
+          body.instructionsAr === undefined &&
+          (!updated.instructionsAr || updated.instructionsAr.includes("قريباً"))
+        ) {
+          updated.instructionsAr = WALLET_ENABLED_INSTRUCTIONS_AR;
+        }
+        if (
+          id === "wallet_eg" &&
+          updated.enabled === true &&
+          String(updated.displayValue || "").trim().length > 0 &&
+          body.instructionsEn === undefined &&
+          (!updated.instructionsEn || updated.instructionsEn.includes("Coming soon"))
+        ) {
+          updated.instructionsEn = WALLET_ENABLED_INSTRUCTIONS_EN;
+        }
         if (idx >= 0) cfg.channels[idx] = updated;
         else cfg.channels.push(updated);
         return jsonResponse({ ok: true, channel: updated, config: this.writeConfig(cfg, nowMs) });
@@ -226,10 +264,27 @@ export class HisnPlusStoreDO {
         return jsonResponse({ ok: true, plan, config: this.writeConfig(cfg, nowMs) });
       }
 
+      if (request.method === "POST" && path === "/config/support") {
+        const body = await request.json();
+        const rawUrl = body?.supportTelegramUrl;
+        let nextUrl = null;
+        if (rawUrl !== null && rawUrl !== undefined && String(rawUrl).trim() !== "") {
+          nextUrl = normalizeSupportTelegramUrl(String(rawUrl));
+          if (!nextUrl) {
+            return jsonResponse({ ok: false, error: "invalid_support_url" }, 400);
+          }
+        }
+        const cfg = this.readConfig();
+        cfg.supportTelegramUrl =
+          nextUrl ?? (normalizeSupportTelegramUrl(this.env?.DEFAULT_SUPPORT_TELEGRAM_URL) || "https://t.me/hisn_org");
+        const saved = this.writeConfig(cfg, nowMs);
+        return jsonResponse({ ok: true, supportTelegramUrl: saved.supportTelegramUrl, config: saved });
+      }
+
       if (request.method === "POST" && path === "/requests/create") {
         const body = await request.json();
         const installId = String(body?.installId || "").trim();
-        const planId = String(body?.planId || "").trim();
+        const rawPlanId = String(body?.planId || "").trim();
         const channelId = String(body?.channelId || "").trim();
         const senderRef = String(body?.senderRef || "").trim().slice(0, 120);
         const note = body?.note ? String(body.note).trim().slice(0, 240) : null;
@@ -239,7 +294,7 @@ export class HisnPlusStoreDO {
           return jsonResponse({ ok: false, error: "invalid_gift_mode" }, 400);
         }
         const giftMode = rawGiftMode;
-        if (!installId || !planId || !channelId || !senderRef) {
+        if (!installId || !rawPlanId || !channelId || !senderRef) {
           return jsonResponse({ ok: false, error: "missing_fields" }, 400);
         }
         if (!isValidInstallId(installId)) {
@@ -247,10 +302,17 @@ export class HisnPlusStoreDO {
         }
         this.recordAndGetServerAgeDays(installId, nowMs);
         const cfg = this.readConfig();
-        const plan = cfg.plans.find((p) => p.id === planId && p.enabled === true);
+        let plan = cfg.plans.find((p) => p.id === rawPlanId && p.enabled === true);
+        // Backward-compatible alias for legacy APKs sending monthly_50
+        let aliasedFromPlan = null;
+        if (!plan && rawPlanId === "monthly_50") {
+          plan = cfg.plans.find((p) => p.id === "monthly_60" && p.enabled === true);
+          if (plan) aliasedFromPlan = "monthly_50";
+        }
         if (!plan) {
           return jsonResponse({ ok: false, error: "invalid_plan" }, 400);
         }
+        const planId = plan.id;
         const channel = cfg.channels.find((c) => c.id === channelId && c.enabled === true);
         if (!channel) {
           return jsonResponse({ ok: false, error: "invalid_channel" }, 400);
@@ -275,7 +337,9 @@ export class HisnPlusStoreDO {
           requestId, installId, planId, channelId, amountEgp, senderRef, note, giftMode, nowMs
         );
         const row = this.sql.exec("SELECT * FROM payment_requests WHERE request_id = ?", requestId).toArray()[0];
-        return jsonResponse({ ok: true, request: mapRequestRow(row) }, 201);
+        const reqOut = mapRequestRow(row);
+        if (aliasedFromPlan) reqOut.aliasedFromPlan = aliasedFromPlan;
+        return jsonResponse({ ok: true, request: reqOut }, 201);
       }
 
       if (request.method === "POST" && path === "/requests/approve") {
@@ -461,7 +525,7 @@ export class HisnPlusStoreDO {
         const body = await request.json();
         const durationDays = Math.min(MAX_DURATION_DAYS, parsePositiveInt(body?.durationDays, 30));
         const installId = body?.installId ? String(body.installId).trim() : "";
-        const planId = durationDays >= 90 ? "quarterly_150" : "monthly_50";
+        const planId = durationDays >= 90 ? "quarterly_150" : "monthly_60";
         if (installId) {
           if (!isValidInstallId(installId)) return jsonResponse({ ok: false, error: "invalid_install_id" }, 400);
           return jsonResponse({ ok: true, mode: "DIRECT", durationDays, license: this.createOrExtendLicense(installId, planId, durationDays, nowMs) });
@@ -590,6 +654,26 @@ export class HisnPlusStoreDO {
         } catch {
           return jsonResponse({ ok: true, prompt: null });
         }
+      }
+
+      if (request.method === "POST" && path === "/admin/prompt/consume") {
+        const prompt = this.runInTransaction(() => {
+          const rows = this.sql
+            .exec("SELECT value_json FROM config_state WHERE key = ?", ADMIN_PROMPT_KEY)
+            .toArray();
+          if (rows.length === 0) return null;
+          this.sql.exec("DELETE FROM config_state WHERE key = ?", ADMIN_PROMPT_KEY);
+          try {
+            const parsed = JSON.parse(rows[0].value_json);
+            if (!parsed || typeof parsed !== "object" || Number(parsed.expiresAtMs || 0) <= nowMs) {
+              return null;
+            }
+            return parsed.prompt || null;
+          } catch {
+            return null;
+          }
+        });
+        return jsonResponse({ ok: true, prompt });
       }
 
       if (request.method === "POST" && path === "/admin/prompt") {

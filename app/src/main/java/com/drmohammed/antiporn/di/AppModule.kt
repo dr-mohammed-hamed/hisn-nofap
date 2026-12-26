@@ -40,6 +40,7 @@ import com.drmohammed.antiporn.work.CloudSyncWorker
 import com.drmohammed.antiporn.work.OtaUpdateWorker
 import com.drmohammed.antiporn.work.PlusEntitlementSyncWorker
 import com.drmohammed.antiporn.work.WatchdogHealthWorker
+import kotlinx.coroutines.launch
 import org.koin.android.ext.koin.androidApplication
 import org.koin.android.ext.koin.androidContext
 import org.koin.androidx.viewmodel.dsl.viewModel
@@ -206,14 +207,50 @@ val appModule = module {
     single { com.drmohammed.antiporn.plus.data.PlusEntitlementStore(androidContext(), get()) }
     single { com.drmohammed.antiporn.plus.data.PlusAppearanceStore(androidContext()) }
     single { com.drmohammed.antiporn.plus.data.PlusConfigRepository(androidContext(), get()) }
-    single { com.drmohammed.antiporn.plus.domain.PlusEntitlementManager(get(), get(), get()) }
+    single { com.drmohammed.antiporn.plus.domain.PlusHomePromptScheduler(androidContext(), get()) }
+    single {
+        val ctx = androidContext()
+        val configRepo = get<com.drmohammed.antiporn.plus.data.PlusConfigRepository>()
+        val scope = (ctx as? com.drmohammed.antiporn.AntiPornApplication)?.applicationScope
+        val nowMsProvider: () -> Long = {
+            com.drmohammed.antiporn.core.time.TrustedTimeProvider.currentTimeMillis(ctx)
+        }
+        com.drmohammed.antiporn.plus.domain.PlusEntitlementManager(
+            entitlementStore = get(),
+            apiClient = get(),
+            installIdProvider = get(),
+            onPendingStateChanged = { isPending, submittedAtMs ->
+                val isExpired = PlusEntitlementSyncWorker.isPendingPollExpired(submittedAtMs, nowMsProvider())
+                if (isPending && !isExpired) {
+                    PlusEntitlementSyncWorker.schedulePendingFastPoll(ctx)
+                } else {
+                    PlusEntitlementSyncWorker.cancelPendingFastPoll(ctx)
+                }
+            },
+            onBecameActive = {
+                scope?.launch(kotlinx.coroutines.Dispatchers.IO) {
+                    try {
+                        val ok = configRepo.refresh(force = true)
+                        if (!ok) {
+                            timber.log.Timber.tag("Hisn_PlusDI").w("Config refresh returned false on activation")
+                        }
+                    } catch (ce: kotlinx.coroutines.CancellationException) {
+                        throw ce
+                    } catch (t: Exception) {
+                        timber.log.Timber.tag("Hisn_PlusDI").w(t, "Failed refreshing Plus config on activation")
+                    }
+                }
+            },
+            nowMsProvider = nowMsProvider
+        )
+    }
     single { com.drmohammed.antiporn.plus.domain.PlusIconSwitcher(androidContext()) }
     single { com.drmohammed.antiporn.plus.domain.PlusThemeApplier(get(), get()) }
     single { com.drmohammed.antiporn.plus.domain.PlusAccountabilityBadgeSyncer(androidContext(), get(), get(), get()) }
 
     // ViewModels
     viewModel { MainViewModel() }
-    viewModel { HomeViewModel(androidApplication(), get(), get(), get(), get(), get()) }
+    viewModel { HomeViewModel(androidApplication(), get(), get(), get(), get(), get(), get(), get()) }
     viewModel { SelfControlViewModel(androidApplication(), get(), get(), get(), get()) }
     viewModel { com.drmohammed.antiporn.ui.control.gate.ui.SelfControlLockSettingsViewModel(get(), get()) }
     single { com.drmohammed.antiporn.ui.control.web.WebsiteGroupMetadataStore(androidContext()) }

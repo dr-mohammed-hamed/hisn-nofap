@@ -4023,7 +4023,7 @@
     <string name="plus_studio_section_waqfa_desc">اختر أجواء بصرية هادئة ومتناسقة لبوابة «وقفة» (بصرية فقط دون صوت).</string>
 
     <string name="plus_req_pending_title">طلبك قيد المراجعة</string>
-    <string name="plus_req_pending_desc">استلمنا تأكيد التحويل الخاص بك وجارٍ التحقق والتفعيل قريباً.</string>
+    <string name="plus_req_pending_desc">استلمنا تأكيد التحويل الخاص بك. تتم المراجعة والتفعيل عادةً خلال 15 إلى 60 دقيقة.</string>
     <string name="plus_req_refresh">تحديث الحالة</string>
     <string name="plus_req_approved_gift_title">كود الهدية جاهز!</string>
     <string name="plus_req_approved_gift_desc">انسخ الكود أو شاركه مع من تحب أو مشرفك لتفعيل «حِصْن بلس».</string>
@@ -4059,13 +4059,43 @@
     <string name="plus_cmp_plus_home_lock">تخصيص بطاقة الرئيسية ونص النظام وشاشة القفل</string>
     <string name="plus_cmp_plus_waqfa_themes">تصاميم بصرية مريحة لبوابة «وقفة»</string>
     <string name="plus_cmp_plus_widgets">ويدجت حصن الطوارئ وويدجت الذكر اليومي</string>
-    <string name="plus_cmp_plus_assistant">تجربة موسّعة وأولوية دائمة في المساعد الذكي</string>
+    <string name="plus_cmp_plus_assistant">60 رسالة و15 صورة يومياً وأولوية دائمة</string>
     <string name="plus_cmp_plus_badge">شارة حِصْن بلس في الرئيسية والإشراف</string>
     <string name="plus_cmp_plus_support_dev">شكر المطوّر وكفالة استمرار الخوادم والتطوير</string>
 
     <string name="plus_meter_title">شفافية تشغيل الخوادم • %1$s</string>
     <string name="plus_meter_percent">%1$d%% من تغطية هذا الشهر</string>
     <string name="plus_meter_supporters">%1$d مشترك مساهم هذا الشهر</string>
+    <string name="plus_meter_status_pending">قيد المراجعة</string>
+    <string name="plus_meter_status_approved">أنت مساهم</string>
+    <string name="plus_meter_supporters_zero">كن أول مساهم هذا الشهر</string>
+    <string name="plus_meter_supporters_pending">%1$d مشترك + اشتراكك قيد المراجعة</string>
+    <string name="plus_meter_supporters_pending_first">اشتراكك هو الأول هذا الشهر — قيد المراجعة</string>
+    <string name="plus_meter_supporters_approved">أنت ضمن %1$d مشترك مساهم هذا الشهر — جزاك الله خيراً</string>
+
+    <string name="plus_home_card_title">ادعم استمرار حِصْن وافتح بلس</string>
+    <string name="plus_home_card_desc_initial">شكراً لثقتك وتفعيلك لحِصْن. الحماية الأساسية مجانية للأبد — اشتراكك في بلس يساعدنا في إبقاء الخوادم والمساعد الذكي متاحين للجميع.</string>
+    <string name="plus_home_card_desc_friday">جمعة مباركة! ساهم في استمرار تطوير حِصْن واستمتع بتخصيص الثيمات والأيقونات ورصيد 3× للمساعد الذكي.</string>
+    <string name="plus_home_card_cta">استكشف حِصْن بلس</string>
+    <string name="plus_home_card_dismiss_cd">إخفاء بطاقة حِصْن بلس</string>
+
+    <string name="plus_highlights_title">أبرز ما يفتحه حِصْن بلس</string>
+    <string name="plus_highlight_stealth_title">التمويه والخصوصية</string>
+    <string name="plus_highlight_stealth_desc">أيقونات بديلة وتغيير اسم التطبيق وإخفاء نص شاشة القفل</string>
+    <string name="plus_highlight_assistant_title">3× رصيد المساعد الذكي</string>
+    <string name="plus_highlight_assistant_desc">60 رسالة و15 صورة يومياً مع أولوية دائمة</string>
+    <string name="plus_highlight_themes_title">استوديو الثيمات والويدجت</string>
+    <string name="plus_highlight_themes_desc">ثيمات هادئة ووضع AMOLED وويدجت ذكية للشاشة الرئيسية</string>
+    <string name="plus_highlight_updates_title">متابعة يومية وإغلاق الثغرات</string>
+    <string name="plus_highlight_updates_desc">تحديثات مستمرة ودعم سريع لإغلاق أي ثغرة جديدة</string>
+    <string name="plus_try_studio_free_cta">جرّب الثيمات والأيقونات مجاناً الآن</string>
+    <string name="plus_comparison_toggle_label">عرض المقارنة الكاملة (19 ميزة)</string>
+    <string name="plus_transfer_eta_hint">تتم المراجعة والتفعيل عادةً خلال 15 إلى 60 دقيقة.</string>
+
+    <string name="assistant_quota_plus_hint">في حِصْن بلس: 60 رسالة و15 صورة يومياً • استكشف</string>
+
+    <string name="settings_community_report_title">مجتمع حِصْن والإبلاغ عن الثغرات</string>
+    <string name="settings_community_report_subtitle">تابع التحديثات وشاركنا أي ثغرة أو اقتراح لنُغلقه سريعاً</string>
 
     <string name="plus_plans_title">اختر باقة حِصْن بلس</string>
     <string name="plus_plan_primary_badge">الاختيار الأساسي</string>

@@ -13,14 +13,25 @@ import org.junit.Test
 class PlusModelsTest {
 
     @Test
-    fun `defaultFallbackConfig has quarterly_150 as default and instapay_eg channel`() {
+    fun `defaultFallbackConfig has schema v2 quarterly_150 default monthly_60 and telegram url`() {
         val cfg = PlusConfig.defaultFallbackConfig()
+        assertEquals(2, cfg.schemaVersion)
+        assertEquals("https://t.me/hisn_org", cfg.supportTelegramUrl)
         val defaultPlan = cfg.defaultPlan()
         assertNotNull(defaultPlan)
         assertEquals("quarterly_150", defaultPlan?.id)
         assertEquals(150, defaultPlan?.priceEgp)
         assertEquals(90, defaultPlan?.durationDays)
-        assertTrue(cfg.enabledPlans().any { it.id == "monthly_50" && it.priceEgp == 50 })
+        assertEquals("أقل من 2 جنيه في اليوم", defaultPlan?.badgeAr)
+        assertEquals("Less than 2 EGP/day", defaultPlan?.badgeEn)
+        assertTrue(defaultPlan?.subtitleAr?.contains("وفّر 30 ج.م") == true)
+        assertTrue(defaultPlan?.subtitleEn?.contains("Save 30 EGP") == true)
+        val monthly = cfg.enabledPlans().firstOrNull { it.id == "monthly_60" }
+        assertNotNull(monthly)
+        assertEquals(60, monthly?.priceEgp)
+        assertEquals(60, monthly?.monthlyEquivalentEgp)
+        assertEquals(30, monthly?.durationDays)
+        assertNull(cfg.enabledPlans().firstOrNull { it.id == "monthly_50" })
         val instapay = cfg.enabledChannels().firstOrNull { it.id == "instapay_eg" }
         assertNotNull(instapay)
         assertEquals(PlusChannelType.INSTAPAY, instapay?.type)
@@ -96,5 +107,14 @@ class PlusModelsTest {
         assertTrue(prefs.showHomeRibbon)
         assertTrue(prefs.showAccountabilityStar)
         assertEquals(PlusGiftMode.SELF, PlusGiftMode.fromWire("UNKNOWN"))
+    }
+
+    @Test
+    fun `fromJson distinguishes missing supportTelegramUrl from explicit null`() {
+        val omitted = PlusConfig.fromJson("""{"schemaVersion":1,"plans":[],"channels":[]}""")
+        assertEquals(PlusConfig.DEFAULT_SUPPORT_TELEGRAM_URL, omitted?.supportTelegramUrl)
+
+        val explicitNull = PlusConfig.fromJson("""{"schemaVersion":2,"plans":[],"channels":[],"supportTelegramUrl":null}""")
+        assertNull(explicitNull?.supportTelegramUrl)
     }
 }

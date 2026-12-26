@@ -9,15 +9,50 @@ export const ALLOWED_RECEIPT_MIME_TYPES = new Set([
 
 export const MAX_RECEIPT_BYTES = 2 * 1024 * 1024; // 2 MiB
 
+export const WALLET_ENABLED_INSTRUCTIONS_AR =
+  "حوّل عبر فودافون كاش أو أي محفظة إلكترونية إلى الرقم أعلاه، ثم أدخل رقم المحفظة المحوّل منها أو آخر 4 أرقام لتأكيد التفعيل.";
+export const WALLET_ENABLED_INSTRUCTIONS_EN =
+  "Transfer via Vodafone Cash or any mobile wallet to the number above, then enter the sender wallet number or last 4 digits.";
+
+const ALLOWED_SUPPORT_HOSTS = new Set(["t.me", "telegram.me"]);
+const DEFAULT_SUPPORT_URL = "https://t.me/hisn_org";
+const WALLET_NUMBER_RE = /^[0-9+][0-9\s-]{7,20}$/;
+
+export function normalizeSupportTelegramUrl(raw) {
+  if (typeof raw !== "string") return null;
+  const candidate = raw.trim();
+  if (!candidate || candidate.length > 300 || candidate.includes("\\")) return null;
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== "https:") return null;
+    if (parsed.username || parsed.password) return null;
+    if (!ALLOWED_SUPPORT_HOSTS.has(parsed.hostname.toLowerCase())) return null;
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
+export function normalizeWalletNumber(raw) {
+  if (typeof raw !== "string") return "";
+  const candidate = raw.trim();
+  if (!candidate || candidate.length > 120) return "";
+  return WALLET_NUMBER_RE.test(candidate) ? candidate : "";
+}
+
 export function buildDefaultPlusConfig(env = {}) {
   const instapayHandle = env?.DEFAULT_INSTAPAY_HANDLE || "mh22887565";
   const instapayUrl =
     env?.DEFAULT_INSTAPAY_URL || "https://ipn.eg/S/mh22887565/instapay/4zd31u";
+  const supportTelegramUrl =
+    normalizeSupportTelegramUrl(env?.DEFAULT_SUPPORT_TELEGRAM_URL) || DEFAULT_SUPPORT_URL;
+  const walletNumber = normalizeWalletNumber(env?.DEFAULT_WALLET_NUMBER);
+  const hasWallet = walletNumber.length > 0;
   const giftVaultEnabled =
     String(env?.GIFT_VAULT_ENABLED ?? "true").toLowerCase() !== "false";
 
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     updatedAtMs: 0,
     plans: [
       {
@@ -29,22 +64,22 @@ export function buildDefaultPlusConfig(env = {}) {
         enabled: true,
         titleAr: "باقة 3 شهور (الأساسية)",
         titleEn: "3-Month Plan (Primary)",
-        subtitleAr: "150 ج.م كل 3 شهور • تعادل 50 ج.م/شهرياً",
-        subtitleEn: "150 EGP every 3 months • 50 EGP/month",
-        badgeAr: "الاختيار الأساسي",
-        badgeEn: "Primary Choice",
+        subtitleAr: "150 ج.م كل 3 شهور • أقل من 2 جنيه في اليوم (وفّر 30 ج.م)",
+        subtitleEn: "150 EGP every 3 months • Less than 2 EGP/day (Save 30 EGP)",
+        badgeAr: "أقل من 2 جنيه في اليوم",
+        badgeEn: "Less than 2 EGP/day",
       },
       {
-        id: "monthly_50",
+        id: "monthly_60",
         durationDays: 30,
-        priceEgp: 50,
-        monthlyEquivalentEgp: 50,
+        priceEgp: 60,
+        monthlyEquivalentEgp: 60,
         isDefault: false,
         enabled: true,
-        titleAr: "تجربة شهر واحد",
-        titleEn: "1-Month Trial",
-        subtitleAr: "50 ج.م لمدة 30 يوماً",
-        subtitleEn: "50 EGP for 30 days",
+        titleAr: "باقة شهر واحد",
+        titleEn: "1-Month Plan",
+        subtitleAr: "60 ج.م لمدة 30 يوماً",
+        subtitleEn: "60 EGP for 30 days",
         badgeAr: null,
         badgeEn: null,
       },
@@ -79,19 +114,143 @@ export function buildDefaultPlusConfig(env = {}) {
       {
         id: "wallet_eg",
         type: "MOBILE_WALLET",
-        enabled: false,
+        enabled: hasWallet,
         titleAr: "محفظة إلكترونية (فودافون كاش / غيرها)",
         titleEn: "Mobile Wallet (Egypt)",
-        displayValue: "",
+        displayValue: walletNumber,
         actionUrl: null,
         targetPackage: null,
         requiresBankingCloak: false,
-        instructionsAr: "قريباً — يمكنك الدفع عبر إنستاباي حالياً.",
-        instructionsEn: "Coming soon — please use InstaPay for now.",
+        instructionsAr: hasWallet
+          ? WALLET_ENABLED_INSTRUCTIONS_AR
+          : "قريباً — يمكنك تفعيلها من بوت الإدارة أو الدفع عبر إنستاباي حالياً.",
+        instructionsEn: hasWallet
+          ? WALLET_ENABLED_INSTRUCTIONS_EN
+          : "Coming soon — enable via the Telegram admin bot or use InstaPay for now.",
       },
     ],
     giftVaultEnabled,
-    supportTelegramUrl: null,
+    supportTelegramUrl,
+  };
+}
+
+export function migrateConfigToV2(merged, env = {}) {
+  const defaultSupport =
+    normalizeSupportTelegramUrl(env?.DEFAULT_SUPPORT_TELEGRAM_URL) || DEFAULT_SUPPORT_URL;
+  const walletNumber = normalizeWalletNumber(env?.DEFAULT_WALLET_NUMBER);
+  const currentVersion = Number(merged?.schemaVersion || 0);
+  const plans = Array.isArray(merged?.plans) ? merged.plans : [];
+  const hasLegacyMonthly50 = plans.some((p) => p?.id === "monthly_50");
+  const hasMonthly60 = plans.some((p) => p?.id === "monthly_60");
+  const channels = Array.isArray(merged?.channels) ? merged.channels : [];
+  const shouldMigrateV1 = currentVersion < 2 || hasLegacyMonthly50;
+  const walletNeedsEnvFill =
+    currentVersion < 2 &&
+    walletNumber.length > 0 &&
+    channels.some(
+      (c) =>
+        c?.id === "wallet_eg" &&
+        !String(c.displayValue || "").trim()
+    );
+  const supportMissing =
+    !merged?.supportTelegramUrl ||
+    !String(merged.supportTelegramUrl).trim();
+
+  if (
+    !shouldMigrateV1 &&
+    !walletNeedsEnvFill &&
+    !supportMissing
+  ) {
+    return { config: merged, migrated: false };
+  }
+
+  let changed = currentVersion < 2;
+
+  const nextPlans = [];
+  for (const p of plans) {
+    if (p?.id === "monthly_50") {
+      changed = true;
+      if (hasMonthly60) {
+        continue;
+      }
+      nextPlans.push({
+        ...p,
+        id: "monthly_60",
+        durationDays: 30,
+        priceEgp: 60,
+        monthlyEquivalentEgp: 60,
+        isDefault: Boolean(p.isDefault),
+        enabled: typeof p.enabled === "boolean" ? p.enabled : true,
+        titleAr: "باقة شهر واحد",
+        titleEn: "1-Month Plan",
+        subtitleAr: "60 ج.م لمدة 30 يوماً",
+        subtitleEn: "60 EGP for 30 days",
+        badgeAr: null,
+        badgeEn: null,
+      });
+      continue;
+    }
+    if (shouldMigrateV1 && p?.id === "quarterly_150") {
+      const targetSubAr = "150 ج.م كل 3 شهور • أقل من 2 جنيه في اليوم (وفّر 30 ج.م)";
+      const targetSubEn = "150 EGP every 3 months • Less than 2 EGP/day (Save 30 EGP)";
+      const targetBadgeAr = "أقل من 2 جنيه في اليوم";
+      const targetBadgeEn = "Less than 2 EGP/day";
+      if (
+        p.subtitleAr !== targetSubAr ||
+        p.subtitleEn !== targetSubEn ||
+        p.badgeAr !== targetBadgeAr ||
+        p.badgeEn !== targetBadgeEn
+      ) {
+        changed = true;
+        nextPlans.push({
+          ...p,
+          titleAr: p.titleAr || "باقة 3 شهور (الأساسية)",
+          titleEn: p.titleEn || "3-Month Plan (Primary)",
+          subtitleAr: targetSubAr,
+          subtitleEn: targetSubEn,
+          badgeAr: targetBadgeAr,
+          badgeEn: targetBadgeEn,
+        });
+        continue;
+      }
+    }
+    nextPlans.push(p);
+  }
+
+  const nextChannels = channels.map((c) => {
+    if (
+      walletNeedsEnvFill &&
+      c?.id === "wallet_eg" &&
+      !String(c.displayValue || "").trim()
+    ) {
+      changed = true;
+      return {
+        ...c,
+        enabled: true,
+        displayValue: walletNumber,
+        instructionsAr: WALLET_ENABLED_INSTRUCTIONS_AR,
+        instructionsEn: WALLET_ENABLED_INSTRUCTIONS_EN,
+      };
+    }
+    return c;
+  });
+
+  const nextSupportUrl = supportMissing
+    ? defaultSupport
+    : merged.supportTelegramUrl;
+  if (supportMissing) {
+    changed = true;
+  }
+
+  return {
+    config: {
+      ...merged,
+      schemaVersion: 2,
+      plans: nextPlans,
+      channels: nextChannels,
+      supportTelegramUrl: nextSupportUrl,
+    },
+    migrated: changed,
   };
 }
 
@@ -102,7 +261,7 @@ export function mergeConfigWithDefaults(stored, env = {}) {
   const merged = {
     ...base,
     ...stored,
-    schemaVersion: 1,
+    schemaVersion: stored.schemaVersion ?? 1,
     transparencyMeter: {
       ...base.transparencyMeter,
       ...(stored.transparencyMeter || {}),

@@ -8,6 +8,7 @@ import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.plus.model.PlusAccountSnapshot
 import com.drmohammed.antiporn.plus.model.PlusEntitlementState
 import com.drmohammed.antiporn.plus.model.PlusEntitlementTokenPayload
+import com.drmohammed.antiporn.plus.model.PlusMeterBaseline
 import com.drmohammed.antiporn.plus.model.PlusPendingRequestSummary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -101,6 +102,14 @@ class PlusEntitlementStore internal constructor(
     @Volatile
     private var cachedLastWelcomedKey: String? =
         kvStore.getString(KEY_LAST_WELCOMED_ACTIVATION)
+
+    @Volatile
+    private var cachedMeterBaseline: PlusMeterBaseline = PlusMeterBaseline(
+        supportersCountAtSubmit = kvStore.getLong(KEY_METER_SUPPORTERS_AT_SUBMIT, -1L)
+            .coerceIn(-1L, Int.MAX_VALUE.toLong()).toInt(),
+        configUpdatedAtSubmitMs = kvStore.getLong(KEY_METER_UPDATED_AT_SUBMIT, -1L),
+        submittedAtMs = kvStore.getLong(KEY_PENDING_SUBMITTED_AT_MS, 0L)
+    )
 
     @Volatile
     private var cachedVerifiedState: PlusEntitlementState = evaluateCurrentState()
@@ -321,6 +330,28 @@ class PlusEntitlementStore internal constructor(
         }
     }
 
+    fun getMeterBaseline(): PlusMeterBaseline = synchronized(storeLock) { cachedMeterBaseline }
+
+    suspend fun saveMeterBaseline(supportersCount: Int, configUpdatedAtMs: Long, submittedAtMs: Long): Boolean =
+        withContext(Dispatchers.IO) {
+            synchronized(storeLock) {
+                val batch = mapOf(
+                    KEY_METER_SUPPORTERS_AT_SUBMIT to supportersCount.toLong(),
+                    KEY_METER_UPDATED_AT_SUBMIT to configUpdatedAtMs,
+                    KEY_PENDING_SUBMITTED_AT_MS to submittedAtMs
+                )
+                val committed = kvStore.commitBatch(batch)
+                if (committed) {
+                    cachedMeterBaseline = PlusMeterBaseline(supportersCount, configUpdatedAtMs, submittedAtMs)
+                } else {
+                    Timber.tag(TAG).w("Failed committing Plus meter baseline to disk")
+                }
+                committed
+            }
+        }
+
+    suspend fun clearMeterBaseline(): Boolean = saveMeterBaseline(-1, -1L, 0L)
+
     private fun evaluateCurrentState(): PlusEntitlementState = synchronized(storeLock) {
         evaluateCurrentStateLocked()
     }
@@ -361,6 +392,9 @@ class PlusEntitlementStore internal constructor(
         private const val KEY_GIFT_VAULT_AVAILABLE = "gift_vault_available"
         private const val KEY_LAST_SYNCED_AT_MS = "last_synced_at_ms"
         private const val KEY_LAST_WELCOMED_ACTIVATION = "last_welcomed_activation_key"
+        private const val KEY_METER_SUPPORTERS_AT_SUBMIT = "meter_supporters_at_submit"
+        private const val KEY_METER_UPDATED_AT_SUBMIT = "meter_updated_at_submit"
+        private const val KEY_PENDING_SUBMITTED_AT_MS = "pending_submitted_at_ms"
         private const val SUPPORTED_TOKEN_VERSION = 1
 
         fun activationWelcomeKey(licenseId: String, epoch: Int): String = "$licenseId:$epoch"

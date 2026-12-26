@@ -3,7 +3,6 @@ main = "src/index.js"
 compatibility_date = "2026-01-01"
 
 [vars]
-PLUS_SCHEMA_VERSION = "1"
 GIFT_VAULT_ENABLED = "true"
 GIFT_VAULT_MIN_DO_AGE_DAYS = "7"
 REQUESTS_MAX_PER_24H = "3"
@@ -11,6 +10,9 @@ REQUESTS_MAX_PER_IP_PER_HOUR = "5"
 MAX_RECEIPT_BYTES = "2097152"
 DEFAULT_INSTAPAY_HANDLE = "mh22887565"
 DEFAULT_INSTAPAY_URL = "https://ipn.eg/S/mh22887565/instapay/4zd31u"
+DEFAULT_SUPPORT_TELEGRAM_URL = "https://t.me/hisn_org"
+# Optional: set to auto-enable Vodafone Cash / Mobile Wallet channel
+# DEFAULT_WALLET_NUMBER = "010XXXXXXXX"
 
 [observability]
 enabled = true

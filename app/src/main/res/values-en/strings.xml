@@ -3697,7 +3697,7 @@
     <string name="plus_studio_section_waqfa_desc">Pick calm, coordinated visual themes for the Waqfa gate (visual-only, no audio).</string>
 
     <string name="plus_req_pending_title">Request Under Review</string>
-    <string name="plus_req_pending_desc">We received your transfer confirmation and will verify and activate it shortly.</string>
+    <string name="plus_req_pending_desc">We received your transfer confirmation. Review and activation usually take 15 to 60 minutes.</string>
     <string name="plus_req_refresh">Refresh Status</string>
     <string name="plus_req_approved_gift_title">Your Gift Code Is Ready!</string>
     <string name="plus_req_approved_gift_desc">Copy or share this code with someone you love or your supervisor to activate Hisn Plus.</string>
@@ -3733,13 +3733,43 @@
     <string name="plus_cmp_plus_home_lock">Custom Home card, system text &amp; lock screen</string>
     <string name="plus_cmp_plus_waqfa_themes">Calming visual themes for Waqfa gate</string>
     <string name="plus_cmp_plus_widgets">Emergency Fortress &amp; Daily Dhikr widgets</string>
-    <string name="plus_cmp_plus_assistant">Expanded smart assistant experience &amp; priority</string>
+    <string name="plus_cmp_plus_assistant">60 messages &amp; 15 images daily with priority</string>
     <string name="plus_cmp_plus_badge">Hisn Plus badge on Home &amp; Supervision</string>
     <string name="plus_cmp_plus_support_dev">Thank the developer &amp; sustain servers</string>
 
     <string name="plus_meter_title">Server Sustainability • %1$s</string>
     <string name="plus_meter_percent">%1$d%% covered this month</string>
     <string name="plus_meter_supporters">%1$d contributing subscriber(s) this month</string>
+    <string name="plus_meter_status_pending">Pending review</string>
+    <string name="plus_meter_status_approved">You are a supporter</string>
+    <string name="plus_meter_supporters_zero">Be the first supporter this month</string>
+    <string name="plus_meter_supporters_pending">%1$d supporter(s) + your request pending review</string>
+    <string name="plus_meter_supporters_pending_first">Your request is the first this month — pending review</string>
+    <string name="plus_meter_supporters_approved">You are one of %1$d supporters this month — thank you</string>
+
+    <string name="plus_home_card_title">Sustain Hisn &amp; Unlock Plus</string>
+    <string name="plus_home_card_desc_initial">Thank you for trusting and activating Hisn. Core protection is free forever — Plus helps keep servers and the AI assistant running for everyone.</string>
+    <string name="plus_home_card_desc_friday">Blessed Friday! Help sustain Hisn’s development and enjoy custom themes, icons, and 3× assistant quota.</string>
+    <string name="plus_home_card_cta">Explore Hisn Plus</string>
+    <string name="plus_home_card_dismiss_cd">Dismiss Hisn Plus card</string>
+
+    <string name="plus_highlights_title">Top Hisn Plus Highlights</string>
+    <string name="plus_highlight_stealth_title">Stealth &amp; Privacy</string>
+    <string name="plus_highlight_stealth_desc">Alternate icons, disguised app name &amp; hidden lock-screen text</string>
+    <string name="plus_highlight_assistant_title">3× Smart Assistant Quota</string>
+    <string name="plus_highlight_assistant_desc">60 messages &amp; 15 images daily with priority</string>
+    <string name="plus_highlight_themes_title">Theme Studio &amp; Widgets</string>
+    <string name="plus_highlight_themes_desc">Calm themes, AMOLED mode &amp; smart home-screen widgets</string>
+    <string name="plus_highlight_updates_title">Daily Care &amp; Fast Fixes</string>
+    <string name="plus_highlight_updates_desc">Ongoing updates &amp; rapid closure of any new loophole</string>
+    <string name="plus_try_studio_free_cta">Try Themes &amp; Icons Free Now</string>
+    <string name="plus_comparison_toggle_label">View Full Comparison (19 Features)</string>
+    <string name="plus_transfer_eta_hint">Review and activation usually take 15 to 60 minutes.</string>
+
+    <string name="assistant_quota_plus_hint">Hisn Plus: 60 messages &amp; 15 images daily • Explore</string>
+
+    <string name="settings_community_report_title">Hisn Community &amp; Loophole Reports</string>
+    <string name="settings_community_report_subtitle">Follow updates and share any loophole or suggestion so we fix it fast</string>
 
     <string name="plus_plans_title">Choose Your Hisn Plus Plan</string>
     <string name="plus_plan_primary_badge">Primary Choice</string>

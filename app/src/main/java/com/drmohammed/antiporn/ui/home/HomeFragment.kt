@@ -37,6 +37,7 @@ import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.databinding.FragmentHomeBinding
 import com.drmohammed.antiporn.notification.repository.NotificationRepository
 import com.drmohammed.antiporn.ota.installer.PreOtaVpnSafeShutdownCoordinator
+import com.drmohammed.antiporn.plus.domain.HomePlusPromptState
 import com.drmohammed.antiporn.plus.ui.HisnPlusActivity
 import com.drmohammed.antiporn.provisioning.ui.ProvisioningWizardActivity
 import com.drmohammed.antiporn.shields.DnsShield
@@ -390,6 +391,17 @@ class HomeFragment : Fragment() {
         val plusUi = state.plusHomePresentation
         binding.tvHomePlusRibbon.isVisible = plusUi.showRibbon
         binding.tvHeaderAyah.text = plusUi.customPledge ?: getString(R.string.header_subtitle_slogan)
+        val promptState = state.homePlusPromptState
+        val showPromoCard = promptState != HomePlusPromptState.HIDDEN
+        binding.homeCards.cardHomePlusPromo.isVisible = showPromoCard
+        if (showPromoCard) {
+            val descRes = if (promptState == HomePlusPromptState.SHOW_FRIDAY) {
+                R.string.plus_home_card_desc_friday
+            } else {
+                R.string.plus_home_card_desc_initial
+            }
+            binding.homeCards.tvHomePlusPromoDesc.setText(descRes)
+        }
         protectionRenderer?.render(state.protectionState, state.isApplying)
         protectionRenderer?.applyHeroStyle(plusUi.heroStyle)
         fortressesViewBinder?.render(state)
@@ -477,11 +489,20 @@ class HomeFragment : Fragment() {
         }
 
         binding.tvHomePlusRibbon.setOnClickListener {
-            val ctx = context ?: return@setOnClickListener
-            if (!isAdded || activity?.isFinishing == true || activity?.isDestroyed == true) return@setOnClickListener
-            startActivity(Intent(ctx, HisnPlusActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
-            })
+            openHisnPlus()
+        }
+
+        binding.homeCards.cardHomePlusPromo.setOnClickListener {
+            openHisnPlus()
+        }
+
+        binding.homeCards.btnExploreHomePlus.setOnClickListener {
+            openHisnPlus()
+        }
+
+        binding.homeCards.btnDismissHomePlusPromo.setOnClickListener {
+            HisnHaptics.toggle(it)
+            homeViewModel.dismissHomePlusPrompt()
         }
 
         binding.layoutHeroShield.setOnClickListener {
@@ -566,6 +587,14 @@ class HomeFragment : Fragment() {
                 }
             }
         }
+    }
+
+    private fun openHisnPlus() {
+        val ctx = context ?: return
+        if (!isAdded || activity?.isFinishing == true || activity?.isDestroyed == true) return
+        startActivity(Intent(ctx, HisnPlusActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
+        })
     }
 
     private fun handleEnforceClick() {

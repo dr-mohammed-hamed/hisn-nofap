@@ -67,7 +67,9 @@ class AppModuleTest : KoinTest {
                 android.content.Context::class,
                 android.app.Application::class,
                 WorkerParameters::class,
-                kotlinx.coroutines.CoroutineScope::class
+                kotlinx.coroutines.CoroutineScope::class,
+                kotlin.Function0::class,
+                kotlin.Function2::class
             )
         )
     }
@@ -172,6 +174,7 @@ class AppModuleTest : KoinTest {
             com.drmohammed.antiporn.plus.data.PlusAppearanceStore::class,
             com.drmohammed.antiporn.plus.data.PlusConfigRepository::class,
             com.drmohammed.antiporn.plus.domain.PlusEntitlementManager::class,
+            com.drmohammed.antiporn.plus.domain.PlusHomePromptScheduler::class,
             com.drmohammed.antiporn.plus.domain.PlusIconSwitcher::class,
             com.drmohammed.antiporn.plus.domain.PlusThemeApplier::class,
             com.drmohammed.antiporn.plus.domain.PlusAccountabilityBadgeSyncer::class,
@@ -186,7 +189,7 @@ class AppModuleTest : KoinTest {
                 registeredTypes.contains(expected)
             )
         }
-        assertEquals(100, registeredTypes.size)
+        assertEquals(101, registeredTypes.size)
     }
 
     @Test

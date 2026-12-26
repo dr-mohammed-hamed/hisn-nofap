@@ -10,6 +10,7 @@ import com.drmohammed.antiporn.plus.model.PlusAccountSnapshot
 import com.drmohammed.antiporn.plus.model.PlusConfigSnapshot
 import com.drmohammed.antiporn.plus.model.PlusEntitlementState
 import com.drmohammed.antiporn.plus.model.PlusGiftMode
+import com.drmohammed.antiporn.plus.model.PlusMeterBaseline
 import com.drmohammed.antiporn.plus.model.PlusPlan
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -41,7 +42,8 @@ data class HisnPlusUiState(
     val configSnapshot: PlusConfigSnapshot = PlusConfigSnapshot(),
     val selectedPlanId: String = DEFAULT_PLAN_ID,
     val isSubmitting: Boolean = false,
-    val isPullRefreshing: Boolean = false
+    val isPullRefreshing: Boolean = false,
+    val meterBaseline: PlusMeterBaseline = PlusMeterBaseline()
 ) {
     val selectedPlan: PlusPlan?
         get() {
@@ -66,6 +68,7 @@ class HisnPlusViewModel(
     )
     private val isSubmitting = MutableStateFlow(false)
     private val isPullRefreshing = MutableStateFlow(false)
+    private val activePullRefreshCount = java.util.concurrent.atomic.AtomicInteger(0)
     private val submitGate = AtomicBoolean(false)
 
     private val _feedbackEvents = Channel<HisnPlusFeedbackEvent>(Channel.BUFFERED)
@@ -83,7 +86,8 @@ class HisnPlusViewModel(
             configSnapshot = configSnap,
             selectedPlanId = planId,
             isSubmitting = submitting,
-            isPullRefreshing = pullRefreshing
+            isPullRefreshing = pullRefreshing,
+            meterBaseline = entitlementManager.getMeterBaseline()
         )
     }.stateIn(
         scope = viewModelScope,
@@ -91,7 +95,8 @@ class HisnPlusViewModel(
         initialValue = HisnPlusUiState(
             account = entitlementManager.snapshot.value,
             configSnapshot = configRepository.snapshot.value,
-            selectedPlanId = selectedPlanId.value
+            selectedPlanId = selectedPlanId.value,
+            meterBaseline = entitlementManager.getMeterBaseline()
         )
     )
 
@@ -101,20 +106,36 @@ class HisnPlusViewModel(
         fromPullToRefresh: Boolean = false
     ) {
         viewModelScope.launch {
-            if (fromPullToRefresh) isPullRefreshing.value = true
+            if (fromPullToRefresh) {
+                activePullRefreshCount.incrementAndGet()
+                isPullRefreshing.value = true
+            }
             try {
                 coroutineScope {
                     launch {
-                        runCatching { configRepository.refresh(force = forceConfig) }
-                            .onFailure { Timber.tag(TAG).w(it, "Failed refreshing Plus config") }
+                        try {
+                            configRepository.refresh(force = forceConfig)
+                        } catch (ce: kotlinx.coroutines.CancellationException) {
+                            throw ce
+                        } catch (t: Exception) {
+                            Timber.tag(TAG).w(t, "Failed refreshing Plus config")
+                        }
                     }
                     launch {
-                        runCatching { entitlementManager.refreshFromServer(force = forceEntitlement) }
-                            .onFailure { Timber.tag(TAG).w(it, "Failed refreshing Plus entitlement status") }
+                        try {
+                            entitlementManager.refreshFromServer(force = forceEntitlement)
+                        } catch (ce: kotlinx.coroutines.CancellationException) {
+                            throw ce
+                        } catch (t: Exception) {
+                            Timber.tag(TAG).w(t, "Failed refreshing Plus entitlement status")
+                        }
                     }
                 }
             } finally {
-                if (fromPullToRefresh) isPullRefreshing.value = false
+                if (fromPullToRefresh && activePullRefreshCount.decrementAndGet() <= 0) {
+                    activePullRefreshCount.set(0)
+                    isPullRefreshing.value = false
+                }
             }
         }
     }
@@ -147,6 +168,7 @@ class HisnPlusViewModel(
         isSubmitting.value = true
         viewModelScope.launch {
             try {
+                val currentConfig = configRepository.snapshot.value.config
                 val result = entitlementManager.submitPaymentRequest(
                     planId = planId,
                     channelId = channelId,
@@ -155,7 +177,9 @@ class HisnPlusViewModel(
                     note = note,
                     giftMode = giftMode,
                     receiptBytes = receiptBytes,
-                    receiptMimeType = receiptMimeType
+                    receiptMimeType = receiptMimeType,
+                    meterSupportersCount = currentConfig.transparencyMeter.activeSupportersCount,
+                    meterConfigUpdatedAtMs = currentConfig.updatedAtMs
                 )
                 result.onSuccess {
                     _feedbackEvents.trySend(HisnPlusFeedbackEvent.RequestSubmitted)

@@ -75,6 +75,14 @@ class PlusEntitlementSyncWorker(
                 }
             }
 
+            val snapshot = entitlementManager.snapshot.value
+            val isPending = !snapshot.isPlusActive && entitlementManager.hasPendingPaymentRequest()
+            val submittedAtMs = entitlementManager.getMeterBaseline().submittedAtMs
+            val nowMs = com.drmohammed.antiporn.core.time.TrustedTimeProvider.currentTimeMillis(applicationContext)
+            if (!isPending || isPendingPollExpired(submittedAtMs, nowMs)) {
+                cancelPendingFastPoll(applicationContext)
+            }
+
             if (configOk && entitlementOk) {
                 Result.success()
             } else {
@@ -97,8 +105,17 @@ class PlusEntitlementSyncWorker(
     companion object {
         private const val TAG = "Hisn_PlusSyncWorker"
         const val WORK_NAME = "hisn_plus_entitlement_sync_work"
+        const val WORK_NAME_PENDING_POLL = "hisn_plus_pending_poll_work"
         private const val REPEAT_INTERVAL_HOURS = 24L
+        const val PENDING_POLL_INTERVAL_MINUTES = 15L
+        const val MAX_PENDING_POLL_AGE_MS = 48L * 3_600_000L
         private const val MAX_RETRIES = 3
+
+        fun isPendingPollExpired(submittedAtMs: Long, nowMs: Long): Boolean {
+            if (submittedAtMs <= 0L) return true
+            val elapsed = nowMs - submittedAtMs
+            return elapsed > MAX_PENDING_POLL_AGE_MS || elapsed < -MAX_PENDING_POLL_AGE_MS
+        }
 
         fun schedule(context: Context) {
             val constraints = Constraints.Builder()
@@ -123,6 +140,36 @@ class PlusEntitlementSyncWorker(
                 workRequest
             )
             Timber.tag(TAG).i("Scheduled periodic Plus sync worker (%s) every %dh", WORK_NAME, REPEAT_INTERVAL_HOURS)
+        }
+
+        fun schedulePendingFastPoll(context: Context) {
+            val constraints = Constraints.Builder()
+                .setRequiredNetworkType(NetworkType.CONNECTED)
+                .build()
+
+            val workRequest = PeriodicWorkRequestBuilder<PlusEntitlementSyncWorker>(
+                PENDING_POLL_INTERVAL_MINUTES,
+                TimeUnit.MINUTES
+            )
+                .setConstraints(constraints)
+                .setBackoffCriteria(
+                    BackoffPolicy.EXPONENTIAL,
+                    WorkRequest.MIN_BACKOFF_MILLIS,
+                    TimeUnit.MILLISECONDS
+                )
+                .build()
+
+            WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+                WORK_NAME_PENDING_POLL,
+                ExistingPeriodicWorkPolicy.KEEP,
+                workRequest
+            )
+            Timber.tag(TAG).i("Scheduled pending fast poll worker (%s) every %dm", WORK_NAME_PENDING_POLL, PENDING_POLL_INTERVAL_MINUTES)
+        }
+
+        fun cancelPendingFastPoll(context: Context) {
+            WorkManager.getInstance(context).cancelUniqueWork(WORK_NAME_PENDING_POLL)
+            Timber.tag(TAG).i("Cancelled pending fast poll worker (%s)", WORK_NAME_PENDING_POLL)
         }
     }
 }

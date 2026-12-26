@@ -21,6 +21,7 @@ import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.banking.BankingCloakManager
 import com.drmohammed.antiporn.databinding.ActivityHisnPlusBinding
 import com.drmohammed.antiporn.plus.data.PlusEntitlementStore
+import com.drmohammed.antiporn.plus.domain.PlusTransparencyMeterResolver
 import com.drmohammed.antiporn.plus.model.PlusConfigSource
 import com.drmohammed.antiporn.plus.model.PlusEntitlementState
 import com.drmohammed.antiporn.plus.model.PlusGiftMode
@@ -40,6 +41,7 @@ class HisnPlusActivity : AppCompatActivity() {
     private lateinit var binding: ActivityHisnPlusBinding
     private val viewModel: HisnPlusViewModel by viewModel()
     private lateinit var channelsAdapter: PlusChannelsAdapter
+    private lateinit var meterCardBinder: PlusMeterCardBinder
     private var lastChannelClickAtMs = 0L
     private var lastRefreshTriggerElapsedMs = 0L
     private var lastShownWelcomeKey: String? = null
@@ -59,6 +61,9 @@ class HisnPlusActivity : AppCompatActivity() {
         }
 
         setupToolbar()
+        meterCardBinder = PlusMeterCardBinder(binding).also {
+            it.setupComparisonToggle(savedInstanceState?.getBoolean(KEY_COMPARISON_EXPANDED, false) ?: false)
+        }
         setupRecyclerViews()
         setupListeners()
         observeState()
@@ -124,6 +129,10 @@ class HisnPlusActivity : AppCompatActivity() {
         }
 
         binding.btnOpenCustomization.setOnClickListener {
+            startActivity(PlusCustomizationActivity.createIntent(this))
+        }
+
+        binding.btnTryStudioFree.setOnClickListener {
             startActivity(PlusCustomizationActivity.createIntent(this))
         }
 
@@ -204,18 +213,15 @@ class HisnPlusActivity : AppCompatActivity() {
         binding.cardGiftVault.isVisible = state.account.giftVaultAvailable && !state.account.isPlusActive
         binding.btnClaimGiftVault.isEnabled = !state.isSubmitting
 
-        // 4. Transparency Meter
-        val meter = state.configSnapshot.config.transparencyMeter
-        binding.cardTransparencyMeter.isVisible = meter.enabled
-        if (meter.enabled) {
-            val month = if (isArabic) meter.monthLabelAr else meter.monthLabelEn
-            binding.tvMeterTitle.text = getString(R.string.plus_meter_title, month)
-            binding.pbMeterCoverage.progress = meter.coveragePercent.coerceIn(0, 100)
-            binding.tvMeterPercent.text = getString(R.string.plus_meter_percent, meter.coveragePercent)
-            binding.tvMeterSupporters.isVisible = meter.activeSupportersCount > 0
-            binding.tvMeterSupporters.text = getString(R.string.plus_meter_supporters, meter.activeSupportersCount)
-            binding.tvMeterNote.text = if (isArabic) meter.noteAr else meter.noteEn
-        }
+        // 4. Interactive Transparency Meter
+        val meterState = PlusTransparencyMeterResolver.resolve(
+            meter = state.configSnapshot.config.transparencyMeter,
+            entitlement = state.account.state,
+            latestRequest = state.account.latestRequest,
+            baseline = state.meterBaseline,
+            isArabic = isArabic
+        )
+        meterCardBinder.bind(meterState)
 
         // 5. Plan Selector (Primary 3-Month + Calm Secondary 1-Month)
         renderPlans(state, isArabic)
@@ -255,6 +261,7 @@ class HisnPlusActivity : AppCompatActivity() {
                 binding.btnRequestAction.isVisible = true
                 binding.btnRequestAction.setText(R.string.plus_req_refresh)
                 binding.btnRequestAction.setOnClickListener {
+                    if (isChannelClickDebounced()) return@setOnClickListener
                     viewModel.refreshAll(forceConfig = true, forceEntitlement = true)
                 }
             }
@@ -498,8 +505,23 @@ class HisnPlusActivity : AppCompatActivity() {
         }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        if (::meterCardBinder.isInitialized) {
+            outState.putBoolean(KEY_COMPARISON_EXPANDED, meterCardBinder.isComparisonExpanded())
+        }
+    }
+
+    override fun onDestroy() {
+        if (::meterCardBinder.isInitialized) {
+            meterCardBinder.release()
+        }
+        super.onDestroy()
+    }
+
     companion object {
         private const val TAG = "Hisn_PlusActivity"
+        private const val KEY_COMPARISON_EXPANDED = "comparison_expanded"
         private const val CHANNEL_CLICK_DEBOUNCE_MS = 600L
         private const val RESUME_REFRESH_THROTTLE_MS = 4_000L
     }

@@ -27,6 +27,7 @@ import com.drmohammed.antiporn.ota.model.OtaUpdateState
 import com.drmohammed.antiporn.provisioning.ui.ProvisioningWizardActivity
 import com.drmohammed.antiporn.telemetry.AiTelemetryReporter
 import com.drmohammed.antiporn.ui.accountability.RemoteAppManagerActivity
+import com.drmohammed.antiporn.ui.common.CommunityLinkOpener
 import com.drmohammed.antiporn.ui.common.FloatingNavInsets
 import com.drmohammed.antiporn.ui.common.HisnFeedback
 import com.drmohammed.antiporn.ui.common.TextInputDialogFragment
@@ -269,6 +270,16 @@ class SettingsFragment : Fragment() {
             }
             SettingsRowAction.DIAGNOSTICS -> childFragmentManager.showSafely(DiagnosticLogsBottomSheet.TAG) {
                 DiagnosticLogsBottomSheet.newInstance()
+            }
+            SettingsRowAction.COMMUNITY_REPORT -> {
+                val configuredSupportUrl = org.koin.core.context.GlobalContext.getOrNull()
+                    ?.getOrNull<com.drmohammed.antiporn.plus.data.PlusConfigRepository>()
+                    ?.snapshot?.value?.config?.supportTelegramUrl
+                CommunityLinkOpener.openTelegramCommunity(
+                    context = ctx,
+                    anchorView = view,
+                    url = configuredSupportUrl
+                )
             }
         }
     }

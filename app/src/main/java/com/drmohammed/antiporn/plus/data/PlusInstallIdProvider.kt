@@ -29,27 +29,33 @@ class PlusInstallIdProvider(
     fun getOrCreateInstallId(): String =
         OtaChannelManager.getOrCreateAnonymousInstallId(appContext)
 
+    fun getFirstDeviceOwnerActivatedAtMs(): Long =
+        prefs.getLong(KEY_FIRST_DO_ACTIVATED_AT_MS, 0L)
+
     fun recordDeviceOwnerActivatedIfNeeded() {
         if (!SafeDpmGateway.isDeviceOwner(appContext)) return
-        val existing = prefs.getLong(KEY_FIRST_DO_ACTIVATED_AT_MS, 0L)
-        if (existing > 0L) return
-        val now = nowMsProvider()
-        if (now > 0L) {
-            prefs.edit().putLong(KEY_FIRST_DO_ACTIVATED_AT_MS, now).apply()
+        synchronized(this) {
+            val existing = prefs.getLong(KEY_FIRST_DO_ACTIVATED_AT_MS, 0L)
+            if (existing > 0L) return
+            val now = nowMsProvider()
+            if (now > 0L) {
+                prefs.edit().putLong(KEY_FIRST_DO_ACTIVATED_AT_MS, now).apply()
+            }
         }
     }
 
     fun computeDeviceOwnerAgeDays(): Int {
         val isDo = SafeDpmGateway.isDeviceOwner(appContext)
         if (!isDo) return 0
-        val existing = prefs.getLong(KEY_FIRST_DO_ACTIVATED_AT_MS, 0L)
         val now = nowMsProvider()
-        if (existing <= 0L) {
-            if (now > 0L) {
+        val existing = synchronized(this) {
+            val stored = prefs.getLong(KEY_FIRST_DO_ACTIVATED_AT_MS, 0L)
+            if (stored <= 0L && now > 0L) {
                 prefs.edit().putLong(KEY_FIRST_DO_ACTIVATED_AT_MS, now).apply()
             }
-            return 0
+            stored
         }
+        if (existing <= 0L) return 0
         val elapsedMs = (now - existing).coerceAtLeast(0L)
         return (elapsedMs / DAY_MS).toInt()
     }

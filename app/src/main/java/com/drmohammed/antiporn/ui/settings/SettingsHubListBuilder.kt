@@ -39,6 +39,8 @@ data class SettingsHubStrings(
     val otaStatusError: String,
     val diagnosticsTitle: String,
     val diagnosticsSubtitle: String,
+    val communityReportTitle: String = "",
+    val communityReportSubtitle: String = "",
     val supportTitle: String,
     val supportSubtitle: String,
     val footerFormat: (String, Long) -> String,
@@ -92,6 +94,8 @@ data class SettingsHubStrings(
             otaStatusError = context.getString(R.string.ota_status_error_short),
             diagnosticsTitle = context.getString(R.string.settings_diagnostics_title),
             diagnosticsSubtitle = context.getString(R.string.settings_diagnostics_subtitle),
+            communityReportTitle = context.getString(R.string.settings_community_report_title),
+            communityReportSubtitle = context.getString(R.string.settings_community_report_subtitle),
             supportTitle = context.getString(R.string.plus_settings_card_title),
             supportSubtitle = context.getString(R.string.plus_settings_card_subtitle),
             footerFormat = { ver, code -> context.getString(R.string.settings_footer_version_format, ver, code) },
@@ -232,6 +236,13 @@ object SettingsHubListBuilder {
                     title = strings.diagnosticsTitle,
                     subtitle = strings.diagnosticsSubtitle,
                     searchKeywords = "diagnostics logs telemetry report سجل تشخيص تقرير"
+                ),
+                SettingsRowModel(
+                    action = SettingsRowAction.COMMUNITY_REPORT,
+                    iconRes = R.drawable.ic_assistant_shield_gap,
+                    title = strings.communityReportTitle,
+                    subtitle = strings.communityReportSubtitle,
+                    searchKeywords = "community telegram bug loophole report مجتمع تيليجرام ثغرة ثغرات بلاغ ابلاغ اقتراح"
                 )
             )
         )
@@ -312,7 +323,7 @@ object SettingsHubListBuilder {
 
         val normalizedQuery = normalizeText(searchQuery)
         if (normalizedQuery.isEmpty()) {
-            return listOf(identityCard, protectionGroup, generalGroup, plusGroup, systemGroup, supportBanner, footer)
+            return listOf(identityCard, supportBanner, protectionGroup, generalGroup, plusGroup, systemGroup, footer)
         }
 
         val filtered = mutableListOf<SettingsHubItem>()
