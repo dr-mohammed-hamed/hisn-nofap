@@ -3907,4 +3907,20 @@
 
     <!-- Hisn Plus Accountability Star (WP 2.5) -->
     <string name="plus_accountability_star_cd">Hisn Plus subscriber</string>
+
+    <!-- Hisn Plus Activation Welcome & Notification -->
+    <string name="plus_welcome_title">Welcome to Hisn Plus</string>
+    <string name="plus_welcome_body">Thank you sincerely for your support. Your contribution helps fund servers, AI infrastructure, and ongoing development so Hisn stays completely free and ad-free for everyone who needs it.</string>
+    <plurals name="plus_welcome_days_format">
+        <item quantity="one">Your subscription is active · %1$d day remaining</item>
+        <item quantity="other">Your subscription is active · %1$d days remaining</item>
+    </plurals>
+    <string name="plus_welcome_perks_summary">Unlocked now: exclusive themes, Arabic fonts, stealth icons, smart home widgets, and higher AI Assistant fair-use limits.</string>
+    <string name="plus_welcome_cta_customize">Start Customizing Now</string>
+    <string name="plus_welcome_cta_later">Maybe Later</string>
+    <string name="plus_notif_activated_title">Hisn Plus Activated</string>
+    <plurals name="plus_notif_activated_body">
+        <item quantity="one">Thank you for your support! Your subscription is now active for %1$d day. Tap to open Hisn Plus and start customizing.</item>
+        <item quantity="other">Thank you for your support! Your subscription is now active for %1$d days. Tap to open Hisn Plus and start customizing.</item>
+    </plurals>
 </resources>

@@ -449,5 +449,115 @@ describe("Hisn Plus Worker", () => {
     });
     assert.equal(badUrl.status, 400);
     assert.equal((await badUrl.json()).error, "invalid_action_url");
+
+    // 8. Admin /active lists active licenses and /revoke handles req_, lic_, installId safely
+    const revReqId = (await (await postJson(env, "/v1/requests", {
+      installId: "dev_revoke_0000001", planId: "monthly_50", channelId: "instapay_eg", senderRef: "rev", giftMode: "SELF",
+    }, "10.4.4.4")).json()).request.requestId;
+    await approveCb(env, revReqId, 30, "cq_rev");
+
+    tgCalls.length = 0;
+    await postTg(env, { message: { chat: { id: Number(env.TELEGRAM_ADMIN_CHAT_ID) }, from: { id: Number(env.TELEGRAM_ADMIN_CHAT_ID) }, text: "/active" } });
+    assert.ok(tgCalls.some((c) => c.url.endsWith("/sendMessage") && String(c.body).includes("dev_revoke_0000001")));
+
+    // Gift request by same active device MUST NOT revoke donor's personal license
+    const donorGiftReqId = (await (await postJson(env, "/v1/requests", {
+      installId: "dev_revoke_0000001", planId: "monthly_50", channelId: "instapay_eg", senderRef: "gift", giftMode: "DIRECT_CODE",
+    }, "10.4.4.5")).json()).request.requestId;
+    await approveCb(env, donorGiftReqId, 30, "cq_rev_gift");
+
+    tgCalls.length = 0;
+    await postTg(env, { message: { chat: { id: Number(env.TELEGRAM_ADMIN_CHAT_ID) }, from: { id: Number(env.TELEGRAM_ADMIN_CHAT_ID) }, text: `/revoke ${donorGiftReqId}` } });
+    assert.ok(tgCalls.some((c) => c.url.endsWith("/sendMessage") && String(c.body).includes("هدية أو تبرع")));
+
+    const stillActiveAfterGift = await (await worker.fetch(
+      new Request("https://plus.test/v1/entitlement/status?installId=dev_revoke_0000001", { headers: auth(env) }), env
+    )).json();
+    assert.equal(stillActiveAfterGift.active, true);
+
+    // Revoke by SELF requestId succeeds
+    tgCalls.length = 0;
+    await postTg(env, { message: { chat: { id: Number(env.TELEGRAM_ADMIN_CHAT_ID) }, from: { id: Number(env.TELEGRAM_ADMIN_CHAT_ID) }, text: `/revoke ${revReqId}` } });
+    assert.ok(tgCalls.some((c) => c.url.endsWith("/sendMessage") && String(c.body).includes("تم إلغاء الاشتراك")));
+
+    const afterRevoke = await (await worker.fetch(
+      new Request("https://plus.test/v1/entitlement/status?installId=dev_revoke_0000001", { headers: auth(env) }), env
+    )).json();
+    assert.equal(afterRevoke.active, false);
+    assert.equal(afterRevoke.token, null);
+    assert.equal(afterRevoke.giftVaultAvailable, false);
+
+    // Re-running /revoke on old SELF request must NOT revoke a newer license on the same device
+    await postTg(env, { message: { chat: { id: Number(env.TELEGRAM_ADMIN_CHAT_ID) }, from: { id: Number(env.TELEGRAM_ADMIN_CHAT_ID) }, text: "/grant 30 dev_revoke_0000001" } });
+    tgCalls.length = 0;
+    await postTg(env, { message: { chat: { id: Number(env.TELEGRAM_ADMIN_CHAT_ID) }, from: { id: Number(env.TELEGRAM_ADMIN_CHAT_ID) }, text: `/revoke ${revReqId}` } });
+    assert.ok(tgCalls.some((c) => c.url.endsWith("/sendMessage") && String(c.body).includes("لم يتم العثور على اشتراك نشط")));
+
+    // Revoke by licenseId (lic_...)
+    const grantStatus = await (await worker.fetch(
+      new Request("https://plus.test/v1/entitlement/status?installId=dev_revoke_0000001", { headers: auth(env) }), env
+    )).json();
+    const newLicId = grantStatus.license.licenseId;
+    tgCalls.length = 0;
+    await postTg(env, { message: { chat: { id: Number(env.TELEGRAM_ADMIN_CHAT_ID) }, from: { id: Number(env.TELEGRAM_ADMIN_CHAT_ID) }, text: `/revoke ${newLicId}` } });
+    assert.ok(tgCalls.some((c) => c.url.endsWith("/sendMessage") && String(c.body).includes("تم إلغاء الاشتراك")));
+
+    // Revoke by installId
+    await postTg(env, { message: { chat: { id: Number(env.TELEGRAM_ADMIN_CHAT_ID) }, from: { id: Number(env.TELEGRAM_ADMIN_CHAT_ID) }, text: "/grant 30 dev_revoke_install_2" } });
+    tgCalls.length = 0;
+    await postTg(env, { message: { chat: { id: Number(env.TELEGRAM_ADMIN_CHAT_ID) }, from: { id: Number(env.TELEGRAM_ADMIN_CHAT_ID) }, text: "/revoke dev_revoke_install_2" } });
+    assert.ok(tgCalls.some((c) => c.url.endsWith("/sendMessage") && String(c.body).includes("تم إلغاء الاشتراك")));
+
+    // Revoke rejects invalid installId format and empty target
+    tgCalls.length = 0;
+    await postTg(env, { message: { chat: { id: Number(env.TELEGRAM_ADMIN_CHAT_ID) }, from: { id: Number(env.TELEGRAM_ADMIN_CHAT_ID) }, text: "/revoke bad" } });
+    assert.ok(tgCalls.some((c) => c.url.endsWith("/sendMessage") && String(c.body).includes("غير صالحة")));
+
+    tgCalls.length = 0;
+    await postTg(env, { message: { chat: { id: Number(env.TELEGRAM_ADMIN_CHAT_ID) }, from: { id: Number(env.TELEGRAM_ADMIN_CHAT_ID) }, text: "/revoke" } });
+    assert.ok(tgCalls.some((c) => c.url.endsWith("/sendMessage") && String(c.body).includes("الاستخدام")));
+
+    // Revoked device cannot claim Gift Vault
+    const vaultClaimAttempt = await postJson(env, "/v1/gifts/vault/claim", { installId: "dev_revoke_0000001" }, "10.4.4.9");
+    assert.ok(vaultClaimAttempt.status === 403);
+  });
+
+  test("Regression: /admin/active returns totalCount, handles empty state, and /active surfaces DO errors", async () => {
+    const { env, sql } = createTestEnv();
+    // Empty /active
+    tgCalls.length = 0;
+    await postTg(env, { message: { chat: { id: Number(env.TELEGRAM_ADMIN_CHAT_ID) }, from: { id: Number(env.TELEGRAM_ADMIN_CHAT_ID) }, text: "/active" } });
+    assert.ok(tgCalls.some((c) => c.url.endsWith("/sendMessage") && String(c.body).includes("لا توجد اشتراكات نشطة")));
+
+    // DO error on /active must NOT reply "لا توجد اشتراكات نشطة"
+    const failingEnv = {
+      ...env,
+      PLUS_STORE_DO: {
+        idFromName: () => "global",
+        get: () => ({ fetch: async () => new Response(JSON.stringify({ ok: false, error: "boom" }), { status: 500 }) }),
+      },
+    };
+    tgCalls.length = 0;
+    await postTg(failingEnv, { message: { chat: { id: Number(env.TELEGRAM_ADMIN_CHAT_ID) }, from: { id: Number(env.TELEGRAM_ADMIN_CHAT_ID) }, text: "/active" } });
+    assert.ok(tgCalls.some((c) => c.url.endsWith("/sendMessage") && String(c.body).includes("تعذر جلب الاشتراكات")));
+
+    // Expired license should NOT appear in /admin/active and should NOT be revocable by /revoke lic_
+    const now = Date.now();
+    sql.exec(
+      "INSERT INTO licenses (license_id, install_id, plan_id, tier, issued_at_ms, expires_at_ms, epoch, status) VALUES (?, ?, ?, 'plus', ?, ?, 1, 'ACTIVE')",
+      "lic_expired_001",
+      "dev_expired_0000001",
+      "monthly_50",
+      now - 40 * 86_400_000,
+      now - 10 * 86_400_000
+    );
+    const storeRes = await env.PLUS_STORE_DO.get(env.PLUS_STORE_DO.idFromName("global")).fetch("https://plus-store/admin/active");
+    const body = await storeRes.json();
+    assert.equal(body.totalCount, 0);
+    assert.equal(body.active.length, 0);
+
+    tgCalls.length = 0;
+    await postTg(env, { message: { chat: { id: Number(env.TELEGRAM_ADMIN_CHAT_ID) }, from: { id: Number(env.TELEGRAM_ADMIN_CHAT_ID) }, text: "/revoke lic_expired_001" } });
+    assert.ok(tgCalls.some((c) => c.url.endsWith("/sendMessage") && String(c.body).includes("لم يتم العثور على اشتراك نشط")));
   });
 });

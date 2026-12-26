@@ -53,3 +53,5 @@ Zero-dependency Cloudflare Worker backing **Hisn Plus** (Egypt cloud payment con
 | `/setchannel <id> <displayValue> [actionUrl]` | تحديث أو إضافة قناة دفع وتفعيلها |
 | `/togglechannel <id> <on\|off>` | تفعيل أو إيقاف قناة دفع |
 | `/grant <days> [installId]` | تفعيل جهاز مباشرةً أو إصدار كود هدية عند حذف `installId` |
+| `/active` | عرض أحدث الاشتراكات النشطة حالياً (حتى 25 اشتراكاً مع الإجمالي) |
+| `/revoke <installId\|requestId\|licenseId>` | إلغاء اشتراك مباشر نشط (يسري على الجهاز عند أول مزامنة تالية) |

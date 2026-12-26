@@ -234,6 +234,12 @@ async function processCommand(env, storeStub, chatId, text) {
         "",
         "• منح تفعيل مباشر أو إصدار كود هدية:",
         "/grant <days> [installId]",
+        "",
+        "• عرض الاشتراكات النشطة حالياً:",
+        "/active",
+        "",
+        "• إلغاء اشتراك مشترك (بمعرّف الجهاز أو الطلب أو الترخيص):",
+        "/revoke <installId|requestId|licenseId>",
       ].join("\n")
     );
   }
@@ -348,6 +354,61 @@ async function processCommand(env, storeStub, chatId, text) {
       return await replyText(env, chatId, `🎁 تم إصدار كود هدية (${effectiveDays} يوم):\n${res.data.giftCode}`);
     }
     return await replyText(env, chatId, `✅ تم تفعيل ${installId} لمدة ${effectiveDays} يوم.`);
+  }
+
+  if (cmd === "/active") {
+    const res = await callStore(storeStub, "/admin/active");
+    if (!res.ok) {
+      return await replyText(
+        env,
+        chatId,
+        `⚠️ تعذر جلب الاشتراكات النشطة: ${res.data?.error || res.status}`
+      );
+    }
+    const list = res.data?.active || [];
+    const totalCount = Number(res.data?.totalCount ?? list.length);
+    if (list.length === 0) return await replyText(env, chatId, "لا توجد اشتراكات نشطة حالياً.");
+    const lines = list.map(
+      (l) => `• ${l.licenseId} | ${l.planId} | متبقٍ ${l.daysRemaining} يوم\n  الجهاز: ${l.installId}`
+    );
+    const header =
+      totalCount > list.length
+        ? `الاشتراكات النشطة (عرض ${list.length} من أصل ${totalCount}):`
+        : `الاشتراكات النشطة (${list.length}):`;
+    return await replyText(env, chatId, `${header}\n\n${lines.join("\n\n")}`);
+  }
+
+  if (cmd === "/revoke") {
+    const target = parts[1] || "";
+    if (!target) {
+      return await replyText(
+        env,
+        chatId,
+        "الاستخدام:\n/revoke <installId|requestId|licenseId>"
+      );
+    }
+    const res = await callStore(storeStub, "/admin/revoke", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ target }),
+    });
+    if (!res.ok) {
+      const errCode = res.data?.error;
+      const errMsg =
+        errCode === "active_license_not_found"
+          ? "لم يتم العثور على اشتراك نشط مطابق لهذا المعرّف."
+          : errCode === "request_has_no_direct_license"
+            ? "هذا الطلب هدية أو تبرع للخزنة وليس اشتراكاً مباشراً لصاحب الطلب. استخدم معرّف الترخيص (lic_...) أو الجهاز بدلاً من ذلك."
+            : errCode === "invalid_target"
+              ? "صيغة المعرّف غير صالحة."
+              : `فشل الإلغاء: ${errCode || res.status}`;
+      return await replyText(env, chatId, `⚠️ ${errMsg}`);
+    }
+    return await replyText(
+      env,
+      chatId,
+      `🚫 تم إلغاء الاشتراك بنجاح (${res.data.revokedCount}).\n• الجهاز: ${res.data.installId || target}\nسيعود التطبيق تلقائياً للوضع المجاني عند أول مزامنة.`
+    );
   }
 }
 

@@ -345,7 +345,8 @@ export class HisnPlusStoreDO {
         const minAge = parsePositiveInt(this.env?.GIFT_VAULT_MIN_DO_AGE_DAYS, 7);
         const vaultCount = Number(this.sql.exec("SELECT COUNT(*) AS cnt FROM gift_vault WHERE claimed_by_install_id IS NULL").toArray()[0]?.cnt || 0);
         const priorClaim = this.sql.exec("SELECT vault_id FROM gift_vault WHERE claimed_by_install_id = ? LIMIT 1", installId).toArray();
-        const giftVaultAvailable = Boolean(cfg.giftVaultEnabled) && vaultCount > 0 && serverAgeDays >= minAge && !license && priorClaim.length === 0;
+        const priorRevoked = this.sql.exec("SELECT license_id FROM licenses WHERE install_id = ? AND status = 'REVOKED' LIMIT 1", installId).toArray();
+        const giftVaultAvailable = Boolean(cfg.giftVaultEnabled) && vaultCount > 0 && serverAgeDays >= minAge && !license && priorClaim.length === 0 && priorRevoked.length === 0;
         const pendingRequest = latestRequest && latestRequest.status === "PENDING" ? latestRequest : null;
         return jsonResponse({
           ok: true,
@@ -400,6 +401,9 @@ export class HisnPlusStoreDO {
         const minAge = parsePositiveInt(this.env?.GIFT_VAULT_MIN_DO_AGE_DAYS, 7);
         if (serverAgeDays < minAge) return jsonResponse({ ok: false, error: "do_age_ineligible" }, 403);
         if (this.getActiveLicense(installId, nowMs)) return jsonResponse({ ok: false, error: "already_plus" }, 409);
+        if (this.sql.exec("SELECT license_id FROM licenses WHERE install_id = ? AND status = 'REVOKED' LIMIT 1", installId).toArray().length > 0) {
+          return jsonResponse({ ok: false, error: "revoked_ineligible" }, 403);
+        }
         if (this.sql.exec("SELECT vault_id FROM gift_vault WHERE claimed_by_install_id = ? LIMIT 1", installId).toArray().length > 0) {
           return jsonResponse({ ok: false, error: "already_claimed" }, 409);
         }
@@ -466,6 +470,100 @@ export class HisnPlusStoreDO {
       if (request.method === "GET" && path === "/admin/pending") {
         const rows = this.sql.exec("SELECT * FROM payment_requests WHERE status = 'PENDING' ORDER BY created_at_ms ASC LIMIT 20").toArray();
         return jsonResponse({ ok: true, pending: rows.map(mapRequestRow) });
+      }
+
+      if (request.method === "GET" && path === "/admin/active") {
+        const rows = this.sql
+          .exec("SELECT * FROM licenses WHERE status = 'ACTIVE' AND expires_at_ms > ? ORDER BY expires_at_ms DESC LIMIT 25", nowMs)
+          .toArray();
+        const totalCount = Number(
+          this.sql
+            .exec("SELECT COUNT(*) AS cnt FROM licenses WHERE status = 'ACTIVE' AND expires_at_ms > ?", nowMs)
+            .toArray()[0]?.cnt || 0
+        );
+        const active = rows.map((row) => {
+          const lic = mapLicenseRow(row);
+          const daysRemaining = Math.max(0, Math.ceil((lic.expiresAtMs - nowMs) / DAY_MS));
+          return { ...lic, daysRemaining };
+        });
+        return jsonResponse({ ok: true, active, totalCount });
+      }
+
+      if (request.method === "POST" && path === "/admin/revoke") {
+        const body = await request.json();
+        const target = String(body?.target || "").trim();
+        if (!target) {
+          return jsonResponse({ ok: false, error: "missing_target" }, 400);
+        }
+        if (target.length > 120) {
+          return jsonResponse({ ok: false, error: "invalid_target" }, 400);
+        }
+        const txResult = this.runInTransaction(() => {
+          let resolvedInstallId = null;
+          let revokedCount = 0;
+
+          if (target.startsWith("req_")) {
+            const reqRows = this.sql
+              .exec("SELECT * FROM payment_requests WHERE request_id = ?", target)
+              .toArray();
+            if (reqRows.length === 0) return { notFound: true };
+            const reqRow = reqRows[0];
+            if (reqRow.gift_mode !== "SELF") {
+              return { status: 409, error: "request_has_no_direct_license" };
+            }
+            if (reqRow.status !== "APPROVED" || !reqRow.license_id) {
+              return { notFound: true };
+            }
+            resolvedInstallId = reqRow.install_id;
+            const byLic = this.sql.exec(
+              "UPDATE licenses SET status = 'REVOKED' WHERE license_id = ? AND status = 'ACTIVE' AND expires_at_ms > ?",
+              reqRow.license_id,
+              nowMs
+            );
+            revokedCount = Number(byLic?.rowsWritten || 0);
+          } else if (target.startsWith("lic_")) {
+            const licRows = this.sql
+              .exec("SELECT * FROM licenses WHERE license_id = ? AND status = 'ACTIVE' AND expires_at_ms > ?", target, nowMs)
+              .toArray();
+            if (licRows.length === 0) return { notFound: true };
+            resolvedInstallId = licRows[0].install_id;
+            const cur = this.sql.exec(
+              "UPDATE licenses SET status = 'REVOKED' WHERE license_id = ? AND status = 'ACTIVE' AND expires_at_ms > ?",
+              target,
+              nowMs
+            );
+            revokedCount = Number(cur?.rowsWritten || 0);
+          } else {
+            if (!isValidInstallId(target)) {
+              return { status: 400, error: "invalid_target" };
+            }
+            const licRows = this.sql
+              .exec("SELECT * FROM licenses WHERE install_id = ? AND status = 'ACTIVE' AND expires_at_ms > ? ORDER BY expires_at_ms DESC LIMIT 1", target, nowMs)
+              .toArray();
+            if (licRows.length === 0) return { notFound: true };
+            resolvedInstallId = target;
+            const cur = this.sql.exec(
+              "UPDATE licenses SET status = 'REVOKED' WHERE install_id = ? AND status = 'ACTIVE' AND expires_at_ms > ?",
+              target,
+              nowMs
+            );
+            revokedCount = Number(cur?.rowsWritten || 0);
+          }
+
+          if (revokedCount <= 0) return { notFound: true };
+          return { notFound: false, revokedCount, installId: resolvedInstallId };
+        });
+        if (txResult.error) {
+          return jsonResponse({ ok: false, error: txResult.error }, txResult.status || 400);
+        }
+        if (txResult.notFound) {
+          return jsonResponse({ ok: false, error: "active_license_not_found" }, 404);
+        }
+        return jsonResponse({
+          ok: true,
+          revokedCount: txResult.revokedCount,
+          installId: txResult.installId,
+        });
       }
 
       if (request.method === "GET" && path === "/admin/stats") {

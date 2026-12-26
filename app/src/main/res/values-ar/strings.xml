@@ -4233,4 +4233,28 @@
 
     <!-- Hisn Plus Accountability Star (WP 2.5) -->
     <string name="plus_accountability_star_cd">مشترك في حِصْن بلس</string>
+
+    <!-- Hisn Plus Activation Welcome & Notification -->
+    <string name="plus_welcome_title">أهلاً بك في حِصْن بلس</string>
+    <string name="plus_welcome_body">شكراً جزيلاً لدعمك الكريم. مساهمتك تُعين على تشغيل الخوادم والذكاء الاصطناعي وتطوير «حِصْن» ليبقى مجانياً بالكامل وبلا إعلانات لكل من يحتاجه.</string>
+    <plurals name="plus_welcome_days_format">
+        <item quantity="zero">اشتراكك نشط الآن · متبقٍ %1$d يوم</item>
+        <item quantity="one">اشتراكك نشط الآن · متبقٍ يوم واحد</item>
+        <item quantity="two">اشتراكك نشط الآن · متبقٍ يومان</item>
+        <item quantity="few">اشتراكك نشط الآن · متبقٍ %1$d أيام</item>
+        <item quantity="many">اشتراكك نشط الآن · متبقٍ %1$d يوماً</item>
+        <item quantity="other">اشتراكك نشط الآن · متبقٍ %1$d يوم</item>
+    </plurals>
+    <string name="plus_welcome_perks_summary">أصبحت متاحةً لك الآن: الثيمات الحصرية، والخطوط العربية، والأيقونات المتخفية، والويدجت الذكية، وحصة المساعد الذكي الأعلى.</string>
+    <string name="plus_welcome_cta_customize">ابدأ التخصيص الآن</string>
+    <string name="plus_welcome_cta_later">تصفّح لاحقاً</string>
+    <string name="plus_notif_activated_title">تم تفعيل حِصْن بلس</string>
+    <plurals name="plus_notif_activated_body">
+        <item quantity="zero">شكراً لدعمك! اشتراكك نشط الآن لمدة %1$d يوم. اضغط لفتح حِصْن بلس وتجربة التخصيص.</item>
+        <item quantity="one">شكراً لدعمك! اشتراكك نشط الآن لمدة يوم واحد. اضغط لفتح حِصْن بلس وتجربة التخصيص.</item>
+        <item quantity="two">شكراً لدعمك! اشتراكك نشط الآن لمدة يومين. اضغط لفتح حِصْن بلس وتجربة التخصيص.</item>
+        <item quantity="few">شكراً لدعمك! اشتراكك نشط الآن لمدة %1$d أيام. اضغط لفتح حِصْن بلس وتجربة التخصيص.</item>
+        <item quantity="many">شكراً لدعمك! اشتراكك نشط الآن لمدة %1$d يوماً. اضغط لفتح حِصْن بلس وتجربة التخصيص.</item>
+        <item quantity="other">شكراً لدعمك! اشتراكك نشط الآن لمدة %1$d يوم. اضغط لفتح حِصْن بلس وتجربة التخصيص.</item>
+    </plurals>
 </resources>

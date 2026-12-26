@@ -1,7 +1,6 @@
 package com.drmohammed.antiporn.plus.data
 
 import android.content.Context
-import android.content.SharedPreferences
 import androidx.annotation.VisibleForTesting
 import com.drmohammed.antiporn.BuildConfig
 import com.drmohammed.antiporn.core.crypto.Ed25519SignatureVerifier
@@ -11,68 +10,11 @@ import com.drmohammed.antiporn.plus.model.PlusEntitlementState
 import com.drmohammed.antiporn.plus.model.PlusEntitlementTokenPayload
 import com.drmohammed.antiporn.plus.model.PlusPendingRequestSummary
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 import kotlin.math.ceil
-
-/**
- * Minimal key-value storage abstraction allowing [PlusEntitlementStore] to be unit tested on JVM.
- */
-interface PlusKeyValueStore {
-    fun getString(key: String): String?
-    fun putString(key: String, value: String?)
-    fun getBoolean(key: String, defaultValue: Boolean): Boolean
-    fun putBoolean(key: String, value: Boolean)
-    fun getLong(key: String, defaultValue: Long): Long
-    fun putLong(key: String, value: Long)
-
-    fun commitBatch(entries: Map<String, Any?>): Boolean {
-        for ((k, v) in entries) {
-            when (v) {
-                null -> putString(k, null)
-                is String -> putString(k, v)
-                is Boolean -> putBoolean(k, v)
-                is Long -> putLong(k, v)
-                else -> throw IllegalArgumentException("Unsupported PlusKeyValueStore value type for $k")
-            }
-        }
-        return true
-    }
-}
-
-class SharedPreferencesPlusKeyValueStore(
-    private val prefs: SharedPreferences
-) : PlusKeyValueStore {
-    override fun getString(key: String): String? = prefs.getString(key, null)
-    override fun putString(key: String, value: String?) {
-        prefs.edit().apply {
-            if (value == null) remove(key) else putString(key, value)
-        }.commit()
-    }
-    override fun getBoolean(key: String, defaultValue: Boolean): Boolean =
-        prefs.getBoolean(key, defaultValue)
-    override fun putBoolean(key: String, value: Boolean) {
-        prefs.edit().putBoolean(key, value).commit()
-    }
-    override fun getLong(key: String, defaultValue: Long): Long =
-        prefs.getLong(key, defaultValue)
-    override fun putLong(key: String, value: Long) {
-        prefs.edit().putLong(key, value).commit()
-    }
-    override fun commitBatch(entries: Map<String, Any?>): Boolean {
-        val editor = prefs.edit()
-        for ((k, v) in entries) {
-            when (v) {
-                null -> editor.remove(k)
-                is String -> editor.putString(k, v)
-                is Boolean -> editor.putBoolean(k, v)
-                is Long -> editor.putLong(k, v)
-                else -> throw IllegalArgumentException("Unsupported PlusKeyValueStore value type for $k")
-            }
-        }
-        return editor.commit()
-    }
-}
 
 sealed interface TokenVerificationResult {
     data class Valid(
@@ -115,6 +57,7 @@ class PlusEntitlementStore internal constructor(
     )
 
     private val storeLock = Any()
+    private val welcomeWriteMutex = Mutex()
 
     @VisibleForTesting
     @Volatile
@@ -156,6 +99,10 @@ class PlusEntitlementStore internal constructor(
         kvStore.getLong(KEY_LAST_SYNCED_AT_MS, 0L)
 
     @Volatile
+    private var cachedLastWelcomedKey: String? =
+        kvStore.getString(KEY_LAST_WELCOMED_ACTIVATION)
+
+    @Volatile
     private var cachedVerifiedState: PlusEntitlementState = evaluateCurrentState()
 
     fun currentSnapshot(): PlusAccountSnapshot = synchronized(storeLock) {
@@ -175,6 +122,31 @@ class PlusEntitlementStore internal constructor(
     fun getActiveTokenForApi(): String? {
         val state = evaluateCurrentState()
         return (state as? PlusEntitlementState.Active)?.token
+    }
+
+    fun getUnwelcomedActiveEntitlement(): PlusEntitlementState.Active? = synchronized(storeLock) {
+        val active = evaluateCurrentStateLocked() as? PlusEntitlementState.Active ?: return@synchronized null
+        if (active.inGracePeriod) return@synchronized null
+        val key = activationWelcomeKey(active.payload.licenseId, active.payload.epoch)
+        if (cachedLastWelcomedKey == key) null else active
+    }
+
+    suspend fun markActivationWelcomed(licenseId: String, epoch: Int): Boolean {
+        val key = activationWelcomeKey(licenseId, epoch)
+        return withContext(Dispatchers.IO) {
+            welcomeWriteMutex.withLock {
+                if (synchronized(storeLock) { cachedLastWelcomedKey == key }) {
+                    return@withLock true
+                }
+                val committed = kvStore.commitBatch(mapOf(KEY_LAST_WELCOMED_ACTIVATION to key))
+                if (committed) {
+                    synchronized(storeLock) { cachedLastWelcomedKey = key }
+                } else {
+                    Timber.tag(TAG).w("Failed committing welcomed Plus activation key")
+                }
+                committed
+            }
+        }
     }
 
     fun verifyToken(token: String, nowMs: Long = nowMsProvider()): TokenVerificationResult {
@@ -388,7 +360,10 @@ class PlusEntitlementStore internal constructor(
         private const val KEY_LATEST_REQUEST_JSON = "latest_request_json"
         private const val KEY_GIFT_VAULT_AVAILABLE = "gift_vault_available"
         private const val KEY_LAST_SYNCED_AT_MS = "last_synced_at_ms"
+        private const val KEY_LAST_WELCOMED_ACTIVATION = "last_welcomed_activation_key"
         private const val SUPPORTED_TOKEN_VERSION = 1
+
+        fun activationWelcomeKey(licenseId: String, epoch: Int): String = "$licenseId:$epoch"
         private const val REQUIRED_TIER = "plus"
         const val DAY_MS = 86_400_000L
         const val GRACE_PERIOD_MS = 3L * DAY_MS

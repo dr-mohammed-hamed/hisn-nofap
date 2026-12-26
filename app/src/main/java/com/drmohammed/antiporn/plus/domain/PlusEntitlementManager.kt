@@ -6,6 +6,7 @@ import com.drmohammed.antiporn.plus.data.PlusInstallIdProvider
 import com.drmohammed.antiporn.plus.data.PlusSubmitRequestResult
 import com.drmohammed.antiporn.plus.data.TokenVerificationResult
 import com.drmohammed.antiporn.plus.model.PlusAccountSnapshot
+import com.drmohammed.antiporn.plus.model.PlusEntitlementState
 import com.drmohammed.antiporn.plus.model.PlusGiftMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -65,6 +66,18 @@ class PlusEntitlementManager(
         return token
     }
 
+    fun hasPendingPaymentRequest(): Boolean {
+        val snap = _snapshot.value
+        return snap.state is PlusEntitlementState.PendingReview ||
+            snap.latestRequest?.status.equals("PENDING", ignoreCase = true)
+    }
+
+    fun getUnwelcomedActivation(): PlusEntitlementState.Active? =
+        entitlementStore.getUnwelcomedActiveEntitlement()
+
+    suspend fun markActivationWelcomed(licenseId: String, epoch: Int): Boolean =
+        entitlementStore.markActivationWelcomed(licenseId, epoch)
+
     suspend fun refreshFromServer(force: Boolean = false): Result<PlusAccountSnapshot> =
         withContext(Dispatchers.IO) {
             if (!force) {
@@ -122,9 +135,8 @@ class PlusEntitlementManager(
                 handleDowngradeIfNeeded(updated.isPlusActive)
                 Result.success(updated)
             } finally {
-                if (_snapshot.value.isRefreshing) {
-                    _snapshot.value = _snapshot.value.copy(isRefreshing = false)
-                }
+                val latest = entitlementStore.currentSnapshot().copy(isRefreshing = false)
+                _snapshot.value = latest
                 mutationMutex.unlock()
             }
         }

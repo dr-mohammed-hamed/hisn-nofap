@@ -238,6 +238,7 @@ object NotificationRegistry {
     const val EVENT_STALE_PAIRING_REPLY_ID = 9110
     const val EVENT_PAIRING_TEST_HEADS_UP_ID = 9111
     const val EVENT_COACH_AI_REPLY_ID = 9112
+    const val EVENT_PLUS_ACTIVATED_ID = 9113
     const val REQUEST_CODE_COACH_ASK_TEXT = 9921
     const val REQUEST_CODE_TEST_HEADS_UP = 9922
     const val REQUEST_CODE_REOPEN_PAIRING_PROMPT = 9923

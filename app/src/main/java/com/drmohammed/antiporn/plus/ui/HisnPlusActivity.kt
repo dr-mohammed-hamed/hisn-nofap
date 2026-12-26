@@ -20,6 +20,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.banking.BankingCloakManager
 import com.drmohammed.antiporn.databinding.ActivityHisnPlusBinding
+import com.drmohammed.antiporn.plus.data.PlusEntitlementStore
 import com.drmohammed.antiporn.plus.model.PlusConfigSource
 import com.drmohammed.antiporn.plus.model.PlusEntitlementState
 import com.drmohammed.antiporn.plus.model.PlusGiftMode
@@ -40,6 +41,8 @@ class HisnPlusActivity : AppCompatActivity() {
     private val viewModel: HisnPlusViewModel by viewModel()
     private lateinit var channelsAdapter: PlusChannelsAdapter
     private var lastChannelClickAtMs = 0L
+    private var lastRefreshTriggerElapsedMs = 0L
+    private var lastShownWelcomeKey: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -59,7 +62,17 @@ class HisnPlusActivity : AppCompatActivity() {
         setupRecyclerViews()
         setupListeners()
         observeState()
+        lastRefreshTriggerElapsedMs = SystemClock.elapsedRealtime()
         viewModel.refreshAll(forceConfig = false)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastRefreshTriggerElapsedMs >= RESUME_REFRESH_THROTTLE_MS) {
+            lastRefreshTriggerElapsedMs = now
+            viewModel.refreshAll(forceConfig = false)
+        }
     }
 
     private fun setupToolbar() {
@@ -160,6 +173,7 @@ class HisnPlusActivity : AppCompatActivity() {
             } else {
                 binding.tvActiveStatusTitle.setText(R.string.plus_status_active_title)
                 binding.tvActiveStatusDesc.text = getString(R.string.plus_status_active_days, entitlement.daysRemaining)
+                maybeShowWelcomeBottomSheet()
             }
         }
 
@@ -426,6 +440,30 @@ class HisnPlusActivity : AppCompatActivity() {
         HisnFeedback.show(binding.root, msg, HisnFeedback.Severity.SUCCESS)
     }
 
+    private fun maybeShowWelcomeBottomSheet() {
+        if (isFinishing || isDestroyed || supportFragmentManager.isStateSaved) return
+        val unwelcomed = viewModel.getUnwelcomedActivation() ?: return
+        val welcomeKey = PlusEntitlementStore.activationWelcomeKey(
+            unwelcomed.payload.licenseId,
+            unwelcomed.payload.epoch
+        )
+        if (lastShownWelcomeKey == welcomeKey) return
+        val shown = supportFragmentManager.showSafely(PlusWelcomeBottomSheet.TAG) {
+            PlusWelcomeBottomSheet.newInstance(unwelcomed.daysRemaining)
+        }
+        if (shown) {
+            lastShownWelcomeKey = welcomeKey
+            viewModel.markActivationWelcomed(
+                unwelcomed.payload.licenseId,
+                unwelcomed.payload.epoch
+            ) { persisted ->
+                if (!persisted && lastShownWelcomeKey == welcomeKey) {
+                    lastShownWelcomeKey = null
+                }
+            }
+        }
+    }
+
     private fun shareGiftCode(code: String) {
         try {
             val send = Intent(Intent.ACTION_SEND).apply {
@@ -441,5 +479,6 @@ class HisnPlusActivity : AppCompatActivity() {
     companion object {
         private const val TAG = "Hisn_PlusActivity"
         private const val CHANNEL_CLICK_DEBOUNCE_MS = 600L
+        private const val RESUME_REFRESH_THROTTLE_MS = 4_000L
     }
 }

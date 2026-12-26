@@ -10,8 +10,15 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkRequest
 import androidx.work.WorkerParameters
+import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.notification.manager.AppNotificationManager
+import com.drmohammed.antiporn.notification.model.NotificationActionType
+import com.drmohammed.antiporn.notification.model.NotificationCategory
+import com.drmohammed.antiporn.notification.registry.NotificationRegistry
 import com.drmohammed.antiporn.plus.data.PlusConfigRepository
+import com.drmohammed.antiporn.plus.data.PlusEntitlementStore
 import com.drmohammed.antiporn.plus.domain.PlusEntitlementManager
+import com.drmohammed.antiporn.plus.model.PlusEntitlementState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -33,7 +40,41 @@ class PlusEntitlementSyncWorker(
         if (isStopped) return@withContext Result.retry()
         try {
             val configOk = configRepository.prefetchIfStale()
+            val previousActiveKey = (entitlementManager.snapshot.value.state as? PlusEntitlementState.Active)
+                ?.let { PlusEntitlementStore.activationWelcomeKey(it.payload.licenseId, it.payload.epoch) }
             val entitlementOk = entitlementManager.refreshFromServer(force = true).isSuccess
+
+            val unwelcomed = entitlementManager.getUnwelcomedActivation()
+            if (unwelcomed != null) {
+                val newActiveKey = PlusEntitlementStore.activationWelcomeKey(
+                    unwelcomed.payload.licenseId,
+                    unwelcomed.payload.epoch
+                )
+                if (newActiveKey != previousActiveKey) {
+                    try {
+                        AppNotificationManager.getInstance(applicationContext).postEventNotificationAndAwait(
+                            category = NotificationCategory.ANNOUNCEMENTS,
+                            title = applicationContext.getString(R.string.plus_notif_activated_title),
+                            message = applicationContext.resources.getQuantityString(
+                                R.plurals.plus_notif_activated_body,
+                                unwelcomed.daysRemaining,
+                                unwelcomed.daysRemaining
+                            ),
+                            dedupKey = "plus_activated:$newActiveKey",
+                            cooldownMs = Long.MAX_VALUE,
+                            actionType = NotificationActionType.OPEN_HISN_PLUS,
+                            systemNotificationId = NotificationRegistry.EVENT_PLUS_ACTIVATED_ID,
+                            channelId = NotificationRegistry.CHANNEL_ID_ANNOUNCEMENTS,
+                            postSystemNotification = true
+                        )
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (t: Exception) {
+                        Timber.tag(TAG).w(t, "Failed posting Hisn Plus activation notification")
+                    }
+                }
+            }
+
             if (configOk && entitlementOk) {
                 Result.success()
             } else {

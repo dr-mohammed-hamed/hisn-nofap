@@ -7,6 +7,8 @@ import com.drmohammed.antiporn.plus.model.PlusEntitlementState
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.security.KeyPair
@@ -16,7 +18,7 @@ import java.util.Base64
 
 class PlusEntitlementStoreTest {
 
-    private class FakeKeyValueStore : PlusKeyValueStore {
+    private class FakeKeyValueStore(var failCommits: Boolean = false) : PlusKeyValueStore {
         private val strings = mutableMapOf<String, String>()
         private val booleans = mutableMapOf<String, Boolean>()
         private val longs = mutableMapOf<String, Long>()
@@ -28,6 +30,10 @@ class PlusEntitlementStoreTest {
         override fun putBoolean(key: String, value: Boolean) { booleans[key] = value }
         override fun getLong(key: String, defaultValue: Long): Long = longs[key] ?: defaultValue
         override fun putLong(key: String, value: Long) { longs[key] = value }
+        override fun commitBatch(entries: Map<String, Any?>): Boolean {
+            if (failCommits) return false
+            return super.commitBatch(entries)
+        }
     }
 
     private fun generateEd25519KeyPair(): KeyPair =
@@ -39,10 +45,12 @@ class PlusEntitlementStoreTest {
         issuedAtMs: Long,
         expiresAtMs: Long,
         tier: String = "plus",
-        version: Int = 1
+        version: Int = 1,
+        licenseId: String = "lic_1",
+        epoch: Int = 1
     ): String {
         val payloadJson =
-            """{"v":$version,"tier":"$tier","sub":"$installId","lid":"lic_1","plan":"quarterly_150","iat":$issuedAtMs,"exp":$expiresAtMs,"epoch":1}"""
+            """{"v":$version,"tier":"$tier","sub":"$installId","lid":"$licenseId","plan":"quarterly_150","iat":$issuedAtMs,"exp":$expiresAtMs,"epoch":$epoch}"""
         val payloadB64Url = Base64.getUrlEncoder().withoutPadding()
             .encodeToString(payloadJson.toByteArray(Charsets.UTF_8))
         val sig = Signature.getInstance("Ed25519").apply {
@@ -201,5 +209,73 @@ class PlusEntitlementStoreTest {
         assertEquals(verificationsAfterSave + 2, store.signatureVerificationCountForTest)
         assertEquals(token2, store.getActiveTokenForApi())
         assertEquals(verificationsAfterSave + 2, store.signatureVerificationCountForTest)
+    }
+
+    @Test
+    fun unwelcomedActivation_showsOncePerLicenseEpochPersistsAndSkipsGracePeriod() = runBlocking {
+        val kp = generateEd25519KeyPair()
+        val baseTime = 1_750_000_000_000L
+        val expTime = baseTime + 90L * PlusEntitlementStore.DAY_MS
+        var now = baseTime
+        val kv = FakeKeyValueStore()
+        val store = PlusEntitlementStore(
+            kvStore = kv,
+            localInstallIdProvider = { "install-welcome" },
+            nowMsProvider = { now },
+            publicKeyB64Provider = { spkiB64(kp) }
+        )
+
+        assertNull(store.getUnwelcomedActiveEntitlement())
+
+        val tokenLic1Epoch1 = signToken(kp, "install-welcome", baseTime, expTime, licenseId = "lic_1", epoch = 1)
+        assertTrue(store.saveVerifiedToken(tokenLic1Epoch1) is TokenVerificationResult.Valid)
+
+        val unwelcomed = store.getUnwelcomedActiveEntitlement()
+        assertNotNull(unwelcomed)
+        val payload = requireNotNull(unwelcomed).payload
+
+        // Commit failure returns false and keeps activation unwelcomed
+        kv.failCommits = true
+        assertFalse(store.markActivationWelcomed(payload.licenseId, payload.epoch))
+        assertNotNull(store.getUnwelcomedActiveEntitlement())
+
+        // Successful commit persists across store reload
+        kv.failCommits = false
+        assertTrue(store.markActivationWelcomed(payload.licenseId, payload.epoch))
+        assertNull(store.getUnwelcomedActiveEntitlement())
+
+        val reloaded = PlusEntitlementStore(
+            kvStore = kv,
+            localInstallIdProvider = { "install-welcome" },
+            nowMsProvider = { now },
+            publicKeyB64Provider = { spkiB64(kp) }
+        )
+        assertNull(reloaded.getUnwelcomedActiveEntitlement())
+
+        // Epoch bump surfaces welcome once again
+        val tokenLic1Epoch2 = signToken(kp, "install-welcome", baseTime, expTime + PlusEntitlementStore.DAY_MS, licenseId = "lic_1", epoch = 2)
+        assertTrue(reloaded.saveVerifiedToken(tokenLic1Epoch2) is TokenVerificationResult.Valid)
+        val unwelcomedEpoch2 = reloaded.getUnwelcomedActiveEntitlement()
+        assertNotNull(unwelcomedEpoch2)
+        assertTrue(reloaded.markActivationWelcomed("lic_1", 2))
+        assertNull(reloaded.getUnwelcomedActiveEntitlement())
+
+        // Brand-new licenseId surfaces welcome once again
+        val tokenLic2 = signToken(kp, "install-welcome", baseTime, expTime + 2 * PlusEntitlementStore.DAY_MS, licenseId = "lic_2", epoch = 1)
+        assertTrue(reloaded.saveVerifiedToken(tokenLic2) is TokenVerificationResult.Valid)
+        assertNotNull(reloaded.getUnwelcomedActiveEntitlement())
+        assertTrue(reloaded.markActivationWelcomed("lic_2", 1))
+        assertNull(reloaded.getUnwelcomedActiveEntitlement())
+
+        // Grace period should never trigger welcome sheet even if not previously welcomed
+        val storeGrace = PlusEntitlementStore(
+            kvStore = FakeKeyValueStore(),
+            localInstallIdProvider = { "install-welcome" },
+            nowMsProvider = { now },
+            publicKeyB64Provider = { spkiB64(kp) }
+        )
+        assertTrue(storeGrace.saveVerifiedToken(tokenLic1Epoch1) is TokenVerificationResult.Valid)
+        now = expTime + PlusEntitlementStore.DAY_MS
+        assertNull(storeGrace.getUnwelcomedActiveEntitlement())
     }
 }

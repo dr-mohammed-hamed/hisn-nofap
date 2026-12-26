@@ -8,6 +8,7 @@ import com.drmohammed.antiporn.plus.data.PlusConfigRepository
 import com.drmohammed.antiporn.plus.domain.PlusEntitlementManager
 import com.drmohammed.antiporn.plus.model.PlusAccountSnapshot
 import com.drmohammed.antiporn.plus.model.PlusConfigSnapshot
+import com.drmohammed.antiporn.plus.model.PlusEntitlementState
 import com.drmohammed.antiporn.plus.model.PlusGiftMode
 import com.drmohammed.antiporn.plus.model.PlusPlan
 import kotlinx.coroutines.channels.Channel
@@ -95,6 +96,16 @@ class HisnPlusViewModel(
                 .onFailure { Timber.tag(TAG).w(it, "Failed refreshing Plus config") }
             runCatching { entitlementManager.refreshFromServer(force = false) }
                 .onFailure { Timber.tag(TAG).w(it, "Failed refreshing Plus entitlement status") }
+        }
+    }
+
+    fun getUnwelcomedActivation(): PlusEntitlementState.Active? =
+        entitlementManager.getUnwelcomedActivation()
+
+    fun markActivationWelcomed(licenseId: String, epoch: Int, onResult: ((Boolean) -> Unit)? = null) {
+        viewModelScope.launch {
+            val persisted = entitlementManager.markActivationWelcomed(licenseId, epoch)
+            onResult?.invoke(persisted)
         }
     }
 

@@ -153,9 +153,39 @@ export function createMockSql() {
         return toArr([], 0);
       }
 
-      if (sql.startsWith("SELECT * FROM licenses WHERE install_id = ? AND status = 'ACTIVE' AND expires_at_ms > ?")) {
+      if (sql.startsWith("SELECT * FROM licenses WHERE install_id = ? AND status = 'ACTIVE' AND expires_at_ms > ? ORDER BY expires_at_ms DESC LIMIT 1")) {
         const rows = [...tables.licenses.values()].filter((l) => l.install_id === params[0] && l.status === "ACTIVE" && l.expires_at_ms > params[1]).sort((a, b) => b.expires_at_ms - a.expires_at_ms).slice(0, 1);
         return toArr(rows.map((l) => ({ ...l })));
+      }
+      if (sql.startsWith("SELECT license_id FROM licenses WHERE install_id = ? AND status = 'REVOKED' LIMIT 1")) {
+        const hit = [...tables.licenses.values()].find((l) => l.install_id === params[0] && l.status === "REVOKED");
+        return toArr(hit ? [{ license_id: hit.license_id }] : []);
+      }
+      if (sql.startsWith("SELECT * FROM licenses WHERE status = 'ACTIVE' AND expires_at_ms > ? ORDER BY expires_at_ms DESC LIMIT 25")) {
+        const rows = [...tables.licenses.values()].filter((l) => l.status === "ACTIVE" && l.expires_at_ms > params[0]).sort((a, b) => b.expires_at_ms - a.expires_at_ms).slice(0, 25);
+        return toArr(rows.map((l) => ({ ...l })));
+      }
+      if (sql.startsWith("SELECT * FROM licenses WHERE license_id = ? AND status = 'ACTIVE' AND expires_at_ms > ?")) {
+        const row = tables.licenses.get(params[0]);
+        return toArr(row && row.status === "ACTIVE" && row.expires_at_ms > params[1] ? [{ ...row }] : []);
+      }
+      if (sql.startsWith("UPDATE licenses SET status = 'REVOKED' WHERE license_id = ? AND status = 'ACTIVE' AND expires_at_ms > ?")) {
+        const row = tables.licenses.get(params[0]);
+        if (row && row.status === "ACTIVE" && row.expires_at_ms > params[1]) {
+          row.status = "REVOKED";
+          return toArr([], 1);
+        }
+        return toArr([], 0);
+      }
+      if (sql.startsWith("UPDATE licenses SET status = 'REVOKED' WHERE install_id = ? AND status = 'ACTIVE' AND expires_at_ms > ?")) {
+        let written = 0;
+        for (const l of tables.licenses.values()) {
+          if (l.install_id === params[0] && l.status === "ACTIVE" && l.expires_at_ms > params[1]) {
+            l.status = "REVOKED";
+            written++;
+          }
+        }
+        return toArr([], written);
       }
       if (sql.startsWith("SELECT COUNT(*) AS cnt FROM licenses WHERE status = 'ACTIVE' AND expires_at_ms > ?")) {
         return toArr([{ cnt: [...tables.licenses.values()].filter((l) => l.status === "ACTIVE" && l.expires_at_ms > params[0]).length }]);

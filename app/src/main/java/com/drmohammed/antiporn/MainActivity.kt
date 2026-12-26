@@ -61,7 +61,11 @@ import com.drmohammed.antiporn.ui.control.SelfControlFragment
 import com.drmohammed.antiporn.ui.home.HomeFragment
 import com.drmohammed.antiporn.ui.main.MainNavigationController
 import com.drmohammed.antiporn.ui.main.MainViewModel
+import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.viewModel
+import com.drmohammed.antiporn.plus.data.PlusEntitlementStore
+import com.drmohammed.antiporn.plus.domain.PlusEntitlementManager
+import com.drmohammed.antiporn.plus.ui.PlusWelcomeBottomSheet
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
 import com.drmohammed.antiporn.ui.common.showSafely
 import com.drmohammed.antiporn.ui.settings.SettingsFragment
@@ -92,6 +96,7 @@ class MainActivity : AppCompatActivity(),
     private lateinit var viewPager: ViewPager2
     private var navigationController: MainNavigationController? = null
     private val mainViewModel: MainViewModel by viewModel()
+    private val plusEntitlementManager: PlusEntitlementManager by inject()
 
     private var splashController: SplashAnimationController? = null
     private var resumeSyncJob: kotlinx.coroutines.Job? = null
@@ -319,6 +324,11 @@ class MainActivity : AppCompatActivity(),
         navigateToTab(R.id.nav_self_control)
     }
 
+    @Volatile
+    private var lastPendingPlusRefreshElapsedMs = -10_000L
+    @Volatile
+    private var lastShownWelcomeKey: String? = null
+
     override fun onResume() {
         super.onResume()
         if (!hasMarkedStartupHealthy) {
@@ -377,6 +387,52 @@ class MainActivity : AppCompatActivity(),
                     .flushPendingCloudTeardownAckIfNeeded(appCtx)
             }
             AppInventoryManager.getInstance(appCtx).syncInventoryToCloudAsync()
+            syncPendingPlusAndWelcomeIfNeeded()
+        }
+    }
+
+    private suspend fun syncPendingPlusAndWelcomeIfNeeded() {
+        val manager = plusEntitlementManager
+        if (manager.hasPendingPaymentRequest()) {
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (now - lastPendingPlusRefreshElapsedMs >= 10_000L) {
+                try {
+                    manager.refreshFromServer(force = false)
+                    lastPendingPlusRefreshElapsedMs = android.os.SystemClock.elapsedRealtime()
+                } catch (ce: kotlinx.coroutines.CancellationException) {
+                    throw ce
+                } catch (t: Exception) {
+                    lastPendingPlusRefreshElapsedMs = android.os.SystemClock.elapsedRealtime()
+                    Timber.tag(TAG).d(t, "Background pending Plus refresh skipped")
+                }
+            }
+        }
+        val unwelcomed = manager.getUnwelcomedActivation() ?: return
+        val welcomeKey = PlusEntitlementStore.activationWelcomeKey(
+            unwelcomed.payload.licenseId,
+            unwelcomed.payload.epoch
+        )
+        var shown = false
+        withContext(Dispatchers.Main) {
+            if (lastShownWelcomeKey != welcomeKey &&
+                !isFinishing && !isDestroyed && !supportFragmentManager.isStateSaved
+            ) {
+                shown = supportFragmentManager.showSafely(PlusWelcomeBottomSheet.TAG) {
+                    PlusWelcomeBottomSheet.newInstance(unwelcomed.daysRemaining)
+                }
+                if (shown) {
+                    lastShownWelcomeKey = welcomeKey
+                }
+            }
+        }
+        if (shown) {
+            val persisted = manager.markActivationWelcomed(
+                unwelcomed.payload.licenseId,
+                unwelcomed.payload.epoch
+            )
+            if (!persisted && lastShownWelcomeKey == welcomeKey) {
+                lastShownWelcomeKey = null
+            }
         }
     }
 
