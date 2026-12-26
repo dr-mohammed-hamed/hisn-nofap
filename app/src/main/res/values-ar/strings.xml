@@ -4001,6 +4001,14 @@
     <string name="plus_theme_parchment">ورق دافئ وذهبي</string>
     <string name="plus_theme_slate">رمادي هادئ</string>
 
+    <string name="plus_studio_backdrop_style_title">خلفية الثيم الهندسية</string>
+    <string name="plus_studio_backdrop_style_desc">اختر مظهر الأشكال الهندسية الهادئة خلف البطاقات في الشاشات الرئيسية ووقفة</string>
+    <string name="plus_backdrop_style_soft_blur">ناعم ضبابي</string>
+    <string name="plus_backdrop_style_sharp">حاد واضح</string>
+    <string name="plus_backdrop_style_off">سادة بدون أشكال</string>
+    <string name="plus_studio_backdrop_applied">تم تحديث خلفية الثيم الهندسية</string>
+    <string name="plus_studio_save_failed">تعذّر حفظ إعدادات المظهر. حاول مرة أخرى.</string>
+
     <string name="plus_studio_section_fonts">الخطوط العربية (4 خطوط مضمّنة)</string>
     <string name="plus_studio_section_fonts_desc">تعمل بالكامل دون إنترنت مع ضبط الارتفاعات لتشكيل واضح.</string>
     <string name="plus_font_tajawal">تجوال (الافتراضي)</string>

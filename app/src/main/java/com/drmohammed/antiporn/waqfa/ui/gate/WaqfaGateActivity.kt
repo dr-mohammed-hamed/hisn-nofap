@@ -29,6 +29,7 @@ import com.drmohammed.antiporn.databinding.ActivityWaqfaGateBinding
 import com.drmohammed.antiporn.plus.data.PlusAppearanceStore
 import com.drmohammed.antiporn.plus.domain.PlusEntitlementManager
 import com.drmohammed.antiporn.plus.domain.PlusHomeAndWaqfaResolver
+import com.drmohammed.antiporn.plus.domain.PlusThemeApplier
 import com.drmohammed.antiporn.plus.model.PlusAppearancePrefs
 import com.drmohammed.antiporn.plus.model.PlusWaqfaStyleId
 import com.drmohammed.antiporn.ui.common.HisnHaptics
@@ -111,6 +112,7 @@ class WaqfaGateActivity : AppCompatActivity() {
             return
         }
 
+        configureWaqfaBackdrop()
         setupAntiBypassBackGuard()
         setupFragmentResultListeners()
         setupViews()
@@ -144,6 +146,29 @@ class WaqfaGateActivity : AppCompatActivity() {
             theme.applyStyle(overlayRes, true)
         }
         return overlayRes
+    }
+
+    private fun configureWaqfaBackdrop() {
+        val koin = GlobalContext.getOrNull()
+        val isPlusActive = koin?.getOrNull<PlusEntitlementManager>()?.isPlusActiveNow() == true
+        val prefs = koin?.getOrNull<PlusAppearanceStore>()?.currentPrefs() ?: PlusAppearancePrefs()
+        val effectiveTheme = PlusThemeApplier.resolveTheme(isPlusActive, prefs.themeId)
+        val effectiveBackdrop = PlusThemeApplier.resolveBackdropStyle(isPlusActive, prefs.backdropStyleId)
+        val previewOverride = if (isPreviewMode) {
+            intent?.getStringExtra(EXTRA_PREVIEW_WAQFA_STYLE)?.let { PlusWaqfaStyleId.fromWire(it) }
+        } else {
+            null
+        }
+        val effectiveWaqfaStyle = previewOverride
+            ?: if (isPlusActive) prefs.waqfaStyleId else PlusWaqfaStyleId.CLASSIC
+        val isNightSerenity = effectiveWaqfaStyle == PlusWaqfaStyleId.NIGHT_SERENITY
+        binding.themeBackdropWaqfa.configure(
+            themeId = effectiveTheme,
+            styleId = effectiveBackdrop,
+            isWaqfaMode = true,
+            contextForTokens = this,
+            forceNight = if (isNightSerenity) true else null
+        )
     }
 
     private fun parsePreviewConfig(intent: Intent): WaqfaConfig? {
@@ -217,6 +242,7 @@ class WaqfaGateActivity : AppCompatActivity() {
         targetPackageName = newPkg
         appName = newApp
         previewCompletionHandled = false
+        configureWaqfaBackdrop()
         if (!isPreviewMode && targetPackageName.isNotBlank()) {
             WaqfaInterceptor.onGateVisible(targetPackageName)
         }
@@ -291,11 +317,12 @@ class WaqfaGateActivity : AppCompatActivity() {
     }
 
     private fun applyRootInsets() {
-        val baseL = binding.waqfaGateRoot.paddingLeft
-        val baseT = binding.waqfaGateRoot.paddingTop
-        val baseR = binding.waqfaGateRoot.paddingRight
-        val baseB = binding.waqfaGateRoot.paddingBottom
-        ViewCompat.setOnApplyWindowInsetsListener(binding.waqfaGateRoot) { v, insets ->
+        val target = binding.waqfaGateContent
+        val baseL = target.paddingLeft
+        val baseT = target.paddingTop
+        val baseR = target.paddingRight
+        val baseB = target.paddingBottom
+        ViewCompat.setOnApplyWindowInsetsListener(target) { v, insets ->
             val bars = insets.getInsets(
                 WindowInsetsCompat.Type.systemBars() or
                     WindowInsetsCompat.Type.displayCutout() or

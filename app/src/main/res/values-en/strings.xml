@@ -3674,6 +3674,13 @@
     <string name="plus_theme_sapphire">Deep Sapphire</string>
     <string name="plus_theme_parchment">Warm Parchment</string>
     <string name="plus_theme_slate">Minimal Slate</string>
+    <string name="plus_studio_backdrop_style_title">Geometric Theme Backdrop</string>
+    <string name="plus_studio_backdrop_style_desc">Choose the style of subtle geometric shapes behind cards on the main tabs and Waqfa</string>
+    <string name="plus_backdrop_style_soft_blur">Soft Blur</string>
+    <string name="plus_backdrop_style_sharp">Crisp Sharp</string>
+    <string name="plus_backdrop_style_off">Plain (Off)</string>
+    <string name="plus_studio_backdrop_applied">Geometric theme backdrop updated</string>
+    <string name="plus_studio_save_failed">Could not save appearance settings. Please try again.</string>
 
     <string name="plus_studio_section_fonts">Arabic Fonts (4 Offline Fonts)</string>
     <string name="plus_studio_section_fonts_desc">Bundled locally for instant offline rendering with calibrated line heights.</string>

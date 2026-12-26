@@ -3,6 +3,7 @@ package com.drmohammed.antiporn.plus.data
 import android.content.Context
 import android.content.SharedPreferences
 import com.drmohammed.antiporn.plus.model.PlusAppearancePrefs
+import com.drmohammed.antiporn.plus.model.PlusBackdropStyleId
 import com.drmohammed.antiporn.plus.model.PlusFontId
 import com.drmohammed.antiporn.plus.model.PlusHeroStyleId
 import com.drmohammed.antiporn.plus.model.PlusIconId
@@ -35,28 +36,30 @@ class PlusAppearanceStore(context: Context) {
 
     fun currentPrefs(): PlusAppearancePrefs = cached
 
-    suspend fun update(transform: (PlusAppearancePrefs) -> PlusAppearancePrefs) {
+    suspend fun update(transform: (PlusAppearancePrefs) -> PlusAppearancePrefs): Boolean =
         withContext(Dispatchers.IO) {
             synchronized(writeLock) {
                 val next = transform(cached)
-                if (persistToDisk(next)) {
+                val ok = persistToDisk(next)
+                if (ok) {
                     cached = next
                     _prefsFlow.value = next
                 }
+                ok
             }
         }
-    }
 
-    suspend fun save(next: PlusAppearancePrefs) {
+    suspend fun save(next: PlusAppearancePrefs): Boolean =
         withContext(Dispatchers.IO) {
             synchronized(writeLock) {
-                if (persistToDisk(next)) {
+                val ok = persistToDisk(next)
+                if (ok) {
                     cached = next
                     _prefsFlow.value = next
                 }
+                ok
             }
         }
-    }
 
     private fun loadFromDisk(): PlusAppearancePrefs = PlusAppearancePrefs(
         themeId = PlusThemeId.fromWire(prefs.getString(KEY_THEME_ID, null)),
@@ -69,7 +72,8 @@ class PlusAppearanceStore(context: Context) {
         customDoOrgName = prefs.getString(KEY_CUSTOM_DO_ORG_NAME, null)?.takeIf { it.isNotBlank() },
         customDoLockScreenInfo = prefs.getString(KEY_CUSTOM_DO_LOCK_INFO, null)?.takeIf { it.isNotBlank() },
         hideDoLockScreenInfo = prefs.getBoolean(KEY_HIDE_DO_LOCK_INFO, false),
-        waqfaStyleId = PlusWaqfaStyleId.fromWire(prefs.getString(KEY_WAQFA_STYLE_ID, null))
+        waqfaStyleId = PlusWaqfaStyleId.fromWire(prefs.getString(KEY_WAQFA_STYLE_ID, null)),
+        backdropStyleId = PlusBackdropStyleId.fromWire(prefs.getString(KEY_BACKDROP_STYLE_ID, null))
     )
 
     private fun persistToDisk(value: PlusAppearancePrefs): Boolean =
@@ -85,6 +89,7 @@ class PlusAppearanceStore(context: Context) {
             .putString(KEY_CUSTOM_DO_LOCK_INFO, value.customDoLockScreenInfo)
             .putBoolean(KEY_HIDE_DO_LOCK_INFO, value.hideDoLockScreenInfo)
             .putString(KEY_WAQFA_STYLE_ID, value.waqfaStyleId.wireName)
+            .putString(KEY_BACKDROP_STYLE_ID, value.backdropStyleId.wireName)
             .commit()
 
     companion object {
@@ -100,5 +105,6 @@ class PlusAppearanceStore(context: Context) {
         private const val KEY_CUSTOM_DO_LOCK_INFO = "custom_do_lock_info"
         private const val KEY_HIDE_DO_LOCK_INFO = "hide_do_lock_info"
         private const val KEY_WAQFA_STYLE_ID = "waqfa_style_id"
+        private const val KEY_BACKDROP_STYLE_ID = "backdrop_style_id"
     }
 }

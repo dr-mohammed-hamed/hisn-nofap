@@ -12,6 +12,7 @@ import com.drmohammed.antiporn.plus.domain.PlusEntitlementManager
 import com.drmohammed.antiporn.plus.domain.PlusHomeAndWaqfaResolver
 import com.drmohammed.antiporn.plus.domain.PlusIconSwitcher
 import com.drmohammed.antiporn.plus.model.PlusAppearancePrefs
+import com.drmohammed.antiporn.plus.model.PlusBackdropStyleId
 import com.drmohammed.antiporn.plus.model.PlusFontId
 import com.drmohammed.antiporn.plus.model.PlusHeroStyleId
 import com.drmohammed.antiporn.plus.model.PlusIconId
@@ -35,12 +36,15 @@ data class PlusCustomizationUiState(
     val savedPrefs: PlusAppearancePrefs = PlusAppearancePrefs(),
     val previewThemeId: PlusThemeId = PlusThemeId.DEFAULT_EMERALD,
     val previewFontId: PlusFontId = PlusFontId.TAJAWAL,
+    val previewBackdropStyleId: PlusBackdropStyleId = PlusBackdropStyleId.SOFT_BLUR,
     val selectedIconId: PlusIconId = PlusIconId.DEFAULT,
     val selectedHeroStyleId: PlusHeroStyleId = PlusHeroStyleId.CLASSIC,
     val selectedWaqfaStyleId: PlusWaqfaStyleId = PlusWaqfaStyleId.CLASSIC
 ) {
     val hasPendingPreviewChanges: Boolean
-        get() = previewThemeId != savedPrefs.themeId || previewFontId != savedPrefs.fontId
+        get() = previewThemeId != savedPrefs.themeId ||
+            previewFontId != savedPrefs.fontId ||
+            previewBackdropStyleId != savedPrefs.backdropStyleId
 }
 
 sealed interface PlusCustomizationEvent {
@@ -63,6 +67,7 @@ class PlusCustomizationViewModel(
 
     private val previewTheme = MutableStateFlow(appearanceStore.currentPrefs().themeId)
     private val previewFont = MutableStateFlow(appearanceStore.currentPrefs().fontId)
+    private val previewBackdropStyle = MutableStateFlow(appearanceStore.currentPrefs().backdropStyleId)
     private val selectedIcon = MutableStateFlow(appearanceStore.currentPrefs().iconId)
     private val selectedHero = MutableStateFlow(appearanceStore.currentPrefs().heroStyleId)
     private val selectedWaqfa = MutableStateFlow(appearanceStore.currentPrefs().waqfaStyleId)
@@ -73,6 +78,7 @@ class PlusCustomizationViewModel(
             savedPrefs = appearanceStore.currentPrefs(),
             previewThemeId = previewTheme.value,
             previewFontId = previewFont.value,
+            previewBackdropStyleId = previewBackdropStyle.value,
             selectedIconId = selectedIcon.value,
             selectedHeroStyleId = selectedHero.value,
             selectedWaqfaStyleId = selectedWaqfa.value
@@ -84,25 +90,31 @@ class PlusCustomizationViewModel(
     val events: SharedFlow<PlusCustomizationEvent> = _events.asSharedFlow()
     private val isApplyingIcon = AtomicBoolean(false)
     private var appearanceMutationJob: Job? = null
+    private var backdropMutationJob: Job? = null
+    private var pendingBackdropTarget: PlusBackdropStyleId? = null
     private var doBrandingJob: Job? = null
+    private var hasRestoredFromBundle = false
 
     init {
         viewModelScope.launch {
+            val previewFlow = combine(previewTheme, previewFont, previewBackdropStyle) { theme, font, backdrop ->
+                Triple(theme, font, backdrop)
+            }
             val selectionFlow = combine(selectedIcon, selectedHero, selectedWaqfa) { icon, hero, waqfa ->
                 Triple(icon, hero, waqfa)
             }
             combine(
                 entitlementManager.snapshot,
                 appearanceStore.prefsFlow,
-                previewTheme,
-                previewFont,
+                previewFlow,
                 selectionFlow
-            ) { account, prefs, pTheme, pFont, selections ->
+            ) { account, prefs, preview, selections ->
                 PlusCustomizationUiState(
                     isPlusActive = account.isPlusActive,
                     savedPrefs = prefs,
-                    previewThemeId = pTheme,
-                    previewFontId = pFont,
+                    previewThemeId = preview.first,
+                    previewFontId = preview.second,
+                    previewBackdropStyleId = preview.third,
                     selectedIconId = selections.first,
                     selectedHeroStyleId = selections.second,
                     selectedWaqfaStyleId = selections.third
@@ -113,9 +125,31 @@ class PlusCustomizationViewModel(
         }
     }
 
+    fun restoreFromBundleIfNeeded(
+        themeId: PlusThemeId,
+        fontId: PlusFontId,
+        backdropStyleId: PlusBackdropStyleId,
+        iconId: PlusIconId,
+        heroStyleId: PlusHeroStyleId,
+        waqfaStyleId: PlusWaqfaStyleId
+    ) {
+        if (hasRestoredFromBundle) return
+        hasRestoredFromBundle = true
+        previewTheme.value = themeId
+        previewFont.value = fontId
+        previewBackdropStyle.value = backdropStyleId
+        selectedIcon.value = iconId
+        selectedHero.value = heroStyleId
+        selectedWaqfa.value = waqfaStyleId
+    }
+
     fun restorePreviewState(themeId: PlusThemeId, fontId: PlusFontId) {
         previewTheme.value = themeId
         previewFont.value = fontId
+    }
+
+    fun restoreBackdropPreviewState(styleId: PlusBackdropStyleId) {
+        previewBackdropStyle.value = styleId
     }
 
     fun restoreSelections(
@@ -134,8 +168,13 @@ class PlusCustomizationViewModel(
         if (appearanceStore.currentPrefs().themeId == themeId) return
         appearanceMutationJob?.cancel()
         appearanceMutationJob = viewModelScope.launch {
-            appearanceStore.update { it.copy(themeId = themeId) }
-            _events.emit(PlusCustomizationEvent.RecreateForAppearance(R.string.plus_studio_theme_applied))
+            val saved = appearanceStore.update { it.copy(themeId = themeId) }
+            if (saved) {
+                _events.emit(PlusCustomizationEvent.RecreateForAppearance(R.string.plus_studio_theme_applied))
+            } else {
+                previewTheme.value = appearanceStore.currentPrefs().themeId
+                _events.emit(PlusCustomizationEvent.ShowFeedback(R.string.plus_studio_save_failed, isError = true))
+            }
         }
     }
 
@@ -145,8 +184,40 @@ class PlusCustomizationViewModel(
         if (appearanceStore.currentPrefs().fontId == fontId) return
         appearanceMutationJob?.cancel()
         appearanceMutationJob = viewModelScope.launch {
-            appearanceStore.update { it.copy(fontId = fontId) }
-            _events.emit(PlusCustomizationEvent.RecreateForAppearance(R.string.plus_studio_font_applied))
+            val saved = appearanceStore.update { it.copy(fontId = fontId) }
+            if (saved) {
+                _events.emit(PlusCustomizationEvent.RecreateForAppearance(R.string.plus_studio_font_applied))
+            } else {
+                previewFont.value = appearanceStore.currentPrefs().fontId
+                _events.emit(PlusCustomizationEvent.ShowFeedback(R.string.plus_studio_save_failed, isError = true))
+            }
+        }
+    }
+
+    fun onBackdropStyleSelected(styleId: PlusBackdropStyleId) {
+        previewBackdropStyle.value = styleId
+        if (!entitlementManager.isPlusActiveNow()) return
+        if (pendingBackdropTarget == styleId ||
+            (pendingBackdropTarget == null && appearanceStore.currentPrefs().backdropStyleId == styleId)
+        ) {
+            return
+        }
+        backdropMutationJob?.cancel()
+        pendingBackdropTarget = styleId
+        backdropMutationJob = viewModelScope.launch {
+            try {
+                val saved = appearanceStore.update { it.copy(backdropStyleId = styleId) }
+                if (saved) {
+                    _events.emit(PlusCustomizationEvent.ShowFeedback(R.string.plus_studio_backdrop_applied))
+                } else {
+                    previewBackdropStyle.value = appearanceStore.currentPrefs().backdropStyleId
+                    _events.emit(PlusCustomizationEvent.ShowFeedback(R.string.plus_studio_save_failed, isError = true))
+                }
+            } finally {
+                if (pendingBackdropTarget == styleId) {
+                    pendingBackdropTarget = null
+                }
+            }
         }
     }
 
@@ -227,10 +298,25 @@ class PlusCustomizationViewModel(
         }
         val themeId = previewTheme.value
         val fontId = previewFont.value
+        val backdropStyleId = previewBackdropStyle.value
         appearanceMutationJob?.cancel()
         appearanceMutationJob = viewModelScope.launch {
-            appearanceStore.update { it.copy(themeId = themeId, fontId = fontId) }
-            _events.emit(PlusCustomizationEvent.RecreateForAppearance(R.string.plus_studio_changes_saved))
+            val saved = appearanceStore.update {
+                it.copy(
+                    themeId = themeId,
+                    fontId = fontId,
+                    backdropStyleId = backdropStyleId
+                )
+            }
+            if (saved) {
+                _events.emit(PlusCustomizationEvent.RecreateForAppearance(R.string.plus_studio_changes_saved))
+            } else {
+                val current = appearanceStore.currentPrefs()
+                previewTheme.value = current.themeId
+                previewFont.value = current.fontId
+                previewBackdropStyle.value = current.backdropStyleId
+                _events.emit(PlusCustomizationEvent.ShowFeedback(R.string.plus_studio_save_failed, isError = true))
+            }
         }
     }
 

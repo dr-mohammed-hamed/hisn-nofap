@@ -29,8 +29,17 @@ class MainViewModel : ViewModel() {
     private val _bottomNavClearancePx = MutableStateFlow(0)
     val bottomNavClearancePx: StateFlow<Int> = _bottomNavClearancePx.asStateFlow()
 
+    private val _isAssistantChatActive = MutableStateFlow(false)
+    val isAssistantChatActive: StateFlow<Boolean> = _isAssistantChatActive.asStateFlow()
+
     private val _navigationEvents = Channel<MainNavigationEvent>(Channel.BUFFERED)
     val navigationEvents: Flow<MainNavigationEvent> = _navigationEvents.receiveAsFlow()
+
+    fun setAssistantChatActive(active: Boolean) {
+        if (_isAssistantChatActive.value != active) {
+            _isAssistantChatActive.value = active
+        }
+    }
 
     fun updateBottomNavClearance(clearancePx: Int) {
         val safe = clearancePx.coerceAtLeast(0)
@@ -55,7 +64,7 @@ class MainViewModel : ViewModel() {
     }
 
     fun navigateToAssistant() {
-        selectTab(1)
+        selectTab(TAB_ASSISTANT_POSITION)
         _navigationEvents.trySend(MainNavigationEvent.OpenAssistant)
     }
 
@@ -75,9 +84,11 @@ class MainViewModel : ViewModel() {
     }
 
     companion object {
+        const val TAB_ASSISTANT_POSITION = 1
+
         fun positionToMenuId(position: Int): Int = when (position) {
             0 -> R.id.nav_home
-            1 -> R.id.nav_assistant
+            TAB_ASSISTANT_POSITION -> R.id.nav_assistant
             2 -> R.id.nav_self_control
             3 -> R.id.nav_accountability
             4 -> R.id.nav_settings
@@ -86,7 +97,7 @@ class MainViewModel : ViewModel() {
 
         fun menuIdToPosition(menuId: Int): Int = when (menuId) {
             R.id.nav_home -> 0
-            R.id.nav_assistant -> 1
+            R.id.nav_assistant -> TAB_ASSISTANT_POSITION
             R.id.nav_self_control -> 2
             R.id.nav_accountability -> 3
             R.id.nav_settings -> 4

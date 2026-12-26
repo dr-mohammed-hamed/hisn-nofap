@@ -6,8 +6,10 @@ import android.os.Bundle
 import androidx.annotation.StyleRes
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.plus.data.PlusAppearanceStore
+import com.drmohammed.antiporn.plus.model.PlusBackdropStyleId
 import com.drmohammed.antiporn.plus.model.PlusFontId
 import com.drmohammed.antiporn.plus.model.PlusThemeId
+import com.drmohammed.antiporn.ui.main.MainViewModel
 import org.koin.core.context.GlobalContext
 import timber.log.Timber
 import java.util.Collections
@@ -171,6 +173,24 @@ class PlusThemeApplier(
         ): PlusFontId {
             if (overrideFont != null) return overrideFont
             return if (isPlusActive) savedFont else PlusFontId.TAJAWAL
+        }
+
+        fun resolveBackdropStyle(
+            isPlusActive: Boolean,
+            savedStyle: PlusBackdropStyleId,
+            overrideStyle: PlusBackdropStyleId? = null
+        ): PlusBackdropStyleId {
+            if (overrideStyle != null) return overrideStyle
+            return if (isPlusActive) savedStyle else PlusBackdropStyleId.OFF
+        }
+
+        fun resolveTabVeilMultiplier(
+            selectedTabPosition: Int,
+            isAssistantChatActive: Boolean
+        ): Float = when {
+            selectedTabPosition == MainViewModel.TAB_ASSISTANT_POSITION && isAssistantChatActive -> 0.20f
+            selectedTabPosition == MainViewModel.TAB_ASSISTANT_POSITION -> 0.60f
+            else -> 1.0f
         }
 
         @StyleRes

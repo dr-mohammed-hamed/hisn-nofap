@@ -74,55 +74,65 @@
                     app:strokeColor="?attr/colorOutlineVariant"
                     app:strokeWidth="1dp">
 
-                    <LinearLayout
+                    <FrameLayout
                         android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:orientation="vertical"
-                        android:padding="16dp">
+                        android:layout_height="wrap_content">
 
-                        <TextView
-                            android:id="@+id/tvPreviewBadge"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:background="@drawable/bg_plus_gold_badge"
-                            android:paddingStart="10dp"
-                            android:paddingTop="4dp"
-                            android:paddingEnd="10dp"
-                            android:paddingBottom="4dp"
-                            android:text="@string/plus_studio_preview_card_badge"
-                            android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
-                            android:textColor="?attr/colorOnPlusGoldContainer" />
+                        <com.drmohammed.antiporn.plus.ui.backdrop.HisnThemeBackdropView
+                            android:id="@+id/viewLivePreviewBackdrop"
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent" />
 
-                        <TextView
-                            android:id="@+id/tvPreviewTitle"
+                        <LinearLayout
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="10dp"
-                            android:text="@string/plus_studio_preview_card_title"
-                            android:textAppearance="@style/TextAppearance.Hisn.TitleLarge"
-                            android:textColor="?attr/colorOnSurface" />
+                            android:orientation="vertical"
+                            android:padding="16dp">
 
-                        <TextView
-                            android:id="@+id/tvPreviewBody"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="6dp"
-                            android:text="@string/plus_studio_preview_card_body"
-                            android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
-                            android:textColor="?attr/colorOnSurfaceVariant" />
+                            <TextView
+                                android:id="@+id/tvPreviewBadge"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:background="@drawable/bg_plus_gold_badge"
+                                android:paddingStart="10dp"
+                                android:paddingTop="4dp"
+                                android:paddingEnd="10dp"
+                                android:paddingBottom="4dp"
+                                android:text="@string/plus_studio_preview_card_badge"
+                                android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
+                                android:textColor="?attr/colorOnPlusGoldContainer" />
 
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btnPreviewSampleAction"
-                            style="@style/Widget.Hisn.Button.Primary"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="12dp"
-                            android:clickable="false"
-                            android:focusable="false"
-                            android:text="@string/plus_studio_preview_card_action"
-                            android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
-                            app:cornerRadius="12dp" />
-                    </LinearLayout>
+                            <TextView
+                                android:id="@+id/tvPreviewTitle"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="10dp"
+                                android:text="@string/plus_studio_preview_card_title"
+                                android:textAppearance="@style/TextAppearance.Hisn.TitleLarge"
+                                android:textColor="?attr/colorOnSurface" />
+
+                            <TextView
+                                android:id="@+id/tvPreviewBody"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="6dp"
+                                android:text="@string/plus_studio_preview_card_body"
+                                android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
+                                android:textColor="?attr/colorOnSurfaceVariant" />
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btnPreviewSampleAction"
+                                style="@style/Widget.Hisn.Button.Primary"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="12dp"
+                                android:clickable="false"
+                                android:focusable="false"
+                                android:text="@string/plus_studio_preview_card_action"
+                                android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
+                                app:cornerRadius="12dp" />
+                        </LinearLayout>
+                    </FrameLayout>
                 </com.google.android.material.card.MaterialCardView>
 
                 <!-- Section 1: Day/Night Themes -->
@@ -154,6 +164,62 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="12dp"
                         android:orientation="vertical" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="16dp"
+                        android:text="@string/plus_studio_backdrop_style_title"
+                        android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                        android:textColor="?attr/colorOnSurface" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="@string/plus_studio_backdrop_style_desc"
+                        android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+                        android:textColor="?attr/colorOnSurfaceVariant" />
+
+                    <HorizontalScrollView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:fadingEdgeLength="24dp"
+                        android:requiresFadingEdge="horizontal"
+                        android:scrollbars="none">
+
+                        <com.google.android.material.chip.ChipGroup
+                            android:id="@+id/chipGroupBackdropStyle"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            app:chipSpacingHorizontal="8dp"
+                            app:selectionRequired="true"
+                            app:singleLine="true"
+                            app:singleSelection="true">
+
+                            <com.google.android.material.chip.Chip
+                                android:id="@+id/chipBackdropSoftBlur"
+                                style="@style/Widget.Hisn.Chip.Filter"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/plus_backdrop_style_soft_blur" />
+
+                            <com.google.android.material.chip.Chip
+                                android:id="@+id/chipBackdropSharp"
+                                style="@style/Widget.Hisn.Chip.Filter"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/plus_backdrop_style_sharp" />
+
+                            <com.google.android.material.chip.Chip
+                                android:id="@+id/chipBackdropOff"
+                                style="@style/Widget.Hisn.Chip.Filter"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/plus_backdrop_style_off" />
+                        </com.google.android.material.chip.ChipGroup>
+                    </HorizontalScrollView>
                 </LinearLayout>
 
                 <!-- Section 2: Offline Arabic Fonts -->

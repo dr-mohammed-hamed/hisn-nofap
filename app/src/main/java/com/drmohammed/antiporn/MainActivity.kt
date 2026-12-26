@@ -63,8 +63,10 @@ import com.drmohammed.antiporn.ui.main.MainNavigationController
 import com.drmohammed.antiporn.ui.main.MainViewModel
 import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.viewModel
+import com.drmohammed.antiporn.plus.data.PlusAppearanceStore
 import com.drmohammed.antiporn.plus.data.PlusEntitlementStore
 import com.drmohammed.antiporn.plus.domain.PlusEntitlementManager
+import com.drmohammed.antiporn.plus.domain.PlusThemeApplier
 import com.drmohammed.antiporn.plus.ui.PlusWelcomeBottomSheet
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
 import com.drmohammed.antiporn.ui.common.showSafely
@@ -73,6 +75,7 @@ import com.drmohammed.antiporn.ui.splash.SplashAnimationController
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -97,6 +100,9 @@ class MainActivity : AppCompatActivity(),
     private var navigationController: MainNavigationController? = null
     private val mainViewModel: MainViewModel by viewModel()
     private val plusEntitlementManager: PlusEntitlementManager by inject()
+    private val plusAppearanceStore: PlusAppearanceStore by inject()
+    private var appliedBackdropThemeId: com.drmohammed.antiporn.plus.model.PlusThemeId? = null
+    private var hasAppliedInitialBackdropVeil = false
 
     private var splashController: SplashAnimationController? = null
     private var resumeSyncJob: kotlinx.coroutines.Job? = null
@@ -229,6 +235,7 @@ class MainActivity : AppCompatActivity(),
         }
 
         navigationController?.setup(savedInstanceState)
+        observeThemeBackdrop()
         handleIntentNavigation(intent)
         setupOtaTracking()
         observePolicyForRecentsExclusion()
@@ -432,6 +439,48 @@ class MainActivity : AppCompatActivity(),
             )
             if (!persisted && lastShownWelcomeKey == welcomeKey) {
                 lastShownWelcomeKey = null
+            }
+        }
+    }
+
+    private fun observeThemeBackdrop() {
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch {
+                    combine(
+                        plusAppearanceStore.prefsFlow,
+                        plusEntitlementManager.snapshot
+                    ) { prefs, account ->
+                        val effectiveTheme = PlusThemeApplier.resolveTheme(account.isPlusActive, prefs.themeId)
+                        val effectiveBackdrop = PlusThemeApplier.resolveBackdropStyle(account.isPlusActive, prefs.backdropStyleId)
+                        effectiveTheme to effectiveBackdrop
+                    }.collectLatest { (effectiveTheme, effectiveBackdrop) ->
+                        val initialTheme = appliedBackdropThemeId
+                        if (initialTheme == null) {
+                            appliedBackdropThemeId = effectiveTheme
+                        } else if (effectiveTheme != initialTheme) {
+                            // Theme changed while stopped; PlusThemeApplier.onActivityResumed will recreate.
+                            return@collectLatest
+                        }
+                        binding.themeBackdropMain.configure(
+                            effectiveTheme,
+                            effectiveBackdrop,
+                            isWaqfaMode = false
+                        )
+                    }
+                }
+                launch {
+                    combine(
+                        mainViewModel.selectedTabPosition,
+                        mainViewModel.isAssistantChatActive
+                    ) { tabPos, isChatActive ->
+                        PlusThemeApplier.resolveTabVeilMultiplier(tabPos, isChatActive)
+                    }.collectLatest { veil ->
+                        val animate = hasAppliedInitialBackdropVeil
+                        hasAppliedInitialBackdropVeil = true
+                        binding.themeBackdropMain.setVeilMultiplier(veil, animate = animate)
+                    }
+                }
             }
         }
     }

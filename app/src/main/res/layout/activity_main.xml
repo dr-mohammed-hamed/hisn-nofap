@@ -5,6 +5,12 @@
     android:layout_height="match_parent"
     android:background="?attr/colorSurface">
 
+    <!-- Seamless Geometric Backdrop (Plus themes) -->
+    <com.drmohammed.antiporn.plus.ui.backdrop.HisnThemeBackdropView
+        android:id="@+id/themeBackdropMain"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
     <!-- Full-Bleed Fragment Host Container (Content flows smoothly behind floating glass dock) -->
     <androidx.viewpager2.widget.ViewPager2
         android:id="@+id/viewPagerMain"

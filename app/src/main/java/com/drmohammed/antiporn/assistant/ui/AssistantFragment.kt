@@ -464,10 +464,12 @@ class AssistantFragment : Fragment() {
             binding.layoutEmptyState.visibility = View.VISIBLE
             binding.rvAssistantMessages.visibility = View.GONE
             binding.btnScrollToBottom.visibility = View.GONE
+            mainViewModel.setAssistantChatActive(false)
             chatAdapter.submitList(emptyList())
         } else {
             binding.layoutEmptyState.visibility = View.GONE
             binding.rvAssistantMessages.visibility = View.VISIBLE
+            mainViewModel.setAssistantChatActive(true)
             val lastAssistantId = state.messages
                 .lastOrNull { it.role == AssistantMessageEntity.ROLE_ASSISTANT }
                 ?.id

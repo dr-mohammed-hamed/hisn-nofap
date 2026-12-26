@@ -24,6 +24,7 @@ import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.databinding.ActivityPlusCustomizationBinding
 import com.drmohammed.antiporn.databinding.ItemPlusChoiceCardBinding
 import com.drmohammed.antiporn.plus.domain.PlusThemeApplier
+import com.drmohammed.antiporn.plus.model.PlusBackdropStyleId
 import com.drmohammed.antiporn.plus.model.PlusFontId
 import com.drmohammed.antiporn.plus.model.PlusHeroStyleId
 import com.drmohammed.antiporn.plus.model.PlusIconId
@@ -45,6 +46,7 @@ class PlusCustomizationActivity : AppCompatActivity() {
     private lateinit var homeAndWaqfaBinder: PlusHomeAndWaqfaSectionBinder
     private val viewModel: PlusCustomizationViewModel by viewModel()
     private var suppressSwitchCallbacks = false
+    private var suppressBackdropChipCallback = false
     private var lastRenderedState: PlusCustomizationUiState? = null
     private var lastRenderedThemeId: PlusThemeId? = null
     private var lastRenderedSavedThemeId: PlusThemeId? = null
@@ -72,14 +74,23 @@ class PlusCustomizationActivity : AppCompatActivity() {
                 ?: viewModel.uiState.value.previewThemeId
             val restoredFont = PlusFontId.entries.firstOrNull { it.name == savedInstanceState.getString(KEY_PREVIEW_FONT) }
                 ?: viewModel.uiState.value.previewFontId
-            viewModel.restorePreviewState(restoredTheme, restoredFont)
+            val restoredBackdrop = PlusBackdropStyleId.entries.firstOrNull {
+                it.name == savedInstanceState.getString(KEY_PREVIEW_BACKDROP_STYLE)
+            } ?: viewModel.uiState.value.previewBackdropStyleId
             val restoredIcon = PlusIconId.entries.firstOrNull { it.name == savedInstanceState.getString(KEY_SELECTED_ICON) }
                 ?: viewModel.uiState.value.selectedIconId
             val restoredHero = PlusHeroStyleId.entries.firstOrNull { it.name == savedInstanceState.getString(KEY_SELECTED_HERO) }
                 ?: viewModel.uiState.value.selectedHeroStyleId
             val restoredWaqfa = PlusWaqfaStyleId.entries.firstOrNull { it.name == savedInstanceState.getString(KEY_SELECTED_WAQFA) }
                 ?: viewModel.uiState.value.selectedWaqfaStyleId
-            viewModel.restoreSelections(restoredIcon, restoredHero, restoredWaqfa)
+            viewModel.restoreFromBundleIfNeeded(
+                themeId = restoredTheme,
+                fontId = restoredFont,
+                backdropStyleId = restoredBackdrop,
+                iconId = restoredIcon,
+                heroStyleId = restoredHero,
+                waqfaStyleId = restoredWaqfa
+            )
         }
         iconsAndBrandingBinder = PlusIconsAndBrandingSectionBinder(
             this, binding,
@@ -109,6 +120,7 @@ class PlusCustomizationActivity : AppCompatActivity() {
         val state = lastRenderedState ?: viewModel.uiState.value
         outState.putString(KEY_PREVIEW_THEME, state.previewThemeId.name)
         outState.putString(KEY_PREVIEW_FONT, state.previewFontId.name)
+        outState.putString(KEY_PREVIEW_BACKDROP_STYLE, state.previewBackdropStyleId.name)
         outState.putString(KEY_SELECTED_ICON, state.selectedIconId.name)
         outState.putString(KEY_SELECTED_HERO, state.selectedHeroStyleId.name)
         outState.putString(KEY_SELECTED_WAQFA, state.selectedWaqfaStyleId.name)
@@ -116,6 +128,17 @@ class PlusCustomizationActivity : AppCompatActivity() {
 
     private fun setupListeners() {
         binding.btnStickyApply.setOnClickListener { viewModel.onApplyPreviewClicked() }
+
+        binding.chipGroupBackdropStyle.setOnCheckedStateChangeListener { _, checkedIds ->
+            if (suppressBackdropChipCallback) return@setOnCheckedStateChangeListener
+            val styleId = when (checkedIds.firstOrNull()) {
+                R.id.chipBackdropSoftBlur -> PlusBackdropStyleId.SOFT_BLUR
+                R.id.chipBackdropSharp -> PlusBackdropStyleId.SHARP
+                R.id.chipBackdropOff -> PlusBackdropStyleId.OFF
+                else -> return@setOnCheckedStateChangeListener
+            }
+            viewModel.onBackdropStyleSelected(styleId)
+        }
 
         binding.switchShowHomeRibbon.setOnCheckedChangeListener { _, isChecked ->
             if (!suppressSwitchCallbacks) {
@@ -177,7 +200,18 @@ class PlusCustomizationActivity : AppCompatActivity() {
         binding.switchShowAccountabilityStar.isChecked = state.isPlusActive && state.savedPrefs.showAccountabilityStar
         suppressSwitchCallbacks = false
 
-        renderLivePreviewCard(state.previewThemeId, state.previewFontId)
+        val targetChipId = when (state.previewBackdropStyleId) {
+            PlusBackdropStyleId.SOFT_BLUR -> R.id.chipBackdropSoftBlur
+            PlusBackdropStyleId.SHARP -> R.id.chipBackdropSharp
+            PlusBackdropStyleId.OFF -> R.id.chipBackdropOff
+        }
+        if (binding.chipGroupBackdropStyle.checkedChipId != targetChipId) {
+            suppressBackdropChipCallback = true
+            binding.chipGroupBackdropStyle.check(targetChipId)
+            suppressBackdropChipCallback = false
+        }
+
+        renderLivePreviewCard(state.previewThemeId, state.previewFontId, state.previewBackdropStyleId)
         if (lastRenderedThemeId != state.previewThemeId ||
             lastRenderedSavedThemeId != state.savedPrefs.themeId
         ) {
@@ -196,8 +230,18 @@ class PlusCustomizationActivity : AppCompatActivity() {
         homeAndWaqfaBinder.render(state)
     }
 
-    private fun renderLivePreviewCard(themeId: PlusThemeId, fontId: PlusFontId) {
+    private fun renderLivePreviewCard(
+        themeId: PlusThemeId,
+        fontId: PlusFontId,
+        backdropStyleId: PlusBackdropStyleId
+    ) {
         val themedContext = wrappedThemeContext(themeId)
+        binding.viewLivePreviewBackdrop.configure(
+            themeId = themeId,
+            styleId = backdropStyleId,
+            isWaqfaMode = false,
+            contextForTokens = themedContext
+        )
         val surfaceColor = resolveThemeColor(themedContext, com.google.android.material.R.attr.colorSurfaceContainer)
         val onSurface = resolveThemeColor(themedContext, com.google.android.material.R.attr.colorOnSurface)
         val onSurfaceVariant = resolveThemeColor(themedContext, com.google.android.material.R.attr.colorOnSurfaceVariant)
@@ -358,13 +402,11 @@ class PlusCustomizationActivity : AppCompatActivity() {
     }
 
     private fun wrappedThemeContext(themeId: PlusThemeId): Context {
-        val overlayRes = PlusThemeApplier.themeOverlayRes(themeId)
-        return if (overlayRes != null) {
-            ContextThemeWrapper(this, R.style.Theme_Antiporn).apply {
+        val baseContext = createConfigurationContext(resources.configuration)
+        return ContextThemeWrapper(baseContext, R.style.Theme_Antiporn).apply {
+            PlusThemeApplier.themeOverlayRes(themeId)?.let { overlayRes ->
                 theme.applyStyle(overlayRes, true)
             }
-        } else {
-            this
         }
     }
 
@@ -406,6 +448,7 @@ class PlusCustomizationActivity : AppCompatActivity() {
         const val SECTION_WAQFA = "waqfa"
         private const val KEY_PREVIEW_THEME = "key_plus_preview_theme"
         private const val KEY_PREVIEW_FONT = "key_plus_preview_font"
+        private const val KEY_PREVIEW_BACKDROP_STYLE = "key_plus_preview_backdrop_style"
         private const val KEY_SELECTED_ICON = "key_plus_selected_icon"
         private const val KEY_SELECTED_HERO = "key_plus_selected_hero"
         private const val KEY_SELECTED_WAQFA = "key_plus_selected_waqfa"

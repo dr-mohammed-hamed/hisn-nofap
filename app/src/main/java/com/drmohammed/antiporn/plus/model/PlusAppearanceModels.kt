@@ -65,6 +65,17 @@ enum class PlusWaqfaStyleId(val wireName: String) {
     }
 }
 
+enum class PlusBackdropStyleId(val wireName: String) {
+    SOFT_BLUR("SOFT_BLUR"),
+    SHARP("SHARP"),
+    OFF("OFF");
+
+    companion object {
+        fun fromWire(value: String?): PlusBackdropStyleId =
+            entries.firstOrNull { it.wireName == value } ?: SOFT_BLUR
+    }
+}
+
 /**
  * User-configurable appearance preferences unlocked by Hisn Plus.
  * Both [showHomeRibbon] and [showAccountabilityStar] default to true when Plus is active.
@@ -80,5 +91,6 @@ data class PlusAppearancePrefs(
     val customDoOrgName: String? = null,
     val customDoLockScreenInfo: String? = null,
     val hideDoLockScreenInfo: Boolean = false,
-    val waqfaStyleId: PlusWaqfaStyleId = PlusWaqfaStyleId.CLASSIC
+    val waqfaStyleId: PlusWaqfaStyleId = PlusWaqfaStyleId.CLASSIC,
+    val backdropStyleId: PlusBackdropStyleId = PlusBackdropStyleId.SOFT_BLUR
 )
