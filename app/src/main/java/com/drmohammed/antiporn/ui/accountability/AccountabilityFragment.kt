@@ -73,6 +73,8 @@ class AccountabilityFragment : Fragment() {
     private var breakoutCompleteBtn: MaterialButton? = null
     private var lastRenderedGuardians: List<PartnerEntity> = emptyList()
     private var lastRenderedWards: List<PartnerEntity> = emptyList()
+    private var lastRenderedGuardianPlusBadge: Boolean = false
+    private var lastRenderedWardPlusBadges: Map<String, Boolean> = emptyMap()
     private var lastBreakoutPendingState: Boolean? = null
 
     override fun onAttach(context: Context) {
@@ -283,7 +285,7 @@ class AccountabilityFragment : Fragment() {
         }
 
         // 4. Wards Section
-        renderWards(state.wards)
+        renderWards(state.wards, state.wardPlusBadgeVisibility)
 
         // 5. Approvals Hub Badge
         if (state.pendingApprovalsCount > 0) {
@@ -464,7 +466,8 @@ class AccountabilityFragment : Fragment() {
         val emptyText = _binding?.tvEmptyGuardians ?: return
 
         val isBreakoutPending = (state.breakoutStatus == DevicePolicyBundle.BREAKOUT_STATUS_PENDING && state.breakoutUnlockAt != null)
-        val guardiansUnchanged = (lastRenderedGuardians == guardians)
+        val guardiansUnchanged = (lastRenderedGuardians == guardians) &&
+            (lastRenderedGuardianPlusBadge == state.isGuardianPlusBadgeVisible)
         val breakoutStateUnchanged = (lastBreakoutPendingState == isBreakoutPending)
 
         // Fast-path 1: Active breakout live countdown tick - smoothly update text without rebuilding
@@ -485,6 +488,7 @@ class AccountabilityFragment : Fragment() {
         }
 
         lastRenderedGuardians = guardians
+        lastRenderedGuardianPlusBadge = state.isGuardianPlusBadgeVisible
         lastBreakoutPendingState = isBreakoutPending
         breakoutCountdownTextView = null
         breakoutCompleteBtn = null
@@ -508,6 +512,7 @@ class AccountabilityFragment : Fragment() {
         if (context == null) return null
         val itemBinding = ItemAccountabilityGuardianCardBinding.inflate(layoutInflater, container, false)
         itemBinding.tvGuardianName.text = guardian.displayName
+        itemBinding.ivGuardianPlusStar.visibility = if (state.isGuardianPlusBadgeVisible) View.VISIBLE else View.GONE
 
         val isBreakoutPending = (
             state.breakoutStatus == DevicePolicyBundle.BREAKOUT_STATUS_PENDING &&
@@ -556,28 +561,37 @@ class AccountabilityFragment : Fragment() {
         return itemBinding.root
     }
 
-    private fun renderWards(wards: List<PartnerEntity>) {
+    private fun renderWards(wards: List<PartnerEntity>, wardPlusBadges: Map<String, Boolean>) {
         val container = _binding?.layoutWardsList ?: return
         val emptyText = _binding?.tvEmptyWards ?: return
 
         // Fast-path: Avoid destroying and recreating cards on every 1-second state tick
-        if (lastRenderedWards == wards && container.childCount > 0) {
+        if (lastRenderedWards == wards &&
+            lastRenderedWardPlusBadges == wardPlusBadges &&
+            container.childCount > 0
+        ) {
             return
         }
         lastRenderedWards = wards
+        lastRenderedWardPlusBadges = wardPlusBadges
 
         container.removeAllViews()
         if (wards.isEmpty()) {
             container.addView(emptyText)
         } else {
             for (ward in wards) {
-                val card = createWardCard(container, ward) ?: continue
+                val isPlusBadgeVisible = wardPlusBadges[ward.id] == true
+                val card = createWardCard(container, ward, isPlusBadgeVisible) ?: continue
                 container.addView(card)
             }
         }
     }
 
-    private fun createWardCard(container: ViewGroup, partner: PartnerEntity): View? {
+    private fun createWardCard(
+        container: ViewGroup,
+        partner: PartnerEntity,
+        isPlusBadgeVisible: Boolean
+    ): View? {
         val ctx = context ?: return null
         val density = resources.displayMetrics.density
         val itemBinding = ItemAccountabilityWardCardBinding.inflate(layoutInflater, container, false)
@@ -590,6 +604,7 @@ class AccountabilityFragment : Fragment() {
         }
         itemBinding.layoutWardNameRow.setOnClickListener(openEditName)
         itemBinding.tvWardCardName.text = partner.displayName
+        itemBinding.ivWardPlusStar.visibility = if (isPlusBadgeVisible) View.VISIBLE else View.GONE
 
         if (partner.pairingCode.isNotBlank() && partner.pairingCode != AccountabilityRepository.CODE_LOCKED) {
             itemBinding.tvWardCardCode.visibility = View.VISIBLE
@@ -779,6 +794,8 @@ class AccountabilityFragment : Fragment() {
         breakoutCompleteBtn = null
         lastRenderedGuardians = emptyList()
         lastRenderedWards = emptyList()
+        lastRenderedGuardianPlusBadge = false
+        lastRenderedWardPlusBadges = emptyMap()
         lastBreakoutPendingState = null
         _binding = null
     }

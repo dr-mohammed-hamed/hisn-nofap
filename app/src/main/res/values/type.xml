@@ -6,10 +6,10 @@
   while overriding TextAppearance.Material3.BodyMedium's inherited android:lineHeight="20sp".
 -->
 <resources>
-    <!-- Base Parent (Single Font Family Anchor) -->
+    <!-- Base Parent (Single Font Family Anchor — overridable via hisnFontFamily theme attr) -->
     <style name="Base.TextAppearance.Hisn" parent="TextAppearance.Material3.BodyMedium">
-        <item name="android:fontFamily">@font/hisn_font_primary</item>
-        <item name="fontFamily">@font/hisn_font_primary</item>
+        <item name="android:fontFamily">?attr/hisnFontFamily</item>
+        <item name="fontFamily">?attr/hisnFontFamily</item>
         <item name="android:includeFontPadding">false</item>
         <item name="android:letterSpacing">0</item>
         <item name="lineHeight">21sp</item>
@@ -162,4 +162,45 @@
     </style>
 
     <style name="TextAppearance.Hisn.Monospace" parent="Base.TextAppearance.Hisn.Monospace" />
+
+    <!--
+      Home Screen Widget (RemoteViews-safe) Typography.
+      Inherits @android:style/TextAppearance with concrete text metrics and system sans-serif.
+      ZERO ?attr/* or @font/* references so OEM Launcher processes never throw InflateException.
+    -->
+    <style name="TextAppearance.Hisn.Widget" parent="@android:style/TextAppearance">
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:letterSpacing">0</item>
+    </style>
+
+    <style name="TextAppearance.Hisn.Widget.TitleMedium" parent="TextAppearance.Hisn.Widget">
+        <item name="android:textSize">16sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
+    <style name="TextAppearance.Hisn.Widget.TitleSmall" parent="TextAppearance.Hisn.Widget">
+        <item name="android:textSize">15sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
+    <style name="TextAppearance.Hisn.Widget.BodyMedium" parent="TextAppearance.Hisn.Widget">
+        <item name="android:textSize">14sp</item>
+        <item name="android:textStyle">normal</item>
+    </style>
+
+    <style name="TextAppearance.Hisn.Widget.BodySmall" parent="TextAppearance.Hisn.Widget">
+        <item name="android:textSize">13sp</item>
+        <item name="android:textStyle">normal</item>
+    </style>
+
+    <style name="TextAppearance.Hisn.Widget.LabelMedium" parent="TextAppearance.Hisn.Widget">
+        <item name="android:textSize">13sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
+    <style name="TextAppearance.Hisn.Widget.LabelSmall" parent="TextAppearance.Hisn.Widget">
+        <item name="android:textSize">12sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
 </resources>

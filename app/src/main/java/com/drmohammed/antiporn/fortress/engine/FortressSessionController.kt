@@ -152,6 +152,7 @@ object FortressSessionController {
                 appContext, "FORTRESS_STARTED", isSuccess = true,
                 details = "id=${normalized.id}, emergency=${normalized.isEmergency}, mins=${normalized.durationMinutes}"
             )
+            com.drmohammed.antiporn.plus.widget.PlusWidgetRefresher.refreshEmergencyWidgets(appContext)
             endElapsed
         } catch (e: Exception) {
             Timber.tag(TAG).e(e, "startFortress failed")
@@ -199,6 +200,7 @@ object FortressSessionController {
                 appContext, "FORTRESS_ESCALATED", isSuccess = true,
                 details = "from=${existing?.fortressId ?: "none"}, to=${normalized.id}, emergency=${normalized.isEmergency}, mins=$effectiveMinutes"
             )
+            com.drmohammed.antiporn.plus.widget.PlusWidgetRefresher.refreshEmergencyWidgets(appContext)
             endElapsed
         } catch (e: Exception) {
             Timber.tag(TAG).e(e, "escalateToStricterFortress failed")
@@ -252,6 +254,7 @@ object FortressSessionController {
                 appContext, "FORTRESS_EXTENDED", isSuccess = true,
                 details = "id=${existing.fortressId}, addedMins=${existing.durationMinutes}"
             )
+            com.drmohammed.antiporn.plus.widget.PlusWidgetRefresher.refreshEmergencyWidgets(appContext)
             newEndElapsed
         } catch (e: Exception) {
             Timber.tag(TAG).e(e, "extendActiveFortress failed")
@@ -808,6 +811,7 @@ object FortressSessionController {
             ownerTagFilter = KioskConfig.OWNER_FORTRESS,
             clearIfOrphaned = true
         )
+        com.drmohammed.antiporn.plus.widget.PlusWidgetRefresher.refreshEmergencyWidgets(appContext)
     }
 
     @VisibleForTesting

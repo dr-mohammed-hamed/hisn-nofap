@@ -39,10 +39,12 @@ const OPENROUTER_ACCOUNT_KEY = "__openrouter_account__";
 
 const inMemoryCooldowns = new Map();
 let inFlightPaidRequests = 0;
+let inFlightPaidPlusRequests = 0;
 
 export function resetProviderCooldowns() {
   inMemoryCooldowns.clear();
   inFlightPaidRequests = 0;
+  inFlightPaidPlusRequests = 0;
 }
 
 function trimOrEmpty(val) {
@@ -254,6 +256,7 @@ export async function routeChatCompletion(args) {
     metricsLoaded = false,
     maxTokensOverride = null,
     preferGeminiWebSearch = false,
+    isPlus = false,
   } = args;
   const normalizedArgs =
     Number.isInteger(maxTokensOverride) && maxTokensOverride > 0
@@ -307,7 +310,8 @@ export async function routeChatCompletion(args) {
         quota = await reservePaidQuota(env, reservationNowMs, {
           preloadedMetrics,
           metricsLoaded,
-          inFlightPaid: inFlightPaidRequests,
+          inFlightPaid: isPlus ? inFlightPaidPlusRequests : inFlightPaidRequests,
+          isPlus,
         });
       } catch (err) {
         console.warn(
@@ -324,7 +328,11 @@ export async function routeChatCompletion(args) {
         return { skip: true };
       }
       reservedInDo = Boolean(quota.reservedInDo);
-      inFlightPaidRequests += 1;
+      if (isPlus) {
+        inFlightPaidPlusRequests += 1;
+      } else {
+        inFlightPaidRequests += 1;
+      }
     }
 
     if (!firstTriedId) {
@@ -359,7 +367,7 @@ export async function routeChatCompletion(args) {
       };
     } catch (err) {
       if (isPaidSlot && reservedInDo && isDeterministicNonBilledError(err)) {
-        await refundPaidQuota(env, reservationNowMs);
+        await refundPaidQuota(env, reservationNowMs, { isPlus });
       }
 
       lastError = err;
@@ -390,7 +398,11 @@ export async function routeChatCompletion(args) {
       return { skip: true };
     } finally {
       if (isPaidSlot) {
-        inFlightPaidRequests = Math.max(0, inFlightPaidRequests - 1);
+        if (isPlus) {
+          inFlightPaidPlusRequests = Math.max(0, inFlightPaidPlusRequests - 1);
+        } else {
+          inFlightPaidRequests = Math.max(0, inFlightPaidRequests - 1);
+        }
       }
     }
   };

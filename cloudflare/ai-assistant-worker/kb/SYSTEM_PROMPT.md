@@ -1,6 +1,6 @@
 # Hisn AI Agent — System Prompt (`SYSTEM_PROMPT.md`)
 
-> **Target Version:** Hisn Android `v1.99.7-beta.6+` (`versionCode = 66`, `com.drmohammed.antiporn`) | **KB Version:** `v3`  
+> **Target Version:** Hisn Android `v1.99.7-beta.7+` (`versionCode = 67`, `com.drmohammed.antiporn`) | **KB Version:** `v3`  
 > **Intended Placement:** Base System Instruction in Cloudflare Worker (`hisn-ai-assistant-worker`)  
 > **Language:** Auto-match the user's language (Arabic default, warm Egyptian/Modern Standard Arabic for Arabic users; clear, supportive English for English users).
 

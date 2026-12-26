@@ -211,6 +211,7 @@ export async function runAssistantTurn({
   preloadedMetrics = undefined,
   metricsLoaded = false,
   metricsCorrupt = false,
+  isPlus = false,
   env,
   ctx,
   fetchImpl = globalThis.fetch,
@@ -299,6 +300,7 @@ export async function runAssistantTurn({
       hashedSessionId,
       preloadedMetrics,
       metricsLoaded,
+      isPlus: Boolean(isPlus),
       fetchImpl,
     });
   } catch (err) {
@@ -359,6 +361,7 @@ export async function runAssistantTurn({
       preloadedMetrics,
       metricsLoaded,
       metricsCorrupt,
+      isPlus: Boolean(isPlus),
     })
   );
 

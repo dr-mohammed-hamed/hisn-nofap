@@ -144,7 +144,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--from-version-json", type=Path, help="Read release title/notes from version.json and use OPEN_OTA action")
     parser.add_argument("--title", help="Notification title (required unless --from-version-json is set)")
     parser.add_argument("--body", help="Notification body (required unless --from-version-json is set)")
-    parser.add_argument("--action-type", default="NONE", help="Action type: NONE, OPEN_WAQF_SUPPORT, OPEN_URL, OPEN_OTA")
+    parser.add_argument("--action-type", default="NONE", help="Action type: NONE, OPEN_HISN_PLUS, OPEN_URL, OPEN_OTA")
     parser.add_argument("--url", help="Optional HTTPS URL when action-type is OPEN_URL")
     parser.add_argument("--cta-label", help="Optional custom button label in announcement sheet")
     parser.add_argument("--direct", action="store_true", help="Navigate directly on tap without showing sheet first")

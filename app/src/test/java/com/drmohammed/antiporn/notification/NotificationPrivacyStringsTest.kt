@@ -21,8 +21,7 @@ class NotificationPrivacyStringsTest {
         "confirm_clear_notifications_",
         "action_clear_notifications",
         "title_notification_center",
-        "ota_beta_channel_",
-        "waqf_channels_"
+        "ota_beta_channel_"
     )
 
     // In-app UI card strings (OS notifications use dedicated notif_guardian_* keys)

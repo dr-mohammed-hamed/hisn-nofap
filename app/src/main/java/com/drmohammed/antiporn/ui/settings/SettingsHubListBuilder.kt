@@ -41,7 +41,21 @@ data class SettingsHubStrings(
     val diagnosticsSubtitle: String,
     val supportTitle: String,
     val supportSubtitle: String,
-    val footerFormat: (String, Long) -> String
+    val footerFormat: (String, Long) -> String,
+    val sectionPlus: String = "",
+    val plusBadgeShort: String = "PLUS",
+    val plusBannerActiveTitle: String = "",
+    val plusBannerActiveSubtitleFormat: (Int) -> String = { "" },
+    val plusThemesTitle: String = "",
+    val plusThemesSubtitle: String = "",
+    val plusIconsTitle: String = "",
+    val plusIconsSubtitle: String = "",
+    val plusFontsTitle: String = "",
+    val plusFontsSubtitle: String = "",
+    val plusHomeLockTitle: String = "",
+    val plusHomeLockSubtitle: String = "",
+    val plusWaqfaThemesTitle: String = "",
+    val plusWaqfaThemesSubtitle: String = ""
 ) {
     companion object {
         fun fromContext(context: Context): SettingsHubStrings = SettingsHubStrings(
@@ -78,9 +92,23 @@ data class SettingsHubStrings(
             otaStatusError = context.getString(R.string.ota_status_error_short),
             diagnosticsTitle = context.getString(R.string.settings_diagnostics_title),
             diagnosticsSubtitle = context.getString(R.string.settings_diagnostics_subtitle),
-            supportTitle = context.getString(R.string.waqf_settings_card_title),
-            supportSubtitle = context.getString(R.string.waqf_settings_card_subtitle),
-            footerFormat = { ver, code -> context.getString(R.string.settings_footer_version_format, ver, code) }
+            supportTitle = context.getString(R.string.plus_settings_card_title),
+            supportSubtitle = context.getString(R.string.plus_settings_card_subtitle),
+            footerFormat = { ver, code -> context.getString(R.string.settings_footer_version_format, ver, code) },
+            sectionPlus = context.getString(R.string.settings_section_plus),
+            plusBadgeShort = context.getString(R.string.plus_badge_short),
+            plusBannerActiveTitle = context.getString(R.string.settings_plus_banner_active_title),
+            plusBannerActiveSubtitleFormat = { days -> context.getString(R.string.settings_plus_banner_active_subtitle, days) },
+            plusThemesTitle = context.getString(R.string.settings_plus_themes_title),
+            plusThemesSubtitle = context.getString(R.string.settings_plus_themes_subtitle),
+            plusIconsTitle = context.getString(R.string.settings_plus_icons_title),
+            plusIconsSubtitle = context.getString(R.string.settings_plus_icons_subtitle),
+            plusFontsTitle = context.getString(R.string.settings_plus_fonts_title),
+            plusFontsSubtitle = context.getString(R.string.settings_plus_fonts_subtitle),
+            plusHomeLockTitle = context.getString(R.string.settings_plus_home_lock_title),
+            plusHomeLockSubtitle = context.getString(R.string.settings_plus_home_lock_subtitle),
+            plusWaqfaThemesTitle = context.getString(R.string.settings_plus_waqfa_themes_title),
+            plusWaqfaThemesSubtitle = context.getString(R.string.settings_plus_waqfa_themes_subtitle)
         )
     }
 }
@@ -97,7 +125,9 @@ object SettingsHubListBuilder {
         strings: SettingsHubStrings,
         currentLanguageLabel: String,
         currentThemeLabel: String,
-        searchQuery: String
+        searchQuery: String,
+        isPlusActive: Boolean = false,
+        plusDaysRemaining: Int = 0
     ): List<SettingsHubItem> {
         val displayName = state.myDisplayName.ifBlank { strings.deviceNameNotSet }
         val isLinked = state.isGoogleLinked && !state.googleAccountEmail.isNullOrBlank()
@@ -206,10 +236,72 @@ object SettingsHubListBuilder {
             )
         )
 
+        val plusBadgeText = if (isPlusActive) null else strings.plusBadgeShort
+        val plusBadgeTone = if (isPlusActive) SettingsBadgeTone.NONE else SettingsBadgeTone.PLUS_GOLD
+        val plusGroup = SettingsHubItem.GroupCard(
+            groupId = "plus_customization",
+            sectionTitle = strings.sectionPlus,
+            rows = listOf(
+                SettingsRowModel(
+                    action = SettingsRowAction.PLUS_THEMES,
+                    iconRes = R.drawable.ic_theme_mode,
+                    title = strings.plusThemesTitle,
+                    subtitle = strings.plusThemesSubtitle,
+                    badgeText = plusBadgeText,
+                    badgeTone = plusBadgeTone,
+                    searchKeywords = "plus amoled ثيمات الوان بلس"
+                ),
+                SettingsRowModel(
+                    action = SettingsRowAction.PLUS_ICONS,
+                    iconRes = R.drawable.ic_apps,
+                    title = strings.plusIconsTitle,
+                    subtitle = strings.plusIconsSubtitle,
+                    badgeText = plusBadgeText,
+                    badgeTone = plusBadgeTone,
+                    searchKeywords = "plus icon cloak name ايقونة تمويه اسم بلس"
+                ),
+                SettingsRowModel(
+                    action = SettingsRowAction.PLUS_FONTS,
+                    iconRes = R.drawable.ic_edit,
+                    title = strings.plusFontsTitle,
+                    subtitle = strings.plusFontsSubtitle,
+                    badgeText = plusBadgeText,
+                    badgeTone = plusBadgeTone,
+                    searchKeywords = "plus font arabic خط خطوط عربية بلس"
+                ),
+                SettingsRowModel(
+                    action = SettingsRowAction.PLUS_HOME_LOCK,
+                    iconRes = R.drawable.ic_lock,
+                    title = strings.plusHomeLockTitle,
+                    subtitle = strings.plusHomeLockSubtitle,
+                    badgeText = plusBadgeText,
+                    badgeTone = plusBadgeTone,
+                    searchKeywords = "plus home lock text نص قفل رئيسية بلس"
+                ),
+                SettingsRowModel(
+                    action = SettingsRowAction.PLUS_WAQFA_THEMES,
+                    iconRes = R.drawable.ic_plus_star,
+                    title = strings.plusWaqfaThemesTitle,
+                    subtitle = strings.plusWaqfaThemesSubtitle,
+                    badgeText = plusBadgeText,
+                    badgeTone = plusBadgeTone,
+                    searchKeywords = "plus waqfa theme تصاميم وقفة بلس"
+                )
+            )
+        )
+
         val supportBanner = SettingsHubItem.SupportBanner(
-            title = strings.supportTitle,
-            subtitle = strings.supportSubtitle,
-            searchKeywords = "waqf support developer donate دعم المطور وقف"
+            title = if (isPlusActive && strings.plusBannerActiveTitle.isNotBlank()) {
+                strings.plusBannerActiveTitle
+            } else {
+                strings.supportTitle
+            },
+            subtitle = if (isPlusActive && strings.plusBannerActiveTitle.isNotBlank()) {
+                strings.plusBannerActiveSubtitleFormat(plusDaysRemaining)
+            } else {
+                strings.supportSubtitle
+            },
+            searchKeywords = "plus subscription gift support developer حصن بلس اشتراك هدية دعم المطور"
         )
 
         val footerLabel = strings.footerFormat(state.appVersionName, state.appVersionCode)
@@ -220,7 +312,7 @@ object SettingsHubListBuilder {
 
         val normalizedQuery = normalizeText(searchQuery)
         if (normalizedQuery.isEmpty()) {
-            return listOf(identityCard, protectionGroup, generalGroup, systemGroup, supportBanner, footer)
+            return listOf(identityCard, protectionGroup, generalGroup, plusGroup, systemGroup, supportBanner, footer)
         }
 
         val filtered = mutableListOf<SettingsHubItem>()
@@ -228,7 +320,7 @@ object SettingsHubListBuilder {
             filtered.add(identityCard)
         }
 
-        listOf(protectionGroup, generalGroup, systemGroup).forEach { group ->
+        listOf(protectionGroup, generalGroup, plusGroup, systemGroup).forEach { group ->
             val matchingRows = group.rows.filter { row ->
                 matches(normalizedQuery, row.title, row.subtitle, row.searchKeywords)
             }

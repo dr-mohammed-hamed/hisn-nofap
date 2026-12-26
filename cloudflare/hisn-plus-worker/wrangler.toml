@@ -1,0 +1,39 @@
+name = "hisn-plus-worker"
+main = "src/index.js"
+compatibility_date = "2026-01-01"
+
+[vars]
+PLUS_SCHEMA_VERSION = "1"
+GIFT_VAULT_ENABLED = "true"
+GIFT_VAULT_MIN_DO_AGE_DAYS = "7"
+REQUESTS_MAX_PER_24H = "3"
+REQUESTS_MAX_PER_IP_PER_HOUR = "5"
+MAX_RECEIPT_BYTES = "2097152"
+DEFAULT_INSTAPAY_HANDLE = "mh22887565"
+DEFAULT_INSTAPAY_URL = "https://ipn.eg/S/mh22887565/instapay/4zd31u"
+
+[observability]
+enabled = true
+[observability.logs]
+enabled = true
+head_sampling_rate = 1
+[observability.traces]
+enabled = true
+head_sampling_rate = 0.05
+
+# Single SQLite Durable Object coordinator for Hisn Plus state (Free-Plan compatible).
+[[durable_objects.bindings]]
+name = "PLUS_STORE_DO"
+class_name = "HisnPlusStoreDO"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["HisnPlusStoreDO"]
+
+# Required Secrets (set via `npx wrangler secret put <NAME>`):
+# - HISN_CLIENT_KEY
+# - HISN_PLUS_PRIVATE_KEY_PKCS8
+# - HISN_PLUS_PUBLIC_KEY_B64
+# - TELEGRAM_BOT_TOKEN
+# - TELEGRAM_ADMIN_CHAT_ID
+# - TELEGRAM_WEBHOOK_SECRET

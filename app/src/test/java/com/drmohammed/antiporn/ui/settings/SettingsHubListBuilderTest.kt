@@ -62,15 +62,16 @@ class SettingsHubListBuilderTest {
     }
 
     @Test
-    fun build_blankQuery_returnsIdentityThreeGroupsSupportAndFooterInExactOrder() {
+    fun build_blankQuery_returnsIdentityFourGroupsSupportAndFooterInExactOrder() {
         val items = buildWith()
-        assertEquals(6, items.size)
+        assertEquals(7, items.size)
         assertTrue(items[0] is SettingsHubItem.IdentityCard)
         assertEquals("group_protection", items[1].stableId)
         assertEquals("group_general", items[2].stableId)
-        assertEquals("group_system", items[3].stableId)
-        assertTrue(items[4] is SettingsHubItem.SupportBanner)
-        assertTrue(items[5] is SettingsHubItem.Footer)
+        assertEquals("group_plus_customization", items[3].stableId)
+        assertEquals("group_system", items[4].stableId)
+        assertTrue(items[5] is SettingsHubItem.SupportBanner)
+        assertTrue(items[6] is SettingsHubItem.Footer)
     }
 
     @Test
@@ -91,7 +92,7 @@ class SettingsHubListBuilderTest {
     @Test
     fun build_otaUpdateAvailable_showsPrimaryUpdateBadge() {
         val idleItems = buildWith(state = SettingsUiState(otaState = OtaUpdateState.Idle))
-        val idleSystem = idleItems[3] as SettingsHubItem.GroupCard
+        val idleSystem = idleItems[4] as SettingsHubItem.GroupCard
         val idleOtaRow = idleSystem.rows.first { it.action == SettingsRowAction.OTA_UPDATES }
         assertNull(idleOtaRow.badgeText)
         assertEquals(SettingsBadgeTone.NONE, idleOtaRow.badgeTone)
@@ -106,7 +107,7 @@ class SettingsHubListBuilderTest {
             releaseNotes = "Notes"
         )
         val availableItems = buildWith(state = SettingsUiState(otaState = OtaUpdateState.UpdateAvailable(updateInfo)))
-        val availableSystem = availableItems[3] as SettingsHubItem.GroupCard
+        val availableSystem = availableItems[4] as SettingsHubItem.GroupCard
         val availableOtaRow = availableSystem.rows.first { it.action == SettingsRowAction.OTA_UPDATES }
         assertEquals("Update", availableOtaRow.badgeText)
         assertEquals(SettingsBadgeTone.PRIMARY, availableOtaRow.badgeTone)
@@ -162,17 +163,17 @@ class SettingsHubListBuilderTest {
 
     @Test
     fun build_otaStateBranches_renderExpectedSubtitlesAndBadges() {
-        val checkingRow = (buildWith(state = SettingsUiState(otaState = OtaUpdateState.Checking))[3] as SettingsHubItem.GroupCard)
+        val checkingRow = (buildWith(state = SettingsUiState(otaState = OtaUpdateState.Checking))[4] as SettingsHubItem.GroupCard)
             .rows.first { it.action == SettingsRowAction.OTA_UPDATES }
         assertTrue(checkingRow.subtitle.contains("Checking..."))
         assertNull(checkingRow.badgeText)
 
-        val downloadingRow = (buildWith(state = SettingsUiState(otaState = OtaUpdateState.Downloading(42, downloadedBytes = 420L, totalBytes = 1000L)))[3] as SettingsHubItem.GroupCard)
+        val downloadingRow = (buildWith(state = SettingsUiState(otaState = OtaUpdateState.Downloading(42, downloadedBytes = 420L, totalBytes = 1000L)))[4] as SettingsHubItem.GroupCard)
             .rows.first { it.action == SettingsRowAction.OTA_UPDATES }
         assertTrue(downloadingRow.subtitle.contains("Downloading 42%"))
         assertNull(downloadingRow.badgeText)
 
-        val errorRow = (buildWith(state = SettingsUiState(otaState = OtaUpdateState.Error("network")))[3] as SettingsHubItem.GroupCard)
+        val errorRow = (buildWith(state = SettingsUiState(otaState = OtaUpdateState.Error("network")))[4] as SettingsHubItem.GroupCard)
             .rows.first { it.action == SettingsRowAction.OTA_UPDATES }
         assertTrue(errorRow.subtitle.contains("Update error"))
         assertNull(errorRow.badgeText)

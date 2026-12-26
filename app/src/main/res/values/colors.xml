@@ -104,4 +104,21 @@
     <color name="nav_scrim_bottom">@color/hisn_palette_nav_scrim_bottom_light</color>
     <color name="nav_scrim_mid">@color/hisn_palette_nav_scrim_mid_light</color>
     <color name="nav_shadow">@color/hisn_palette_nav_shadow_light</color>
+
+    <!-- Hisn Plus Semantic Gold Tokens (Light Mode) -->
+    <color name="plus_gold">@color/hisn_palette_gold_700</color>
+    <color name="plus_gold_container">@color/hisn_palette_gold_bg_light</color>
+    <color name="plus_on_gold_container">@color/hisn_palette_gold_ink_light</color>
+
+    <!-- Home Screen Widgets (RemoteViews-safe concrete Day/Night tokens) -->
+    <color name="widget_plus_surface">@color/hisn_palette_white</color>
+    <color name="widget_plus_surface_accent">@color/hisn_palette_slate_150</color>
+    <color name="widget_plus_stroke">@color/hisn_palette_slate_200</color>
+    <color name="widget_plus_on_surface">@color/hisn_palette_slate_950</color>
+    <color name="widget_plus_on_surface_variant">@color/hisn_palette_slate_600</color>
+    <color name="widget_plus_primary">@color/hisn_palette_teal_700</color>
+    <color name="widget_plus_on_primary">@color/hisn_palette_white</color>
+    <color name="widget_plus_danger">@color/hisn_palette_red_700</color>
+    <color name="widget_plus_gold_bg">@color/hisn_palette_gold_bg_light</color>
+    <color name="widget_plus_gold_fg">@color/hisn_palette_gold_ink_light</color>
 </resources>

@@ -34,7 +34,11 @@ import com.drmohammed.antiporn.ui.common.showSafely
 import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
 import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
 import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlGuard
-import com.drmohammed.antiporn.ui.waqf.WaqfSupportActivity
+import com.drmohammed.antiporn.plus.data.PlusConfigRepository
+import com.drmohammed.antiporn.plus.domain.PlusEntitlementManager
+import com.drmohammed.antiporn.plus.model.PlusEntitlementState
+import com.drmohammed.antiporn.plus.ui.HisnPlusActivity
+import com.drmohammed.antiporn.plus.ui.PlusCustomizationActivity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -60,6 +64,8 @@ class SettingsFragment : Fragment() {
 
     private val settingsViewModel: SettingsViewModel by viewModel()
     private val selfControlGuard: SelfControlGuard by inject()
+    private val plusEntitlementManager: PlusEntitlementManager by inject()
+    private val plusConfigRepository: PlusConfigRepository by inject()
     private val viewModel get() = settingsViewModel
 
     private var hubAdapter: SettingsHubAdapter? = null
@@ -95,7 +101,9 @@ class SettingsFragment : Fragment() {
         setupSearchControls()
         setupFragmentResultListeners()
         observeViewModel()
-        settingsViewModel.prefetchWaqfConfigIfStale()
+        viewLifecycleOwner.lifecycleScope.launch {
+            plusConfigRepository.prefetchIfStale()
+        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -115,7 +123,7 @@ class SettingsFragment : Fragment() {
             onRowClick = { action -> handleRowAction(action) },
             onSupportClick = {
                 val ctx = context ?: return@SettingsHubAdapter
-                startActivity(Intent(ctx, WaqfSupportActivity::class.java).apply {
+                startActivity(Intent(ctx, HisnPlusActivity::class.java).apply {
                     flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
                 })
             },
@@ -179,7 +187,12 @@ class SettingsFragment : Fragment() {
     private fun observeViewModel() {
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                viewModel.uiState.collect { state -> submitHubList(state) }
+                launch {
+                    viewModel.uiState.collect { state -> submitHubList(state) }
+                }
+                launch {
+                    plusEntitlementManager.snapshot.collect { submitHubList(viewModel.uiState.value) }
+                }
             }
         }
     }
@@ -190,12 +203,17 @@ class SettingsFragment : Fragment() {
         val strings = SettingsHubStrings.fromContext(ctx)
         val languageLabel = AppLocaleManager.getSelectedLanguage(ctx).getDisplayLabel(ctx)
         val themeLabel = AppThemeManager.getSelectedTheme(ctx).getDisplayLabel(ctx)
+        val plusState = plusEntitlementManager.snapshot.value.state
+        val isPlusActive = plusState is PlusEntitlementState.Active
+        val plusDaysRemaining = (plusState as? PlusEntitlementState.Active)?.daysRemaining ?: 0
         val items = SettingsHubListBuilder.build(
             state = state,
             strings = strings,
             currentLanguageLabel = languageLabel,
             currentThemeLabel = themeLabel,
-            searchQuery = currentSearchQuery
+            searchQuery = currentSearchQuery,
+            isPlusActive = isPlusActive,
+            plusDaysRemaining = plusDaysRemaining
         )
         hubAdapter?.submitList(items)
     }
@@ -230,6 +248,21 @@ class SettingsFragment : Fragment() {
                 Intent(ctx, NotificationSettingsActivity::class.java).apply {
                     flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
                 }
+            )
+            SettingsRowAction.PLUS_THEMES -> startActivity(
+                PlusCustomizationActivity.createIntent(ctx, PlusCustomizationActivity.SECTION_THEMES)
+            )
+            SettingsRowAction.PLUS_FONTS -> startActivity(
+                PlusCustomizationActivity.createIntent(ctx, PlusCustomizationActivity.SECTION_FONTS)
+            )
+            SettingsRowAction.PLUS_ICONS -> startActivity(
+                PlusCustomizationActivity.createIntent(ctx, PlusCustomizationActivity.SECTION_ICONS)
+            )
+            SettingsRowAction.PLUS_HOME_LOCK -> startActivity(
+                PlusCustomizationActivity.createIntent(ctx, PlusCustomizationActivity.SECTION_HERO_DO)
+            )
+            SettingsRowAction.PLUS_WAQFA_THEMES -> startActivity(
+                PlusCustomizationActivity.createIntent(ctx, PlusCustomizationActivity.SECTION_WAQFA)
             )
             SettingsRowAction.OTA_UPDATES -> childFragmentManager.showSafely(OtaUpdatesBottomSheet.TAG) {
                 OtaUpdatesBottomSheet.newInstance()

@@ -49,6 +49,7 @@ class GuardianControlActivity : AppCompatActivity() {
     private lateinit var rootView: View
     private lateinit var toolbar: MaterialToolbar
     private lateinit var btnEditWardName: MaterialButton
+    private lateinit var ivWardPlusStar: ImageView
     private lateinit var layoutLiveSyncBadge: LinearLayout
     private lateinit var ivLiveSyncIcon: ImageView
     private lateinit var tvLiveSyncText: TextView
@@ -162,6 +163,7 @@ class GuardianControlActivity : AppCompatActivity() {
         }
 
         btnEditWardName = findViewById(R.id.btnEditWardName)
+        ivWardPlusStar = findViewById(R.id.ivWardPlusStar)
         updateWardTitle(wardName)
 
         layoutLiveSyncBadge = findViewById(R.id.layoutLiveSyncBadge)
@@ -335,6 +337,7 @@ class GuardianControlActivity : AppCompatActivity() {
 
     private fun renderUiState(state: GuardianControlUiState) {
         updateWardTitle(state.wardName)
+        ivWardPlusStar.isVisible = state.isWardPlusBadgeVisible
         cardOfflineBanner.visibility = if (state.isOffline || state.isAccessDenied) View.VISIBLE else View.GONE
         tvOfflineStatus.setText(
             if (state.isAccessDenied) R.string.guardian_access_denied_banner_desc

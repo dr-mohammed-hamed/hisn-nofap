@@ -249,7 +249,7 @@ object BroadcastAnnouncementHandler {
         val trimmed = rawActionType.trim()
         val parsed = NotificationActionType.fromKey(trimmed)
         return when (parsed) {
-            NotificationActionType.OPEN_WAQF_SUPPORT -> NotificationActionType.OPEN_WAQF_SUPPORT
+            NotificationActionType.OPEN_HISN_PLUS -> NotificationActionType.OPEN_HISN_PLUS
             NotificationActionType.OPEN_OTA -> NotificationActionType.OPEN_OTA
             NotificationActionType.OPEN_URL -> {
                 if (sanitizedUrl != null) NotificationActionType.OPEN_URL else NotificationActionType.NONE

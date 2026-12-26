@@ -41,9 +41,32 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="1dp"
+                    android:ellipsize="end"
+                    android:gravity="center"
+                    android:maxLines="2"
                     android:text="@string/header_subtitle_slogan"
                     android:textAppearance="@style/TextAppearance.Hisn.Caption"
                     android:textColor="?attr/colorOnSurfaceVariant" />
+
+                <TextView
+                    android:id="@+id/tvHomePlusRibbon"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp"
+                    android:background="@drawable/bg_plus_gold_badge"
+                    android:clickable="true"
+                    android:ellipsize="end"
+                    android:focusable="true"
+                    android:maxLines="1"
+                    android:paddingStart="10dp"
+                    android:paddingTop="2dp"
+                    android:paddingEnd="10dp"
+                    android:paddingBottom="2dp"
+                    android:text="@string/plus_home_ribbon_text"
+                    android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
+                    android:textColor="?attr/colorOnPlusGoldContainer"
+                    android:visibility="gone"
+                    tools:visibility="visible" />
             </LinearLayout>
 
             <!-- App Guide Button (Top-Start / Top-Right in RTL) -->
@@ -145,50 +168,67 @@
                 android:focusable="true"
                 app:cardCornerRadius="22dp">
 
-                <LinearLayout
+                <FrameLayout
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center"
-                    android:orientation="vertical"
-                    android:padding="16dp">
+                    android:layout_height="wrap_content">
 
-                    <FrameLayout
-                        android:id="@+id/frameHeroShieldGlow"
-                        android:layout_width="88dp"
-                        android:layout_height="88dp"
-                        android:background="@drawable/bg_hero_shield_glow">
+                    <ImageView
+                        android:id="@+id/ivHeroGeometricOverlay"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:alpha="0.12"
+                        android:contentDescription="@null"
+                        android:importantForAccessibility="no"
+                        android:scaleType="centerCrop"
+                        android:src="@drawable/bg_hero_geometric_overlay"
+                        android:visibility="gone"
+                        tools:visibility="visible" />
 
-                        <ImageView
-                            android:id="@+id/ivHeroShieldLogo"
-                            android:layout_width="64dp"
-                            android:layout_height="64dp"
-                            android:layout_gravity="center"
-                            android:contentDescription="@string/app_name"
-                            android:src="@drawable/ic_hisn_shield_emblem" />
-                    </FrameLayout>
-
-                    <TextView
-                        android:id="@+id/tvHeroShieldStatus"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="12dp"
-                        android:background="@drawable/bg_shield_status_badge_neutral"
-                        android:paddingHorizontal="12dp"
-                        android:paddingVertical="5dp"
-                        android:text="@string/home_shield_checking"
-                        android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
-                        android:textColor="?attr/colorOnSurfaceVariant" />
-
-                    <TextView
-                        android:id="@+id/tvHeroShieldTapHint"
+                    <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
                         android:gravity="center"
-                        android:text="@string/home_shield_checking_hint"
-                        android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
-                        android:textColor="?attr/colorOnSurfaceVariant" />
-                </LinearLayout>
+                        android:orientation="vertical"
+                        android:padding="16dp">
+
+                        <FrameLayout
+                            android:id="@+id/frameHeroShieldGlow"
+                            android:layout_width="88dp"
+                            android:layout_height="88dp"
+                            android:background="@drawable/bg_hero_shield_glow">
+
+                            <ImageView
+                                android:id="@+id/ivHeroShieldLogo"
+                                android:layout_width="64dp"
+                                android:layout_height="64dp"
+                                android:layout_gravity="center"
+                                android:contentDescription="@string/app_name"
+                                android:src="@drawable/ic_hisn_shield_emblem" />
+                        </FrameLayout>
+
+                        <TextView
+                            android:id="@+id/tvHeroShieldStatus"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="12dp"
+                            android:background="@drawable/bg_shield_status_badge_neutral"
+                            android:paddingHorizontal="12dp"
+                            android:paddingVertical="5dp"
+                            android:text="@string/home_shield_checking"
+                            android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                            android:textColor="?attr/colorOnSurfaceVariant" />
+
+                        <TextView
+                            android:id="@+id/tvHeroShieldTapHint"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:gravity="center"
+                            android:text="@string/home_shield_checking_hint"
+                            android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+                            android:textColor="?attr/colorOnSurfaceVariant" />
+                    </LinearLayout>
+                </FrameLayout>
             </com.google.android.material.card.MaterialCardView>
 
             <!-- End Column: Shared Home Cards -->

@@ -76,12 +76,124 @@
             android:launchMode="singleTask"
             android:theme="@style/Theme.Antiporn.Starting"
             android:windowSoftInputMode="adjustResize"
-            android:exported="true">
+            android:exported="true" />
+
+        <!--
+            OTA CONTRACT: Dynamic launcher aliases for Hisn Plus icons & privacy stealth mode.
+            NEVER delete or rename any .Launcher* alias in future releases, and keep .MainActivity
+            PERMANENTLY enabled so SelfPackageStateInspector, deep links, and widgets stay intact.
+        -->
+        <activity-alias
+            android:name=".LauncherDefault"
+            android:targetActivity=".MainActivity"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:roundIcon="@mipmap/ic_launcher_round"
+            android:label="@string/app_name">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".LauncherPlusGold"
+            android:targetActivity=".MainActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@drawable/ic_plus_app_gold"
+            android:roundIcon="@drawable/ic_plus_app_gold"
+            android:label="@string/app_name_plus">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".LauncherPlusMidnight"
+            android:targetActivity=".MainActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@drawable/ic_plus_app_midnight"
+            android:roundIcon="@drawable/ic_plus_app_midnight"
+            android:label="@string/app_name_plus">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".LauncherPlusEmerald"
+            android:targetActivity=".MainActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@drawable/ic_plus_app_emerald"
+            android:roundIcon="@drawable/ic_plus_app_emerald"
+            android:label="@string/app_name_plus">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".LauncherStealthNotes"
+            android:targetActivity=".MainActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@drawable/ic_plus_app_stealth_notes"
+            android:roundIcon="@drawable/ic_plus_app_stealth_notes"
+            android:label="@string/plus_icon_stealth_notes_label">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".LauncherStealthCalculator"
+            android:targetActivity=".MainActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@drawable/ic_plus_app_stealth_calc"
+            android:roundIcon="@drawable/ic_plus_app_stealth_calc"
+            android:label="@string/plus_icon_stealth_calc_label">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".LauncherStealthUtility"
+            android:targetActivity=".MainActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@drawable/ic_plus_app_stealth_utility"
+            android:roundIcon="@drawable/ic_plus_app_stealth_utility"
+            android:label="@string/plus_icon_stealth_utility_label">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".LauncherStealthWeather"
+            android:targetActivity=".MainActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@drawable/ic_plus_app_stealth_weather"
+            android:roundIcon="@drawable/ic_plus_app_stealth_weather"
+            android:label="@string/plus_icon_stealth_weather_label">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
 
         <receiver
             android:name=".AdminReceiver"
@@ -438,12 +550,51 @@
             android:launchMode="singleTop"
             android:label="@string/settings_notifications_title" />
 
-        <!-- Developer Support Activity -->
+        <!-- Hisn Plus Subscription & Gifting Activity -->
         <activity
-            android:name=".ui.waqf.WaqfSupportActivity"
+            android:name=".plus.ui.HisnPlusActivity"
             android:exported="false"
             android:launchMode="singleTop"
-            android:label="@string/waqf_support_title" />
+            android:label="@string/plus_title" />
+
+        <!-- Hisn Plus Customization Studio (Themes, Fonts, Badges & Live Preview) -->
+        <activity
+            android:name=".plus.ui.PlusCustomizationActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:label="@string/plus_studio_title" />
+
+        <!-- Hisn Plus Home Screen Widgets -->
+        <activity
+            android:name=".plus.widget.EmergencyFortressWidgetConfirmActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Antiporn.TranslucentDialog" />
+
+        <receiver
+            android:name=".plus.widget.EmergencyFortressWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_emergency_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_emergency_fortress_info" />
+        </receiver>
+
+        <receiver
+            android:name=".plus.widget.DailyDhikrWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_dhikr_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_daily_dhikr_info" />
+        </receiver>
 
         <!-- In-App Guide Slide Viewer -->
         <activity

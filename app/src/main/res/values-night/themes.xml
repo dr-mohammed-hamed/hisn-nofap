@@ -73,6 +73,11 @@
         <item name="colorNavScrimMid">@color/nav_scrim_mid</item>
         <item name="colorNavShadow">@color/nav_shadow</item>
 
+        <!-- Hisn Plus Semantic Gold Attributes -->
+        <item name="colorPlusGold">@color/plus_gold</item>
+        <item name="colorPlusGoldContainer">@color/plus_gold_container</item>
+        <item name="colorOnPlusGoldContainer">@color/plus_on_gold_container</item>
+
         <item name="android:textColorPrimary">?attr/colorOnSurface</item>
 
         <item name="android:windowBackground">@color/md_theme_dark_surface</item>
@@ -94,8 +99,9 @@
         <item name="shapeAppearanceLargeComponent">@style/ShapeAppearance.Hisn.Large</item>
 
         <!-- Default Typography -->
-        <item name="android:fontFamily">@font/hisn_font_primary</item>
-        <item name="fontFamily">@font/hisn_font_primary</item>
+        <item name="hisnFontFamily">@font/hisn_font_primary</item>
+        <item name="android:fontFamily">?attr/hisnFontFamily</item>
+        <item name="fontFamily">?attr/hisnFontFamily</item>
     </style>
 
     <!-- Splash Screen Starting Theme (Night mode - consistent deep forest emerald identity) -->

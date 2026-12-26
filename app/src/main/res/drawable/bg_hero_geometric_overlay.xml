@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="360dp"
+    android:height="120dp"
+    android:viewportWidth="360"
+    android:viewportHeight="120">
+    <!-- Subtle Islamic geometric diamond & 8-point star lattice -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M0,60 L60,0 L120,60 L60,120 Z M120,60 L180,0 L240,60 L180,120 Z M240,60 L300,0 L360,60 L300,120 Z"
+        android:strokeColor="?attr/colorHeroAccent"
+        android:strokeWidth="1.2" />
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M60,18 L102,60 L60,102 L18,60 Z M180,18 L222,60 L180,102 L138,60 Z M300,18 L342,60 L300,102 L258,60 Z"
+        android:strokeColor="?attr/colorHeroAccent"
+        android:strokeWidth="1" />
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M30,30 L90,30 L90,90 L30,90 Z M150,30 L210,30 L210,90 L150,90 Z M270,30 L330,30 L330,90 L270,90 Z"
+        android:strokeColor="?attr/colorHeroAccent"
+        android:strokeWidth="0.9" />
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M0,0 L60,60 L0,120 M120,0 L180,60 L120,120 M240,0 L300,60 L240,120 M360,0 L300,60 L360,120"
+        android:strokeColor="?attr/colorHeroAccent"
+        android:strokeWidth="0.7" />
+</vector>

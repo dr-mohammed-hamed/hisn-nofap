@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
-    android:id="@+id/cardWaqfSupport"
+    android:id="@+id/cardPlusSupport"
     style="@style/Widget.Hisn.Card.InteractiveTile"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
@@ -12,7 +12,7 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="@drawable/bg_waqf_hero_card"
+        android:background="@drawable/bg_plus_support_card"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:padding="@dimen/hisn_space_md">
@@ -27,7 +27,7 @@
                 android:layout_height="@dimen/hisn_icon_md"
                 android:layout_gravity="center"
                 android:contentDescription="@null"
-                android:src="@drawable/ic_heart_waqf" />
+                android:src="@drawable/ic_plus_heart" />
         </FrameLayout>
 
         <LinearLayout

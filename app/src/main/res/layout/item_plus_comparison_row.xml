@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical">
+
+    <!-- Optional group header -->
+    <TextView
+        android:id="@+id/tvCmpHeader"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="?attr/colorSurfaceContainerLow"
+        android:paddingHorizontal="@dimen/hisn_space_md"
+        android:paddingVertical="@dimen/hisn_space_xs"
+        android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
+        android:textColor="?attr/colorOnSurfaceVariant"
+        android:visibility="gone" />
+
+    <!-- Comparison item row -->
+    <LinearLayout
+        android:id="@+id/layoutCmpRow"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:minHeight="44dp"
+        android:orientation="horizontal"
+        android:paddingHorizontal="@dimen/hisn_space_md"
+        android:paddingVertical="@dimen/hisn_space_xs">
+
+        <TextView
+            android:id="@+id/tvCmpLabel"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="@dimen/hisn_space_sm"
+            android:layout_weight="1"
+            android:textAlignment="viewStart"
+            android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+            android:textColor="?attr/colorOnSurface" />
+
+        <FrameLayout
+            android:layout_width="52dp"
+            android:layout_height="wrap_content">
+
+            <TextView
+                android:id="@+id/tvCmpFreeMark"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
+                android:textColor="?attr/colorSuccess" />
+        </FrameLayout>
+
+        <FrameLayout
+            android:layout_width="52dp"
+            android:layout_height="wrap_content">
+
+            <TextView
+                android:id="@+id/tvCmpPlusMark"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
+                android:textColor="?attr/colorPlusGold" />
+        </FrameLayout>
+    </LinearLayout>
+
+    <View
+        android:id="@+id/dividerCmp"
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:layout_marginHorizontal="@dimen/hisn_space_md"
+        android:alpha="0.4"
+        android:background="?attr/colorOutlineVariant" />
+</LinearLayout>

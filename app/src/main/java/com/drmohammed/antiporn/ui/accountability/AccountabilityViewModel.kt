@@ -12,6 +12,7 @@ import com.drmohammed.antiporn.data.local.db.entity.PartnerEntity
 import com.drmohammed.antiporn.data.repository.AccountabilityRepository
 import com.drmohammed.antiporn.data.repository.ApprovalRepository
 import com.drmohammed.antiporn.data.repository.PolicyRepository
+import com.drmohammed.antiporn.plus.domain.PlusAccountabilityBadgeSyncer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -19,6 +20,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -42,7 +44,8 @@ open class AccountabilityViewModel(
     private val approvalRepo: ApprovalRepository? = ApprovalRepository.getInstance(application),
     private val googleAuthManager: GoogleAuthManager? = GoogleAuthManager.getInstance(application),
     private val policyRepository: PolicyRepository? = PolicyRepository.getInstance(application),
-    private val guardianSupervisionCoordinator: com.drmohammed.antiporn.accountability.coordinator.GuardianSupervisionCoordinator? = null
+    private val guardianSupervisionCoordinator: com.drmohammed.antiporn.accountability.coordinator.GuardianSupervisionCoordinator? = null,
+    private val plusAccountabilityBadgeSyncer: PlusAccountabilityBadgeSyncer? = null
 ) : AndroidViewModel(application) {
 
     @VisibleForTesting
@@ -84,6 +87,7 @@ open class AccountabilityViewModel(
     @Volatile
     private var loadPairingCodeJob: Job? = null
     private var loadPendingApprovalsJob: Job? = null
+    private var loadPlusBadgesJob: Job? = null
     private var breakoutCountdownJob: Job? = null
     private var pairingCountdownJob: Job? = null
 
@@ -230,6 +234,7 @@ open class AccountabilityViewModel(
         loadPairingCode()
         loadPartners()
         loadPendingApprovals()
+        syncPlusAccountabilityBadge()
     }
 
     fun loadDisplayName() {
@@ -493,9 +498,76 @@ open class AccountabilityViewModel(
                         )
                     }
                 }
+                refreshPartnerPlusBadges(wards, guardians)
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 safeLogError("Failed loading partner records", e)
+            }
+        }
+    }
+
+    private fun syncPlusAccountabilityBadge() {
+        val syncer = plusAccountabilityBadgeSyncer ?: return
+        viewModelScope.launch(ioDispatcher) {
+            try {
+                syncer.syncMyBadgeIfCloudEnabled()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                safeLogWarn("Failed syncing own Plus accountability badge", e)
+            }
+        }
+    }
+
+    private fun refreshPartnerPlusBadges(wards: List<PartnerEntity>, guardians: List<PartnerEntity>) {
+        val syncer = plusAccountabilityBadgeSyncer ?: return
+        val app = getApplication<Application>()
+        if (!com.drmohammed.antiporn.cloud.CloudSyncManager.isCloudSyncEnabled(app)) {
+            _uiState.update {
+                it.copy(
+                    isGuardianPlusBadgeVisible = false,
+                    wardPlusBadgeVisibility = emptyMap()
+                )
+            }
+            return
+        }
+        loadPlusBadgesJob?.cancel()
+        loadPlusBadgesJob = viewModelScope.launch(ioDispatcher) {
+            try {
+                val activeWards = wards.filter { it.status == PartnerEntity.STATUS_ACTIVE && it.id.isNotBlank() }
+                val activeGuardians = guardians.filter { it.status == PartnerEntity.STATUS_ACTIVE }
+                val myUid = accountabilityRepo.getCachedUid()
+                    .ifBlank { com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid.orEmpty() }
+                val guardianBadge = if (activeGuardians.isNotEmpty() && myUid.isNotBlank()) {
+                    syncer.fetchPartnerStarVisibility(
+                        myUid,
+                        PlusAccountabilityBadgeSyncer.FIELD_GUARDIAN_PLUS_BADGE_VISIBLE
+                    )
+                } else {
+                    false
+                }
+                val wardBadges = coroutineScope {
+                    activeWards.map { ward ->
+                        async {
+                            ward.id to syncer.fetchPartnerStarVisibility(
+                                ward.id,
+                                PlusAccountabilityBadgeSyncer.FIELD_WARD_PLUS_BADGE_VISIBLE
+                            )
+                        }
+                    }.awaitAll().toMap()
+                }
+                withContext(mainDispatcher) {
+                    _uiState.update { current ->
+                        current.copy(
+                            isGuardianPlusBadgeVisible = guardianBadge,
+                            wardPlusBadgeVisibility = wardBadges
+                        )
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                safeLogWarn("Failed loading partner Plus badge flags", e)
             }
         }
     }
@@ -704,6 +776,8 @@ open class AccountabilityViewModel(
         loadPairingCodeJob = null
         loadPendingApprovalsJob?.cancel()
         loadPendingApprovalsJob = null
+        loadPlusBadgesJob?.cancel()
+        loadPlusBadgesJob = null
         pairingCountdownJob?.cancel()
         pairingCountdownJob = null
         super.onCleared()

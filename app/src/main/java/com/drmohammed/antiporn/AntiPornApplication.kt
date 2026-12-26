@@ -93,6 +93,37 @@ class AntiPornApplication : Application(), Configuration.Provider {
             }
 
             GlobalContext.getOrNull()
+                ?.getOrNull<com.drmohammed.antiporn.plus.domain.PlusThemeApplier>()
+                ?.let { themeApplier ->
+                    registerActivityLifecycleCallbacks(themeApplier.createLifecycleCallbacks())
+                }
+
+            val plusEntitlementManager = GlobalContext.getOrNull()
+                ?.getOrNull<com.drmohammed.antiporn.plus.domain.PlusEntitlementManager>()
+            val plusIconSwitcher = GlobalContext.getOrNull()
+                ?.getOrNull<com.drmohammed.antiporn.plus.domain.PlusIconSwitcher>()
+            val plusBadgeSyncer = GlobalContext.getOrNull()
+                ?.getOrNull<com.drmohammed.antiporn.plus.domain.PlusAccountabilityBadgeSyncer>()
+            val plusAppearanceStore = GlobalContext.getOrNull()
+                ?.getOrNull<com.drmohammed.antiporn.plus.data.PlusAppearanceStore>()
+            plusEntitlementManager?.registerExpiryDowngradeListener {
+                reconcilePlusDowngradeAsync(
+                    plusIconSwitcher = plusIconSwitcher,
+                    plusBadgeSyncer = plusBadgeSyncer,
+                    plusAppearanceStore = plusAppearanceStore,
+                    onlyIfIconNonDefault = false
+                )
+            }
+            plusEntitlementManager?.registerEntitlementChangedListener {
+                applicationScope.launch(Dispatchers.IO) {
+                    runCatching {
+                        plusBadgeSyncer?.syncMyBadgeIfCloudEnabled()
+                    }.onFailure { Timber.tag(TAG).w(it, "Failed syncing Plus badge on entitlement change") }
+                    com.drmohammed.antiporn.plus.widget.PlusWidgetRefresher.refreshAll(applicationContext)
+                }
+            }
+
+            GlobalContext.getOrNull()
                 ?.getOrNull<PerformanceBlackBoxMonitor>()
                 ?.let { perfMonitor ->
                     performanceMonitor = perfMonitor
@@ -102,6 +133,19 @@ class AntiPornApplication : Application(), Configuration.Provider {
             // Initialize tamper-proof time anchor synchronously so cold-start 0-arg callers never bypass anti-rollback
             TrustedTimeProvider.initialize(this)
             MainStartupTasks.configureTrustedTimeDriftHandler(this)
+
+            if (plusEntitlementManager != null) {
+                applicationScope.launch(Dispatchers.IO) {
+                    if (!plusEntitlementManager.isPlusActiveNow()) {
+                        reconcilePlusDowngradeAsync(
+                            plusIconSwitcher = plusIconSwitcher,
+                            plusBadgeSyncer = plusBadgeSyncer,
+                            plusAppearanceStore = plusAppearanceStore,
+                            onlyIfIconNonDefault = true
+                        )
+                    }
+                }
+            }
 
             AccessibilityPolicyCoordinator.onCapabilitiesChangedCallback = { ctx, recordTamper ->
                 AccountabilityRepository.getInstance(ctx).syncWardCapabilitiesAsync(recordTamper)
@@ -135,6 +179,46 @@ class AntiPornApplication : Application(), Configuration.Provider {
 
         MainStartupTasks.runDeferredStartup(this, applicationScope)
         sweepStaleQrExportsAsync()
+    }
+
+    private fun reconcilePlusDowngradeAsync(
+        plusIconSwitcher: com.drmohammed.antiporn.plus.domain.PlusIconSwitcher?,
+        plusBadgeSyncer: com.drmohammed.antiporn.plus.domain.PlusAccountabilityBadgeSyncer?,
+        plusAppearanceStore: com.drmohammed.antiporn.plus.data.PlusAppearanceStore?,
+        onlyIfIconNonDefault: Boolean
+    ) {
+        applicationScope.launch(Dispatchers.IO) {
+            val savedPrefs = plusAppearanceStore?.currentPrefs()
+            val hasCustomDoBranding = savedPrefs != null && (
+                !savedPrefs.customDoOrgName.isNullOrBlank() ||
+                    !savedPrefs.customDoLockScreenInfo.isNullOrBlank() ||
+                    savedPrefs.hideDoLockScreenInfo
+                )
+            if (!onlyIfIconNonDefault || hasCustomDoBranding) {
+                runCatching {
+                    com.drmohammed.antiporn.core.engine.DeviceOwnerBrandingManager.applyBrandingBlocking(applicationContext)
+                }.onFailure { Timber.tag(TAG).w(it, "Failed resetting DO branding on Plus expiry") }
+            }
+            runCatching {
+                val switcher = plusIconSwitcher ?: return@runCatching
+                val activeIcon = switcher.currentActiveIcon()
+                if (!onlyIfIconNonDefault || activeIcon != com.drmohammed.antiporn.plus.model.PlusIconId.DEFAULT) {
+                    val resetOk = switcher.reconcileIconForEntitlement(
+                        isPlusActive = false,
+                        savedIcon = com.drmohammed.antiporn.plus.model.PlusIconId.DEFAULT
+                    )
+                    if (resetOk && savedPrefs?.iconId != com.drmohammed.antiporn.plus.model.PlusIconId.DEFAULT) {
+                        plusAppearanceStore?.update {
+                            it.copy(iconId = com.drmohammed.antiporn.plus.model.PlusIconId.DEFAULT)
+                        }
+                    }
+                }
+            }.onFailure { Timber.tag(TAG).w(it, "Failed resetting launcher icon on Plus expiry") }
+            runCatching {
+                plusBadgeSyncer?.syncMyBadgeIfCloudEnabled()
+            }.onFailure { Timber.tag(TAG).w(it, "Failed syncing Plus badge on expiry") }
+            com.drmohammed.antiporn.plus.widget.PlusWidgetRefresher.refreshAll(applicationContext)
+        }
     }
 
     private fun sweepStaleQrExportsAsync() {

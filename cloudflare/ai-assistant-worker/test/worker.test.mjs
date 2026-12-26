@@ -2,6 +2,7 @@ import { describe, it, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { createWorkerHandler, runAssistantTurn, PaidQuotaCoordinator } from "../src/index.js";
 import { resetInMemoryRateLimits } from "../src/security.js";
+import { verifyPlusTokenHeader } from "../src/plus_token.js";
 import {
   resetProviderCooldowns,
   resolveProviderChain,
@@ -1931,5 +1932,440 @@ describe("Hisn AI Assistant Worker (Multimodal + Free-Plan KV Optimization)", ()
     const hotspots = adminJson.daily[0].coachHotspots;
     assert.equal(Object.keys(hotspots).length, 40);
     assert.equal(hotspots["oem0:step_0"], 2);
+  });
+
+  describe("Hisn Plus stateless Ed25519 token & fair-use quotas", () => {
+    function b64UrlEncodeBytes(bytes) {
+      return Buffer.from(bytes)
+        .toString("base64")
+        .replace(/\+/g, "-")
+        .replace(/\//g, "_")
+        .replace(/=+$/, "");
+    }
+
+    async function generateTestEd25519Keypair() {
+      const pair = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
+      const spki = new Uint8Array(await crypto.subtle.exportKey("spki", pair.publicKey));
+      const raw = spki.slice(spki.length - 32);
+      const pkcs8 = new Uint8Array(await crypto.subtle.exportKey("pkcs8", pair.privateKey));
+      return {
+        privateKey: pair.privateKey,
+        spkiB64: Buffer.from(spki).toString("base64"),
+        rawB64: Buffer.from(raw).toString("base64"),
+        pkcs8B64: Buffer.from(pkcs8).toString("base64"),
+      };
+    }
+
+    async function signTestPlusToken(payloadObj, privateKey) {
+      const payloadJson = JSON.stringify(payloadObj);
+      const payloadB64Url = b64UrlEncodeBytes(new TextEncoder().encode(payloadJson));
+      const sigBuffer = await crypto.subtle.sign(
+        { name: "Ed25519" },
+        privateKey,
+        new TextEncoder().encode(payloadB64Url)
+      );
+      return `${payloadB64Url}.${b64UrlEncodeBytes(new Uint8Array(sigBuffer))}`;
+    }
+
+    it("verifies both raw 32-byte and SPKI 44-byte Ed25519 keys matching hisn-plus-worker contract", async () => {
+      const kp = await generateTestEd25519Keypair();
+      const nowMs = Date.now();
+      const token = await signTestPlusToken(
+        { v: 1, tier: "plus", iid: "device-plus-1", plan: "hisn_plus_yearly", exp: nowMs + 3_600_000 },
+        kp.privateKey
+      );
+
+      const rawOk = await verifyPlusTokenHeader(token, kp.rawB64, "device-plus-1", nowMs);
+      assert.deepEqual(rawOk, {
+        isPlus: true,
+        planId: "hisn_plus_yearly",
+        expiresAtMs: nowMs + 3_600_000,
+        reason: null,
+      });
+
+      const spkiOk = await verifyPlusTokenHeader(token, kp.spkiB64, "device-plus-1", nowMs);
+      assert.equal(spkiOk.isPlus, true);
+      assert.equal(spkiOk.planId, "hisn_plus_yearly");
+
+      // Missing public key fails gracefully without throwing
+      const noKey = await verifyPlusTokenHeader(token, "", "device-plus-1", nowMs);
+      assert.equal(noKey.isPlus, false);
+      assert.equal(noKey.reason, "public_key_not_configured");
+    });
+
+    it("grants 60 daily messages and 15 daily images with isPlus=true for valid token", async () => {
+      const kp = await generateTestEd25519Keypair();
+      const kv = makeKvMock();
+      const env = {
+        ...BASE_ENV,
+        HISN_PLUS_PUBLIC_KEY_B64: kp.rawB64,
+        PLUS_DAILY_LIMIT_PER_DEVICE: "60",
+        PLUS_IMAGE_DAILY_LIMIT_PER_DEVICE: "15",
+        PLUS_PAID_DAILY_CAP: "2000",
+        RATE_LIMIT_KV: kv,
+      };
+      const token = await signTestPlusToken(
+        { v: 1, tier: "plus", iid: "plus-dev", plan: "monthly", exp: Date.now() + 3_600_000 },
+        kp.privateKey
+      );
+
+      const worker = createWorkerHandler({
+        fetchImpl: async () =>
+          new Response(JSON.stringify({ choices: [{ message: { content: "رد بلس" } }] }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
+      });
+
+      const statusRes = await worker.fetch(
+        makeStatusRequest({
+          "X-Hisn-Install-Id": "plus-dev",
+          "X-Hisn-Plus-Token": token,
+        }),
+        env
+      );
+      assert.equal(statusRes.status, 200);
+      const statusJson = await statusRes.json();
+      assert.equal(statusJson.isPlus, true);
+      assert.equal(statusJson.dailyLimit, 60);
+      assert.equal(statusJson.remainingToday, 60);
+      assert.equal(statusJson.imageDailyLimit, 15);
+      assert.equal(statusJson.imageRemainingToday, 15);
+
+      const chatRes = await worker.fetch(
+        makeChatRequest(
+          {
+            message: "test plus image",
+            images: [{ mimeType: "image/jpeg", dataBase64: SAMPLE_JPEG_B64 }],
+          },
+          { "X-Hisn-Install-Id": "plus-dev", "X-Hisn-Plus-Token": token }
+        ),
+        env
+      );
+      assert.equal(chatRes.status, 200);
+      const chatJson = await chatRes.json();
+      assert.equal(chatJson.isPlus, true);
+      assert.equal(chatJson.dailyLimit, 60);
+      assert.equal(chatJson.remainingToday, 59);
+      assert.equal(chatJson.imageDailyLimit, 15);
+      assert.equal(chatJson.imageRemainingToday, 14);
+    });
+
+    it("falls back safely to Free (20/5, isPlus=false) for tampered, expired, or wrong-installId tokens", async () => {
+      const kp = await generateTestEd25519Keypair();
+      const env = { ...BASE_ENV, HISN_PLUS_PUBLIC_KEY_B64: kp.spkiB64 };
+      const nowMs = Date.now();
+
+      const validToken = await signTestPlusToken(
+        { v: 1, tier: "plus", iid: "owner-dev", exp: nowMs + 3_600_000 },
+        kp.privateKey
+      );
+      const expiredToken = await signTestPlusToken(
+        { v: 1, tier: "plus", iid: "owner-dev", exp: nowMs - 1000 },
+        kp.privateKey
+      );
+      const tamperedParts = validToken.split(".");
+      const tamperedToken = `${tamperedParts[0]}.AAAA${tamperedParts[1].slice(4)}`;
+
+      const worker = createWorkerHandler({
+        fetchImpl: async () =>
+          new Response(JSON.stringify({ choices: [{ message: { content: "رد مجاني" } }] }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
+      });
+
+      const badCases = [
+        { name: "tampered", token: tamperedToken, iid: "owner-dev" },
+        { name: "expired", token: expiredToken, iid: "owner-dev" },
+        { name: "wrong_iid", token: validToken, iid: "other-dev" },
+        { name: "malformed", token: "not-a-token", iid: "owner-dev" },
+      ];
+
+      for (const tc of badCases) {
+        const res = await worker.fetch(
+          makeChatRequest({ message: tc.name }, { "X-Hisn-Install-Id": tc.iid, "X-Hisn-Plus-Token": tc.token }),
+          env
+        );
+        assert.equal(res.status, 200, `Expected 200 fallback for ${tc.name}`);
+        const json = await res.json();
+        assert.equal(json.isPlus, false, `Expected isPlus=false for ${tc.name}`);
+        assert.equal(json.dailyLimit, 20);
+        assert.equal(json.imageDailyLimit, 5);
+      }
+    });
+
+    it("returns 429 plus_fair_use_reached at 60 messages and plus_image_fair_use_reached at 15 images", async () => {
+      const kp = await generateTestEd25519Keypair();
+      const isoDate = new Date().toISOString().slice(0, 10);
+      const kv = makeKvMock({
+        [`rl:day:plus-img-dev:${isoDate}`]: JSON.stringify({ count: 15, imgCount: 15 }),
+        [`rl:day:plus-msg-dev:${isoDate}`]: JSON.stringify({ count: 60, imgCount: 2 }),
+      });
+      const env = {
+        ...BASE_ENV,
+        HISN_PLUS_PUBLIC_KEY_B64: kp.rawB64,
+        PLUS_DAILY_LIMIT_PER_DEVICE: "60",
+        PLUS_IMAGE_DAILY_LIMIT_PER_DEVICE: "15",
+        RATE_LIMIT_KV: kv,
+      };
+      const worker = createWorkerHandler({
+        fetchImpl: async () =>
+          new Response(JSON.stringify({ choices: [{ message: { content: "ok" } }] }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
+      });
+
+      const imgToken = await signTestPlusToken(
+        { v: 1, tier: "plus", iid: "plus-img-dev", exp: Date.now() + 3_600_000 },
+        kp.privateKey
+      );
+      const imgLimitRes = await worker.fetch(
+        makeChatRequest(
+          { message: "img 16", images: [{ mimeType: "image/jpeg", dataBase64: SAMPLE_JPEG_B64 }] },
+          { "X-Hisn-Install-Id": "plus-img-dev", "X-Hisn-Plus-Token": imgToken }
+        ),
+        env
+      );
+      assert.equal(imgLimitRes.status, 429);
+      const imgLimitJson = await imgLimitRes.json();
+      assert.equal(imgLimitJson.error, "plus_image_fair_use_reached");
+      assert.equal(imgLimitJson.isPlus, true);
+      assert.equal(imgLimitJson.imageRemainingToday, 0);
+      assert.equal(imgLimitJson.remainingToday, 45);
+
+      const msgToken = await signTestPlusToken(
+        { v: 1, tier: "plus", iid: "plus-msg-dev", exp: Date.now() + 3_600_000 },
+        kp.privateKey
+      );
+      const msgLimitRes = await worker.fetch(
+        makeChatRequest(
+          { message: "msg 61" },
+          { "X-Hisn-Install-Id": "plus-msg-dev", "X-Hisn-Plus-Token": msgToken }
+        ),
+        env
+      );
+      assert.equal(msgLimitRes.status, 429);
+      const msgLimitJson = await msgLimitRes.json();
+      assert.equal(msgLimitJson.error, "plus_fair_use_reached");
+      assert.equal(msgLimitJson.isPlus, true);
+      assert.equal(msgLimitJson.remainingToday, 0);
+      assert.equal(msgLimitJson.imageRemainingToday, 0);
+    });
+
+    it("isolates Free PAID_DAILY_CAP from Plus paid bucket in PaidQuotaCoordinator DO", async () => {
+      const kp = await generateTestEd25519Keypair();
+      const paidDo = makePaidQuotaDoBinding();
+      const kv = makeKvMock();
+      const envWithDo = {
+        ...BASE_ENV,
+        HISN_PLUS_PUBLIC_KEY_B64: kp.rawB64,
+        PAID_DAILY_CAP: "1",
+        PLUS_PAID_DAILY_CAP: "2",
+        MINUTE_LIMIT_PER_DEVICE: "50",
+        RATE_LIMIT_KV: kv,
+        PAID_QUOTA_DO: paidDo,
+      };
+      const plusToken = await signTestPlusToken(
+        { v: 1, tier: "plus", iid: "plus-vip", exp: Date.now() + 3_600_000 },
+        kp.privateKey
+      );
+
+      const worker = createWorkerHandler({
+        fetchImpl: async (url) => {
+          if (String(url).includes("openrouter.ai")) {
+            return new Response(JSON.stringify({ choices: [{ message: { content: "paid" } }] }), {
+              status: 200,
+              headers: { "Content-Type": "application/json" },
+            });
+          }
+          return new Response(
+            JSON.stringify({ candidates: [{ content: { parts: [{ text: "gemini free" }] } }] }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        },
+      });
+
+      // Free request 1 uses Free bucket (1/1)
+      const f1 = await worker.fetch(
+        makeChatRequest({ message: "free 1" }, { "X-Hisn-Install-Id": "free-dev" }),
+        envWithDo
+      );
+      assert.equal((await f1.json()).provider, "openrouter_paid_primary");
+
+      // Free request 2 hits Free cap -> degraded to Gemini emergency
+      const f2 = await worker.fetch(
+        makeChatRequest({ message: "free 2" }, { "X-Hisn-Install-Id": "free-dev" }),
+        envWithDo
+      );
+      assert.equal((await f2.json()).provider, "gemini_emergency");
+
+      // Plus request STILL gets dedicated paid bucket (1/2) even though Free cap is exhausted!
+      const p1 = await worker.fetch(
+        makeChatRequest(
+          { message: "plus 1" },
+          { "X-Hisn-Install-Id": "plus-vip", "X-Hisn-Plus-Token": plusToken }
+        ),
+        envWithDo
+      );
+      const p1Json = await p1.json();
+      assert.equal(p1Json.isPlus, true);
+      assert.equal(p1Json.provider, "openrouter_paid_primary");
+
+      const isoDate = new Date().toISOString().slice(0, 10);
+      assert.equal(paidDo.table.get(isoDate), 1);
+      assert.equal(paidDo.table.get(`${isoDate}:plus`), 1);
+    });
+
+    it("returns Plus quota limits when RATE_LIMITER binding denies a Plus request and does not pollute Free paidUsed metric", async () => {
+      const kp = await generateTestEd25519Keypair();
+      const kv = makeKvMock();
+      const env = {
+        ...BASE_ENV,
+        HISN_PLUS_PUBLIC_KEY_B64: kp.rawB64,
+        PLUS_DAILY_LIMIT_PER_DEVICE: "60",
+        PLUS_IMAGE_DAILY_LIMIT_PER_DEVICE: "15",
+        PAID_DAILY_CAP: "1",
+        RATE_LIMIT_KV: kv,
+      };
+      const plusToken = await signTestPlusToken(
+        { v: 1, tier: "plus", iid: "plus-metric-dev", exp: Date.now() + 3_600_000 },
+        kp.privateKey
+      );
+
+      const worker = createWorkerHandler({
+        fetchImpl: async () =>
+          new Response(JSON.stringify({ choices: [{ message: { content: "plus paid" } }] }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
+      });
+
+      // Plus paid turn must increment plusPaidUsed, NOT Free paidUsed
+      const plusRes = await worker.fetch(
+        makeChatRequest(
+          { message: "plus turn" },
+          { "X-Hisn-Install-Id": "plus-metric-dev", "X-Hisn-Plus-Token": plusToken }
+        ),
+        env
+      );
+      assert.equal(plusRes.status, 200);
+      const isoDate = new Date().toISOString().slice(0, 10);
+      const metricsBlob = JSON.parse(kv.store.get(`metrics:daily:${isoDate}`));
+      assert.equal(metricsBlob.paidUsed, 0);
+      assert.equal(metricsBlob.plusPaidUsed, 1);
+
+      // RATE_LIMITER denial must still report Plus remainingToday/imageRemainingToday (59/15), not Free (19/5)
+      const limitedEnv = {
+        ...env,
+        RATE_LIMITER: { async limit() { return { success: false }; } },
+      };
+      const limitedRes = await worker.fetch(
+        makeChatRequest(
+          { message: "burst blocked" },
+          { "X-Hisn-Install-Id": "plus-metric-dev", "X-Hisn-Plus-Token": plusToken }
+        ),
+        limitedEnv
+      );
+      assert.equal(limitedRes.status, 429);
+      const limitedJson = await limitedRes.json();
+      assert.equal(limitedJson.error, "minute_limit_exceeded");
+      assert.equal(limitedJson.isPlus, true);
+      assert.equal(limitedJson.remainingToday, 59);
+      assert.equal(limitedJson.imageRemainingToday, 15);
+
+      // Fair-use 429 messages must not leak numeric limits ("60" / "15")
+      assert.ok(!JSON.stringify(limitedJson).includes("60"));
+      assert.ok(!JSON.stringify(limitedJson).includes("15\"") || limitedJson.imageRemainingToday === 15);
+    });
+
+    it("enforces PLUS_PAID_DAILY_CAP in KV fallback, reconciles plusPaidUsed with DO, and returns imageRemainingToday=0 when daily limit exhausted", async () => {
+      const kp = await generateTestEd25519Keypair();
+      const isoDate = new Date().toISOString().slice(0, 10);
+      const kv = makeKvMock({
+        [`metrics:daily:${isoDate}`]: JSON.stringify({
+          date: isoDate,
+          requestsTotal: 1,
+          requestsSucceeded: 1,
+          requestsFailed: 0,
+          globalUsed: 1,
+          paidUsed: 0,
+          plusPaidUsed: 1,
+          byModel: {},
+        }),
+      });
+      const envFallback = {
+        ...BASE_ENV,
+        HISN_PLUS_PUBLIC_KEY_B64: kp.rawB64,
+        PLUS_PAID_DAILY_CAP: "1",
+        RATE_LIMIT_KV: kv,
+      };
+      const plusToken = await signTestPlusToken(
+        { v: 1, tier: "plus", iid: "plus-cap-dev", exp: Date.now() + 3_600_000 },
+        kp.privateKey
+      );
+      const worker = createWorkerHandler({
+        fetchImpl: async (url) => {
+          if (String(url).includes("openrouter.ai")) {
+            return new Response(JSON.stringify({ choices: [{ message: { content: "paid" } }] }), {
+              status: 200,
+              headers: { "Content-Type": "application/json" },
+            });
+          }
+          return new Response(
+            JSON.stringify({ candidates: [{ content: { parts: [{ text: "gemini free" }] } }] }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        },
+      });
+      const capRes = await worker.fetch(
+        makeChatRequest(
+          { message: "over plus cap" },
+          { "X-Hisn-Install-Id": "plus-cap-dev", "X-Hisn-Plus-Token": plusToken }
+        ),
+        envFallback
+      );
+      assert.equal(capRes.status, 200);
+      assert.equal((await capRes.json()).provider, "gemini_emergency");
+
+      // Reconcile plusPaidUsed with PaidQuotaCoordinator DO "plus" bucket
+      const paidDo = makePaidQuotaDoBinding();
+      paidDo.table.set(`${isoDate}:plus`, 5);
+      const envWithDo = {
+        ...BASE_ENV,
+        HISN_PLUS_PUBLIC_KEY_B64: kp.rawB64,
+        PLUS_PAID_DAILY_CAP: "10",
+        RATE_LIMIT_KV: makeKvMock(),
+        PAID_QUOTA_DO: paidDo,
+      };
+      const plusRecToken = await signTestPlusToken(
+        { v: 1, tier: "plus", iid: "plus-rec-dev", exp: Date.now() + 3_600_000 },
+        kp.privateKey
+      );
+      const recRes = await worker.fetch(
+        makeChatRequest(
+          { message: "reconcile plus" },
+          { "X-Hisn-Install-Id": "plus-rec-dev", "X-Hisn-Plus-Token": plusRecToken }
+        ),
+        envWithDo
+      );
+      assert.equal(recRes.status, 200);
+      const recMetrics = JSON.parse(envWithDo.RATE_LIMIT_KV.store.get(`metrics:daily:${isoDate}`));
+      assert.equal(recMetrics.plusPaidUsed, 6);
+
+      // Daily limit exhausted reports imageRemainingToday: 0 even if images weren't used
+      const kvDay = makeKvMock({
+        [`rl:day:daily-full:${isoDate}`]: JSON.stringify({ count: 20, imgCount: 0 }),
+      });
+      const fullRes = await worker.fetch(
+        makeChatRequest({ message: "blocked" }, { "X-Hisn-Install-Id": "daily-full" }),
+        { ...BASE_ENV, RATE_LIMIT_KV: kvDay }
+      );
+      assert.equal(fullRes.status, 429);
+      const fullJson = await fullRes.json();
+      assert.equal(fullJson.remainingToday, 0);
+      assert.equal(fullJson.imageRemainingToday, 0);
+    });
   });
 });

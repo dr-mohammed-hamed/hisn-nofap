@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:paddingHorizontal="@dimen/hisn_sheet_horizontal_padding"
+    android:paddingTop="@dimen/hisn_space_sm"
+    android:paddingBottom="@dimen/hisn_space_xl">
+
+    <View
+        style="@style/Widget.Hisn.BottomSheet.Handle"
+        android:layout_gravity="center_horizontal"
+        android:layout_marginBottom="@dimen/hisn_space_md" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/plus_redeem_title"
+        android:textAlignment="viewStart"
+        android:textAppearance="@style/TextAppearance.Hisn.TitleLarge"
+        android:textColor="?attr/colorOnSurface" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/hisn_space_xxs"
+        android:text="@string/plus_redeem_desc"
+        android:textAlignment="viewStart"
+        android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
+        android:textColor="?attr/colorOnSurfaceVariant" />
+
+    <com.google.android.material.textfield.TextInputLayout
+        android:id="@+id/tilGiftCode"
+        style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/hisn_space_md"
+        android:hint="@string/plus_redeem_hint">
+
+        <com.google.android.material.textfield.TextInputEditText
+            android:id="@+id/etGiftCode"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:imeOptions="actionDone"
+            android:inputType="textCapCharacters|textNoSuggestions"
+            android:maxLength="19"
+            android:singleLine="true"
+            android:textDirection="ltr" />
+    </com.google.android.material.textfield.TextInputLayout>
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnRedeemSubmit"
+        style="@style/Widget.Hisn.Button.Primary"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/hisn_space_md"
+        android:minHeight="52dp"
+        android:text="@string/plus_redeem_btn" />
+</LinearLayout>

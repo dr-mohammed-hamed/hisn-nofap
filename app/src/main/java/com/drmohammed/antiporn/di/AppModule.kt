@@ -13,7 +13,6 @@ import com.drmohammed.antiporn.data.repository.AppInventoryManager
 import com.drmohammed.antiporn.data.repository.ApprovalRepository
 import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.ota.repository.OtaRepository
-import com.drmohammed.antiporn.waqf.repository.WaqfRepository
 import com.drmohammed.antiporn.notification.manager.AppNotificationManager
 import com.drmohammed.antiporn.notification.preferences.NotificationPreferencesStore
 import com.drmohammed.antiporn.notification.repository.NotificationRepository
@@ -36,10 +35,10 @@ import com.drmohammed.antiporn.ui.main.MainViewModel
 import com.drmohammed.antiporn.ui.notification.NotificationCenterViewModel
 import com.drmohammed.antiporn.ui.settings.NotificationSettingsViewModel
 import com.drmohammed.antiporn.ui.settings.SettingsViewModel
-import com.drmohammed.antiporn.ui.waqf.WaqfSupportViewModel
 import com.drmohammed.antiporn.work.BetaTelemetryUploadWorker
 import com.drmohammed.antiporn.work.CloudSyncWorker
 import com.drmohammed.antiporn.work.OtaUpdateWorker
+import com.drmohammed.antiporn.work.PlusEntitlementSyncWorker
 import com.drmohammed.antiporn.work.WatchdogHealthWorker
 import org.koin.android.ext.koin.androidApplication
 import org.koin.android.ext.koin.androidContext
@@ -106,7 +105,6 @@ val appModule = module {
     single { AppInventoryManager.create(androidContext()) }
     single { GoogleAuthManager.getInstance(androidContext()) }
     single { OtaRepository.getInstance(androidContext()) }
-    single { WaqfRepository.getInstance(androidContext()) }
     single { NotificationPreferencesStore(androidContext()) }
     single { NotificationRepository(get()) }
     single {
@@ -140,7 +138,12 @@ val appModule = module {
     single { com.drmohammed.antiporn.ui.accountability.RemoteAppManagerDataLoader(get(), get(), get(), get()) }
     single { com.drmohammed.antiporn.ui.accountability.RemoteAppManagerSaveUseCase(get(), get(), get()) }
     single { com.drmohammed.antiporn.assistant.data.local.AssistantPreferencesStore(androidContext()) }
-    single { com.drmohammed.antiporn.assistant.data.remote.AssistantApiClient(androidContext()) }
+    single {
+        com.drmohammed.antiporn.assistant.data.remote.AssistantApiClient(
+            context = androidContext(),
+            plusEntitlementManager = get()
+        )
+    }
     single { com.drmohammed.antiporn.assistant.domain.AssistantImageProcessor(androidContext()) }
     single { com.drmohammed.antiporn.assistant.domain.AssistantRepository(androidContext(), get(), get(), get()) }
     single { com.drmohammed.antiporn.provisioning.coach.data.ActivationCoachStateStore(androidContext()) }
@@ -198,16 +201,25 @@ val appModule = module {
         )
     }
     single { com.drmohammed.antiporn.analytics.data.UsageAnalyticsRepository(androidContext(), get(), get(), get()) }
+    single { com.drmohammed.antiporn.plus.data.PlusInstallIdProvider(androidContext()) }
+    single { com.drmohammed.antiporn.plus.data.PlusApiClient(get()) }
+    single { com.drmohammed.antiporn.plus.data.PlusEntitlementStore(androidContext(), get()) }
+    single { com.drmohammed.antiporn.plus.data.PlusAppearanceStore(androidContext()) }
+    single { com.drmohammed.antiporn.plus.data.PlusConfigRepository(androidContext(), get()) }
+    single { com.drmohammed.antiporn.plus.domain.PlusEntitlementManager(get(), get(), get()) }
+    single { com.drmohammed.antiporn.plus.domain.PlusIconSwitcher(androidContext()) }
+    single { com.drmohammed.antiporn.plus.domain.PlusThemeApplier(get(), get()) }
+    single { com.drmohammed.antiporn.plus.domain.PlusAccountabilityBadgeSyncer(androidContext(), get(), get(), get()) }
 
     // ViewModels
     viewModel { MainViewModel() }
-    viewModel { HomeViewModel(androidApplication(), get(), get(), get()) }
+    viewModel { HomeViewModel(androidApplication(), get(), get(), get(), get(), get()) }
     viewModel { SelfControlViewModel(androidApplication(), get(), get(), get(), get()) }
     viewModel { com.drmohammed.antiporn.ui.control.gate.ui.SelfControlLockSettingsViewModel(get(), get()) }
     single { com.drmohammed.antiporn.ui.control.web.WebsiteGroupMetadataStore(androidContext()) }
     viewModel { WebFilterViewModel(androidApplication(), get(), get()) }
     viewModel { DnsPickerValidationViewModel() }
-    viewModel { AccountabilityViewModel(androidApplication(), get(), get(), get(), get(), get()) }
+    viewModel { AccountabilityViewModel(androidApplication(), get(), get(), get(), get(), get(), get()) }
     viewModel { RemoteAppManagerViewModel(androidApplication(), get(), get(), get(), get(), get(), get(), get()) }
     viewModel { GuardianControlViewModel(androidApplication(), get(), get(), get()) }
     viewModel { GuardianSelfControlSettingsViewModel(androidApplication(), get()) }
@@ -224,16 +236,17 @@ val appModule = module {
     viewModel { SystemAppsManagerViewModel(androidApplication()) }
     viewModel { com.drmohammed.antiporn.provisioning.ui.ProvisioningWizardViewModel(androidApplication()) }
     viewModel { com.drmohammed.antiporn.provisioning.ui.SilentActivationUpgradeViewModel(androidApplication()) }
-    viewModel { SettingsViewModel(androidApplication(), get(), get(), get(), get(), get()) }
+    viewModel { SettingsViewModel(androidApplication(), get(), get(), get(), get()) }
+    viewModel { com.drmohammed.antiporn.plus.ui.HisnPlusViewModel(get(), get()) }
+    viewModel { com.drmohammed.antiporn.plus.ui.PlusCustomizationViewModel(androidApplication(), get(), get(), get(), get()) }
     viewModel { NotificationSettingsViewModel(androidApplication(), get(), get()) }
-    viewModel { WaqfSupportViewModel(androidApplication(), get()) }
     viewModel { NotificationCenterViewModel(get()) }
     viewModel { WaqfaGateViewModel(androidApplication(), get(), get(), get(), get(), get(), get()) }
     viewModel { WaqfaSettingsViewModel(androidApplication(), get(), get(), get(), get()) }
     viewModel { com.drmohammed.antiporn.pageshield.ui.PageShieldSettingsViewModel(androidApplication(), get()) }
     viewModel { com.drmohammed.antiporn.wordshield.ui.WordShieldSettingsViewModel(androidApplication(), get()) }
     viewModel { com.drmohammed.antiporn.hiddenbrowser.ui.HiddenBrowserShieldSettingsViewModel(androidApplication(), get(), get()) }
-    viewModel { com.drmohammed.antiporn.assistant.ui.AssistantViewModel(androidApplication(), get(), get()) }
+    viewModel { com.drmohammed.antiporn.assistant.ui.AssistantViewModel(androidApplication(), get(), get(), get()) }
     viewModel { com.drmohammed.antiporn.analytics.ui.AppGroupsViewModel(androidApplication(), get(), get()) }
     viewModel { com.drmohammed.antiporn.analytics.ui.ScreenTimeAnalyticsViewModel(androidApplication(), get(), get()) }
 
@@ -252,5 +265,8 @@ val appModule = module {
     }
     worker { (workerParams: WorkerParameters) ->
         com.drmohammed.antiporn.cloud.fcm.FcmTopicSyncWorker(androidContext(), workerParams)
+    }
+    worker { (workerParams: WorkerParameters) ->
+        PlusEntitlementSyncWorker(androidContext(), workerParams, get(), get())
     }
 }

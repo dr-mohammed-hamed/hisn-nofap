@@ -72,6 +72,7 @@ data class GuardianControlUiState(
     val wardActiveFortressEndsAtWall: Long = 0L,
     val wardIsCurfewActiveNow: Boolean = false,
     val wardActiveModesUpdatedAt: Long = 0L,
+    val isWardPlusBadgeVisible: Boolean = false,
     val hubSummaries: GuardianHubSummaries = GuardianHubSummaries(),
     val selfControlDiffLines: List<String> = emptyList(),
     val pendingApprovalsCount: Int = 0,

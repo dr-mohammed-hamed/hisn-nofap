@@ -95,16 +95,16 @@ class BroadcastAnnouncementHandlerTest {
 
         val httpJson = JSONObject().apply {
             put("announcement_id", "ann_http_url")
-            put("title", "Waqf")
+            put("title", "Hisn Plus")
             put("message", "Support")
-            put("action_type", NotificationActionType.OPEN_WAQF_SUPPORT.key)
+            put("action_type", NotificationActionType.OPEN_HISN_PLUS.key)
             put("url", "http://insecure.example.com")
         }.toString()
 
-        val waqfParsed = BroadcastAnnouncementPayload.fromJson(httpJson)
-        assertNotNull(waqfParsed)
-        assertNull(waqfParsed!!.url)
-        assertEquals(NotificationActionType.OPEN_WAQF_SUPPORT, waqfParsed.actionType)
+        val plusParsed = BroadcastAnnouncementPayload.fromJson(httpJson)
+        assertNotNull(plusParsed)
+        assertNull(plusParsed!!.url)
+        assertEquals(NotificationActionType.OPEN_HISN_PLUS, plusParsed.actionType)
     }
 
     // -------------------------------------------------------------------------
@@ -168,31 +168,31 @@ class BroadcastAnnouncementHandlerTest {
     // -------------------------------------------------------------------------
 
     @Test
-    fun parseFromRemoteMessage_parsesOpenWaqfSupportAndOpenUrlFields() {
-        val waqfPayload = BroadcastAnnouncementHandler.parseFromRemoteMessage(
+    fun parseFromRemoteMessage_parsesOpenHisnPlusAndOpenUrlFields() {
+        val plusPayload = BroadcastAnnouncementHandler.parseFromRemoteMessage(
             data = mapOf(
                 BroadcastAnnouncementHandler.KEY_ACTION to
                     BroadcastAnnouncementHandler.ACTION_BROADCAST_ANNOUNCEMENT,
                 BroadcastAnnouncementHandler.KEY_TITLE to "Support Hisn",
-                BroadcastAnnouncementHandler.KEY_MESSAGE to "Contribute to the Waqf fund.",
-                BroadcastAnnouncementHandler.KEY_ACTION_TYPE to NotificationActionType.OPEN_WAQF_SUPPORT.key,
-                BroadcastAnnouncementHandler.KEY_CTA_LABEL to "Support Now",
+                BroadcastAnnouncementHandler.KEY_MESSAGE to "Explore Hisn Plus.",
+                BroadcastAnnouncementHandler.KEY_ACTION_TYPE to NotificationActionType.OPEN_HISN_PLUS.key,
+                BroadcastAnnouncementHandler.KEY_CTA_LABEL to "Open Hisn Plus",
                 BroadcastAnnouncementHandler.KEY_DIRECT to "true",
-                BroadcastAnnouncementHandler.KEY_ANNOUNCEMENT_ID to "waqf_001"
+                BroadcastAnnouncementHandler.KEY_ANNOUNCEMENT_ID to "plus_001"
             ),
             notificationTitle = null,
             notificationBody = null,
             messageId = "msg_fallback"
         )
 
-        assertNotNull(waqfPayload)
-        assertEquals("waqf_001", waqfPayload!!.announcementId)
-        assertEquals("Support Hisn", waqfPayload.title)
-        assertEquals("Contribute to the Waqf fund.", waqfPayload.message)
-        assertEquals(NotificationActionType.OPEN_WAQF_SUPPORT, waqfPayload.actionType)
-        assertNull(waqfPayload.url)
-        assertEquals("Support Now", waqfPayload.ctaLabel)
-        assertTrue(waqfPayload.direct)
+        assertNotNull(plusPayload)
+        assertEquals("plus_001", plusPayload!!.announcementId)
+        assertEquals("Support Hisn", plusPayload.title)
+        assertEquals("Explore Hisn Plus.", plusPayload.message)
+        assertEquals(NotificationActionType.OPEN_HISN_PLUS, plusPayload.actionType)
+        assertNull(plusPayload.url)
+        assertEquals("Open Hisn Plus", plusPayload.ctaLabel)
+        assertTrue(plusPayload.direct)
 
         val urlPayload = BroadcastAnnouncementHandler.parseFromRemoteMessage(
             data = mapOf(

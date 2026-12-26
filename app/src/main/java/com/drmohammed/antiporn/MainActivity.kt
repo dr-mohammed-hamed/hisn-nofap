@@ -148,6 +148,7 @@ class MainActivity : AppCompatActivity(),
 
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
+        com.drmohammed.antiporn.plus.domain.PlusThemeApplier.applyAfterSplash(this)
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         hasShownOtaPrompt = savedInstanceState?.getBoolean(KEY_HAS_SHOWN_OTA_PROMPT, false) ?: false

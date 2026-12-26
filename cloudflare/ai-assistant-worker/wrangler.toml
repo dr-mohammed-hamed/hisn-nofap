@@ -20,6 +20,10 @@ PAID_FALLBACK_ENABLED = "true"
 PAID_DAILY_CAP = "300"
 DAILY_LIMIT_PER_DEVICE = "20"
 MINUTE_LIMIT_PER_DEVICE = "6"
+# Hisn Plus Fair-Use Guardrails (stateless Ed25519 X-Hisn-Plus-Token)
+PLUS_DAILY_LIMIT_PER_DEVICE = "60"
+PLUS_IMAGE_DAILY_LIMIT_PER_DEVICE = "15"
+PLUS_PAID_DAILY_CAP = "2000"
 # Note: Cloudflare Workers Free plan allows ~1,000 KV writes/day (~500 requests/day at <= 2 writes/req).
 # GLOBAL_DAILY_REQUEST_CAP is set higher for Workers Paid headroom; on Free plan, KV quota triggers first.
 GLOBAL_DAILY_REQUEST_CAP = "10000"

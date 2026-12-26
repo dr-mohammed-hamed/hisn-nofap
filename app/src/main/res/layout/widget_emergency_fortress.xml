@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/widget_emergency_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/bg_widget_plus_card"
+    android:gravity="center_vertical"
+    android:orientation="vertical"
+    android:padding="14dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <ImageView
+            android:id="@+id/widget_emergency_icon"
+            android:layout_width="22dp"
+            android:layout_height="22dp"
+            android:contentDescription="@string/widget_emergency_label"
+            android:src="@drawable/ic_stat_hisn"
+            android:tint="@color/widget_plus_danger"
+            tools:ignore="UseAppTint" />
+
+        <TextView
+            android:id="@+id/widget_emergency_title"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="@string/widget_emergency_label"
+            android:textAppearance="@style/TextAppearance.Hisn.Widget.TitleSmall"
+            android:textColor="@color/widget_plus_on_surface" />
+
+        <TextView
+            android:id="@+id/widget_emergency_plus_badge"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:background="@drawable/bg_widget_plus_locked_pill"
+            android:paddingStart="8dp"
+            android:paddingTop="3dp"
+            android:paddingEnd="8dp"
+            android:paddingBottom="3dp"
+            android:text="@string/widget_plus_badge"
+            android:textAppearance="@style/TextAppearance.Hisn.Widget.LabelSmall"
+            android:textColor="@color/widget_plus_gold_fg"
+            android:visibility="gone" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/widget_emergency_subtitle"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:ellipsize="end"
+        android:maxLines="2"
+        android:text="@string/widget_emergency_subtitle_default"
+        android:textAppearance="@style/TextAppearance.Hisn.Widget.BodySmall"
+        android:textColor="@color/widget_plus_on_surface_variant" />
+
+    <TextView
+        android:id="@+id/widget_emergency_action_btn"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:background="@drawable/bg_widget_plus_danger_button"
+        android:gravity="center"
+        android:minHeight="48dp"
+        android:paddingStart="12dp"
+        android:paddingTop="9dp"
+        android:paddingEnd="12dp"
+        android:paddingBottom="9dp"
+        android:text="@string/widget_emergency_cta_ready"
+        android:textAppearance="@style/TextAppearance.Hisn.Widget.LabelMedium"
+        android:textColor="@color/widget_plus_on_primary" />
+
+</LinearLayout>

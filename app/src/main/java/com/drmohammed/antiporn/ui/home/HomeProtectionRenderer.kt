@@ -19,6 +19,7 @@ import com.drmohammed.antiporn.core.network.dns.WifiRecoveryNotice
 import com.drmohammed.antiporn.curfew.CurfewVpnDnsBridge
 import com.drmohammed.antiporn.curfew.UnaffiliatedDnsNoticeState
 import com.drmohammed.antiporn.databinding.FragmentHomeBinding
+import com.drmohammed.antiporn.plus.model.PlusHeroStyleId
 import com.drmohammed.antiporn.shields.DnsShield
 import com.drmohammed.antiporn.ui.ProtectionUiState
 import com.google.android.material.color.MaterialColors
@@ -73,6 +74,8 @@ internal class HomeProtectionRenderer(
     private var dnsStatusNoticeJob: Job? = null
     private var lastRenderedKey: Pair<ProtectionUiState, Boolean>? = null
     private var renderGeneration: Long = 0L
+    private var defaultHeroStrokeWidth: Int? = null
+    private var defaultHeroStrokeColor: Int? = null
 
     fun render(state: ProtectionUiState, isApplying: Boolean, force: Boolean = false) {
         if (!isAddedProvider()) return
@@ -442,6 +445,38 @@ internal class HomeProtectionRenderer(
         binding.tvHeroShieldTapHint.text = ctx.getString(R.string.home_shield_tap_hint)
         binding.frameHeroShieldGlow.setBackgroundResource(R.drawable.bg_hero_shield_inactive)
         binding.frameHeroShieldGlow.alpha = 1f
+    }
+
+    fun applyHeroStyle(style: PlusHeroStyleId) {
+        val binding = bindingProvider() ?: return
+        val dp = binding.root.resources.displayMetrics.density
+        if (defaultHeroStrokeWidth == null) {
+            defaultHeroStrokeWidth = binding.layoutHeroShield.strokeWidth
+            defaultHeroStrokeColor = binding.layoutHeroShield.strokeColor
+        }
+        val baseGlowAlpha = if (lastRenderedKey?.first is ProtectionUiState.Loading) 0.7f else 1f
+        when (style) {
+            PlusHeroStyleId.CLASSIC -> {
+                binding.ivHeroGeometricOverlay.visibility = View.GONE
+                binding.layoutHeroShield.strokeWidth = defaultHeroStrokeWidth ?: 0
+                defaultHeroStrokeColor?.let { binding.layoutHeroShield.strokeColor = it }
+                binding.frameHeroShieldGlow.alpha = baseGlowAlpha
+            }
+            PlusHeroStyleId.GEOMETRIC -> {
+                binding.ivHeroGeometricOverlay.visibility = View.VISIBLE
+                binding.layoutHeroShield.strokeWidth = (1.5f * dp).toInt()
+                binding.layoutHeroShield.strokeColor = MaterialColors.getColor(
+                    binding.layoutHeroShield,
+                    R.attr.colorPlusGold
+                )
+                binding.frameHeroShieldGlow.alpha = baseGlowAlpha
+            }
+            PlusHeroStyleId.MINIMAL -> {
+                binding.ivHeroGeometricOverlay.visibility = View.GONE
+                binding.layoutHeroShield.strokeWidth = 0
+                binding.frameHeroShieldGlow.alpha = if (lastRenderedKey?.first is ProtectionUiState.Loading) 0.7f else 0.85f
+            }
+        }
     }
 
     fun cancel() {

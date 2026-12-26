@@ -6,8 +6,12 @@ import android.content.Context
 import android.os.Build
 import androidx.annotation.VisibleForTesting
 import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.plus.data.PlusAppearanceStore
+import com.drmohammed.antiporn.plus.domain.PlusEntitlementManager
+import com.drmohammed.antiporn.plus.model.PlusAppearancePrefs
 import com.drmohammed.antiporn.telemetry.SafeDpmGateway
 import kotlinx.coroutines.CancellationException
+import org.koin.core.context.GlobalContext
 import timber.log.Timber
 
 /**
@@ -24,11 +28,13 @@ object DeviceOwnerBrandingManager {
 
     private const val TAG = "AntiPorn_DoBranding"
     internal const val MAX_SHORT_SUPPORT_CHARS = 200
+    internal const val MAX_CUSTOM_ORG_NAME_CHARS = 64
+    internal const val MAX_CUSTOM_LOCK_INFO_CHARS = 120
 
     @VisibleForTesting
     internal data class BrandingStrings(
         val organizationName: String,
-        val lockScreenInfo: String,
+        val lockScreenInfo: String?,
         val shortSupportMessage: String,
         val longSupportMessage: String
     )
@@ -62,12 +68,7 @@ object DeviceOwnerBrandingManager {
         val isDo = runSafelyValue { dpm.isDeviceOwnerApp(appContext.packageName) } ?: false
         if (!isDo) return
 
-        val strings = BrandingStrings(
-            organizationName = appContext.getString(R.string.do_branding_org_name),
-            lockScreenInfo = appContext.getString(R.string.do_branding_lock_screen_info),
-            shortSupportMessage = appContext.getString(R.string.do_branding_short_support_message),
-            longSupportMessage = appContext.getString(R.string.do_branding_long_support_message)
-        )
+        val strings = resolveBrandingStrings(appContext)
         val ops = object : BrandingOperations {
             override fun isDeviceOwner(): Boolean = isDo
             override fun getOrganizationName(): CharSequence? =
@@ -183,6 +184,62 @@ object DeviceOwnerBrandingManager {
         runSafely("clearLockScreenInfo") { ops.setLockScreenInfo(null) }
         runSafely("clearShortSupportMessage") { ops.setShortSupportMessage(null) }
         runSafely("clearLongSupportMessage") { ops.setLongSupportMessage(null) }
+    }
+
+    @VisibleForTesting
+    internal fun resolveBrandingStrings(context: Context): BrandingStrings {
+        val defaultOrgName = context.getString(R.string.do_branding_org_name)
+        val defaultLockInfo = context.getString(R.string.do_branding_lock_screen_info)
+        val defaultShortSupport = context.getString(R.string.do_branding_short_support_message)
+        val defaultLongSupport = context.getString(R.string.do_branding_long_support_message)
+
+        val koin = runSafelyValue { GlobalContext.getOrNull() }
+        val isPlusActive = runSafelyValue {
+            koin?.getOrNull<PlusEntitlementManager>()?.isPlusActiveNow()
+        } ?: false
+        val prefs = runSafelyValue {
+            koin?.getOrNull<PlusAppearanceStore>()?.currentPrefs()
+        } ?: PlusAppearancePrefs()
+
+        return resolveBrandingStrings(
+            defaultOrgName = defaultOrgName,
+            defaultLockInfo = defaultLockInfo,
+            defaultShortSupport = defaultShortSupport,
+            defaultLongSupport = defaultLongSupport,
+            isPlusActive = isPlusActive,
+            prefs = prefs
+        )
+    }
+
+    @VisibleForTesting
+    internal fun resolveBrandingStrings(
+        defaultOrgName: String,
+        defaultLockInfo: String,
+        defaultShortSupport: String,
+        defaultLongSupport: String,
+        isPlusActive: Boolean,
+        prefs: PlusAppearancePrefs
+    ): BrandingStrings {
+        val orgName = if (isPlusActive && !prefs.customDoOrgName.isNullOrBlank()) {
+            prefs.customDoOrgName.trim().take(MAX_CUSTOM_ORG_NAME_CHARS)
+        } else {
+            defaultOrgName
+        }
+        val lockInfo: String? = if (!isPlusActive) {
+            defaultLockInfo
+        } else if (prefs.hideDoLockScreenInfo) {
+            null
+        } else if (!prefs.customDoLockScreenInfo.isNullOrBlank()) {
+            prefs.customDoLockScreenInfo.trim().take(MAX_CUSTOM_LOCK_INFO_CHARS)
+        } else {
+            defaultLockInfo
+        }
+        return BrandingStrings(
+            organizationName = orgName,
+            lockScreenInfo = lockInfo,
+            shortSupportMessage = defaultShortSupport,
+            longSupportMessage = defaultLongSupport
+        )
     }
 
     private fun runSafely(step: String, block: () -> Unit) {

@@ -1,0 +1,245 @@
+package com.drmohammed.antiporn.plus.ui
+
+import android.os.Bundle
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import androidx.core.view.isVisible
+import androidx.core.widget.TextViewCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.databinding.BottomSheetPlusPaymentConfirmBinding
+import com.drmohammed.antiporn.plus.model.PlusGiftMode
+import com.drmohammed.antiporn.plus.model.PlusPaymentChannel
+import com.drmohammed.antiporn.ui.common.HisnFeedback
+import com.drmohammed.antiporn.ui.common.applyBottomSheetInsets
+import com.drmohammed.antiporn.ui.common.configureLandscapeFriendlySheet
+import com.google.android.material.bottomsheet.BottomSheetDialogFragment
+import com.google.android.material.chip.Chip
+import com.google.android.material.chip.ChipDrawable
+import kotlinx.coroutines.launch
+import org.koin.androidx.viewmodel.ext.android.activityViewModel
+import java.util.Locale
+
+class PlusPaymentConfirmBottomSheet : BottomSheetDialogFragment() {
+
+    private var _binding: BottomSheetPlusPaymentConfirmBinding? = null
+    private val binding get() = _binding ?: throw IllegalStateException("Binding only valid between onCreateView and onDestroyView")
+
+    private val viewModel: HisnPlusViewModel by activityViewModel()
+
+    private var selectedChannelId: String? = null
+    private var encodedReceipt: EncodedReceiptImage? = null
+    private var renderedChannelSignature: List<Pair<String, String>> = emptyList()
+
+    private val pickMediaLauncher = registerForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri == null || !isAdded) return@registerForActivityResult
+        view ?: return@registerForActivityResult
+        val ctx = context ?: return@registerForActivityResult
+        viewLifecycleOwner.lifecycleScope.launch {
+            val encoded = PlusReceiptImageHelper.loadAndCompress(ctx, uri)
+            if (_binding == null || view == null) {
+                encoded?.previewBitmap?.takeIf { !it.isRecycled }?.recycle()
+                return@launch
+            }
+            if (encoded == null) {
+                HisnFeedback.show(binding.root, R.string.plus_sheet_receipt_error, HisnFeedback.Severity.WARNING)
+                return@launch
+            }
+            clearReceipt(updateUi = false)
+            encodedReceipt = encoded
+            binding.ivReceiptThumb.setImageBitmap(encoded.previewBitmap)
+            binding.layoutReceiptPreview.isVisible = true
+            binding.tvReceiptPrivacyHint.isVisible = false
+            binding.btnAttachReceipt.setText(R.string.plus_sheet_receipt_change)
+        }
+    }
+
+    override fun onCreateView(
+        inflater: LayoutInflater,
+        container: ViewGroup?,
+        savedInstanceState: Bundle?
+    ): View {
+        _binding = BottomSheetPlusPaymentConfirmBinding.inflate(inflater, container, false)
+        return binding.root
+    }
+
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        configureLandscapeFriendlySheet(enableImeResize = true)
+        applyBottomSheetInsets(view, includeIme = true)
+
+        if (savedInstanceState != null) {
+            selectedChannelId = savedInstanceState.getString(KEY_SELECTED_CHANNEL_ID)
+        }
+
+        val initialGiftMode = PlusGiftMode.fromWire(arguments?.getString(ARG_GIFT_MODE))
+        when (initialGiftMode) {
+            PlusGiftMode.DIRECT_CODE -> binding.chipGiftDirect.isChecked = true
+            PlusGiftMode.VAULT -> binding.chipGiftVault.isChecked = true
+            PlusGiftMode.SELF -> binding.chipGiftSelf.isChecked = true
+        }
+
+        renderConfigDrivenUi(viewModel.uiState.value)
+        setupListeners()
+        observeViewModel()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        selectedChannelId?.let { outState.putString(KEY_SELECTED_CHANNEL_ID, it) }
+    }
+
+    private fun renderConfigDrivenUi(state: HisnPlusUiState) {
+        val isArabic = Locale.getDefault().language.startsWith("ar")
+        val plan = state.selectedPlan
+        if (plan != null) {
+            val title = if (isArabic) plan.titleAr else plan.titleEn
+            binding.tvConfirmSummary.text = getString(R.string.plus_sheet_confirm_summary, title, plan.priceEgp)
+        }
+
+        val channels = state.configSnapshot.config.enabledChannels()
+        val signature = channels.map { it.id to (if (isArabic) it.titleAr else it.titleEn) }
+        if (signature != renderedChannelSignature) {
+            renderedChannelSignature = signature
+            populateMethodChips(channels, isArabic)
+        }
+    }
+
+    private fun populateMethodChips(channels: List<PlusPaymentChannel>, isArabic: Boolean) {
+        val preferredChannelId = selectedChannelId?.takeIf { id -> channels.any { it.id == id } }
+            ?: channels.firstOrNull()?.id
+        selectedChannelId = preferredChannelId
+
+        binding.chipGroupMethods.setOnCheckedStateChangeListener(null)
+        binding.chipGroupMethods.removeAllViews()
+        val ctx = requireContext()
+        channels.forEach { channel ->
+            val chip = Chip(ctx).apply {
+                id = View.generateViewId()
+                val drawable = ChipDrawable.createFromAttributes(
+                    ctx,
+                    null,
+                    0,
+                    R.style.Widget_Hisn_Chip_Filter
+                )
+                setChipDrawable(drawable)
+                TextViewCompat.setTextAppearance(this, R.style.TextAppearance_Hisn_LabelMedium)
+                ContextCompat.getColorStateList(ctx, R.color.hisn_chip_filter_text)?.let { setTextColor(it) }
+                isCheckable = true
+                setEnsureMinTouchTargetSize(true)
+                text = if (isArabic) channel.titleAr else channel.titleEn
+                tag = channel.id
+                isChecked = channel.id == preferredChannelId
+            }
+            binding.chipGroupMethods.addView(chip)
+        }
+        binding.chipGroupMethods.setOnCheckedStateChangeListener { group, checkedIds ->
+            val checkedId = checkedIds.firstOrNull() ?: return@setOnCheckedStateChangeListener
+            val chip = group.findViewById<Chip>(checkedId)
+            selectedChannelId = chip?.tag as? String
+        }
+    }
+
+    private fun setupListeners() {
+        binding.btnAttachReceipt.setOnClickListener {
+            pickMediaLauncher.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+            )
+        }
+
+        binding.btnRemoveReceipt.setOnClickListener {
+            clearReceipt(updateUi = true)
+        }
+
+        binding.btnSubmitConfirm.setOnClickListener {
+            val senderRef = binding.etSenderRef.text?.toString()?.trim().orEmpty()
+            if (senderRef.length < 3) {
+                binding.tilSenderRef.error = getString(R.string.plus_sheet_sender_error)
+                return@setOnClickListener
+            }
+            binding.tilSenderRef.error = null
+
+            val plan = viewModel.uiState.value.selectedPlan ?: return@setOnClickListener
+            val channelId = selectedChannelId
+                ?: viewModel.uiState.value.configSnapshot.config.enabledChannels().firstOrNull()?.id
+                ?: "instapay_eg"
+            val giftMode = when (binding.chipGroupGiftMode.checkedChipId) {
+                R.id.chipGiftDirect -> PlusGiftMode.DIRECT_CODE
+                R.id.chipGiftVault -> PlusGiftMode.VAULT
+                else -> PlusGiftMode.SELF
+            }
+            val note = binding.etNote.text?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+
+            viewModel.submitPaymentRequest(
+                planId = plan.id,
+                channelId = channelId,
+                amountEgp = plan.priceEgp,
+                senderRef = senderRef,
+                note = note,
+                giftMode = giftMode,
+                receiptBytes = encodedReceipt?.bytes,
+                receiptMimeType = encodedReceipt?.mimeType
+            )
+        }
+    }
+
+    private fun observeViewModel() {
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch {
+                    viewModel.uiState.collect { state ->
+                        if (_binding == null) return@collect
+                        renderConfigDrivenUi(state)
+                        val interactive = !state.isSubmitting
+                        binding.btnSubmitConfirm.isEnabled = interactive
+                        binding.btnAttachReceipt.isEnabled = interactive
+                        binding.btnRemoveReceipt.isEnabled = interactive
+                    }
+                }
+            }
+        }
+    }
+
+    private fun clearReceipt(updateUi: Boolean) {
+        val old = encodedReceipt
+        encodedReceipt = null
+        _binding?.let { b ->
+            b.ivReceiptThumb.setImageDrawable(null)
+            if (updateUi) {
+                b.layoutReceiptPreview.isVisible = false
+                b.tvReceiptPrivacyHint.isVisible = true
+                b.btnAttachReceipt.setText(R.string.plus_sheet_receipt_attach)
+            }
+        }
+        old?.previewBitmap?.takeIf { !it.isRecycled }?.recycle()
+    }
+
+    override fun onDestroyView() {
+        clearReceipt(updateUi = false)
+        renderedChannelSignature = emptyList()
+        super.onDestroyView()
+        _binding = null
+    }
+
+    companion object {
+        const val TAG = "PlusPaymentConfirmBottomSheet"
+        private const val ARG_GIFT_MODE = "arg_gift_mode"
+        private const val KEY_SELECTED_CHANNEL_ID = "key_selected_channel_id"
+
+        fun newInstance(initialGiftMode: PlusGiftMode = PlusGiftMode.SELF): PlusPaymentConfirmBottomSheet {
+            return PlusPaymentConfirmBottomSheet().apply {
+                arguments = Bundle().apply {
+                    putString(ARG_GIFT_MODE, initialGiftMode.wireName)
+                }
+            }
+        }
+    }
+}

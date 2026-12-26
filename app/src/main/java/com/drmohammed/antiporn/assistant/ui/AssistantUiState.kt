@@ -26,6 +26,7 @@ data class AssistantUiState(
     val isIncognito: Boolean = false,
     val remainingToday: Int? = null,
     val imageRemainingToday: Int? = null,
+    val isPlusActive: Boolean = false,
     val pendingImages: List<AssistantImageAttachment> = emptyList(),
     val isProcessingImages: Boolean = false,
     val restoredImages: List<AssistantImageAttachment> = emptyList(),
@@ -35,9 +36,27 @@ data class AssistantUiState(
     val thumbnailVersion: Long = 0L
 )
 
-internal fun lowQuotaMessageResId(remainingToday: Int?): Int? = when (remainingToday) {
-    3 -> R.string.assistant_quota_low_3
-    2 -> R.string.assistant_quota_low_2
-    1 -> R.string.assistant_quota_low_1
-    else -> null
+internal fun AssistantUiState.withPlusEntitlement(isPlusActive: Boolean): AssistantUiState {
+    return if (!this.isPlusActive && isPlusActive) {
+        copy(
+            isPlusActive = true,
+            remainingToday = null,
+            imageRemainingToday = null
+        )
+    } else {
+        copy(isPlusActive = isPlusActive)
+    }
+}
+
+internal fun lowQuotaMessageResId(
+    remainingToday: Int?,
+    isPlusActive: Boolean = false
+): Int? {
+    if (isPlusActive) return null
+    return when (remainingToday) {
+        3 -> R.string.assistant_quota_low_3
+        2 -> R.string.assistant_quota_low_2
+        1 -> R.string.assistant_quota_low_1
+        else -> null
+    }
 }

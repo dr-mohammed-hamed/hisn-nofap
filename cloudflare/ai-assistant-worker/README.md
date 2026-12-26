@@ -46,6 +46,10 @@ npx wrangler secret put GEMINI_API_KEY
 
 # Recommended: Dedicated admin key for GET /v1/admin/metrics?days=7
 npx wrangler secret put HISN_ADMIN_KEY
+
+# Optional: Ed25519 public key (raw 32-byte or 44-byte SPKI base64) matching hisn-plus-worker
+# Enables stateless X-Hisn-Plus-Token verification (60 daily msgs / 15 daily images / 2000 paid bucket cap)
+npx wrangler secret put HISN_PLUS_PUBLIC_KEY_B64
 ```
 
 ### OpenRouter Dashboard Privacy & Spend Controls (Manual)

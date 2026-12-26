@@ -70,8 +70,14 @@ val assistantApiUrl = localProps.getProperty("assistant.api.url")
 val assistantClientKey = localProps.getProperty("assistant.client.key")
     ?: providers.environmentVariable("ASSISTANT_CLIENT_KEY").orNull
     ?: ""
-val waqfPublicKeyB64 = localProps.getProperty("waqf.public.key.b64")
-    ?: providers.environmentVariable("WAQF_PUBLIC_KEY_B64").orNull
+val plusApiUrl = localProps.getProperty("plus.api.url")
+    ?: providers.environmentVariable("PLUS_API_URL").orNull
+    ?: ""
+val plusClientKey = localProps.getProperty("plus.client.key")
+    ?: providers.environmentVariable("PLUS_CLIENT_KEY").orNull
+    ?: ""
+val plusPublicKeyB64 = localProps.getProperty("plus.public.key.b64")
+    ?: providers.environmentVariable("PLUS_PUBLIC_KEY_B64").orNull
     ?: ""
 
 if (!googleServicesFile.exists()) {
@@ -119,14 +125,19 @@ android {
         versionCode = 67
         versionName = "1.99.7-beta.7"
 
+        fun escapeBuildConfigString(raw: String): String =
+            raw.replace("\\", "\\\\").replace("\"", "\\\"")
+
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         resourceConfigurations += listOf("ar", "en")
-        buildConfigField("String", "OTA_BASE_URL", "\"$otaBaseUrl\"")
-        buildConfigField("String", "TELEMETRY_UPLOAD_URL", "\"$telemetryUploadUrl\"")
-        buildConfigField("String", "TELEMETRY_CLIENT_KEY", "\"$telemetryClientKey\"")
-        buildConfigField("String", "ASSISTANT_API_URL", "\"$assistantApiUrl\"")
-        buildConfigField("String", "ASSISTANT_CLIENT_KEY", "\"$assistantClientKey\"")
-        buildConfigField("String", "WAQF_PUBLIC_KEY_B64", "\"$waqfPublicKeyB64\"")
+        buildConfigField("String", "OTA_BASE_URL", "\"${escapeBuildConfigString(otaBaseUrl)}\"")
+        buildConfigField("String", "TELEMETRY_UPLOAD_URL", "\"${escapeBuildConfigString(telemetryUploadUrl)}\"")
+        buildConfigField("String", "TELEMETRY_CLIENT_KEY", "\"${escapeBuildConfigString(telemetryClientKey)}\"")
+        buildConfigField("String", "ASSISTANT_API_URL", "\"${escapeBuildConfigString(assistantApiUrl)}\"")
+        buildConfigField("String", "ASSISTANT_CLIENT_KEY", "\"${escapeBuildConfigString(assistantClientKey)}\"")
+        buildConfigField("String", "PLUS_API_URL", "\"${escapeBuildConfigString(plusApiUrl)}\"")
+        buildConfigField("String", "PLUS_CLIENT_KEY", "\"${escapeBuildConfigString(plusClientKey)}\"")
+        buildConfigField("String", "PLUS_PUBLIC_KEY_B64", "\"${escapeBuildConfigString(plusPublicKeyB64)}\"")
         ndk {
             abiFilters.clear()
             abiFilters.addAll(supportedAbis)

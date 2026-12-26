@@ -33,7 +33,6 @@ import com.drmohammed.antiporn.ota.channel.OtaChannelManager
 import com.drmohammed.antiporn.ota.model.OtaUpdateState
 import com.drmohammed.antiporn.ota.model.OtaVersionInfo
 import com.drmohammed.antiporn.ota.repository.OtaRepository
-import com.drmohammed.antiporn.waqf.repository.WaqfRepository
 import com.drmohammed.antiporn.work.BetaTelemetryUploadWorker
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -65,7 +64,6 @@ class SettingsViewModel(
     private val googleAuthManager: GoogleAuthManager? = GoogleAuthManager.getInstance(application),
     private val accountabilityRepo: AccountabilityRepository? = AccountabilityRepository.getInstance(application),
     private val policyRepository: PolicyRepository = PolicyRepository.getInstance(application),
-    private val waqfRepository: WaqfRepository? = WaqfRepository.getInstance(application),
     private val coroutineScopeOverride: CoroutineScope? = null
 ) : AndroidViewModel(application) {
 
@@ -853,13 +851,6 @@ class SettingsViewModel(
 
     fun setSharingTelemetry(isSharing: Boolean) {
         _uiState.update { it.copy(isSharingTelemetry = isSharing) }
-    }
-
-    /**
-     * Silently prefetches Waqf configuration in the background if cache is absent or stale.
-     */
-    fun prefetchWaqfConfigIfStale() {
-        waqfRepository?.prefetchIfStaleAsync()
     }
 
     override fun onCleared() {

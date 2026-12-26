@@ -1173,6 +1173,8 @@
     <string name="assistant_crisis_dial_us">اتصل 988 (أمريكا/كندا)</string>
     <string name="assistant_error_rate_limited">تم تجاوز الحد المسموح مؤقتاً. حاول مرة أخرى بعد %1$d ثانية.</string>
     <string name="assistant_error_rate_limited_generic">تم تجاوز الحد اليومي أو المؤقت للرسائل. حاول لاحقاً.</string>
+    <string name="assistant_error_plus_fair_use">وصلت للحد اليومي للاستخدام العادل في المساعد الذكي، يتجدد تلقائياً غداً إن شاء الله.</string>
+    <string name="assistant_error_plus_image_fair_use">وصلت للحد اليومي للاستخدام العادل لإرسال الصور، يمكنك متابعة المحادثة النصية بشكل طبيعي ويتجدد حد الصور غداً.</string>
     <string name="assistant_error_paused">خدمة الخادم متوقفة مؤقتاً للصيانة. حاول لاحقاً.</string>
     <string name="assistant_error_offline">لا يوجد اتصال بالإنترنت — تم الرد بالوضع المحلي.</string>
     <string name="assistant_error_payload_too_large">حجم الطلب كبير جداً. حاول تقليل النص أو عدد الصور.</string>
@@ -2224,31 +2226,16 @@
     <string name="provisioning_recovery_notif_title">استعادة التطبيقات المعطلة مؤقتاً</string>
     <string name="provisioning_recovery_notif_desc">اضغط هنا لاستعادة %1$d تطبيق/تطبيقات بقيت معطلة بعد انقطاع جلسة التفعيل السابقة.</string>
 
-    <!-- Developer Support (دعم المطور واستمرار المشروع) -->
-    <string name="waqf_settings_card_title">ادعم تطوير «حِصْن» واستمراره</string>
-    <string name="waqf_settings_card_subtitle" formatted="false">مجاني 100% بلا إعلانات — إن لمست نفعاً، يمكنك شكر المطور بدعم اختياري</string>
-    <string name="waqf_support_title">دعم المطور وتطوير «حِصْن»</string>
-    <string name="waqf_hero_badge" formatted="false">مشروع فردي مجاني 100% • بلا إعلانات</string>
-    <string name="waqf_hero_hadith">قال رسول الله ﷺ: «مَنْ صَنَعَ إِلَيْكُمْ مَعْرُوفاً فَكَافِئُوهُ، فَإِنْ لَمْ تَجِدُوا مَا تُكَافِئُونَهُ فَادْعُوا لَهُ»</string>
-    <string name="waqf_hero_title">إن لمست في «حِصْن» نفعاً حقيقياً… ادعم استمرار تطويره</string>
-    <string name="waqf_hero_body" formatted="false">بُني تطبيق «حِصْن» بجهدٍ فرديّ خالص، ليكون خلاصةَ سنواتٍ من الدراسة الطبية والتجربة العملية الواقعية في مواجهة الإدمان الرقمي، تُوّجت بعملٍ برمجيّ متواصل لإخراجه للناس مجاناً بنسبة 100% بلا إعلانات ولا اشتراكات مدفوعة، عوناً لكل من يسعى لحفظ وقته وقلبه وأسرته.\n\nاستمرار هذا التطبيق قوياً ومتجدداً — وتغطية التكاليف الفعلية لخوادم التحديثات السحابية، وعتاد تطوير نماذج الذكاء الاصطناعي، وساعات البحث والبرمجة المتواصلة — يتطلب وقتاً ونفقةً مستمرة.\n\nإن وجدت في «حِصْن» أثراً حقيقياً في حياتك، وأردت أن تشكر الله على هذه النعمة وتُكافئ مطور التطبيق على جهده، فدعمك المادي الاختياري هو رسالة تقدير عملية تُعينني على الاستمرار في تطويره وإبقائه مجانياً للجميع. وإن لم يتيسر لك ذلك اليوم، فدعوةٌ صادقةٌ بظهر الغيب هي أثمنُ مكافأة.</string>
-    <string name="waqf_hero_notice">توضيح شفاف: «حِصْن» مشروع برمجي مفتوح المصدر يطوّره ويديره مطوّر فردي بصفة شخصية، وليس جمعية خيرية أو مؤسسة أهلية أو صندوق تبرعات أو وقفاً رسمياً. أي تحويل مالي هو مكافأة تقديرية ودعم شخصي اختياري مباشر للمطوّر مقابل جهده ولتغطية تكاليف التشغيل والتطوير، ولا يؤثر بأي شكل على مجانية التطبيق الكاملة للجميع.</string>
-    <string name="waqf_offline_banner_title">وضع عدم الاتصال</string>
-    <string name="waqf_offline_banner_desc">يظهر حالياً رابط الدعم الأساسي فقط. اتصل بالإنترنت واضغط إعادة المحاولة لتحميل المحافظ الإلكترونية وبقية قنوات الدعم.</string>
-    <string name="waqf_btn_retry">إعادة المحاولة</string>
-    <string name="waqf_channels_section_title">قنوات دعم المطور</string>
-    <string name="waqf_tap_to_copy_hint">اضغط للنسخ</string>
-    <string name="waqf_copied_toast">تم نسخ %1$s إلى الحافظة</string>
-    <string name="waqf_open_link_failed">تعذر فتح الرابط. يمكنك نسخ المعرّف واستخدامه يدوياً.</string>
-    <string name="waqf_invalid_action">هذا الإجراء غير متاح أو غير صالح حالياً.</string>
-    <string name="waqf_dial_failed">تعذر فتح تطبيق الاتصال. يمكنك نسخ الرقم بدلاً من ذلك.</string>
-    <string name="waqf_share_card_badge">نشر الفائدة</string>
-    <string name="waqf_share_card_title">الدالّ على الخير كفاعله</string>
-    <string name="waqf_share_card_body">إن لم يتيسر الدعم المادي اليوم، فدعوتك الصادقة للمطور ومشاركتك لتطبيق «حِصْن» مع من يحتاجه قد تكون سبباً في نفع إنسان وحفظ بيت، فالدالّ على الخير كفاعله.</string>
-    <string name="waqf_share_btn_label">شارك التطبيق وانشر الفائدة</string>
-    <string name="waqf_share_chooser_title">مشاركة تطبيق حِصن عبر...</string>
-    <string name="waqf_share_message" formatted="false">تطبيق «حِصْن» — أول تطبيق يستخدم أقوى صلاحية في نظام أندرويد (Device Owner) للحماية من الفتنة والإدمان الرقمي، واستعادة الإرادة والتركيز.\n\nتطبيق مجاني 100% ومفتوح المصدر، بلا إعلانات ولا اشتراكات.\n\nالموقع الرسمي:\nhttps://hisn.uk/\n\nقناة تيليجرام:\nhttps://t.me/hisn_org</string>
-    <string name="waqf_share_failed">تعذر فتح نافذة المشاركة</string>
+    <!-- Hisn Plus & Developer Support -->
+    <string name="plus_settings_card_title">حِصْن بلس</string>
+    <string name="plus_settings_card_subtitle" formatted="false">مزايا التخصيص والرفاهية ودعم استمرار المشروع — الحماية مجانية 100% للجميع</string>
+    <string name="plus_legal_notice">توضيح شفاف: «حِصْن» مشروع برمجي مفتوح المصدر يطوّره ويديره مطوّر فردي بصفة شخصية، وليس جمعية خيرية أو مؤسسة أهلية أو صندوق تبرعات. أي مساهمة عبر «حِصْن بلس» هي دعم شخصي اختياري مباشر للمطوّر لتغطية تكاليف التشغيل والتطوير، ولا تؤثر بأي شكل على مجانية الحماية الكاملة للجميع.</string>
+    <string name="plus_offline_banner_title">وضع عدم الاتصال</string>
+    <string name="plus_btn_retry">إعادة المحاولة</string>
+    <string name="plus_share_btn_label">شارك التطبيق وانشر الفائدة</string>
+    <string name="plus_share_chooser_title">مشاركة تطبيق حِصن عبر...</string>
+    <string name="plus_share_message" formatted="false">تطبيق «حِصْن» — أول تطبيق يستخدم أقوى صلاحية في نظام أندرويد (Device Owner) للحماية من الفتنة والإدمان الرقمي، واستعادة الإرادة والتركيز.\n\nالحماية الأساسية مجانية 100% ومفتوحة المصدر وبلا إعلانات، مع مزايا تخصيص اختيارية عبر حِصْن بلس.\n\nالموقع الرسمي:\nhttps://hisn.uk/\n\nقناة تيليجرام:\nhttps://t.me/hisn_org</string>
+    <string name="plus_share_failed">تعذر فتح نافذة المشاركة</string>
 
     <!-- Fortresses -->
     <string name="fortress_emergency_default_name">حصن الطوارئ</string>
@@ -2612,7 +2599,7 @@
     <string name="announcements_channel_name">الإعلانات والرسائل</string>
     <string name="announcements_channel_desc">رسائل وتنبيهات عامة من مطور التطبيق</string>
     <string name="filter_announcements">الإعلانات</string>
-    <string name="announcement_action_support_app">دعم التطبيق</string>
+    <string name="announcement_action_support_app">استكشف حِصْن بلس</string>
     <string name="announcement_action_open_link">فتح الرابط</string>
     <string name="announcement_action_copy_link">نسخ الرابط</string>
     <string name="announcement_action_close">إغلاق</string>
@@ -3970,4 +3957,280 @@
     <string name="provisioning_btn_hide_alternatives">إخفاء الطرق البديلة</string>
     <string name="provisioning_completed_steps_summary">تم تجهيز %1$d من %2$d خطوات تلقائياً — أكمل الخطوة المتبقية بالأسفل</string>
     <string name="provisioning_completed_steps_all_ready">تم تجهيز كل الخطوات (%1$d من %2$d) تلقائياً — أدخل رمز الإقران بالأسفل</string>
+
+    <!-- Hisn Plus (WP 1.5) -->
+    <string name="plus_title">حِصْن بلس</string>
+    <string name="plus_badge_short">PLUS</string>
+    <string name="plus_hero_badge">ميثاق حِصْن • الحماية مجانية للأبد</string>
+    <string name="plus_hero_title" formatted="false">كل دروع الحماية مجانية 100%… وحِصْن بلس اختياري للرفاهية والتخصيص</string>
+    <string name="plus_hero_body">اشتراكك الاختياري في «حِصْن بلس» يمنحك مزايا التخصيص والمظهر والويدجت، ويسهم مباشرةً في تشغيل الخوادم والذكاء الاصطناعي وتفرّغ المطوّر لإبقاء منظومة الحماية الكاملة مجانية تماماً وبلا إعلانات لكل من يحتاجها.</string>
+    <string name="plus_hero_pledge">تعهّد دائم: لن يُقفل أي درع حماية أو أداة منع تلاعب أو إشراف عن بُعد خلف اشتراك مدفوع.</string>
+
+    <string name="plus_status_active_title">حِصْن بلس مفعّل</string>
+    <string name="plus_status_active_days">متبقٍ %1$d يوم في باقتك الحالية — شكراً لمساهمتك في استمرار «حِصْن».</string>
+    <string name="plus_status_grace_title">فترة سماح لتجديد حِصْن بلس</string>
+    <string name="plus_status_grace_desc">انتهت المدة الأساسية ولا تزال مزاياك مفعّلة مؤقتاً. جدّد الاشتراك للحفاظ على التخصيصات.</string>
+    <string name="plus_status_customize_cta">تخصيص المظهر والأيقونة</string>
+    <string name="plus_customize_coming_soon">استوديو التخصيص الكامل قيد الإتاحة في التحديث القادم.</string>
+
+    <!-- Hisn Plus Customization Studio (WP 2.1) -->
+    <string name="plus_studio_title">استوديو تخصيص حِصْن بلس</string>
+    <string name="plus_studio_preview_banner_free">وضع المعاينة الحية: يمكنك تجربة كل الثيمات والخطوط الآن، والترقية عند التطبيق.</string>
+    <string name="plus_studio_preview_banner_active">اشتراك حِصْن بلس مفعّل: أي اختيار يُحفظ ويُطبّق فوراً على التطبيق.</string>
+    <string name="plus_studio_preview_card_badge">معاينة حية</string>
+    <string name="plus_studio_preview_card_title">طمأنينة رقمية تُناسب ذوقك</string>
+    <string name="plus_studio_preview_card_body">«وَمَن يَتَوَكَّلْ عَلَى اللَّهِ فَهُوَ حَسْبُهُ» — اختر لوحة الألوان والخط العربي الأقرب لراحتك اليومية.</string>
+    <string name="plus_studio_preview_card_action">مثال زر رئيسي</string>
+    <string name="plus_studio_apply_cta">تطبيق الاختيار</string>
+    <string name="plus_studio_upgrade_to_apply">تفعيل حِصْن بلس للتطبيق</string>
+    <string name="plus_studio_theme_applied">تم تطبيق الثيم بنجاح</string>
+    <string name="plus_studio_font_applied">تم تطبيق الخط العربي بنجاح</string>
+    <string name="plus_studio_changes_saved">تم حفظ تفضيلات المظهر</string>
+
+    <string name="plus_studio_section_themes">الثيمات النهارية والليلية (5 لوحات)</string>
+    <string name="plus_studio_section_themes_desc">تُطبّق تلقائياً على جميع الشاشات وتنسجم مع الوضع الليلي والنهاري.</string>
+    <string name="plus_theme_emerald">الزمرد الافتراضي</string>
+    <string name="plus_theme_amoled">أسود AMOLED</string>
+    <string name="plus_theme_sapphire">ياقوت أزرق</string>
+    <string name="plus_theme_parchment">ورق دافئ وذهبي</string>
+    <string name="plus_theme_slate">رمادي هادئ</string>
+
+    <string name="plus_studio_section_fonts">الخطوط العربية (4 خطوط مضمّنة)</string>
+    <string name="plus_studio_section_fonts_desc">تعمل بالكامل دون إنترنت مع ضبط الارتفاعات لتشكيل واضح.</string>
+    <string name="plus_font_tajawal">تجوال (الافتراضي)</string>
+    <string name="plus_font_cairo">كايرو (عصري)</string>
+    <string name="plus_font_ibm_plex">IBM Plex العربي (رسمي)</string>
+    <string name="plus_font_amiri">أميري (كلاسيكي)</string>
+    <string name="plus_font_sample">الثبات اليومي يبدأ بخطوة هادئة ومستمرة</string>
+
+    <string name="plus_studio_section_visibility">إظهار شارات حِصْن بلس</string>
+    <string name="plus_studio_show_ribbon_title">إظهار شريط حِصْن بلس في الرئيسية</string>
+    <string name="plus_studio_show_ribbon_desc">شريط ذهبي هادئ يظهر أعلى الصفحة الرئيسية أثناء الاشتراك.</string>
+    <string name="plus_studio_show_star_title">إظهار نجمة حِصْن بلس لشريك المساءلة</string>
+    <string name="plus_studio_show_star_desc">نجمة ذهبية بجانب اسمك لدى شريك المساءلة. يمكنك إخفاؤها في أي وقت.</string>
+
+    <string name="plus_studio_section_icons">أيقونات التطبيق والتمويه</string>
+    <string name="plus_studio_section_icons_desc">استبدل أيقونة التطبيق بأيقونة «حِصْن بلس» أو أيقونات تمويه خصوصية هادئة.</string>
+    <string name="plus_studio_section_hero_do">بطاقة الرئيسية وهوية القفل</string>
+    <string name="plus_studio_section_hero_do_desc">تخصيص اسم المؤسسة في إعدادات النظام ورسالة شاشة القفل.</string>
+    <string name="plus_studio_section_waqfa">ثيمات شاشة الوقفة</string>
+    <string name="plus_studio_section_waqfa_desc">اختر أجواء بصرية هادئة ومتناسقة لبوابة «وقفة» (بصرية فقط دون صوت).</string>
+
+    <string name="plus_req_pending_title">طلبك قيد المراجعة</string>
+    <string name="plus_req_pending_desc">استلمنا تأكيد التحويل الخاص بك وجارٍ التحقق والتفعيل قريباً.</string>
+    <string name="plus_req_refresh">تحديث الحالة</string>
+    <string name="plus_req_approved_gift_title">كود الهدية جاهز!</string>
+    <string name="plus_req_approved_gift_desc">انسخ الكود أو شاركه مع من تحب أو مشرفك لتفعيل «حِصْن بلس».</string>
+    <string name="plus_offline_retry_desc">يتم عرض الخيارات الأساسية حالياً. اتصل بالإنترنت واضغط إعادة المحاولة لتحديث الباقات وطرق الدفع.</string>
+    <string name="plus_support_telegram_cta">تواصل مع الدعم عبر تيليجرام</string>
+    <string name="plus_req_copy_code">نسخ الكود</string>
+    <string name="plus_req_share_code">مشاركة</string>
+    <string name="plus_req_code_copied">تم نسخ كود الهدية</string>
+    <string name="plus_req_share_message">إليك كود هدية لتفعيل «حِصْن بلس»:\n%1$s\nافتح تطبيق حِصْن ← الإعدادات ← حِصْن بلس ← لديّ كود هدية.</string>
+    <string name="plus_req_rejected_title">تعذّر اعتماد الطلب السابق</string>
+    <string name="plus_req_rejected_default">يرجى التأكد من بيانات التحويل والمحاولة مرة أخرى.</string>
+    <string name="plus_req_try_again">إرسال تأكيد جديد</string>
+
+    <string name="plus_comparison_title">مقارنة شفافة: المجاني مقابل حِصْن بلس</string>
+    <string name="plus_comparison_col_free">مجاني</string>
+    <string name="plus_comparison_col_plus">بلس</string>
+    <string name="plus_cmp_group_free">منظومة الحماية الكاملة — مجانية للأبد</string>
+    <string name="plus_cmp_free_shields">الدروع الستة ومنع التلاعب</string>
+    <string name="plus_cmp_free_ai" formatted="false">الذكاء الاصطناعي البصري المحلي 100%</string>
+    <string name="plus_cmp_free_web">تصفية الويب والـ DNS والـ VPN</string>
+    <string name="plus_cmp_free_curfew">الحظر الليلي والنهاري</string>
+    <string name="plus_cmp_free_fortresses">الحصون ووضع العزل الكامل</string>
+    <string name="plus_cmp_free_waqfa">بوابة «وقفة» وعدّاد الذكر</string>
+    <string name="plus_cmp_free_words_pages">درع الكلمات ودرع الصفحات</string>
+    <string name="plus_cmp_free_apps_incognito">إدارة التطبيقات والمتصفح الخفي</string>
+    <string name="plus_cmp_free_accountability">المساءلة والإشراف عن بُعد</string>
+    <string name="plus_cmp_free_assistant">المساعد الذكي الأساسي</string>
+
+    <string name="plus_cmp_group_plus">مزايا حِصْن بلس — التخصيص والرفاهية</string>
+    <string name="plus_cmp_plus_themes">استوديو الثيمات (نهاري/ليلي وAMOLED)</string>
+    <string name="plus_cmp_plus_icons">الأيقونات البديلة ووضع التمويه واسم «حِصْن بلس»</string>
+    <string name="plus_cmp_plus_fonts">الخطوط العربية المخصّصة</string>
+    <string name="plus_cmp_plus_home_lock">تخصيص بطاقة الرئيسية ونص النظام وشاشة القفل</string>
+    <string name="plus_cmp_plus_waqfa_themes">تصاميم بصرية مريحة لبوابة «وقفة»</string>
+    <string name="plus_cmp_plus_widgets">ويدجت حصن الطوارئ وويدجت الذكر اليومي</string>
+    <string name="plus_cmp_plus_assistant">تجربة موسّعة وأولوية دائمة في المساعد الذكي</string>
+    <string name="plus_cmp_plus_badge">شارة حِصْن بلس في الرئيسية والإشراف</string>
+    <string name="plus_cmp_plus_support_dev">شكر المطوّر وكفالة استمرار الخوادم والتطوير</string>
+
+    <string name="plus_meter_title">شفافية تشغيل الخوادم • %1$s</string>
+    <string name="plus_meter_percent">%1$d%% من تغطية هذا الشهر</string>
+    <string name="plus_meter_supporters">%1$d مشترك مساهم هذا الشهر</string>
+
+    <string name="plus_plans_title">اختر باقة حِصْن بلس</string>
+    <string name="plus_plan_primary_badge">الاختيار الأساسي</string>
+    <string name="plus_plan_secondary_prompt">أو تجربة شهر واحد بـ %1$d ج.م</string>
+    <string name="plus_plan_price_egp">%1$d ج.م</string>
+
+    <string name="plus_methods_title">طرق التحويل المتاحة</string>
+    <string name="plus_method_copy">نسخ</string>
+    <string name="plus_method_open">فتح التطبيق</string>
+    <string name="plus_method_copied">تم نسخ: %1$s</string>
+    <string name="plus_method_open_failed">تعذّر فتح التطبيق أو الرابط على هذا الجهاز.</string>
+
+    <string name="plus_cta_confirm_transfer">أتممت التحويل — تأكيد التفعيل</string>
+
+    <string name="plus_gift_card_title">الإهداء وأكواد الهدايا</string>
+    <string name="plus_gift_card_desc">يمكنك إهداء باقة «حِصْن بلس» لصديق أو لمشرفك، أو تفعيل كود هدية وصلك.</string>
+    <string name="plus_gift_btn_send">أهدِ حِصْن بلس لصديق أو لمشرفك</string>
+    <string name="plus_gift_btn_redeem">لديّ كود هدية</string>
+
+    <string name="plus_vault_card_title">توجد هدية متاحة في خزينة الهدايا</string>
+    <string name="plus_vault_card_desc">أحد داعمي «حِصْن» أهدى باقة «حِصْن بلس» لمستخدم مؤهل. يمكنك استلامها الآن مجاناً.</string>
+    <string name="plus_vault_btn_claim">استلام الهدية الآن</string>
+    <string name="plus_vault_claimed_ok">مبارك! تم تفعيل «حِصْن بلس» بنجاح من خزينة الهدايا.</string>
+
+    <string name="plus_sheet_confirm_title">تأكيد التحويل</string>
+    <string name="plus_sheet_confirm_summary">الباقة: %1$s • المبلغ: %2$d ج.م</string>
+    <string name="plus_sheet_method_label">طريقة التحويل</string>
+    <string name="plus_sheet_sender_label">رقم المرسل أو عنوان إنستاباي</string>
+    <string name="plus_sheet_sender_hint">مثال: name@instapay أو آخر 4 أرقام</string>
+    <string name="plus_sheet_sender_error">أدخل رقم المرسل أو عنوان إنستاباي (3 أحرف على الأقل).</string>
+    <string name="plus_sheet_note_label">ملاحظة قصيرة (اختياري)</string>
+    <string name="plus_sheet_gift_mode_label">نوع الطلب</string>
+    <string name="plus_sheet_gift_self">لنفسي</string>
+    <string name="plus_sheet_gift_direct">كود هدية لصديق أو مشرف</string>
+    <string name="plus_sheet_gift_vault">إهداء في خزينة الهدايا</string>
+    <string name="plus_sheet_receipt_attach">إرفاق صورة الإيصال (اختياري)</string>
+    <string name="plus_sheet_receipt_change">تغيير الصورة</string>
+    <string name="plus_sheet_receipt_remove">إزالة</string>
+    <string name="plus_sheet_receipt_privacy">تُرسل الصورة للمراجعة فقط ولا تُخزَّن على الخادم.</string>
+    <string name="plus_sheet_receipt_error">تعذّر تجهيز الصورة. جرّب صورة أخرى أو أرسل بدون صورة.</string>
+    <string name="plus_sheet_submit_btn">إرسال تأكيد التحويل</string>
+    <string name="plus_sheet_submit_ok">تم إرسال طلبك بنجاح وجارٍ مراجعته وتفعيله قريباً.</string>
+    <string name="plus_sheet_submit_failed">تعذّر إرسال الطلب. تأكد من الاتصال وحاول مجدداً.</string>
+
+    <string name="plus_redeem_title">تفعيل كود هدية</string>
+    <string name="plus_redeem_desc">أدخل الكود المكوّن من الصيغة التالية لتفعيل «حِصْن بلس» فوراً على هذا الجهاز.</string>
+    <string name="plus_redeem_hint">GIFT-XXXX-XXXX</string>
+    <string name="plus_redeem_invalid">صيغة الكود غير صحيحة (مثال: GIFT-ABCD-1234).</string>
+    <string name="plus_redeem_btn">تفعيل الكود</string>
+    <string name="plus_redeem_ok">مبارك! تم تفعيل «حِصْن بلس» بنجاح على جهازك.</string>
+    <string name="plus_redeem_failed">تعذّر تفعيل الكود. تأكد من صحته أو أنّه لم يُستخدم من قبل.</string>
+
+    <string name="settings_section_plus">حِصْن بلس والتخصيص</string>
+    <string name="settings_plus_banner_active_title">حِصْن بلس مفعّل</string>
+    <string name="settings_plus_banner_active_subtitle">متبقٍ %1$d يوم — اضغط لإدارة الباقة أو الإهداء</string>
+    <string name="settings_plus_themes_title">استوديو الثيمات والمظهر</string>
+    <string name="settings_plus_themes_subtitle">ثيمات نهارية وليلية ووضع AMOLED</string>
+    <string name="settings_plus_icons_title">الأيقونة واسم التطبيق</string>
+    <string name="settings_plus_icons_subtitle">أيقونات بديلة ووضع التمويه واسم حِصْن بلس</string>
+    <string name="settings_plus_fonts_title">الخطوط العربية</string>
+    <string name="settings_plus_fonts_subtitle">اختر الخط الأنسب لقراءتك داخل التطبيق</string>
+    <string name="settings_plus_home_lock_title">نص النظام وشاشة القفل</string>
+    <string name="settings_plus_home_lock_subtitle">تخصيص بطاقة الرئيسية ورسالة شاشة القفل</string>
+    <string name="settings_plus_waqfa_themes_title">تصاميم «وقفة»</string>
+    <string name="settings_plus_waqfa_themes_subtitle">خلفيات وبطاقات بصرية هادئة لبوابة وقفة</string>
+
+    <!-- WP 2.2: Dynamic Launcher Icons & Stealth Privacy Mode -->
+    <string name="app_name_plus">حِصْن بلس</string>
+    <string name="plus_icon_default_title">حصن (الافتراضي)</string>
+    <string name="plus_icon_gold_title">ذهبي فاخر</string>
+    <string name="plus_icon_midnight_title">ياقوت ليلي</string>
+    <string name="plus_icon_emerald_title">زمرد ملكي</string>
+    <string name="plus_icon_stealth_notes_label">مفكرة</string>
+    <string name="plus_icon_stealth_calc_label">آلة حاسبة</string>
+    <string name="plus_icon_stealth_utility_label">أداة النظام</string>
+    <string name="plus_icon_stealth_weather_label">الطقس</string>
+    <string name="plus_icon_badge_default">افتراضي</string>
+    <string name="plus_icon_badge_plus">حِصْن بلس</string>
+    <string name="plus_icon_badge_stealth">تمويه خصوصية</string>
+    <string name="plus_icon_active_badge">مفعّلة</string>
+    <string name="plus_icon_system_label_note">ملاحظة: يغيّر هذا الخيار الأيقونة والاسم في شاشة التطبيقات فقط، بينما يبقى اسم التطبيق ثابتاً داخل إعدادات أندرويد &gt; التطبيقات.</string>
+    <string name="plus_icon_applied_ok">تم تغيير أيقونة التطبيق بنجاح</string>
+    <string name="plus_icon_apply_failed">تعذّر تغيير أيقونة التطبيق على هذا الجهاز</string>
+    <string name="plus_icon_apply_cta">تطبيق الأيقونة المختارة</string>
+
+    <!-- WP 2.2: Device Owner System & Lock Screen Branding -->
+    <string name="plus_do_section_title">هوية النظام وشاشة القفل</string>
+    <string name="plus_do_section_desc">تخصيص النص الذي يظهر في إعدادات أندرويد وشاشة القفل عند تفعيل صلاحية مالك الجهاز.</string>
+    <string name="plus_do_presets_label">نماذج جاهزة سريعة</string>
+    <string name="plus_do_preset_hisn_plus">حِصْن بلس</string>
+    <string name="plus_do_preset_device_mgmt">إدارة الجهاز</string>
+    <string name="plus_do_preset_dhikr">ذكر هادئ</string>
+    <string name="plus_do_preset_dhikr_value">وَمَن يَتَّقِ اللَّهَ يَجْعَل لَّهُ مَخْرَجًا</string>
+    <string name="plus_do_preset_hide_lock">إخفاء سطر شاشة القفل</string>
+    <string name="plus_do_org_name_label">اسم الجهة في الإعدادات (يدير [الاسم] هذا الجهاز)</string>
+    <string name="plus_do_org_name_hint">مثال: حِصْن بلس أو إدارة الجهاز</string>
+    <string name="plus_do_lock_info_label">نص شاشة القفل</string>
+    <string name="plus_do_lock_info_hint">رسالة هادئة تظهر أسفل ساعة القفل</string>
+    <string name="plus_do_hide_lock_switch">إخفاء نص شاشة القفل تماماً</string>
+    <string name="plus_do_hide_lock_desc">يزيل السطر الإضافي من شاشة القفل لمزيد من الهدوء والخصوصية.</string>
+    <string name="plus_do_save_btn">حفظ وتطبيق الهوية</string>
+    <string name="plus_do_reset_btn">استعادة الافتراضي</string>
+    <string name="plus_do_saved_ok">تم حفظ وتطبيق هوية النظام وشاشة القفل</string>
+    <string name="plus_do_reset_ok">تمت استعادة نصوص النظام وشاشة القفل الافتراضية</string>
+
+    <!-- WP 2.3: Home Ribbon, Hero Styles & Waqfa Visual Themes -->
+    <string name="plus_home_ribbon_text">حِصْن بلس • شريك الاستدامة</string>
+    <string name="plus_hero_section_title">بطاقة الرئيسية والشعار الشخصي</string>
+    <string name="plus_hero_section_desc">اختر نمط بطاقة الدرع الرئيسية واكتب آية أو عهداً شخصياً يظهر أعلى الرئيسية.</string>
+    <string name="plus_hero_style_classic">كلاسيكي</string>
+    <string name="plus_hero_style_classic_desc">التصميم الافتراضي الهادئ والمتوازن لبطاقة الحماية.</string>
+    <string name="plus_hero_style_geometric">هندسي إسلامي</string>
+    <string name="plus_hero_style_geometric_desc">نقش هندسي خفيف وإطار ذهبي أنيق حول الدرع.</string>
+    <string name="plus_hero_style_minimal">مبسّط نقي</string>
+    <string name="plus_hero_style_minimal_desc">بطاقة فائقة الهدوء بدون إطار لإبراز الحالة بوضوح.</string>
+    <string name="plus_hero_pledge_label">نماذج سريعة للشعار الشخصي</string>
+    <string name="plus_hero_preset_ayah_chip">آية</string>
+    <string name="plus_hero_preset_ayah">وَمَن يَتَّقِ اللَّهَ يَجْعَل لَّهُ مَخْرَجًا</string>
+    <string name="plus_hero_preset_dua_chip">دعاء</string>
+    <string name="plus_hero_preset_dua">اللهم إني أسألك الهدى والتقى والعفاف والغنى</string>
+    <string name="plus_hero_preset_motto_chip">عهد</string>
+    <string name="plus_hero_preset_motto">الثبات أمانة</string>
+    <string name="plus_hero_pledge_hint">اكتب عهدك أو ذكرك الشخصي (حتى 120 حرفاً)</string>
+    <string name="plus_hero_save_btn">حفظ مظهر الرئيسية</string>
+    <string name="plus_hero_saved_ok">تم حفظ مظهر الرئيسية والشعار الشخصي</string>
+    <string name="plus_hero_reset_ok">تمت استعادة مظهر الرئيسية الافتراضي</string>
+
+    <string name="plus_waqfa_style_classic">كلاسيكي</string>
+    <string name="plus_waqfa_style_classic_desc">ثيم حِصْن الافتراضي المتناغم مع التطبيق.</string>
+    <string name="plus_waqfa_style_dawn_calm">فجر هادئ</string>
+    <string name="plus_waqfa_style_dawn_calm_desc">سماء صباحية ناعمة ولمسة فيروزية مريحة للعين.</string>
+    <string name="plus_waqfa_style_night_serenity">سكينة الليل</string>
+    <string name="plus_waqfa_style_night_serenity_desc">درجات نيلية عميقة ونصوص هادئة تشبه ضوء القمر.</string>
+    <string name="plus_waqfa_style_warm_paper">ورق دافئ</string>
+    <string name="plus_waqfa_style_warm_paper_desc">سطح عاجي دافئ نهاراً وسيبيا مريحة ليلاً.</string>
+    <string name="plus_waqfa_style_pure_minimal">بسيط نقي</string>
+    <string name="plus_waqfa_style_pure_minimal_desc">تباين أحادي ناعم لأقصى درجات التركيز والهدوء.</string>
+    <string name="plus_waqfa_preview_cta">معاينة بوابة وقفة</string>
+    <string name="plus_waqfa_save_btn">حفظ ثيم وقفة</string>
+    <string name="plus_waqfa_saved_ok">تم حفظ ثيم بوابة وقفة بنجاح</string>
+
+    <!-- Hisn Plus Home Screen Widgets -->
+    <string name="widget_plus_badge">بلس</string>
+    <string name="widget_plus_locked_cta">افتح ميزة حِصْن بلس</string>
+    <string name="widget_emergency_label">حصن الطوارئ</string>
+    <string name="widget_emergency_desc">تفعيل سريع لحصن الطوارئ وقطع الإنترنت مع تأكيد بخطوة واحدة</string>
+    <string name="widget_emergency_subtitle_default">جاهز للتفعيل السريع</string>
+    <string name="widget_emergency_subtitle_ready">جاهز للتفعيل السريع (%1$d د)</string>
+    <string name="widget_emergency_subtitle_active">نشط الآن — متبقٍ %1$d د</string>
+    <string name="widget_emergency_subtitle_locked">حصن الطوارئ السريع متاح لمشتركي حِصْن بلس</string>
+    <string name="widget_emergency_cta_ready">تفعيل حصن الطوارئ</string>
+    <string name="widget_emergency_cta_active">فتح التطبيق</string>
+    <string name="widget_emergency_confirm_title">تفعيل حصن الطوارئ الآن؟</string>
+    <string name="widget_emergency_confirm_message">سيتم تفعيل حصن الطوارئ لمدة %1$d دقيقة مع قطع الإنترنت وتطبيق القيود المحددة لتجنب التشتيت.</string>
+    <string name="widget_emergency_confirm_positive">تفعيل الآن</string>
+    <string name="widget_emergency_confirm_negative">إلغاء</string>
+
+    <string name="widget_dhikr_label">عداد الأذكار اليومي</string>
+    <string name="widget_dhikr_desc">تسبيح سريع من الشاشة الرئيسية متزامن مباشرة مع بوابة وقفة</string>
+    <string name="widget_dhikr_count_zero">0</string>
+    <string name="widget_dhikr_count_format">%1$d</string>
+    <string name="widget_dhikr_subtitle_locked">عداد الأذكار اليومي متاح لمشتركي حِصْن بلس</string>
+    <string name="widget_dhikr_cta_plus_one">+1 تسبيح</string>
+    <string name="widget_dhikr_phrase_0">سبحان الله وبحمده</string>
+    <string name="widget_dhikr_phrase_1">أستغفر الله العظيم</string>
+    <string name="widget_dhikr_phrase_2">لا حول ولا قوة إلا بالله</string>
+    <string name="widget_dhikr_phrase_3">اللهم صلِّ وسلم على نبينا محمد</string>
+    <string name="widget_emergency_activating">جارٍ تفعيل حصن الطوارئ…</string>
+    <string name="widget_emergency_confirm_do_required">يتطلب تفعيل حصن الطوارئ تفعيل صلاحية مالك الجهاز أولاً.</string>
+    <string name="widget_emergency_confirm_failed">تعذّر تفعيل حصن الطوارئ. افتح التطبيق وحاول مرة أخرى.</string>
+
+    <!-- Hisn Plus Accountability Star (WP 2.5) -->
+    <string name="plus_accountability_star_cd">مشترك في حِصْن بلس</string>
 </resources>

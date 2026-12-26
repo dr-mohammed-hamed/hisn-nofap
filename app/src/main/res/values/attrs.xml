@@ -41,5 +41,13 @@
         <attr name="colorNavScrimBottom" format="color|reference" />
         <attr name="colorNavScrimMid" format="color|reference" />
         <attr name="colorNavShadow" format="color|reference" />
+
+        <!-- Hisn Plus Semantic Gold Tokens -->
+        <attr name="colorPlusGold" format="color|reference" />
+        <attr name="colorPlusGoldContainer" format="color|reference" />
+        <attr name="colorOnPlusGoldContainer" format="color|reference" />
+
+        <!-- Semantic App Font Family (Overridden by ThemeOverlay.Hisn.Font.*) -->
+        <attr name="hisnFontFamily" format="reference" />
     </declare-styleable>
 </resources>

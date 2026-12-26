@@ -43,7 +43,8 @@ sealed class AssistantApiResult {
         val imageDailyLimit: Int? = null,
         val coachRemainingToday: Int? = null,
         val coachDailyLimit: Int? = null,
-        val usedWebSearch: Boolean = false
+        val usedWebSearch: Boolean = false,
+        val isPlus: Boolean = false
     ) : AssistantApiResult()
 
     data class Unauthorized(val message: String) : AssistantApiResult()
@@ -76,7 +77,10 @@ sealed class AssistantApiResult {
  * HTTP client for the Hisn AI Assistant Cloudflare Worker proxy.
  * Uses [HttpURLConnection] with a 45s timeout and anonymous install-id headers.
  */
-class AssistantApiClient(context: Context) {
+class AssistantApiClient(
+    context: Context,
+    private val plusEntitlementManager: com.drmohammed.antiporn.plus.domain.PlusEntitlementManager? = null
+) {
 
     private val appContext: Context = context.applicationContext
 
@@ -86,7 +90,18 @@ class AssistantApiClient(context: Context) {
         private const val MAX_RESPONSE_BYTES = 128 * 1024
         private const val CHAT_PATH = "/v1/chat"
         private const val HTTP_PAYLOAD_TOO_LARGE = 413
+        internal const val HEADER_PLUS_TOKEN = "X-Hisn-Plus-Token"
         private val disconnectScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+        internal fun applyPlusTokenHeader(
+            plusToken: String?,
+            setHeader: (String, String) -> Unit
+        ) {
+            val trimmed = plusToken?.trim()
+            if (!trimmed.isNullOrEmpty()) {
+                setHeader(HEADER_PLUS_TOKEN, trimmed)
+            }
+        }
 
         private fun disconnectAsync(connection: HttpURLConnection?) {
             if (connection == null) return
@@ -228,7 +243,8 @@ class AssistantApiClient(context: Context) {
                             imageDailyLimit = optNonNegativeInt(json, "imageDailyLimit"),
                             coachRemainingToday = optNonNegativeInt(json, "coachRemainingToday"),
                             coachDailyLimit = optNonNegativeInt(json, "coachDailyLimit"),
-                            usedWebSearch = json?.optBoolean("usedWebSearch", false) == true
+                            usedWebSearch = json?.optBoolean("usedWebSearch", false) == true,
+                            isPlus = json?.optBoolean("isPlus", false) == true
                         )
                     }
                 }
@@ -340,6 +356,7 @@ class AssistantApiClient(context: Context) {
                 requestMethod = "POST"
                 connectTimeout = TIMEOUT_MS
                 readTimeout = TIMEOUT_MS
+                instanceFollowRedirects = false
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
                 setRequestProperty("Accept", "application/json")
@@ -347,6 +364,9 @@ class AssistantApiClient(context: Context) {
                 setRequestProperty("X-Hisn-Install-Id", installId)
                 setRequestProperty("X-Hisn-Channel", channel)
                 setRequestProperty("X-Hisn-Version-Code", deviceContext.appVersionCode.toString())
+                applyPlusTokenHeader(plusEntitlementManager?.getActiveTokenForApi()) { name, value ->
+                    setRequestProperty(name, value)
+                }
                 setFixedLengthStreamingMode(payloadBytes.size)
             }
             connectionRef.set(conn)

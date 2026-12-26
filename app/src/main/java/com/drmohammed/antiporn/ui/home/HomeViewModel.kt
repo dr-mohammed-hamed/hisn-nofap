@@ -20,6 +20,9 @@ import com.drmohammed.antiporn.fortress.engine.EffectiveRestrictionResolver
 import com.drmohammed.antiporn.fortress.engine.FortressActivationCoordinator
 import com.drmohammed.antiporn.fortress.engine.FortressSessionController
 import com.drmohammed.antiporn.fortress.model.FortressProfile
+import com.drmohammed.antiporn.plus.data.PlusAppearanceStore
+import com.drmohammed.antiporn.plus.domain.PlusEntitlementManager
+import com.drmohammed.antiporn.plus.domain.PlusHomeAndWaqfaResolver
 import com.drmohammed.antiporn.ui.ProtectionUiState
 import com.drmohammed.antiporn.ui.shields.ActiveShieldsEvaluator
 import com.drmohammed.antiporn.waqfa.data.WaqfaDhikrStats
@@ -33,6 +36,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -47,7 +51,9 @@ class HomeViewModel(
     application: Application,
     private val policyRepository: PolicyRepository = PolicyRepository.getInstance(application),
     private val usageAnalyticsRepository: com.drmohammed.antiporn.analytics.data.UsageAnalyticsRepository? = null,
-    private val waqfaDhikrStatsStore: WaqfaDhikrStatsStore? = null
+    private val waqfaDhikrStatsStore: WaqfaDhikrStatsStore? = null,
+    private val plusEntitlementManager: PlusEntitlementManager? = null,
+    private val plusAppearanceStore: PlusAppearanceStore? = null
 ) : AndroidViewModel(application) {
 
     private val _uiState = MutableStateFlow(HomeUiState())
@@ -72,11 +78,27 @@ class HomeViewModel(
 
     init {
         observePolicy()
+        observePlusPresentation()
         observeDhikrStatsUpdates()
         observeActiveFortressSession()
         observeCurfewStateSignal()
         tickNap()
         refreshProtectionState(isEnforcing = false)
+    }
+
+    private fun observePlusPresentation() {
+        val manager = plusEntitlementManager ?: return
+        val store = plusAppearanceStore ?: return
+        viewModelScope.launch {
+            combine(manager.snapshot, store.prefsFlow) { account, prefs ->
+                PlusHomeAndWaqfaResolver.resolveHomePresentation(
+                    isPlusActive = account.isPlusActive,
+                    prefs = prefs
+                )
+            }.collect { presentation ->
+                _uiState.update { it.copy(plusHomePresentation = presentation) }
+            }
+        }
     }
 
     private fun observeDhikrStatsUpdates() {

@@ -53,7 +53,6 @@ class SettingsViewModelTest {
             googleAuthManager = null,
             accountabilityRepo = null,
             policyRepository = policyRepo,
-            waqfRepository = null,
             coroutineScopeOverride = scope
         ).apply {
             ioDispatcher = Dispatchers.Unconfined

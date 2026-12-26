@@ -13,6 +13,7 @@ internal object AssistantOutcomeReducer {
 
     private val REJECTED_IMAGE_ERROR_CODES = setOf(
         "image_daily_limit_exceeded",
+        "plus_image_fair_use_reached",
         "images_disabled",
         "invalid_image",
         "unsupported_image_type",
@@ -71,13 +72,15 @@ internal object AssistantOutcomeReducer {
             )
 
             is SendMessageOutcome.RateLimited -> {
-                val useCountdown = outcome.errorCode.isBlank() || outcome.errorCode == "minute_limit_exceeded"
-                val msg = if (useCountdown) {
-                    outcome.retryAfterSeconds?.takeIf { it > 0 }?.let { seconds ->
-                        resolveString(R.string.assistant_error_rate_limited, seconds)
-                    } ?: outcome.message.ifBlank { resolveString(R.string.assistant_error_rate_limited_generic, null) }
-                } else {
-                    outcome.message.ifBlank { resolveString(R.string.assistant_error_rate_limited_generic, null) }
+                val msg = when (outcome.errorCode) {
+                    "plus_fair_use_reached" -> resolveString(R.string.assistant_error_plus_fair_use, null)
+                    "plus_image_fair_use_reached" -> resolveString(R.string.assistant_error_plus_image_fair_use, null)
+                    "", "minute_limit_exceeded" -> {
+                        outcome.retryAfterSeconds?.takeIf { it > 0 }?.let { seconds ->
+                            resolveString(R.string.assistant_error_rate_limited, seconds)
+                        } ?: outcome.message.ifBlank { resolveString(R.string.assistant_error_rate_limited_generic, null) }
+                    }
+                    else -> outcome.message.ifBlank { resolveString(R.string.assistant_error_rate_limited_generic, null) }
                 }
                 current.copy(
                     isLoading = false,

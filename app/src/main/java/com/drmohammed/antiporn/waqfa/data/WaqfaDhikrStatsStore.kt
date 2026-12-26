@@ -40,7 +40,8 @@ class WaqfaDhikrStatsStore(context: Context) {
      */
     suspend fun addCount(
         delta: Int,
-        nowMs: Long? = null
+        nowMs: Long? = null,
+        notifyWidgets: Boolean = true
     ): WaqfaDhikrStats = withContext(Dispatchers.IO) {
         val effectiveNowMs = nowMs ?: TrustedTimeProvider.currentTimeMillis(appContext)
         synchronized(lock) {
@@ -66,6 +67,9 @@ class WaqfaDhikrStatsStore(context: Context) {
                 return@withContext current
             }
             _statsUpdated.tryEmit(Unit)
+            if (notifyWidgets) {
+                com.drmohammed.antiporn.plus.widget.PlusWidgetRefresher.refreshDhikrWidgets(appContext)
+            }
             updated
         }
     }

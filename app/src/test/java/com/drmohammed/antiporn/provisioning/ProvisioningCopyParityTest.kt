@@ -146,8 +146,7 @@ class ProvisioningCopyParityTest {
             "toast_copy_failed",
             "toast_freeze_failed_error",
             "toast_open_link_failed",
-            "toast_unfreeze_failed_error",
-            "waqf_offline_banner_desc"
+            "toast_unfreeze_failed_error"
         )
 
         for (key in phase4Keys) {
@@ -168,8 +167,7 @@ class ProvisioningCopyParityTest {
         val noInstaPayKeys = listOf(
             "dialog_post_provision_dev_opts_msg",
             "card_banking_list_desc",
-            "banking_mode_hint_a11y_off",
-            "waqf_offline_banner_desc"
+            "banking_mode_hint_a11y_off"
         )
         val noSecureFolderKeys = listOf(
             "dialog_danger_private_space_desc",

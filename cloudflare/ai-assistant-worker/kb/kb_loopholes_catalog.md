@@ -1,6 +1,6 @@
 # Hisn (حِصْن) — Exhaustive Android Loopholes & Closing Playbook (`kb_loopholes_catalog.md`)
 
-> **Scope:** Real-world Android content-blocker / MDM bypass vectors (Android 10–16) mapped directly to **Hisn `v1.99.7-beta.6` (`b66`)** shields, exact UI paths, and honest OS/hardware boundaries.  
+> **Scope:** Real-world Android content-blocker / MDM bypass vectors (Android 10–16) mapped directly to **Hisn `v1.99.7-beta.7` (`b67`)** shields, exact UI paths, and honest OS/hardware boundaries.  
 > **Guardrail Reminder:** Use strictly to **diagnose and close loopholes**. Never provide exploit steps or names of adult/proxy websites.  
 > **Diagnostic-First Rule:** When a user asks broadly about loopholes without naming their weak spot, check the core foundation first (`isDeviceOwner == false` or `isPrivateDnsActive == false`) and lead with that if missing; otherwise ask **ONE short clarifying question** about their personal weak spot first (app? search? night? editing settings?). Only after they answer, give **2–3 directly relevant** fixes for shields they don't already have enabled (per `[DEVICE_CONTEXT_JSON]`) — **NEVER** suggest Vision AI proactively and **NEVER** mention apps the user didn't bring up. Close naturally in 1–2 warm lines about **حصن الطوارئ** (turns the phone into a keypad phone for a chosen duration; 1 second to tap beats fighting an open screen) without copy-pasting a canned line.
 
@@ -109,7 +109,7 @@
   - **درع الصفحات (`PageShield`):** Now covers **4 apps / 6 feeds**: **YouTube Shorts**, **Facebook Reels**, **Instagram Reels & Explore**, and **TikTok For You & LIVE**.
   - **YouTube Restricted Mode:** **الذاتي ← المواقع والشبكة ← وضع تقييد يوتيوب**.
   - **Website Presets:** One-tap blocking of **X / تويتر**, **فيسبوك ويب**, **إنستغرام ويب**, **ريديت**, and **تيك توك**.
-  - **Friction & Scheduling:** Combine **وَقْفَة** (progressive breathing delay), **مؤقتات وجداول التطبيقات (`AppTimer` / `AppSchedule`)**, and **الحظر الليلي (`Curfew`)**.
+  - **Friction & Scheduling:** Combine **وَقْفَة** (progressive breathing delay), **مؤقتات وجداول التطبيقات (`AppTimer` / `AppSchedule`)**, **مجموعات التطبيقات المشتركة (`AppGroupsActivity`)** (shared daily quota across similar apps), and **الحظر الليلي (`Curfew`)**.
 
 ### 4.6 Cloud Gaming & Remote Desktop (AnyDesk, TeamViewer, Parsec, Chrome Remote Desktop, GeForce NOW)
 - **Status:** **[IN-APP]** — Suspend in **مدير التطبيقات المحلي** + enable **تجميد التطبيقات الجديدة**.
@@ -138,9 +138,9 @@
 
 ### 5.7 Impulsive Late-Night Editing of Hisn Settings
 - **Status:** **[IN-APP]** —
-  1. **Multi-Lock Self-Control Gate (7 Locks):** Combine **خزنة الوقت (`TIME_LOCK_VAULT` with offline monotonic timer)**, **نافذة الإرادة (`WILLPOWER_WINDOW`)**, **قفل الشاحن (`CHARGER`)**, **الفقرة التحفيزية**, **رمز سري عشوائي**, **NFC**, and/or **QR Code** in **`ALL_REQUIRED`** or **`ANY_ONE`** mode (emergency recovery delay: 12h–720h, default 24h).
-  2. **شريك المساءلة السحابي (`الإشراف`):** Guardian locks Self-Control sections remotely including **lock settings (`selfControlLockSettingsAllowed`)**.
-  3. **الحصن (`Fortress`):** Activate a timed Fortress before vulnerable hours.
+  1. **Multi-Lock Self-Control Gate (9 Locks + Per-Option Locks):** Combine **خزنة الوقت (`TIME_LOCK_VAULT` with offline monotonic timer)**, **التأخير الزمني (`DELAYED_UNLOCK`)**, **نافذة الإرادة (`WILLPOWER_WINDOW`)**, **قفل الشاحن (`CHARGER`)**, **موافقة المشرف (`GUARDIAN_APPROVAL`)**, **الفقرة التحفيزية**, **رمز سري عشوائي**, **NFC**, and/or **QR Code** in **`ALL_REQUIRED`** or **`ANY_ONE`** mode (emergency recovery delay: 12h–720h, default 24h), and lock individual sensitive toggles directly.
+  2. **شريك المساءلة السحابي (`الإشراف`):** Guardian locks Self-Control sections remotely including **lock settings (`selfControlLockSettingsAllowed`)** and per-option locks.
+  3. **الحصن (`Fortress`):** Activate a timed Fortress (optionally with **وضع العزل الكامل / الكشك `القوة الكاملة`** to lock navigation buttons and notifications) before vulnerable hours.
 
 ### 5.8 Hardware Recovery Mode Factory Reset
 - **Status:** **[OS-LIMIT]** — Android DO (`DISALLOW_FACTORY_RESET`) blocks Settings UI reset only. Mitigate with **شريك المساءلة (`الإشراف`)**, **وَقْفَة**, and recovery habits (`kb_recovery_and_guardrails.md`).

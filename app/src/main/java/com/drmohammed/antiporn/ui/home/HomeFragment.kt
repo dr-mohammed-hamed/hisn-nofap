@@ -37,6 +37,7 @@ import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.databinding.FragmentHomeBinding
 import com.drmohammed.antiporn.notification.repository.NotificationRepository
 import com.drmohammed.antiporn.ota.installer.PreOtaVpnSafeShutdownCoordinator
+import com.drmohammed.antiporn.plus.ui.HisnPlusActivity
 import com.drmohammed.antiporn.provisioning.ui.ProvisioningWizardActivity
 import com.drmohammed.antiporn.shields.DnsShield
 import com.drmohammed.antiporn.telemetry.AiTelemetryReporter
@@ -386,7 +387,11 @@ class HomeFragment : Fragment() {
 
     private fun render(state: HomeUiState) {
         if (_binding == null) return
+        val plusUi = state.plusHomePresentation
+        binding.tvHomePlusRibbon.isVisible = plusUi.showRibbon
+        binding.tvHeaderAyah.text = plusUi.customPledge ?: getString(R.string.header_subtitle_slogan)
         protectionRenderer?.render(state.protectionState, state.isApplying)
+        protectionRenderer?.applyHeroStyle(plusUi.heroStyle)
         fortressesViewBinder?.render(state)
         val dhikr = state.dhikrSummary
         binding.homeCards.cardHomeWaqfaDhikr.isVisible = dhikr.isVisible
@@ -469,6 +474,14 @@ class HomeFragment : Fragment() {
             } catch (e: Exception) {
                 Timber.tag(TAG).w(e, "Unable to launch WaqfaSettingsActivity")
             }
+        }
+
+        binding.tvHomePlusRibbon.setOnClickListener {
+            val ctx = context ?: return@setOnClickListener
+            if (!isAdded || activity?.isFinishing == true || activity?.isDestroyed == true) return@setOnClickListener
+            startActivity(Intent(ctx, HisnPlusActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
+            })
         }
 
         binding.layoutHeroShield.setOnClickListener {

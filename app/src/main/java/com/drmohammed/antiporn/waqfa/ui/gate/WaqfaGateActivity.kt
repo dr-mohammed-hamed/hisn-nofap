@@ -11,6 +11,7 @@ import android.view.View
 import android.view.animation.DecelerateInterpolator
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -25,6 +26,11 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.transition.TransitionManager
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.databinding.ActivityWaqfaGateBinding
+import com.drmohammed.antiporn.plus.data.PlusAppearanceStore
+import com.drmohammed.antiporn.plus.domain.PlusEntitlementManager
+import com.drmohammed.antiporn.plus.domain.PlusHomeAndWaqfaResolver
+import com.drmohammed.antiporn.plus.model.PlusAppearancePrefs
+import com.drmohammed.antiporn.plus.model.PlusWaqfaStyleId
 import com.drmohammed.antiporn.ui.common.HisnHaptics
 import com.drmohammed.antiporn.ui.common.TextInputDialogFragment
 import com.drmohammed.antiporn.ui.common.showSafely
@@ -38,6 +44,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import org.koin.androidx.viewmodel.ext.android.viewModel
+import org.koin.core.context.GlobalContext
 import timber.log.Timber
 
 /**
@@ -73,7 +80,15 @@ class WaqfaGateActivity : AppCompatActivity() {
     private var isSyncingReasonText = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge()
+        val overlayRes = applyWaqfaVisualThemeOverlay()
+        if (overlayRes == R.style.ThemeOverlay_Hisn_Waqfa_NightSerenity) {
+            enableEdgeToEdge(
+                statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+                navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
+            )
+        } else {
+            enableEdgeToEdge()
+        }
         super.onCreate(savedInstanceState)
         binding = ActivityWaqfaGateBinding.inflate(layoutInflater)
         setContentView(binding.root)
@@ -108,6 +123,27 @@ class WaqfaGateActivity : AppCompatActivity() {
             previewMode = isPreviewMode,
             previewConfig = previewConfig
         )
+    }
+
+    private fun applyWaqfaVisualThemeOverlay(): Int? {
+        val koin = GlobalContext.getOrNull()
+        val isPlusActive = koin?.getOrNull<PlusEntitlementManager>()?.isPlusActiveNow() == true
+        val prefs = koin?.getOrNull<PlusAppearanceStore>()?.currentPrefs() ?: PlusAppearancePrefs()
+        val isPreview = intent?.getBooleanExtra(EXTRA_PREVIEW_MODE, false) == true
+        val previewOverride = if (isPreview) {
+            intent?.getStringExtra(EXTRA_PREVIEW_WAQFA_STYLE)?.let { PlusWaqfaStyleId.fromWire(it) }
+        } else {
+            null
+        }
+        val overlayRes = PlusHomeAndWaqfaResolver.resolveWaqfaThemeOverlayRes(
+            isPlusActive = isPlusActive,
+            prefs = prefs,
+            previewOverride = previewOverride
+        )
+        if (overlayRes != null) {
+            theme.applyStyle(overlayRes, true)
+        }
+        return overlayRes
     }
 
     private fun parsePreviewConfig(intent: Intent): WaqfaConfig? {
@@ -920,6 +956,7 @@ class WaqfaGateActivity : AppCompatActivity() {
         const val EXTRA_APP_NAME = "extra_app_name"
         const val EXTRA_PREVIEW_MODE = "extra_preview_mode"
         const val EXTRA_PREVIEW_CONFIG_JSON = "extra_preview_config_json"
+        const val EXTRA_PREVIEW_WAQFA_STYLE = "extra_preview_waqfa_style"
         private const val PREVIEW_PACKAGE_FALLBACK = "preview"
         private const val REQ_CUSTOM_DURATION = "req_waqfa_custom_duration"
         private const val TAG_CUSTOM_DURATION = "tag_waqfa_custom_duration"

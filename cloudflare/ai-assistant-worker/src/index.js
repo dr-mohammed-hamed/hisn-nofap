@@ -10,7 +10,9 @@ import {
   checkAndIncrementRateLimits,
   refundDeviceDailyQuota,
   getMetricsSummary,
+  sanitizeInstallId,
 } from "./security.js";
+import { verifyPlusTokenHeader } from "./plus_token.js";
 import { getImageConfig, validateAndNormalizeImages } from "./images.js";
 import { getConfiguredProvidersSummary } from "./providers/router.js";
 import { sanitizeMode, sanitizeDeviceContext } from "./guardrails.js";
@@ -232,11 +234,21 @@ export function createWorkerHandler({ fetchImpl = globalThis.fetch } = {}) {
             return jsonResponse({ ok: false, error: "unauthorized" }, 401);
           }
 
-          const installId = request.headers.get("X-Hisn-Install-Id") || "anon";
+          const rawInstallHeader = (request.headers.get("X-Hisn-Install-Id") || "").trim();
+          const installId = rawInstallHeader || "anon";
+          const safeInstallId = rawInstallHeader ? sanitizeInstallId(rawInstallHeader) : "";
+          const plusCheck = safeInstallId && safeInstallId !== "anon"
+            ? await verifyPlusTokenHeader(
+                request.headers.get("X-Hisn-Plus-Token"),
+                env?.HISN_PLUS_PUBLIC_KEY_B64,
+                safeInstallId
+              )
+            : { isPlus: false, planId: null, expiresAtMs: null, reason: "missing_install_id" };
+          const isPlus = Boolean(plusCheck.isPlus);
           const [enabled, imagesEnabled, quotaStatus, paidFallback] = await Promise.all([
             isAiEnabled(env),
             isImageEnabled(env),
-            getDeviceQuotaStatus(env, installId),
+            getDeviceQuotaStatus(env, installId, Date.now(), { isPlus }),
             getPaidUsageStatus(env),
           ]);
           const { maxImages } = getImageConfig(env);
@@ -247,6 +259,7 @@ export function createWorkerHandler({ fetchImpl = globalThis.fetch } = {}) {
             ok: true,
             enabled,
             imagesEnabled,
+            isPlus,
             kbVersion: KB_VERSION,
             dailyLimit: quotaStatus.dailyLimit,
             remainingToday: quotaStatus.remainingToday,
@@ -378,7 +391,9 @@ export function createWorkerHandler({ fetchImpl = globalThis.fetch } = {}) {
           }
 
           // 5. Rate limits (1 KV write for device daily JSON + 0 KV writes for minute/IP buckets)
-          const installId = request.headers.get("X-Hisn-Install-Id") || "anon";
+          const rawInstallHeader = (request.headers.get("X-Hisn-Install-Id") || "").trim();
+          const installId = rawInstallHeader || "anon";
+          const safeInstallId = rawInstallHeader ? sanitizeInstallId(rawInstallHeader) : "";
           const clientIp = request.headers.get("CF-Connecting-IP") || null;
           const sanitizedMode = sanitizeMode(parsed.mode);
           const sanitizedDeviceContext = sanitizeDeviceContext(parsed.deviceContext);
@@ -386,6 +401,15 @@ export function createWorkerHandler({ fetchImpl = globalThis.fetch } = {}) {
           const isDeviceOwner = sanitizedDeviceContext?.isDeviceOwner === true;
           const wantWebSearch = shouldUseCoachWebSearch(sanitizedMode, sanitizedDeviceContext);
           const rateLimitNowMs = Date.now();
+          const plusCheck = safeInstallId && safeInstallId !== "anon"
+            ? await verifyPlusTokenHeader(
+                request.headers.get("X-Hisn-Plus-Token"),
+                env?.HISN_PLUS_PUBLIC_KEY_B64,
+                safeInstallId,
+                rateLimitNowMs
+              )
+            : { isPlus: false, planId: null, expiresAtMs: null, reason: "missing_install_id" };
+          const isPlus = Boolean(plusCheck.isPlus);
           let rateResult;
           try {
             rateResult = await checkAndIncrementRateLimits(env, installId, rateLimitNowMs, clientIp, {
@@ -393,6 +417,7 @@ export function createWorkerHandler({ fetchImpl = globalThis.fetch } = {}) {
               isActivationCoach,
               isDeviceOwner,
               requestWebSearch: wantWebSearch,
+              isPlus,
             });
           } catch (err) {
             logAnonymousMetric({
@@ -415,8 +440,12 @@ export function createWorkerHandler({ fetchImpl = globalThis.fetch } = {}) {
             );
           }
           if (!rateResult.allowed) {
-            const isImageCap = rateResult.reason === "image_daily_limit_exceeded";
+            const isImageCap =
+              rateResult.reason === "image_daily_limit_exceeded" ||
+              rateResult.reason === "plus_image_fair_use_reached";
             const isCoachCap = rateResult.reason === "coach_daily_limit_exceeded";
+            const isPlusFairUse = rateResult.reason === "plus_fair_use_reached";
+            const isPlusImageFairUse = rateResult.reason === "plus_image_fair_use_reached";
             logAnonymousMetric({
               route: "/v1/chat",
               status: 429,
@@ -428,18 +457,27 @@ export function createWorkerHandler({ fetchImpl = globalThis.fetch } = {}) {
             const limitBody = {
               ok: false,
               error: rateResult.reason,
+              isPlus,
               remainingToday: rateResult.remainingToday,
               imageRemainingToday: isImageCap ? 0 : rateResult.imageRemainingToday,
               messageAr: isCoachCap
                 ? "وصلت إلى الحد اليومي لإرشادات التفعيل. يمكنك استخدام الدليل المصوّر أو المحاولة غداً."
-                : isImageCap
-                  ? "لقد وصلت إلى الحد اليومي لإرفاق الصور. يمكنك الاستمرار في إرسال الرسائل النصية كالمعتاد."
-                  : "تم تجاوز الحد المسموح من الرسائل مؤقتاً. يرجى المحاولة بعد قليل.",
+                : isPlusImageFairUse
+                  ? "وصلت إلى حد الاستخدام العادل اليومي للصور في باقة حصن بلس. يمكنك الاستمرار في الرسائل النصية أو المحاولة غداً."
+                  : isImageCap
+                    ? "لقد وصلت إلى الحد اليومي لإرفاق الصور. يمكنك الاستمرار في إرسال الرسائل النصية كالمعتاد."
+                    : isPlusFairUse
+                      ? "وصلت إلى حد الاستخدام العادل اليومي لباقة حصن بلس. تتجدد الحصة غداً."
+                      : "تم تجاوز الحد المسموح من الرسائل مؤقتاً. يرجى المحاولة بعد قليل.",
               messageEn: isCoachCap
                 ? "You have reached your daily activation coach limit. Use the built-in visual guide or try again tomorrow."
-                : isImageCap
-                  ? "You have reached your daily image limit. You can continue sending text messages as usual."
-                  : "Rate limit exceeded. Please wait a moment before sending another message.",
+                : isPlusImageFairUse
+                  ? "You have reached your Hisn Plus daily fair-use image limit. You can continue chatting with text or try again tomorrow."
+                  : isImageCap
+                    ? "You have reached your daily image limit. You can continue sending text messages as usual."
+                    : isPlusFairUse
+                      ? "You have reached your Hisn Plus daily fair-use message limit. Your quota resets tomorrow."
+                      : "Rate limit exceeded. Please wait a moment before sending another message.",
             };
             if (isCoachCap) {
               limitBody.coachRemainingToday = 0;
@@ -469,6 +507,7 @@ export function createWorkerHandler({ fetchImpl = globalThis.fetch } = {}) {
               preloadedMetrics: rateResult.metrics,
               metricsLoaded: Boolean(rateResult.metricsLoaded),
               metricsCorrupt: Boolean(rateResult.metricsCorrupt),
+              isPlus,
               env,
               ctx,
               fetchImpl,
@@ -516,6 +555,7 @@ export function createWorkerHandler({ fetchImpl = globalThis.fetch } = {}) {
             actions: turn.actions,
             provider: turn.provider,
             usedWebSearch: Boolean(turn.usedWebSearch),
+            isPlus,
             remainingToday: rateResult.remainingToday,
             imageRemainingToday: rateResult.imageRemainingToday,
             dailyLimit: rateResult.dailyLimit,

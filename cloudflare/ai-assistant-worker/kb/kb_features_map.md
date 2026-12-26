@@ -1,6 +1,6 @@
 # Hisn (حِصْن) — Complete App Features & Architecture Map (`kb_features_map.md`)
 
-> **Source of Truth:** Verified directly from `dr-mohammed-hamed/hisn-nofap` (`com.drmohammed.antiporn`, `v1.99.7-beta.6`, `versionCode = 66`, KB `v2`).  
+> **Source of Truth:** Verified directly from `dr-mohammed-hamed/hisn-nofap` (`com.drmohammed.antiporn`, `v1.99.7-beta.7`, `versionCode = 67`, KB `v3`).  
 > **Purpose:** Enables the Hisn AI Agent to explain any screen, shield, lock, or toggle accurately using the exact Arabic and English UI labels.
 
 ---
@@ -11,9 +11,9 @@
 | :--- | :--- | :--- | :--- |
 | `nav_home` | **الرئيسية** | Home | Protection health overview, Device Owner status (with localized Device Owner branding), **Client Network Health diagnosis card**, quick entry to DO Wizard (`ProvisioningWizardActivity`), Active Shields sheet (`ActiveShieldsBottomSheet`), Accessibility/Battery/Network animated visual guides, App Guide (`AppGuideActivity`), Telegram community link, and Notification Center. |
 | `nav_assistant` | **الخادم / AI** *(tab label: **الخادم**)* | AI Assistant | In-app Hisn AI Assistant with multi-session history, **private chat mode** (in-memory only), automatic intent detection (with internal routing for `chat`, `urge`, `loophole_audit`, `do_setup`, `recovery_coach`), response preferences (`verbosity`, `tone`), local memory notes & cumulative summaries, and safe one-tap navigation chips. |
-| `nav_self_control` | **الذاتي** | Self-Control | Direct control over Web & Network filter, Grouped Website Rules, Night Curfew, Fortresses, Local App Manager, Pending Apps, App Timers & Schedules, Waqfa, Page Shield, Word Shield, **Hidden Browser Shield**, **Multi-Lock Self-Control Gate** (7 lock types), and Other Settings. *(Can be partially or fully locked by an Accountability Partner.)* |
+| `nav_self_control` | **الذاتي** | Self-Control | Organized into **4 clear groups** (matching Guardian control parity): Web & Network filter, Grouped Website Rules, Night Curfew, Fortresses (with **Kiosk / Full Power** mode), Local App Manager & System Apps Manager, Pending Apps, App Timers & Schedules, **Shared App Groups**, **Screen Time Analytics**, Waqfa, Page Shield, Word Shield, **Hidden Browser Shield**, **Multi-Lock Self-Control Gate** (9 lock types + per-option locks), and Other Settings. *(Can be partially or fully locked by an Accountability Partner.)* |
 | `nav_accountability` | **الإشراف** | Accountability | Firebase-backed Cloud Accountability Hub (`AccountabilityFragment`). Pair with a trusted Guardian/Partner to approve new apps (`GuardianApprovalsHubActivity`), manage apps remotely (`RemoteAppManagerActivity`), control all Self-Control section permissions including lock settings (`GuardianSelfControlSettingsActivity`), run per-lock remote resets, inspect ward lock/capability telemetry, and approve deactivation/breakout. |
-| `nav_settings` | **الإعدادات** | Settings | Modernized Material 3 Settings Hub with **in-settings Search (`ابحث في الإعدادات…`)** and **Theme Picker (`مظهر التطبيق`: تلقائي / فاتح / داكن)**. Includes Device Owner details, Cloud Google Account link, Device Name for partners, **Notification Settings (`إعدادات الإشعارات`)**, Banking Apps (`BankingAppsBottomSheet`), Screen Vision AI settings & sensitivity diagnostics, OTA Updates (`OtaRepository`), App Language (Arabic/English), Diagnostic Logs (`DiagnosticLogsBottomSheet`), Waqf/Support, and Device Owner Deactivation (`إلغاء حماية مالك الجهاز وحذف التطبيق`). |
+| `nav_settings` | **الإعدادات** | Settings | Modernized Material 3 Settings Hub with **in-settings Search (`ابحث في الإعدادات…`)** and **Theme Picker (`مظهر التطبيق`: تلقائي / فاتح / داكن)**. Includes Device Owner details, Cloud Google Account link, Device Name for partners, **Notification Settings (`إعدادات الإشعارات`)**, Banking Apps (`BankingAppsBottomSheet`), Screen Vision AI settings & sensitivity diagnostics, OTA Updates (`OtaRepository`), App Language (Arabic/English), Diagnostic Logs (`DiagnosticLogsBottomSheet`), Hisn Plus (`HisnPlusActivity`), and Device Owner Deactivation (`إلغاء حماية مالك الجهاز وحذف التطبيق`). |
 
 ---
 
@@ -76,12 +76,16 @@ Permanently blacklisted (frozen/suspended 24/7 via DO):
 - **Random Video/Text Chat Apps:** OmeTV, Monkey, Chatous, Kik, Camfrog, Connected2.me, Azar, LivU.
 - **TikTok / Douyin:** Global, Lite, Asia, Douyin, Musical.ly.
 - **Local ADB & Terminal Bypass Tools:** LADB, aShell / aShell You, Termux & Termux API, App Manager, Brevent.
-- **Custom Blacklist (`customBlacklistPackages`) & New-Install Lock (`lockNewInstallsUntilApproved`):** Managed in **الذاتي ← مدير التطبيقات المحلي (`RemoteAppManagerActivity`)**.
+- **Custom Blacklist (`customBlacklistPackages`) & New-Install Lock (`lockNewInstallsUntilApproved`):** Managed in **الذاتي ← مدير التطبيقات المحلي (`RemoteAppManagerActivity`)**, with a unified freeze preview sheet (`FreezeAppsPreviewBottomSheet`).
+- **إدارة تطبيقات النظام (متقدم) (`SystemAppsManagerActivity`):** Standalone, lightweight Device Owner freezer/unfreezer for system apps and services (works even offline during setup).
 
 ### 2.4 Behavioral, In-App & Time Shields
 - **الحظر الليلي (`CurfewSettingsActivity` — Night Curfew):** Separate weekday/weekend schedules, `ALLOW_LIST` or `BLOCK_LIST` app modes (`curfewAppMode`), and optional **VPN Blackhole (`isVpnBlackholeEnabled`)**.
 - **الحصون (`FortressesListActivity` & `FortressEditorActivity` — Fortresses):** On-demand or timed lockdown profiles (Study, Deep Focus, **حصن الطوارئ / Emergency Fortress**) that restrict apps/internet for a chosen duration. **حصن الطوارئ** is one of Hisn's strongest tools: it literally turns the phone into a basic keypad phone (**"هاتف زراير"**) for a duration the user chooses — one second of resistance to tap it removes the burden of fighting an open trigger.
+  - **وضع العزل الكامل / الكشك (`القوة الكاملة` — `HisnKioskHostActivity`):** Optional LockTask Kiosk mode inside a Fortress that locks navigation buttons and notifications until the timer ends, showing only a calm countdown screen, allowed apps, and always-available emergency dialer access (automatically switches the Fortress to allow-list mode).
 - **مؤقتات وجداول التطبيقات (`appTimerConfig` & `appScheduleConfig`):** Daily usage quotas AND allowed time schedules per app.
+- **مجموعات التطبيقات المشتركة (`AppGroupsActivity`):** Group multiple apps under a shared daily usage quota and cooldown so switching between similar distracting apps cannot bypass limits.
+- **تحليلات وإحصائيات وقت الشاشة (`ScreenTimeAnalyticsActivity`):** Local daily/weekly screen time dashboard (requires Usage Access) with per-day selection, excluded apps filter, and quick shortcuts into App Manager and Shared App Groups.
 - **وَقْفَة (`WaqfaSettingsActivity` & `WaqfaGateActivity`):** Mindful friction gate before opening distracting apps — features **progressive breathing delay**, intention prompt, session timer, paused idle expiry, timeout reaction, and an **animated "How Waqfa Works" visual guide**.
 - **درع الصفحات (`PageShieldSettingsActivity` & `PageShieldRegistry`):** Blocks addictive feeds inside **4 apps (6 pages)** via Accessibility (with optional cooldown freeze):
   - **YouTube (`com.google.android.youtube`):** **Shorts** (`youtube_shorts`)
@@ -92,16 +96,18 @@ Permanently blacklisted (frozen/suspended 24/7 via DO):
 - **درع المتصفحات المخفية (`HiddenBrowserShieldSettingsActivity`):** Detects and reacts to embedded/in-app hidden WebView browsers inside selected apps (`hiddenBrowserShieldConfig`, with its own Guardian lock `selfControlHiddenBrowserAllowed`).
 
 ### 2.5 Multi-Lock Self-Control Gate (`SelfControlLockSettingsActivity` / `SelfControlLockStore`)
-Replaces simple single-QR locking with a **7-lock multi-gate engine** to block impulsive late-night tampering:
-- **Passive / Time-Based Locks (3):**
+Replaces simple single-QR locking with a **9-lock multi-gate engine** plus **per-option locks** (`OptionLockConfigBottomSheet` / `GuardianOptionLockPickerBottomSheet`) to block impulsive late-night tampering:
+- **Passive / Time-Based / Remote Locks (5):**
   1. **خزنة الوقت (`TIME_LOCK_VAULT`):** Locks settings until a trusted time expires (supports offline monotonic countdown fallback).
-  2. **نافذة الإرادة (`WILLPOWER_WINDOW`):** Allows editing only on chosen days and time windows (e.g., 8:00–9:00 AM).
-  3. **قفل الشاحن (`CHARGER`):** Requires the phone to be plugged into a charger to unlock changes.
+  2. **التأخير الزمني (`DELAYED_UNLOCK`):** Requires starting a countdown wait period before editing that specific option; changes are blocked until the wait window completes.
+  3. **نافذة الإرادة (`WILLPOWER_WINDOW`):** Allows editing only on chosen days and time windows (e.g., 8:00–9:00 AM).
+  4. **قفل الشاحن (`CHARGER`):** Requires the phone to be plugged into a charger to unlock changes.
+  5. **موافقة المشرف (`GUARDIAN_APPROVAL`):** Requires explicit one-time approval from the paired Guardian/Partner before editing (controlled by the Guardian only).
 - **Interactive Locks (4):**
-  4. **الفقرة التحفيزية (`MOTIVATIONAL_PARAGRAPH`):** Must accurately retype a commitment paragraph.
-  5. **رمز سري عشوائي (`RANDOM_SECRET_CODE`):** Generated secret code *(supports Emergency Delay recovery: 12h–720h / 30 days, default 24h)*.
-  6. **شريحة NFC (`NFC_TAG`):** Physical NFC tag tap *(supports Emergency Delay recovery)*.
-  7. **رمز الـ QR (`QR_CODE`):** Printed/saved QR scan *(supports Emergency Delay recovery)*.
+  6. **الفقرة التحفيزية (`MOTIVATIONAL_PARAGRAPH`):** Must accurately retype a commitment paragraph.
+  7. **رمز سري عشوائي (`RANDOM_SECRET_CODE`):** Generated secret code *(supports Emergency Delay recovery: 12h–720h / 30 days, default 24h)*.
+  8. **شريحة NFC (`NFC_TAG`):** Physical NFC tag tap *(supports Emergency Delay recovery)*.
+  9. **رمز الـ QR (`QR_CODE`):** Printed/saved QR scan *(supports Emergency Delay recovery)*.
 - **Combination Modes (`LockCombinationMode`):** **`ALL_REQUIRED` (`and`)** — all active locks must pass — or **`ANY_ONE` (`or`)** — any single lock suffices (if only one interactive lock is active in `ANY_ONE` mode, the choice dialog is skipped automatically).
 
 ### 2.6 On-Device Vision AI (`Screen Vision AI` — `HalalifyGenderDetector`) **[EXPERIMENTAL — DO NOT RECOMMEND PROACTIVELY]**
@@ -124,7 +130,7 @@ Replaces simple single-QR locking with a **7-lock multi-gate engine** to block i
 
 ### 2.8 Cloud Accountability (`AccountabilityFragment`), Network Health, OTA & Telemetry
 - **Accountability (`الإشراف`):** Firebase-backed Guardian/Ward pairing:
-  - Guardian controls **13 granular Self-Control permissions**: master toggle + Curfew, Web, Apps, Waqfa, New Apps, Page Shield, Word Shield, **Hidden Browser Shield**, Fortresses, Fortress Unlock, Other Settings, and **Lock Settings (`selfControlLockSettingsAllowed`)**.
+  - Guardian controls **13 granular Self-Control permissions** organized in **4 groups matching the user's Self-Control hub**: master toggle + Curfew, Web, Apps, Waqfa, New Apps, Page Shield, Word Shield, **Hidden Browser Shield**, Fortresses, Fortress Unlock, Other Settings, and **Lock Settings (`selfControlLockSettingsAllowed`)**, plus per-option locks (`GuardianOptionLockPickerBottomSheet`).
   - **Per-lock remote reset** (`remoteSelfControlResetRequestedAt` / `remoteSelfControlResetTarget`) and **remote mode unlock** (`remoteModeUnlockTarget`).
   - **Ward read-only telemetry:** Accessibility/UsageStats/`WRITE_SECURE_SETTINGS` status, active Fortress/Curfew, active lock types, combination mode, Time Lock Vault expiry, and emergency recovery alerts.
 - **Cloud Accountability Troubleshooting (`استكشاف أخطاء الإشراف السحابي`):**

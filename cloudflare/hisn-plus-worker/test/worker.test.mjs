@@ -1,0 +1,453 @@
+import { test, describe, beforeEach, afterEach } from "node:test";
+import assert from "node:assert/strict";
+import { generateKeyPairSync } from "node:crypto";
+
+import worker, { HisnPlusStoreDO, resetIpBurstStateForTests } from "../src/index.js";
+import {
+  base64Decode,
+  base64UrlDecode,
+  signEntitlementToken,
+  verifyEd25519Bytes,
+  verifyEntitlementToken,
+} from "../src/crypto.js";
+import { createMockSql } from "./mock_sql.mjs";
+
+function createTestEnv() {
+  const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+  const pkcs8B64 = privateKey.export({ format: "der", type: "pkcs8" }).toString("base64");
+  const spkiDer = publicKey.export({ format: "der", type: "spki" });
+  const rawPubB64 = spkiDer.subarray(spkiDer.length - 32).toString("base64");
+  const spkiPubB64 = spkiDer.toString("base64");
+
+  const sql = createMockSql();
+  const env = {
+    HISN_CLIENT_KEY: "test-client-key-123",
+    HISN_PLUS_PRIVATE_KEY_PKCS8: pkcs8B64,
+    HISN_PLUS_PUBLIC_KEY_B64: rawPubB64,
+    TELEGRAM_BOT_TOKEN: "123456:TEST_TOKEN",
+    TELEGRAM_ADMIN_CHAT_ID: "999888777",
+    TELEGRAM_WEBHOOK_SECRET: "tg-secret-xyz",
+    GIFT_VAULT_ENABLED: "true",
+    GIFT_VAULT_MIN_DO_AGE_DAYS: "7",
+    REQUESTS_MAX_PER_24H: "3",
+    REQUESTS_MAX_PER_IP_PER_HOUR: "5",
+  };
+  const doInstance = new HisnPlusStoreDO({ storage: { sql } }, env);
+  env.PLUS_STORE_DO = {
+    idFromName: (name) => name,
+    get: () => ({
+      fetch: (input, init) => doInstance.fetch(input instanceof Request ? input : new Request(input, init)),
+    }),
+  };
+  return { env, sql, rawPubB64, spkiPubB64 };
+}
+
+const auth = (env, extra = {}) => ({ "X-Hisn-Client-Key": env.HISN_CLIENT_KEY, ...extra });
+const postJson = (env, path, body, ip = "1.1.1.1") =>
+  worker.fetch(
+    new Request(`https://plus.test${path}`, {
+      method: "POST",
+      headers: auth(env, { "Content-Type": "application/json", "CF-Connecting-IP": ip }),
+      body: JSON.stringify(body),
+    }),
+    env
+  );
+const postTg = (env, payload, secret = env.TELEGRAM_WEBHOOK_SECRET) =>
+  worker.fetch(
+    new Request("https://plus.test/v1/telegram/webhook", {
+      method: "POST",
+      headers: { "X-Telegram-Bot-Api-Secret-Token": secret },
+      body: JSON.stringify(payload),
+    }),
+    env
+  );
+const approveCb = (env, reqId, days, id = "cq") =>
+  postTg(env, {
+    callback_query: {
+      id,
+      from: { id: Number(env.TELEGRAM_ADMIN_CHAT_ID) },
+      data: `apr:${reqId}:${days}`,
+      message: { message_id: 10, chat: { id: Number(env.TELEGRAM_ADMIN_CHAT_ID) }, text: "req" },
+    },
+  });
+const makePngBytes = () =>
+  new Uint8Array([
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+    0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+    0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+  ]);
+
+describe("Hisn Plus Worker", () => {
+  let originalFetch;
+  let tgCalls;
+
+  beforeEach(() => {
+    resetIpBurstStateForTests();
+    tgCalls = [];
+    originalFetch = globalThis.fetch;
+    globalThis.fetch = async (url, init = {}) => {
+      const u = String(url);
+      if (u.startsWith("https://api.telegram.org/")) {
+        tgCalls.push({ url: u, method: init.method, body: init.body });
+        return new Response(JSON.stringify({ ok: true, result: { message_id: 42 } }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      return originalFetch(url, init);
+    };
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  test("Ed25519 signing/verification handles raw & SPKI keys, signs exact base64url bytes, and rejects tampering/expiry", async () => {
+    const { env, rawPubB64, spkiPubB64 } = createTestEnv();
+    const token = await signEntitlementToken(
+      { v: 1, tier: "plus", sub: "dev_1", lid: "lic_1", exp: Date.now() + 60_000 },
+      env.HISN_PLUS_PRIVATE_KEY_PKCS8
+    );
+
+    const [payloadB64Url, sigB64Url] = token.split(".");
+    const sigBytes = base64UrlDecode(sigB64Url);
+    assert.equal(sigBytes.length, 64);
+    // Must verify over exact UTF-8 bytes of <base64url(payload_json)>
+    assert.equal(await verifyEd25519Bytes(payloadB64Url, sigBytes, rawPubB64), true);
+    // Must NOT verify over decoded raw JSON bytes
+    assert.equal(await verifyEd25519Bytes(base64UrlDecode(payloadB64Url), sigBytes, rawPubB64), false);
+
+    assert.equal((await verifyEntitlementToken(token, rawPubB64)).valid, true);
+    assert.equal((await verifyEntitlementToken(token, spkiPubB64)).valid, true);
+    const flippedChar = sigB64Url[10] === "A" ? "B" : "A";
+    const tamperedSig = `${sigB64Url.slice(0, 10)}${flippedChar}${sigB64Url.slice(11)}`;
+    assert.equal((await verifyEntitlementToken(`${payloadB64Url}.${tamperedSig}`, rawPubB64)).valid, false);
+    assert.throws(() => base64UrlDecode("AB"), /Non-canonical/);
+    assert.equal((await verifyEntitlementToken(`${payloadB64Url}.AB`, rawPubB64)).reason, "invalid_encoding");
+    const expired = await verifyEntitlementToken(token, rawPubB64, Date.now() + 120_000);
+    assert.equal(expired.valid, false);
+    assert.equal(expired.reason, "expired");
+  });
+
+  test("GET /v1/config enforces client key auth and returns Ed25519 signed payload", async () => {
+    const { env, rawPubB64 } = createTestEnv();
+    assert.equal((await worker.fetch(new Request("https://plus.test/v1/config"), env)).status, 401);
+
+    const res = await worker.fetch(new Request("https://plus.test/v1/config", { headers: auth(env) }), env);
+    assert.equal(res.status, 200);
+    const sigB64 = res.headers.get("X-Plus-Signature");
+    const bodyText = await res.text();
+    assert.equal(await verifyEd25519Bytes(bodyText, base64Decode(sigB64), rawPubB64), true);
+
+    const cfg = JSON.parse(bodyText);
+    assert.equal(cfg.schemaVersion, 1);
+    assert.equal(cfg.plans[0].id, "quarterly_150");
+    assert.equal(cfg.channels[0].id, "instapay_eg");
+  });
+
+  test("POST /v1/requests handles JSON, duplicate rejection, multipart receipt, and bad magic bytes", async () => {
+    const { env } = createTestEnv();
+    const r1 = await postJson(env, "/v1/requests", {
+      installId: "dev_alpha_00000001", planId: "quarterly_150", channelId: "instapay_eg", senderRef: "ahmed@instapay",
+    });
+    assert.equal(r1.status, 201);
+    assert.equal((await r1.json()).adminNotified, true);
+    assert.ok(tgCalls.some((c) => c.url.endsWith("/sendMessage")));
+
+    const rDup = await postJson(env, "/v1/requests", {
+      installId: "dev_alpha_00000001", planId: "quarterly_150", channelId: "instapay_eg", senderRef: "ahmed2@instapay",
+    });
+    assert.equal(rDup.status, 409);
+
+    const form = new FormData();
+    form.append("installId", "dev_image_00000002");
+    form.append("planId", "monthly_50");
+    form.append("channelId", "instapay_eg");
+    form.append("senderRef", "mona");
+    form.append("receipt", new Blob([makePngBytes()], { type: "image/png" }), "r.png");
+    const rImg = await worker.fetch(
+      new Request("https://plus.test/v1/requests", { method: "POST", headers: auth(env, { "CF-Connecting-IP": "2.2.2.2" }), body: form }),
+      env
+    );
+    assert.equal(rImg.status, 201);
+    assert.ok(tgCalls.some((c) => c.url.endsWith("/sendPhoto")));
+
+    const badForm = new FormData();
+    badForm.append("installId", "dev_badimg_0000003");
+    badForm.append("planId", "monthly_50");
+    badForm.append("channelId", "instapay_eg");
+    badForm.append("senderRef", "bad");
+    badForm.append("receipt", new Blob([new Uint8Array([1, 2, 3, 4])], { type: "image/png" }), "bad.png");
+    const rBad = await worker.fetch(
+      new Request("https://plus.test/v1/requests", { method: "POST", headers: auth(env, { "CF-Connecting-IP": "3.3.3.3" }), body: badForm }),
+      env
+    );
+    assert.equal(rBad.status, 400);
+  });
+
+  test("Telegram webhook rejects wrong secret and ignores non-admin updates", async () => {
+    const { env } = createTestEnv();
+    assert.equal((await postTg(env, {}, "wrong")).status, 403);
+    const nonAdmin = await postTg(env, { message: { chat: { id: 12345 }, from: { id: 12345 }, text: "/stats" } });
+    assert.equal(nonAdmin.status, 200);
+    assert.equal(tgCalls.length, 0);
+  });
+
+  test("Full flow: SELF approve, DIRECT_CODE redeem, VAULT eligibility & claim, and admin config commands", async () => {
+    const { env, sql, rawPubB64 } = createTestEnv();
+
+    // 1. SELF approve
+    const selfId = (await (await postJson(env, "/v1/requests", {
+      installId: "dev_self_000000001", planId: "quarterly_150", channelId: "instapay_eg", senderRef: "s", giftMode: "SELF",
+    }, "4.4.4.1")).json()).request.requestId;
+    await approveCb(env, selfId, 90, "cq1");
+    const selfStatus = await (await worker.fetch(
+      new Request("https://plus.test/v1/entitlement/status", {
+        headers: auth(env, { "X-Hisn-Install-Id": "dev_self_000000001" }),
+      }), env
+    )).json();
+    assert.equal(selfStatus.active, true);
+    assert.equal(selfStatus.planId, "quarterly_150");
+    assert.equal(typeof selfStatus.expiresAtMs, "number");
+    assert.equal(selfStatus.pendingRequest, null);
+    assert.equal((await verifyEntitlementToken(selfStatus.token, rawPubB64)).valid, true);
+
+    // 2. DIRECT_CODE approve & redeem once
+    const giftId = (await (await postJson(env, "/v1/requests", {
+      installId: "dev_donor_00000002", planId: "monthly_50", channelId: "instapay_eg", senderRef: "d", giftMode: "DIRECT_CODE",
+    }, "4.4.4.2")).json()).request.requestId;
+    await approveCb(env, giftId, 30, "cq2");
+    const giftCode = (await (await worker.fetch(
+      new Request("https://plus.test/v1/entitlement/status?installId=dev_donor_00000002", { headers: auth(env) }), env
+    )).json()).latestRequest.giftCode;
+    assert.match(giftCode, /^GIFT-[A-Z0-9]{4}-[A-Z0-9]{4}$/);
+
+    const r1 = await postJson(env, "/v1/gifts/redeem", { installId: "dev_friend_0000001", code: giftCode });
+    assert.equal(r1.status, 200);
+    assert.equal((await verifyEntitlementToken((await r1.json()).token, rawPubB64)).valid, true);
+    assert.equal((await postJson(env, "/v1/gifts/redeem", { installId: "dev_friend_0000002", code: giftCode })).status, 409);
+
+    // 3. VAULT approve & server-side device_first_seen >= 7 days gate (client doAgeDays ignored)
+    const vaultId = (await (await postJson(env, "/v1/requests", {
+      installId: "dev_sadaqa_0000003", planId: "monthly_50", channelId: "instapay_eg", senderRef: "v", giftMode: "VAULT",
+    }, "4.4.4.3")).json()).request.requestId;
+    await approveCb(env, vaultId, 30, "cq3");
+
+    const spoofed = await (await worker.fetch(
+      new Request("https://plus.test/v1/entitlement/status?installId=dev_fresh_00000004&doAgeDays=9999", { headers: auth(env) }), env
+    )).json();
+    assert.equal(spoofed.giftVaultAvailable, false);
+    const spoofedClaim = await postJson(env, "/v1/gifts/vault/claim", { installId: "dev_fresh_00000004", doAgeDays: 9999 });
+    assert.equal(spoofedClaim.status, 403);
+    assert.equal((await spoofedClaim.json()).error, "do_age_ineligible");
+
+    // Backdate server-side first_seen_at_ms for dev_aged_000000005 to 10 days ago
+    sql.exec(
+      "INSERT INTO device_first_seen (install_id, first_seen_at_ms) VALUES (?, ?)",
+      "dev_aged_000000005",
+      Date.now() - 10 * 86_400_000
+    );
+    const aged = await (await worker.fetch(
+      new Request("https://plus.test/v1/entitlement/status?installId=dev_aged_000000005", { headers: auth(env) }), env
+    )).json();
+    assert.equal(aged.giftVaultAvailable, true);
+    const claim = await postJson(env, "/v1/gifts/vault/claim", { installId: "dev_aged_000000005" });
+    assert.equal(claim.status, 200);
+    assert.equal((await verifyEntitlementToken((await claim.json()).token, rawPubB64)).valid, true);
+    assert.equal((await postJson(env, "/v1/gifts/vault/claim", { installId: "dev_aged_000000005" })).status, 409);
+
+    // 4. Admin commands reflected in signed /v1/config
+    for (const text of ["/meter 68 12", "/setchannel wallet_eg 01012345678"]) {
+      await postTg(env, { message: { chat: { id: Number(env.TELEGRAM_ADMIN_CHAT_ID) }, from: { id: Number(env.TELEGRAM_ADMIN_CHAT_ID) }, text } });
+    }
+    const cfgRes = await worker.fetch(new Request("https://plus.test/v1/config", { headers: auth(env) }), env);
+    const cfgText = await cfgRes.text();
+    assert.equal(await verifyEd25519Bytes(cfgText, base64Decode(cfgRes.headers.get("X-Plus-Signature")), rawPubB64), true);
+    const cfg = JSON.parse(cfgText);
+    assert.equal(cfg.transparencyMeter.coveragePercent, 68);
+    assert.equal(cfg.transparencyMeter.activeSupportersCount, 12);
+    const wallet = cfg.channels.find((c) => c.id === "wallet_eg");
+    assert.equal(wallet.enabled, true);
+    assert.equal(wallet.displayValue, "01012345678");
+  });
+
+  test("Regression: oversized JSON returns 413, photo callback uses editMessageCaption, webhook fails closed", async () => {
+    const { env } = createTestEnv();
+
+    // 1. Oversized JSON body without Content-Length rejected with 413
+    const huge = JSON.stringify({ pad: "x".repeat(20_000) });
+    const hugeRes = await worker.fetch(
+      new Request("https://plus.test/v1/requests", {
+        method: "POST",
+        headers: auth(env, { "Content-Type": "application/json", "CF-Connecting-IP": "9.9.9.9" }),
+        body: huge,
+      }),
+      env
+    );
+    assert.equal(hugeRes.status, 413);
+
+    // 2. Callback on photo message uses editMessageCaption (not editMessageText)
+    const reqId = (await (await postJson(env, "/v1/requests", {
+      installId: "dev_photo_cb_00001", planId: "monthly_50", channelId: "instapay_eg", senderRef: "<b>Alice</b>",
+    }, "9.9.9.8")).json()).request.requestId;
+    tgCalls.length = 0;
+    await postTg(env, {
+      callback_query: {
+        id: "cq_photo",
+        from: { id: Number(env.TELEGRAM_ADMIN_CHAT_ID) },
+        data: `apr:${reqId}:30`,
+        message: {
+          message_id: 55,
+          chat: { id: Number(env.TELEGRAM_ADMIN_CHAT_ID) },
+          photo: [{ file_id: "abc" }],
+          caption: "req",
+        },
+      },
+    });
+    assert.ok(tgCalls.some((c) => c.url.endsWith("/editMessageCaption")));
+    assert.ok(!tgCalls.some((c) => c.url.endsWith("/editMessageText")));
+
+    // 3. Spoofed from.id in callback_query is ignored even if chat.id matches admin
+    tgCalls.length = 0;
+    await postTg(env, {
+      callback_query: {
+        id: "cq_spoof",
+        from: { id: 111111 },
+        data: `rej:${reqId}`,
+        message: { message_id: 56, chat: { id: Number(env.TELEGRAM_ADMIN_CHAT_ID) }, text: "req" },
+      },
+    });
+    assert.equal(tgCalls.length, 0);
+
+    // 4. Empty TELEGRAM_WEBHOOK_SECRET fails closed with 403
+    const noSecretEnv = { ...env, TELEGRAM_WEBHOOK_SECRET: "" };
+    assert.equal((await postTg(noSecretEnv, {}, "")).status, 403);
+  });
+
+  test("Regression: signing key preflight, plan/channel validation, duration cap, rate limits, 64KB TG cap, 8-byte PNG", async () => {
+    const { env, sql } = createTestEnv();
+
+    // 1. Missing signing key fails BEFORE mutating DO state
+    const reqGift = await postJson(env, "/v1/requests", {
+      installId: "dev_donor2_0000001", planId: "monthly_50", channelId: "instapay_eg", senderRef: "d2", giftMode: "DIRECT_CODE",
+    }, "10.0.0.1");
+    const giftReqId = (await reqGift.json()).request.requestId;
+    await approveCb(env, giftReqId, 30, "cq_key");
+    const code = (await (await worker.fetch(
+      new Request("https://plus.test/v1/entitlement/status?installId=dev_donor2_0000001", { headers: auth(env) }), env
+    )).json()).latestRequest.giftCode;
+
+    const noKeyEnv = { ...env, HISN_PLUS_PRIVATE_KEY_PKCS8: "" };
+    const rStatusNoKey = await worker.fetch(
+      new Request("https://plus.test/v1/entitlement/status?installId=dev_x_000000000001", { headers: auth(noKeyEnv) }), noKeyEnv
+    );
+    assert.equal(rStatusNoKey.status, 500);
+    assert.equal((await rStatusNoKey.json()).error, "signing_key_missing");
+
+    const rRedeemNoKey = await postJson(noKeyEnv, "/v1/gifts/redeem", { installId: "dev_x_000000000001", code }, "10.0.0.2");
+    assert.equal(rRedeemNoKey.status, 500);
+    assert.equal((await rRedeemNoKey.json()).error, "signing_key_missing");
+
+    const rVaultNoKey = await postJson(noKeyEnv, "/v1/gifts/vault/claim", { installId: "dev_x_000000000001" }, "10.0.0.3");
+    assert.equal(rVaultNoKey.status, 500);
+    assert.equal((await rVaultNoKey.json()).error, "signing_key_missing");
+
+    // Gift code must still be unredeemed after failed preflight
+    assert.equal((await postJson(env, "/v1/gifts/redeem", { installId: "dev_ok_00000000001", code }, "10.0.0.4")).status, 200);
+
+    // 2. Invalid/disabled planId or channelId rejected; amountEgp comes from server plan
+    const badPlan = await postJson(env, "/v1/requests", {
+      installId: "dev_p_000000000001", planId: "fake_plan", channelId: "instapay_eg", senderRef: "p",
+    }, "10.0.0.5");
+    assert.equal(badPlan.status, 400);
+    assert.equal((await badPlan.json()).error, "invalid_plan");
+
+    const badChannel = await postJson(env, "/v1/requests", {
+      installId: "dev_c_000000000001", planId: "monthly_50", channelId: "wallet_eg", senderRef: "c",
+    }, "10.0.0.6");
+    assert.equal(badChannel.status, 400);
+    assert.equal((await badChannel.json()).error, "invalid_channel");
+
+    const spoofPrice = await postJson(env, "/v1/requests", {
+      installId: "dev_price_00000001", planId: "quarterly_150", channelId: "instapay_eg", senderRef: "p", amountEgp: 1,
+    }, "10.0.0.7");
+    assert.equal(spoofPrice.status, 201);
+    assert.equal((await spoofPrice.json()).request.amountEgp, 150);
+
+    // 3. durationDays capped at 3660 in /admin/grant and /requests/approve
+    const grantRes = await env.PLUS_STORE_DO.get("global").fetch("https://plus-store/admin/grant", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ durationDays: 999999 }),
+    });
+    assert.equal((await grantRes.json()).durationDays, 3660);
+
+    // 4. Rate limiting on /v1/gifts/redeem, /v1/gifts/vault/claim, /v1/entitlement/status
+    const limitedEnv = {
+      ...env,
+      REDEEM_MAX_PER_IP_PER_HOUR: "2",
+      VAULT_CLAIM_MAX_PER_IP_PER_HOUR: "2",
+      STATUS_MAX_PER_IP_PER_HOUR: "2",
+    };
+    resetIpBurstStateForTests();
+    for (let i = 0; i < 2; i++) {
+      await postJson(limitedEnv, "/v1/gifts/redeem", { installId: "dev_rl_00000000001", code: "GIFT-0000-0000" }, "10.1.1.1");
+    }
+    const rlRedeem = await postJson(limitedEnv, "/v1/gifts/redeem", { installId: "dev_rl_00000000001", code: "GIFT-0000-0000" }, "10.1.1.1");
+    assert.equal(rlRedeem.status, 429);
+    assert.equal((await rlRedeem.json()).error, "rate_limited");
+
+    // 5. Telegram webhook > 64 KB returns 413
+    const hugeTg = JSON.stringify({ pad: "a".repeat(70_000) });
+    const tg413 = await worker.fetch(
+      new Request("https://plus.test/v1/telegram/webhook", {
+        method: "POST",
+        headers: { "X-Telegram-Bot-Api-Secret-Token": env.TELEGRAM_WEBHOOK_SECRET },
+        body: hugeTg,
+      }),
+      env
+    );
+    assert.equal(tg413.status, 413);
+
+    // 6. Full 8-byte PNG signature rejects truncated 4-byte match
+    const halfPng = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x00, 0x00, 0x00, 0x00]);
+    const form = new FormData();
+    form.append("installId", "dev_half_png_00001");
+    form.append("planId", "monthly_50");
+    form.append("channelId", "instapay_eg");
+    form.append("senderRef", "hp");
+    form.append("receipt", new Blob([halfPng], { type: "image/png" }), "bad.png");
+    const rHalf = await worker.fetch(
+      new Request("https://plus.test/v1/requests", {
+        method: "POST",
+        headers: auth(env, { "CF-Connecting-IP": "10.2.2.2" }),
+        body: form,
+      }),
+      env
+    );
+    assert.equal(rHalf.status, 400);
+    assert.equal((await rHalf.json()).error, "invalid_receipt_magic");
+
+    // 7. Reject "anon", short installId, unknown giftMode, and unsafe channel actionUrl
+    const anonRes = await worker.fetch(
+      new Request("https://plus.test/v1/entitlement/status?installId=anon", { headers: auth(env) }),
+      env
+    );
+    assert.equal(anonRes.status, 400);
+    assert.equal((await anonRes.json()).error, "invalid_install_id");
+
+    const badMode = await postJson(env, "/v1/requests", {
+      installId: "dev_mode_000000001", planId: "monthly_50", channelId: "instapay_eg", senderRef: "m", giftMode: "BAD_MODE",
+    }, "10.3.3.3");
+    assert.equal(badMode.status, 400);
+    assert.equal((await badMode.json()).error, "invalid_gift_mode");
+
+    const badUrl = await env.PLUS_STORE_DO.get("global").fetch("https://plus-store/config/channel", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: "instapay_eg", actionUrl: "javascript:alert(1)" }),
+    });
+    assert.equal(badUrl.status, 400);
+    assert.equal((await badUrl.json()).error, "invalid_action_url");
+  });
+});

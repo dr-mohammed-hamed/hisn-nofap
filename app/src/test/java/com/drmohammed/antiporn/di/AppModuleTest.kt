@@ -14,7 +14,6 @@ import com.drmohammed.antiporn.data.repository.ApprovalRepository
 import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.ota.repository.OtaRepository
 import com.drmohammed.antiporn.provisioning.ui.SystemAppsManagerViewModel
-import com.drmohammed.antiporn.waqf.repository.WaqfRepository
 import com.drmohammed.antiporn.ui.accountability.AccountabilityViewModel
 import com.drmohammed.antiporn.ui.accountability.GuardianApprovalsHubViewModel
 import com.drmohammed.antiporn.ui.accountability.GuardianControlViewModel
@@ -32,7 +31,6 @@ import com.drmohammed.antiporn.work.WatchdogHealthWorker
 import com.drmohammed.antiporn.notification.manager.AppNotificationManager
 import com.drmohammed.antiporn.notification.repository.NotificationRepository
 import com.drmohammed.antiporn.ui.notification.NotificationCenterViewModel
-import com.drmohammed.antiporn.ui.waqf.WaqfSupportViewModel
 import com.drmohammed.antiporn.waqfa.data.WaqfaDao
 import com.drmohammed.antiporn.waqfa.data.WaqfaRepository
 import com.drmohammed.antiporn.waqfa.engine.WaqfaSessionManager
@@ -100,7 +98,6 @@ class AppModuleTest : KoinTest {
             AppInventoryManager::class,
             GoogleAuthManager::class,
             OtaRepository::class,
-            WaqfRepository::class,
             MainViewModel::class,
             HomeViewModel::class,
             SelfControlViewModel::class,
@@ -114,7 +111,6 @@ class AppModuleTest : KoinTest {
             SystemAppsManagerViewModel::class,
             com.drmohammed.antiporn.provisioning.ui.ProvisioningWizardViewModel::class,
             SettingsViewModel::class,
-            WaqfSupportViewModel::class,
             NotificationRepository::class,
             AppNotificationManager::class,
             NotificationCenterViewModel::class,
@@ -169,7 +165,19 @@ class AppModuleTest : KoinTest {
             com.drmohammed.antiporn.accountability.coordinator.GuardianUnlockRequestObserver::class,
             com.drmohammed.antiporn.assistant.domain.AssistantImageProcessor::class,
             com.drmohammed.antiporn.provisioning.coach.data.ActivationCoachStateStore::class,
-            com.drmohammed.antiporn.provisioning.coach.data.ActivationCoachRepository::class
+            com.drmohammed.antiporn.provisioning.coach.data.ActivationCoachRepository::class,
+            com.drmohammed.antiporn.plus.data.PlusInstallIdProvider::class,
+            com.drmohammed.antiporn.plus.data.PlusApiClient::class,
+            com.drmohammed.antiporn.plus.data.PlusEntitlementStore::class,
+            com.drmohammed.antiporn.plus.data.PlusAppearanceStore::class,
+            com.drmohammed.antiporn.plus.data.PlusConfigRepository::class,
+            com.drmohammed.antiporn.plus.domain.PlusEntitlementManager::class,
+            com.drmohammed.antiporn.plus.domain.PlusIconSwitcher::class,
+            com.drmohammed.antiporn.plus.domain.PlusThemeApplier::class,
+            com.drmohammed.antiporn.plus.domain.PlusAccountabilityBadgeSyncer::class,
+            com.drmohammed.antiporn.plus.ui.HisnPlusViewModel::class,
+            com.drmohammed.antiporn.plus.ui.PlusCustomizationViewModel::class,
+            com.drmohammed.antiporn.work.PlusEntitlementSyncWorker::class
         )
 
         for (expected in expectedTypes) {
@@ -178,7 +186,7 @@ class AppModuleTest : KoinTest {
                 registeredTypes.contains(expected)
             )
         }
-        assertEquals(90, registeredTypes.size)
+        assertEquals(100, registeredTypes.size)
     }
 
     @Test

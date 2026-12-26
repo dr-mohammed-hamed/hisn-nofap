@@ -29,7 +29,7 @@ import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
 import com.drmohammed.antiporn.ui.control.web.LocalDnsFallbackConsentActivity
 import com.drmohammed.antiporn.ui.notification.AnnouncementBottomSheetDialogFragment
 import com.drmohammed.antiporn.ui.notification.NotificationCenterActivity
-import com.drmohammed.antiporn.ui.waqf.WaqfSupportActivity
+import com.drmohammed.antiporn.plus.ui.HisnPlusActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -224,8 +224,8 @@ object NotificationActionRouter {
                 context.startActivity(intent)
             }
 
-            NotificationActionType.OPEN_WAQF_SUPPORT -> {
-                val intent = Intent(context, WaqfSupportActivity::class.java).apply {
+            NotificationActionType.OPEN_HISN_PLUS -> {
+                val intent = Intent(context, HisnPlusActivity::class.java).apply {
                     flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
                 }
                 context.startActivity(intent)

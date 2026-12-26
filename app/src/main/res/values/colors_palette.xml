@@ -112,4 +112,124 @@
     <color name="hisn_palette_nav_scrim_bottom_dark">#F0090D14</color>
     <color name="hisn_palette_nav_scrim_mid_dark">#94090D14</color>
     <color name="hisn_palette_nav_shadow_dark">#78000000</color>
+
+    <!-- Hisn Plus Warm Metallic Gold Scale -->
+    <color name="hisn_palette_gold_700">#FF8F5F00</color>
+    <color name="hisn_palette_gold_400">#FFE3B341</color>
+    <color name="hisn_palette_gold_bg_light">#FFFFF6DC</color>
+    <color name="hisn_palette_gold_bg_dark">#2AE3B341</color>
+    <color name="hisn_palette_gold_ink_light">#FF5C3D00</color>
+    <color name="hisn_palette_gold_ink_dark">#FFF7D87C</color>
+
+    <!-- Hisn Plus Palette: Pure Midnight AMOLED -->
+    <color name="hisn_palette_amoled_canvas">#FF000000</color>
+    <color name="hisn_palette_amoled_card">#FF0C0F14</color>
+    <color name="hisn_palette_amoled_elevated">#FF141922</color>
+    <color name="hisn_palette_amoled_highest">#FF1C2330</color>
+    <color name="hisn_palette_amoled_outline">#FF262F3F</color>
+    <color name="hisn_palette_amoled_day_primary">#FF0D3B38</color>
+    <color name="hisn_palette_amoled_day_primary_container">#FFD7EFEA</color>
+    <color name="hisn_palette_amoled_day_surface">#FFFAFAFA</color>
+    <color name="hisn_palette_amoled_day_surface_high">#FFEEEEEE</color>
+    <color name="hisn_palette_amoled_day_outline">#FFC7D0DC</color>
+
+    <!-- Hisn Plus Palette: Deep Sapphire -->
+    <color name="hisn_palette_sapphire_700">#FF1D4ED8</color>
+    <color name="hisn_palette_sapphire_900">#FF1E3A8A</color>
+    <color name="hisn_palette_sapphire_tint_light">#FFDBEAFE</color>
+    <color name="hisn_palette_sapphire_400">#FF60A5FA</color>
+    <color name="hisn_palette_sapphire_200">#FFBFDBFE</color>
+    <color name="hisn_palette_sapphire_950">#FF0B1F44</color>
+    <color name="hisn_palette_sapphire_canvas_dark">#FF080E1A</color>
+    <color name="hisn_palette_sapphire_card_dark">#FF10192D</color>
+    <color name="hisn_palette_sapphire_elevated_dark">#FF17233D</color>
+    <color name="hisn_palette_sapphire_highest_dark">#FF202F4F</color>
+    <color name="hisn_palette_sapphire_outline_dark">#FF2B3E63</color>
+    <color name="hisn_palette_sapphire_day_surface">#FFF3F7FC</color>
+    <color name="hisn_palette_sapphire_day_surface_high">#FFE5EEF9</color>
+
+    <!-- Hisn Plus Palette: Warm Parchment Gold -->
+    <color name="hisn_palette_parchment_primary_light">#FF9A6B22</color>
+    <color name="hisn_palette_parchment_primary_container_light">#FFF4E4C3</color>
+    <color name="hisn_palette_parchment_on_primary_container_light">#FF573808</color>
+    <color name="hisn_palette_parchment_surface_light">#FFFBF7EE</color>
+    <color name="hisn_palette_parchment_card_light">#FFFFFDF8</color>
+    <color name="hisn_palette_parchment_high_light">#FFF2EBDC</color>
+    <color name="hisn_palette_parchment_highest_light">#FFE8DEC9</color>
+    <color name="hisn_palette_parchment_outline_light">#FFD2C5AC</color>
+    <color name="hisn_palette_parchment_ink_light">#FF2D2417</color>
+    <color name="hisn_palette_parchment_ink_variant_light">#FF665740</color>
+    <color name="hisn_palette_parchment_primary_dark">#FFE0B15C</color>
+    <color name="hisn_palette_parchment_on_primary_dark">#FF3B2806</color>
+    <color name="hisn_palette_parchment_primary_container_dark">#FF4B3716</color>
+    <color name="hisn_palette_parchment_canvas_dark">#FF14110C</color>
+    <color name="hisn_palette_parchment_card_dark">#FF1E1A13</color>
+    <color name="hisn_palette_parchment_elevated_dark">#FF282219</color>
+    <color name="hisn_palette_parchment_highest_dark">#FF332B20</color>
+    <color name="hisn_palette_parchment_outline_dark">#FF473C2D</color>
+    <color name="hisn_palette_parchment_ink_dark">#FFF4ECE0</color>
+    <color name="hisn_palette_parchment_ink_variant_dark">#FFB8AA95</color>
+
+    <!-- Hisn Plus Palette: Minimal Slate -->
+    <color name="hisn_palette_minimal_day_surface">#FFF5F6F8</color>
+    <color name="hisn_palette_minimal_day_high">#FFE8EBF0</color>
+    <color name="hisn_palette_minimal_dark_canvas">#FF0E1116</color>
+    <color name="hisn_palette_minimal_dark_card">#FF161B22</color>
+    <color name="hisn_palette_minimal_dark_elevated">#FF1F2630</color>
+    <color name="hisn_palette_minimal_dark_highest">#FF293240</color>
+
+    <!-- Hisn Plus Waqfa Themes: Dawn Calm (Soft morning sky & sage) -->
+    <color name="hisn_palette_waqfa_dawn_day_surface">#FFEEF6F5</color>
+    <color name="hisn_palette_waqfa_dawn_day_card">#FFF8FCFB</color>
+    <color name="hisn_palette_waqfa_dawn_day_high">#FFE0EEEC</color>
+    <color name="hisn_palette_waqfa_dawn_day_outline">#FFC2D9D5</color>
+    <color name="hisn_palette_waqfa_dawn_day_primary">#FF2B7A78</color>
+    <color name="hisn_palette_waqfa_dawn_day_ink">#FF142F2E</color>
+    <color name="hisn_palette_waqfa_dawn_day_ink_var">#FF486664</color>
+    <color name="hisn_palette_waqfa_dawn_dark_surface">#FF0D1B1C</color>
+    <color name="hisn_palette_waqfa_dawn_dark_card">#FF142729</color>
+    <color name="hisn_palette_waqfa_dawn_dark_high">#FF1D3537</color>
+    <color name="hisn_palette_waqfa_dawn_dark_outline">#FF2D4C4E</color>
+    <color name="hisn_palette_waqfa_dawn_dark_primary">#FF72C6BF</color>
+    <color name="hisn_palette_waqfa_dawn_dark_ink">#FFE6F4F2</color>
+    <color name="hisn_palette_waqfa_dawn_dark_ink_var">#FF99BDBA</color>
+
+    <!-- Hisn Plus Waqfa Themes: Night Serenity (Deep starry indigo & moonlight) -->
+    <color name="hisn_palette_waqfa_night_surface">#FF0D1326</color>
+    <color name="hisn_palette_waqfa_night_card">#FF151E36</color>
+    <color name="hisn_palette_waqfa_night_high">#FF1F2B4A</color>
+    <color name="hisn_palette_waqfa_night_outline">#FF304068</color>
+    <color name="hisn_palette_waqfa_night_primary">#FF8EA8FF</color>
+    <color name="hisn_palette_waqfa_night_on_primary">#FF101936</color>
+    <color name="hisn_palette_waqfa_night_ink">#FFEEF2FF</color>
+    <color name="hisn_palette_waqfa_night_ink_var">#FFA9B8DE</color>
+
+    <!-- Hisn Plus Waqfa Themes: Warm Paper (Ivory Day / Warm Sepia Night) -->
+    <color name="hisn_palette_waqfa_paper_day_surface">#FFF7F1E3</color>
+    <color name="hisn_palette_waqfa_paper_day_card">#FFFFFBF2</color>
+    <color name="hisn_palette_waqfa_paper_day_high">#FFEDE4CE</color>
+    <color name="hisn_palette_waqfa_paper_day_outline">#FFD4C7AB</color>
+    <color name="hisn_palette_waqfa_paper_day_primary">#FF8C6226</color>
+    <color name="hisn_palette_waqfa_paper_day_ink">#FF2F2518</color>
+    <color name="hisn_palette_waqfa_paper_day_ink_var">#FF685842</color>
+    <color name="hisn_palette_waqfa_paper_dark_surface">#FF18140F</color>
+    <color name="hisn_palette_waqfa_paper_dark_card">#FF231D16</color>
+    <color name="hisn_palette_waqfa_paper_dark_high">#FF2E261D</color>
+    <color name="hisn_palette_waqfa_paper_dark_outline">#FF4A3E30</color>
+    <color name="hisn_palette_waqfa_paper_dark_primary">#FFDAB06B</color>
+    <color name="hisn_palette_waqfa_paper_dark_on_primary">#FF332309</color>
+    <color name="hisn_palette_waqfa_paper_dark_ink">#FFF5EDE0</color>
+    <color name="hisn_palette_waqfa_paper_dark_ink_var">#FFC0B29D</color>
+
+    <!-- Hisn Plus Waqfa Themes: Pure Minimal (Crisp monochrome serenity) -->
+    <color name="hisn_palette_waqfa_min_day_surface">#FFFAFAFA</color>
+    <color name="hisn_palette_waqfa_min_day_card">#FFFFFFFF</color>
+    <color name="hisn_palette_waqfa_min_day_high">#FFF0F0F2</color>
+    <color name="hisn_palette_waqfa_min_day_outline">#FFD8D8DD</color>
+    <color name="hisn_palette_waqfa_min_day_primary">#FF1F242B</color>
+    <color name="hisn_palette_waqfa_min_dark_surface">#FF0B0C0E</color>
+    <color name="hisn_palette_waqfa_min_dark_card">#FF14161A</color>
+    <color name="hisn_palette_waqfa_min_dark_high">#FF1F2228</color>
+    <color name="hisn_palette_waqfa_min_dark_outline">#FF343842</color>
+    <color name="hisn_palette_waqfa_min_dark_primary">#FFEAECEF</color>
 </resources>

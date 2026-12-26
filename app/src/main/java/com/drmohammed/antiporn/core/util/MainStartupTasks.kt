@@ -33,6 +33,7 @@ import com.drmohammed.antiporn.telemetry.TelemetryExportHandler
 import com.drmohammed.antiporn.work.BetaTelemetryUploadWorker
 import com.drmohammed.antiporn.work.CloudSyncWorker
 import com.drmohammed.antiporn.work.OtaUpdateWorker
+import com.drmohammed.antiporn.work.PlusEntitlementSyncWorker
 import com.drmohammed.antiporn.work.WatchdogHealthWorker
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -162,6 +163,7 @@ object MainStartupTasks {
         OtaUpdateWorker.schedule(application)
         CloudSyncWorker.schedule(application)
         WatchdogHealthWorker.schedule(application)
+        PlusEntitlementSyncWorker.schedule(application)
         if (OtaChannelManager.isBetaEnabled(application)) {
             BetaTelemetryUploadWorker.schedule(application)
         }

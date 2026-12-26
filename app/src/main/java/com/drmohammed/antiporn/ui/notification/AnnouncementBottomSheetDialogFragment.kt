@@ -24,7 +24,7 @@ import timber.log.Timber
 
 /**
  * Material 3 BottomSheet presenting a developer broadcast announcement with optional
- * validated action CTA (e.g., Waqf support or external HTTPS link) and copy-link support.
+ * validated action CTA (e.g., Hisn Plus or external HTTPS link) and copy-link support.
  */
 class AnnouncementBottomSheetDialogFragment : BottomSheetDialogFragment() {
 
@@ -73,7 +73,7 @@ class AnnouncementBottomSheetDialogFragment : BottomSheetDialogFragment() {
         }
 
         when {
-            payload.actionType == NotificationActionType.OPEN_WAQF_SUPPORT -> {
+            payload.actionType == NotificationActionType.OPEN_HISN_PLUS -> {
                 binding.btnAnnouncementPrimaryAction.isVisible = true
                 binding.btnAnnouncementPrimaryAction.text = payload.ctaLabel
                     ?: getString(R.string.announcement_action_support_app)
@@ -86,13 +86,13 @@ class AnnouncementBottomSheetDialogFragment : BottomSheetDialogFragment() {
                     runCatching {
                         NotificationActionRouter.route(
                             ctx,
-                            NotificationActionType.OPEN_WAQF_SUPPORT,
+                            NotificationActionType.OPEN_HISN_PLUS,
                             null
                         )
                     }.onSuccess {
                         dismissAllowingStateLoss()
                     }.onFailure {
-                        Timber.tag(TAG).w(it, "Failed routing Waqf support action from announcement")
+                        Timber.tag(TAG).w(it, "Failed routing Hisn Plus action from announcement")
                         if (_binding != null) {
                             button.isEnabled = true
                             binding.btnAnnouncementCopyLink.isEnabled = true

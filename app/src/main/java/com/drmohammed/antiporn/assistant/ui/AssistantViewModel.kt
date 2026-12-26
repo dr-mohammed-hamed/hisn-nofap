@@ -14,6 +14,7 @@ import com.drmohammed.antiporn.assistant.domain.AssistantMode
 import com.drmohammed.antiporn.assistant.domain.AssistantRepository
 import com.drmohammed.antiporn.assistant.domain.AssistantResponsePreferences
 import com.drmohammed.antiporn.assistant.domain.SafeAiAction
+import com.drmohammed.antiporn.plus.domain.PlusEntitlementManager
 import com.drmohammed.antiporn.ui.common.HisnFeedback
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -40,7 +41,8 @@ import java.util.concurrent.atomic.AtomicLong
 class AssistantViewModel(
     application: Application,
     private val repository: AssistantRepository,
-    private val preferencesStore: AssistantPreferencesStore
+    private val preferencesStore: AssistantPreferencesStore,
+    private val plusEntitlementManager: PlusEntitlementManager? = null
 ) : AndroidViewModel(application) {
 
     companion object {
@@ -63,7 +65,8 @@ class AssistantViewModel(
     private val _uiState = MutableStateFlow(
         AssistantUiState(
             sessionId = UUID.randomUUID().toString(),
-            isArabic = isLocaleArabic(application)
+            isArabic = isLocaleArabic(application),
+            isPlusActive = plusEntitlementManager?.snapshot?.value?.isPlusActive == true
         )
     )
     val uiState: StateFlow<AssistantUiState> = _uiState.asStateFlow()
@@ -123,6 +126,13 @@ class AssistantViewModel(
                 .collect { version ->
                     _uiState.update { it.copy(thumbnailVersion = version) }
                 }
+        }
+        plusEntitlementManager?.let { manager ->
+            viewModelScope.launch(safeContext) {
+                manager.snapshot.collect { snap ->
+                    _uiState.update { it.withPlusEntitlement(snap.isPlusActive) }
+                }
+            }
         }
     }
 

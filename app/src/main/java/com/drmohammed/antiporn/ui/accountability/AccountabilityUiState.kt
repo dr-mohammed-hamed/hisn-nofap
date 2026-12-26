@@ -13,6 +13,8 @@ data class AccountabilityUiState(
     val isPairingCodeLocked: Boolean = false,
     val wards: List<PartnerEntity> = emptyList(),
     val guardians: List<PartnerEntity> = emptyList(),
+    val isGuardianPlusBadgeVisible: Boolean = false,
+    val wardPlusBadgeVisibility: Map<String, Boolean> = emptyMap(),
     val isGoogleLinked: Boolean = false,
     val googleAccountEmail: String? = null,
     val breakoutStatus: String? = null,

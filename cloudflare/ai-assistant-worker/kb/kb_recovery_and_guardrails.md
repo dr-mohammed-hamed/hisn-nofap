@@ -1,6 +1,6 @@
 # Hisn (حِصْن) — Recovery Companion & AI Safety Guardrails (`kb_recovery_and_guardrails.md`)
 
-> **Purpose:** Foundation for AI safety boundaries and behavioral recovery companionship inside Hisn (`v1.99.7-beta.6+`).  
+> **Purpose:** Foundation for AI safety boundaries and behavioral recovery companionship inside Hisn (`v1.99.7-beta.7+`).  
 > **Approach:** Evidence-based behavioral psychology (CBT / ACT / Urge Surfing / Habit Design), culturally warm for Arabic & Islamic audiences without preaching, and strict clinical/security boundaries.
 
 ---

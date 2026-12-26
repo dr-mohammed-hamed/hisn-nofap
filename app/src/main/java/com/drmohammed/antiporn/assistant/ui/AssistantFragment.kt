@@ -387,7 +387,11 @@ class AssistantFragment : Fragment() {
         binding.ivIncognitoBadge.visibility = if (state.isIncognito) View.VISIBLE else View.GONE
         binding.tvIncognitoBanner.visibility = if (state.isIncognito) View.VISIBLE else View.GONE
 
-        val lowQuotaRes = lowQuotaMessageResId(state.remainingToday)
+        val lowQuotaRes = if (state.isPlusActive) {
+            null
+        } else {
+            lowQuotaMessageResId(state.remainingToday, state.isPlusActive)
+        }
         if (lowQuotaRes != null) {
             binding.tvQuotaLowNotice.visibility = View.VISIBLE
             binding.tvQuotaLowNotice.text = getString(lowQuotaRes)

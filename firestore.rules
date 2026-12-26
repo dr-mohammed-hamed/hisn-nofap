@@ -86,6 +86,12 @@ service cloud.firestore {
         (data.guardianLockedTargets is map && data.guardianLockedTargets.size() <= 100);
     }
 
+    // Shared type guard for optional Hisn Plus accountability star visibility flags
+    function hasValidPlusBadgeFlags(data) {
+      return (!('wardPlusBadgeVisible' in data) || data.wardPlusBadgeVisible is bool) &&
+        (!('guardianPlusBadgeVisible' in data) || data.guardianPlusBadgeVisible is bool);
+    }
+
     // 1. Pairings: Exchange and resolve 6-character alphanumeric pairing codes (with 15-min expiration & one-time use)
     match /pairings/{code} {
       allow get: if request.auth != null;
@@ -143,18 +149,23 @@ service cloud.firestore {
         (request.query.limit == null || request.query.limit <= 50);
       allow create: if isOwner(wardUid) &&
         request.resource.data.size() <= 150 &&
-        hasValidGuardianLockedTargets(request.resource.data);
+        hasValidGuardianLockedTargets(request.resource.data) &&
+        hasValidPlusBadgeFlags(request.resource.data);
       allow update: if request.auth != null && request.resource.data.size() <= 150 && (
         // Case 1: Guardian updates or revokes
         ((isGuardianOf(wardUid) ||
           (resource.data.get('guardianUid', null) != null && resource.data.get('guardianUid', null) == request.auth.uid)) &&
-          hasValidGuardianLockedTargets(request.resource.data)) ||
+          hasValidGuardianLockedTargets(request.resource.data) &&
+          hasValidPlusBadgeFlags(request.resource.data) &&
+          request.resource.data.get('wardPlusBadgeVisible', null) == resource.data.get('wardPlusBadgeVisible', null)) ||
         // Case 2: Currently unsupervised -> Ward updates standalone OR new guardian claims guardianship
         (resource.data.get('guardianUid', null) == null &&
-          hasValidGuardianLockedTargets(request.resource.data) && (
+          hasValidGuardianLockedTargets(request.resource.data) &&
+          hasValidPlusBadgeFlags(request.resource.data) && (
           (isOwner(wardUid) && request.resource.data.get('guardianUid', null) == null) ||
           (
             request.resource.data.get('guardianUid', null) == request.auth.uid &&
+            request.resource.data.get('wardPlusBadgeVisible', null) == resource.data.get('wardPlusBadgeVisible', null) &&
             request.resource.data.get('pairingCode', null) != null &&
             exists(/databases/$(database)/documents/pairings/$(request.resource.data.pairingCode)) &&
             get(/databases/$(database)/documents/pairings/$(request.resource.data.pairingCode)).data.ownerUid == wardUid &&
@@ -185,6 +196,8 @@ service cloud.firestore {
           request.resource.data.get('selfControlOtherSettingsAllowed', true) == resource.data.get('selfControlOtherSettingsAllowed', true) &&
           request.resource.data.get('selfControlLockSettingsAllowed', true) == resource.data.get('selfControlLockSettingsAllowed', true) &&
           request.resource.data.get('guardianLockedTargets', {}) == resource.data.get('guardianLockedTargets', {}) &&
+          request.resource.data.get('guardianPlusBadgeVisible', null) == resource.data.get('guardianPlusBadgeVisible', null) &&
+          hasValidPlusBadgeFlags(request.resource.data) &&
           (
             resource.data.get('guardianPolicySnapshot', null) == null ||
             request.resource.data.get('guardianPolicySnapshot', null) == resource.data.get('guardianPolicySnapshot', null)
@@ -395,9 +408,15 @@ service cloud.firestore {
             'wardIsCurfewActiveNow', 'wardActiveModesUpdatedAt',
             'wardActiveLockTypes', 'wardLockCombinationMode',
             'wardTimeLockUnlockAtMs', 'wardEmergencyRecoveryLocks',
-            'wardLockedOptionIds'
+            'wardLockedOptionIds', 'wardPlusBadgeVisible'
           ]) &&
-          hasValidWardLockTelemetry(request.resource.data)) ||
+          hasValidWardLockTelemetry(request.resource.data) &&
+          (!('wardPlusBadgeVisible' in request.resource.data) || request.resource.data.wardPlusBadgeVisible is bool)) ||
+        // Case 4b: Guardian updates only their Hisn Plus accountability star visibility flag (no version bump required)
+        (resource.data.get('guardianUid', null) != null && isGuardianOf(wardUid) &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['guardianPlusBadgeVisible']) &&
+          'guardianPlusBadgeVisible' in request.resource.data &&
+          request.resource.data.guardianPlusBadgeVisible is bool) ||
         // Case 5: Ward initiates or cancels 24h emergency breakout while supervised (protection stays intact)
         (resource.data.get('guardianUid', null) != null && isOwner(wardUid) &&
           request.resource.data.get('guardianUid', null) == resource.data.get('guardianUid', null) &&

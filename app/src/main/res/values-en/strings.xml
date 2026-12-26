@@ -586,6 +586,8 @@
     <string name="assistant_crisis_dial_us">Call 988 (US/CA)</string>
     <string name="assistant_error_rate_limited">Rate limit reached temporarily. Please try again in %1$d seconds.</string>
     <string name="assistant_error_rate_limited_generic">Daily or temporary message limit reached. Please try again later.</string>
+    <string name="assistant_error_plus_fair_use">You\'ve reached today\'s fair-use limit for the AI Assistant. It refreshes automatically tomorrow.</string>
+    <string name="assistant_error_plus_image_fair_use">You\'ve reached today\'s fair-use limit for image attachments. Text chat continues normally, and images refresh tomorrow.</string>
     <string name="assistant_error_paused">AI Assistant service is temporarily paused. Please try again later.</string>
     <string name="assistant_error_offline">No internet connection — responded using offline guidance.</string>
     <string name="assistant_error_payload_too_large">Request payload is too large. Try reducing text or images.</string>
@@ -1936,31 +1938,16 @@
     <string name="provisioning_recovery_notif_title">Restore Temporarily Disabled Apps</string>
     <string name="provisioning_recovery_notif_desc">Tap here to restore %1$d app(s) left disabled after an interrupted setup session.</string>
 
-    <!-- Developer Support (Voluntary Tip & Project Maintenance) -->
-    <string name="waqf_settings_card_title">Support Hisn Development</string>
-    <string name="waqf_settings_card_subtitle" formatted="false">100% free &amp; ad-free — if Hisn helped you, thank the developer with optional support</string>
-    <string name="waqf_support_title">Support the Developer — Keep Hisn Free</string>
-    <string name="waqf_hero_badge" formatted="false">100% Free Independent Open-Source Project</string>
-    <string name="waqf_hero_hadith">The Messenger of Allah ﷺ said: “Whoever does you a kindness, reward him; and if you find nothing to reward him with, pray for him.”</string>
-    <string name="waqf_hero_title">If Hisn Made a Real Difference… Help Keep It Going</string>
-    <string name="waqf_hero_body" formatted="false">Hisn was built by an independent developer — the culmination of years of medical study and real-world experience overcoming digital addiction, brought to life through continuous software engineering to remain 100% free, open-source, and ad-free for everyone seeking focus, self-discipline, and protection from digital addiction.\n\nKeeping the app actively maintained — covering cloud OTA hosting, on-device AI development hardware, and continuous engineering work — requires ongoing time and expenses.\n\nIf Hisn has made a real difference in your life and you wish to thank God for that benefit and appreciate the developer’s work, your voluntary financial support directly helps keep this project alive and free for all. If you cannot contribute today, a sincere prayer and sharing the app with someone who needs it mean just as much.</string>
-    <string name="waqf_hero_notice">Transparency Note: Hisn is an independent open-source software project maintained by an individual developer — not a registered charity, NGO, fundraising campaign, or official endowment (Waqf). Any financial contribution is a voluntary personal tip/sponsorship directly to the developer to appreciate his work and help cover development and hosting costs, and has no effect on the app remaining completely free for everyone.</string>
-    <string name="waqf_offline_banner_title">Offline Mode</string>
-    <string name="waqf_offline_banner_desc">Only the primary support link is shown right now. Connect to the internet and tap Retry to load mobile wallets and additional channels.</string>
-    <string name="waqf_btn_retry">Retry</string>
-    <string name="waqf_channels_section_title">Developer Support Channels</string>
-    <string name="waqf_tap_to_copy_hint">Tap to copy</string>
-    <string name="waqf_copied_toast">Copied %1$s to clipboard</string>
-    <string name="waqf_open_link_failed">Could not open link. Please copy the identifier and try manually.</string>
-    <string name="waqf_invalid_action">This action is currently unavailable or invalid.</string>
-    <string name="waqf_dial_failed">Could not open the phone dialer. You can copy the number instead.</string>
-    <string name="waqf_share_card_badge">Spread the Benefit</string>
-    <string name="waqf_share_card_title">Guiding to Good Earns the Same Reward</string>
-    <string name="waqf_share_card_body">Even if financial support is not possible today, a sincere prayer for the developer and sharing Hisn with someone who needs it may protect a heart and help a home.</string>
-    <string name="waqf_share_btn_label">Share App &amp; Spread the Benefit</string>
-    <string name="waqf_share_chooser_title">Share Hisn via...</string>
-    <string name="waqf_share_message" formatted="false">Hisn — The first Android app to harness Android’s strongest system privilege (Device Owner) to block fitnah and digital addiction, helping restore willpower and focus.\n\n100% free and open-source app, with zero ads and zero subscriptions.\n\nOfficial Website:\nhttps://hisn.uk/\n\nTelegram Channel:\nhttps://t.me/hisn_org</string>
-    <string name="waqf_share_failed">Could not open share dialog</string>
+    <!-- Hisn Plus & Developer Support -->
+    <string name="plus_settings_card_title">Hisn Plus</string>
+    <string name="plus_settings_card_subtitle" formatted="false">Customization, comfort features &amp; server sustainability — protection stays 100% free</string>
+    <string name="plus_legal_notice">Transparency Note: Hisn is an independent open-source software project maintained by an individual developer — not a registered charity, NGO, or fundraising campaign. Any contribution through Hisn Plus is optional direct personal support for the developer to cover hosting and development costs, and has no effect on core protection remaining completely free for everyone.</string>
+    <string name="plus_offline_banner_title">Offline Mode</string>
+    <string name="plus_btn_retry">Retry</string>
+    <string name="plus_share_btn_label">Share App &amp; Spread the Benefit</string>
+    <string name="plus_share_chooser_title">Share Hisn via...</string>
+    <string name="plus_share_message" formatted="false">Hisn — The first Android app to harness Android’s strongest system privilege (Device Owner) to block fitnah and digital addiction, helping restore willpower and focus.\n\nCore protection is 100% free, open-source, and ad-free, with optional customization perks via Hisn Plus.\n\nOfficial Website:\nhttps://hisn.uk/\n\nTelegram Channel:\nhttps://t.me/hisn_org</string>
+    <string name="plus_share_failed">Could not open share dialog</string>
 
     <!-- Fortresses -->
     <string name="fortress_emergency_default_name">Emergency Fortress</string>
@@ -2313,7 +2300,7 @@
     <string name="announcements_channel_name">Announcements &amp; Messages</string>
     <string name="announcements_channel_desc">General messages and announcements from the app developer</string>
     <string name="filter_announcements">Announcements</string>
-    <string name="announcement_action_support_app">Support the App</string>
+    <string name="announcement_action_support_app">Explore Hisn Plus</string>
     <string name="announcement_action_open_link">Open Link</string>
     <string name="announcement_action_copy_link">Copy Link</string>
     <string name="announcement_action_close">Close</string>
@@ -3644,4 +3631,280 @@
     <string name="provisioning_btn_hide_alternatives">Hide alternative methods</string>
     <string name="provisioning_completed_steps_summary">%1$d of %2$d steps ready automatically — complete the remaining step below</string>
     <string name="provisioning_completed_steps_all_ready">All %1$d of %2$d steps ready automatically — enter the pairing code below</string>
+
+    <!-- Hisn Plus (WP 1.5) -->
+    <string name="plus_title">Hisn Plus</string>
+    <string name="plus_badge_short">PLUS</string>
+    <string name="plus_hero_badge">Hisn Covenant • Protection Free Forever</string>
+    <string name="plus_hero_title" formatted="false">All Protection Shields Stay 100% Free… Hisn Plus Is Optional</string>
+    <string name="plus_hero_body">Your optional Hisn Plus subscription unlocks customization, themes, and widgets while directly helping fund servers, AI infrastructure, and developer dedication to keep core protection completely free and ad-free for everyone.</string>
+    <string name="plus_hero_pledge">Permanent pledge: No protection shield, anti-tamper guard, or remote supervision tool will ever be locked behind a paywall.</string>
+
+    <string name="plus_status_active_title">Hisn Plus is Active</string>
+    <string name="plus_status_active_days">%1$d day(s) remaining in your current plan — thank you for keeping Hisn running.</string>
+    <string name="plus_status_grace_title">Hisn Plus Grace Period</string>
+    <string name="plus_status_grace_desc">Your term has ended and perks remain active briefly. Renew to keep your customizations.</string>
+    <string name="plus_status_customize_cta">Customize Theme &amp; Icon</string>
+    <string name="plus_customize_coming_soon">The full customization studio is arriving in the next update.</string>
+
+    <!-- Hisn Plus Customization Studio (WP 2.1) -->
+    <string name="plus_studio_title">Hisn Plus Studio</string>
+    <string name="plus_studio_preview_banner_free">Live Preview mode: try every theme and font now, then activate Plus to apply.</string>
+    <string name="plus_studio_preview_banner_active">Hisn Plus is active: every choice saves and applies immediately across the app.</string>
+    <string name="plus_studio_preview_card_badge">Live Preview</string>
+    <string name="plus_studio_preview_card_title">Calm Protection, Tailored to You</string>
+    <string name="plus_studio_preview_card_body">Preview your preferred Day/Night color palette and bundled offline Arabic font in real time.</string>
+    <string name="plus_studio_preview_card_action">Sample Primary Button</string>
+    <string name="plus_studio_apply_cta">Apply Selection</string>
+    <string name="plus_studio_upgrade_to_apply">Activate Hisn Plus to Apply</string>
+    <string name="plus_studio_theme_applied">Theme applied</string>
+    <string name="plus_studio_font_applied">Arabic font applied</string>
+    <string name="plus_studio_changes_saved">Appearance preferences saved</string>
+
+    <string name="plus_studio_section_themes">Day &amp; Night Themes (5 Palettes)</string>
+    <string name="plus_studio_section_themes_desc">Applied automatically across all screens in both Light and Dark modes.</string>
+    <string name="plus_theme_emerald">Default Emerald</string>
+    <string name="plus_theme_amoled">Midnight AMOLED</string>
+    <string name="plus_theme_sapphire">Deep Sapphire</string>
+    <string name="plus_theme_parchment">Warm Parchment</string>
+    <string name="plus_theme_slate">Minimal Slate</string>
+
+    <string name="plus_studio_section_fonts">Arabic Fonts (4 Offline Fonts)</string>
+    <string name="plus_studio_section_fonts_desc">Bundled locally for instant offline rendering with calibrated line heights.</string>
+    <string name="plus_font_tajawal">Tajawal (Default)</string>
+    <string name="plus_font_cairo">Cairo (Modern)</string>
+    <string name="plus_font_ibm_plex">IBM Plex Arabic (Crisp)</string>
+    <string name="plus_font_amiri">Amiri (Classic)</string>
+    <string name="plus_font_sample">الثبات اليومي يبدأ بخطوة هادئة ومستمرة</string>
+
+    <string name="plus_studio_section_visibility">Hisn Plus Badges &amp; Visibility</string>
+    <string name="plus_studio_show_ribbon_title">Show Plus ribbon on Home</string>
+    <string name="plus_studio_show_ribbon_desc">A subtle golden ribbon displayed at the top of the Home screen while active.</string>
+    <string name="plus_studio_show_star_title">Show Plus star to accountability partner</string>
+    <string name="plus_studio_show_star_desc">A discreet golden star beside your name for your partner. You can hide it anytime.</string>
+
+    <string name="plus_studio_section_icons">App Icons &amp; Discreet Styles</string>
+    <string name="plus_studio_section_icons_desc">Switch between Hisn Plus icons and calm privacy stealth icons.</string>
+    <string name="plus_studio_section_hero_do">Home Card &amp; Lock Identity</string>
+    <string name="plus_studio_section_hero_do_desc">Customize the organization name in Android Settings and the lock screen info.</string>
+    <string name="plus_studio_section_waqfa">Waqfa Visual Themes</string>
+    <string name="plus_studio_section_waqfa_desc">Pick calm, coordinated visual themes for the Waqfa gate (visual-only, no audio).</string>
+
+    <string name="plus_req_pending_title">Request Under Review</string>
+    <string name="plus_req_pending_desc">We received your transfer confirmation and will verify and activate it shortly.</string>
+    <string name="plus_req_refresh">Refresh Status</string>
+    <string name="plus_req_approved_gift_title">Your Gift Code Is Ready!</string>
+    <string name="plus_req_approved_gift_desc">Copy or share this code with someone you love or your supervisor to activate Hisn Plus.</string>
+    <string name="plus_offline_retry_desc">Showing default options right now. Connect to the internet and tap Retry to refresh plans and payment methods.</string>
+    <string name="plus_support_telegram_cta">Contact Support on Telegram</string>
+    <string name="plus_req_copy_code">Copy Code</string>
+    <string name="plus_req_share_code">Share</string>
+    <string name="plus_req_code_copied">Gift code copied</string>
+    <string name="plus_req_share_message">Here is a gift code to activate Hisn Plus:\n%1$s\nOpen Hisn → Settings → Hisn Plus → I have a gift code.</string>
+    <string name="plus_req_rejected_title">Previous Request Not Approved</string>
+    <string name="plus_req_rejected_default">Please double-check the transfer details and try again.</string>
+    <string name="plus_req_try_again">Submit Again</string>
+
+    <string name="plus_comparison_title">Transparent Comparison: Free vs Hisn Plus</string>
+    <string name="plus_comparison_col_free">Free</string>
+    <string name="plus_comparison_col_plus">Plus</string>
+    <string name="plus_cmp_group_free">Complete Protection Suite — Free Forever</string>
+    <string name="plus_cmp_free_shields">All 6 shields &amp; anti-tamper guards</string>
+    <string name="plus_cmp_free_ai" formatted="false">100% on-device visual AI</string>
+    <string name="plus_cmp_free_web">Web, DNS &amp; VPN filtering</string>
+    <string name="plus_cmp_free_curfew">Night &amp; day curfews</string>
+    <string name="plus_cmp_free_fortresses">Fortresses &amp; full kiosk mode</string>
+    <string name="plus_cmp_free_waqfa">Waqfa pause gate &amp; dhikr counter</string>
+    <string name="plus_cmp_free_words_pages">Word Shield &amp; Page Shield</string>
+    <string name="plus_cmp_free_apps_incognito">App manager &amp; incognito guard</string>
+    <string name="plus_cmp_free_accountability">Accountability &amp; remote supervision</string>
+    <string name="plus_cmp_free_assistant">Core smart assistant</string>
+
+    <string name="plus_cmp_group_plus">Hisn Plus — Customization &amp; Comfort</string>
+    <string name="plus_cmp_plus_themes">Theme Studio (Light/Dark &amp; AMOLED)</string>
+    <string name="plus_cmp_plus_icons">Alternate icons, cloak mode &amp; Hisn Plus name</string>
+    <string name="plus_cmp_plus_fonts">Custom Arabic fonts</string>
+    <string name="plus_cmp_plus_home_lock">Custom Home card, system text &amp; lock screen</string>
+    <string name="plus_cmp_plus_waqfa_themes">Calming visual themes for Waqfa gate</string>
+    <string name="plus_cmp_plus_widgets">Emergency Fortress &amp; Daily Dhikr widgets</string>
+    <string name="plus_cmp_plus_assistant">Expanded smart assistant experience &amp; priority</string>
+    <string name="plus_cmp_plus_badge">Hisn Plus badge on Home &amp; Supervision</string>
+    <string name="plus_cmp_plus_support_dev">Thank the developer &amp; sustain servers</string>
+
+    <string name="plus_meter_title">Server Sustainability • %1$s</string>
+    <string name="plus_meter_percent">%1$d%% covered this month</string>
+    <string name="plus_meter_supporters">%1$d contributing subscriber(s) this month</string>
+
+    <string name="plus_plans_title">Choose Your Hisn Plus Plan</string>
+    <string name="plus_plan_primary_badge">Primary Choice</string>
+    <string name="plus_plan_secondary_prompt">Or try 1 month for %1$d EGP</string>
+    <string name="plus_plan_price_egp">%1$d EGP</string>
+
+    <string name="plus_methods_title">Available Transfer Methods</string>
+    <string name="plus_method_copy">Copy</string>
+    <string name="plus_method_open">Open App</string>
+    <string name="plus_method_copied">Copied: %1$s</string>
+    <string name="plus_method_open_failed">Could not open the app or link on this device.</string>
+
+    <string name="plus_cta_confirm_transfer">I Completed the Transfer — Confirm</string>
+
+    <string name="plus_gift_card_title">Gifting &amp; Gift Codes</string>
+    <string name="plus_gift_card_desc">Gift Hisn Plus to a friend or supervisor, or redeem a gift code you received.</string>
+    <string name="plus_gift_btn_send">Gift Hisn Plus to a Friend or Supervisor</string>
+    <string name="plus_gift_btn_redeem">I Have a Gift Code</string>
+
+    <string name="plus_vault_card_title">A Gift Pass Is Available in the Vault</string>
+    <string name="plus_vault_card_desc">A supporter gifted a Hisn Plus pass for an eligible user. Claim it now for free.</string>
+    <string name="plus_vault_btn_claim">Claim Gift Pass</string>
+    <string name="plus_vault_claimed_ok">Hisn Plus activated from the Gift Vault!</string>
+
+    <string name="plus_sheet_confirm_title">Confirm Transfer</string>
+    <string name="plus_sheet_confirm_summary">Plan: %1$s • Amount: %2$d EGP</string>
+    <string name="plus_sheet_method_label">Transfer Method</string>
+    <string name="plus_sheet_sender_label">Sender number or InstaPay address</string>
+    <string name="plus_sheet_sender_hint">e.g. name@instapay or last 4 digits</string>
+    <string name="plus_sheet_sender_error">Enter the sender number or InstaPay address (min 3 characters).</string>
+    <string name="plus_sheet_note_label">Short note (optional)</string>
+    <string name="plus_sheet_gift_mode_label">Request Type</string>
+    <string name="plus_sheet_gift_self">For myself</string>
+    <string name="plus_sheet_gift_direct">Gift code for friend or supervisor</string>
+    <string name="plus_sheet_gift_vault">Gift to the Gift Vault</string>
+    <string name="plus_sheet_receipt_attach">Attach receipt photo (optional)</string>
+    <string name="plus_sheet_receipt_change">Change photo</string>
+    <string name="plus_sheet_receipt_remove">Remove</string>
+    <string name="plus_sheet_receipt_privacy">Sent for verification only and never stored on the server.</string>
+    <string name="plus_sheet_receipt_error">Could not process the image. Try another photo or submit without one.</string>
+    <string name="plus_sheet_submit_btn">Submit Confirmation</string>
+    <string name="plus_sheet_submit_ok">Your request was submitted and will be reviewed shortly.</string>
+    <string name="plus_sheet_submit_failed">Could not submit the request. Check your connection and try again.</string>
+
+    <string name="plus_redeem_title">Redeem Gift Code</string>
+    <string name="plus_redeem_desc">Enter your gift code below to activate Hisn Plus immediately on this device.</string>
+    <string name="plus_redeem_hint">GIFT-XXXX-XXXX</string>
+    <string name="plus_redeem_invalid">Invalid code format (example: GIFT-ABCD-1234).</string>
+    <string name="plus_redeem_btn">Activate Code</string>
+    <string name="plus_redeem_ok">Hisn Plus is now active on your device!</string>
+    <string name="plus_redeem_failed">Could not redeem code. Verify it and make sure it has not been used.</string>
+
+    <string name="settings_section_plus">Hisn Plus &amp; Customization</string>
+    <string name="settings_plus_banner_active_title">Hisn Plus Active</string>
+    <string name="settings_plus_banner_active_subtitle">%1$d day(s) remaining — tap to manage or gift</string>
+    <string name="settings_plus_themes_title">Theme Studio</string>
+    <string name="settings_plus_themes_subtitle">Light, Dark &amp; AMOLED themes</string>
+    <string name="settings_plus_icons_title">App Icon &amp; Name</string>
+    <string name="settings_plus_icons_subtitle">Alternate icons, cloak mode &amp; Hisn Plus name</string>
+    <string name="settings_plus_fonts_title">Arabic Fonts</string>
+    <string name="settings_plus_fonts_subtitle">Choose your preferred reading font</string>
+    <string name="settings_plus_home_lock_title">System Text &amp; Lock Screen</string>
+    <string name="settings_plus_home_lock_subtitle">Customize Home card &amp; lock screen message</string>
+    <string name="settings_plus_waqfa_themes_title">Waqfa Themes</string>
+    <string name="settings_plus_waqfa_themes_subtitle">Calm visual cards for the Waqfa gate</string>
+
+    <!-- WP 2.2: Dynamic Launcher Icons & Stealth Privacy Mode -->
+    <string name="app_name_plus">Hisn Plus</string>
+    <string name="plus_icon_default_title">Hisn (Default)</string>
+    <string name="plus_icon_gold_title">Royal Gold</string>
+    <string name="plus_icon_midnight_title">Midnight Sapphire</string>
+    <string name="plus_icon_emerald_title">Deep Emerald</string>
+    <string name="plus_icon_stealth_notes_label">Notes</string>
+    <string name="plus_icon_stealth_calc_label">Calculator</string>
+    <string name="plus_icon_stealth_utility_label">System Tool</string>
+    <string name="plus_icon_stealth_weather_label">Weather</string>
+    <string name="plus_icon_badge_default">Default</string>
+    <string name="plus_icon_badge_plus">Hisn Plus</string>
+    <string name="plus_icon_badge_stealth">Privacy Stealth</string>
+    <string name="plus_icon_active_badge">Active</string>
+    <string name="plus_icon_system_label_note">Note: This changes the icon and label in your launcher only. Android Settings &gt; Apps always displays the system app label.</string>
+    <string name="plus_icon_applied_ok">App icon updated successfully</string>
+    <string name="plus_icon_apply_failed">Could not update the app icon on this device</string>
+    <string name="plus_icon_apply_cta">Apply Selected Icon</string>
+
+    <!-- WP 2.2: Device Owner System & Lock Screen Branding -->
+    <string name="plus_do_section_title">System &amp; Lock Screen Identity</string>
+    <string name="plus_do_section_desc">Customize the text shown in Android Settings and on the lock screen when Device Owner is active.</string>
+    <string name="plus_do_presets_label">Quick Presets</string>
+    <string name="plus_do_preset_hisn_plus">Hisn Plus</string>
+    <string name="plus_do_preset_device_mgmt">Device Management</string>
+    <string name="plus_do_preset_dhikr">Calm Reminder</string>
+    <string name="plus_do_preset_dhikr_value">Whoever is mindful of Allah, He will make a way out</string>
+    <string name="plus_do_preset_hide_lock">Hide lock screen line</string>
+    <string name="plus_do_org_name_label">Organization name in Settings (Managed by [Name])</string>
+    <string name="plus_do_org_name_hint">e.g. Hisn Plus or Device Management</string>
+    <string name="plus_do_lock_info_label">Lock screen text</string>
+    <string name="plus_do_lock_info_hint">Calm message shown below the lock screen clock</string>
+    <string name="plus_do_hide_lock_switch">Completely hide lock screen text</string>
+    <string name="plus_do_hide_lock_desc">Removes the extra line from the lock screen for calm privacy.</string>
+    <string name="plus_do_save_btn">Save &amp; Apply Identity</string>
+    <string name="plus_do_reset_btn">Reset to Default</string>
+    <string name="plus_do_saved_ok">System and lock screen identity saved and applied</string>
+    <string name="plus_do_reset_ok">Default system and lock screen text restored</string>
+
+    <!-- WP 2.3: Home Ribbon, Hero Styles & Waqfa Visual Themes -->
+    <string name="plus_home_ribbon_text">Hisn Plus • Sustainability Partner</string>
+    <string name="plus_hero_section_title">Home Card &amp; Personal Pledge</string>
+    <string name="plus_hero_section_desc">Pick a Hero shield style and write a personal ayah or pledge displayed at the top of Home.</string>
+    <string name="plus_hero_style_classic">Classic</string>
+    <string name="plus_hero_style_classic_desc">The default balanced shield card presentation.</string>
+    <string name="plus_hero_style_geometric">Geometric</string>
+    <string name="plus_hero_style_geometric_desc">Subtle Islamic geometric lattice with a refined gold border.</string>
+    <string name="plus_hero_style_minimal">Pure Minimal</string>
+    <string name="plus_hero_style_minimal_desc">Ultra-clean borderless card for calm status clarity.</string>
+    <string name="plus_hero_pledge_label">Quick Pledge Presets</string>
+    <string name="plus_hero_preset_ayah_chip">Ayah</string>
+    <string name="plus_hero_preset_ayah">Whoever is mindful of Allah, He will make a way out</string>
+    <string name="plus_hero_preset_dua_chip">Dua</string>
+    <string name="plus_hero_preset_dua">O Allah, I ask You for guidance, piety, chastity, and contentment</string>
+    <string name="plus_hero_preset_motto_chip">Motto</string>
+    <string name="plus_hero_preset_motto">Steadfastness is a trust</string>
+    <string name="plus_hero_pledge_hint">Write your personal pledge or reminder (up to 120 chars)</string>
+    <string name="plus_hero_save_btn">Save Home Style</string>
+    <string name="plus_hero_saved_ok">Home style and personal pledge saved</string>
+    <string name="plus_hero_reset_ok">Default Home presentation restored</string>
+
+    <string name="plus_waqfa_style_classic">Classic</string>
+    <string name="plus_waqfa_style_classic_desc">Default Hisn theme matching the app.</string>
+    <string name="plus_waqfa_style_dawn_calm">Dawn Calm</string>
+    <string name="plus_waqfa_style_dawn_calm_desc">Soft morning sky and gentle sage teal accents.</string>
+    <string name="plus_waqfa_style_night_serenity">Night Serenity</string>
+    <string name="plus_waqfa_style_night_serenity_desc">Deep starry indigo with soft moonlight text.</string>
+    <string name="plus_waqfa_style_warm_paper">Warm Paper</string>
+    <string name="plus_waqfa_style_warm_paper_desc">Warm ivory surface by day and gentle sepia by night.</string>
+    <string name="plus_waqfa_style_pure_minimal">Pure Minimal</string>
+    <string name="plus_waqfa_style_pure_minimal_desc">Crisp monochrome calm for maximum focus.</string>
+    <string name="plus_waqfa_preview_cta">Preview Waqfa Gate</string>
+    <string name="plus_waqfa_save_btn">Save Waqfa Theme</string>
+    <string name="plus_waqfa_saved_ok">Waqfa gate theme saved</string>
+
+    <!-- Hisn Plus Home Screen Widgets -->
+    <string name="widget_plus_badge">Plus</string>
+    <string name="widget_plus_locked_cta">Unlock Hisn Plus</string>
+    <string name="widget_emergency_label">Emergency Fortress</string>
+    <string name="widget_emergency_desc">Quickly activate Emergency Fortress and cut internet with one-step confirmation</string>
+    <string name="widget_emergency_subtitle_default">Ready for quick activation</string>
+    <string name="widget_emergency_subtitle_ready">Ready for quick start (%1$d min)</string>
+    <string name="widget_emergency_subtitle_active">Active now — %1$d min left</string>
+    <string name="widget_emergency_subtitle_locked">Quick Emergency Fortress is available with Hisn Plus</string>
+    <string name="widget_emergency_cta_ready">Activate Emergency Fortress</string>
+    <string name="widget_emergency_cta_active">Open App</string>
+    <string name="widget_emergency_confirm_title">Activate Emergency Fortress now?</string>
+    <string name="widget_emergency_confirm_message">Emergency Fortress will run for %1$d minutes with internet cut and configured restrictions enabled.</string>
+    <string name="widget_emergency_confirm_positive">Activate Now</string>
+    <string name="widget_emergency_confirm_negative">Cancel</string>
+
+    <string name="widget_dhikr_label">Daily Dhikr Counter</string>
+    <string name="widget_dhikr_desc">Quick home screen dhikr counter synced live with Waqfa gate</string>
+    <string name="widget_dhikr_count_zero">0</string>
+    <string name="widget_dhikr_count_format">%1$d</string>
+    <string name="widget_dhikr_subtitle_locked">Daily Dhikr counter is available with Hisn Plus</string>
+    <string name="widget_dhikr_cta_plus_one">+1 Dhikr</string>
+    <string name="widget_dhikr_phrase_0">SubhanAllah wa bihamdihi</string>
+    <string name="widget_dhikr_phrase_1">Astaghfirullah al-Azim</string>
+    <string name="widget_dhikr_phrase_2">La hawla wa la quwwata illa billah</string>
+    <string name="widget_dhikr_phrase_3">Allahumma salli wa sallim ala nabiyyina Muhammad</string>
+    <string name="widget_emergency_activating">Activating Emergency Fortress…</string>
+    <string name="widget_emergency_confirm_do_required">Device Owner must be enabled before activating Emergency Fortress.</string>
+    <string name="widget_emergency_confirm_failed">Could not activate Emergency Fortress. Open the app and try again.</string>
+
+    <!-- Hisn Plus Accountability Star (WP 2.5) -->
+    <string name="plus_accountability_star_cd">Hisn Plus subscriber</string>
 </resources>

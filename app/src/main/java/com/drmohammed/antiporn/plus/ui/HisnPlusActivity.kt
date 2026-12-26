@@ -1,0 +1,445 @@
+package com.drmohammed.antiporn.plus.ui
+
+import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.os.SystemClock
+import androidx.activity.enableEdgeToEdge
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.isVisible
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.recyclerview.widget.LinearLayoutManager
+import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.banking.BankingCloakManager
+import com.drmohammed.antiporn.databinding.ActivityHisnPlusBinding
+import com.drmohammed.antiporn.plus.model.PlusConfigSource
+import com.drmohammed.antiporn.plus.model.PlusEntitlementState
+import com.drmohammed.antiporn.plus.model.PlusGiftMode
+import com.drmohammed.antiporn.plus.model.PlusPaymentChannel
+import com.drmohammed.antiporn.plus.model.PlusPendingRequestSummary
+import com.drmohammed.antiporn.ui.common.HisnFeedback
+import com.drmohammed.antiporn.ui.common.showSafely
+import com.drmohammed.antiporn.plus.util.PlusActionValidator
+import com.google.android.material.color.MaterialColors
+import kotlinx.coroutines.launch
+import org.koin.androidx.viewmodel.ext.android.viewModel
+import timber.log.Timber
+import java.util.Locale
+
+class HisnPlusActivity : AppCompatActivity() {
+
+    private lateinit var binding: ActivityHisnPlusBinding
+    private val viewModel: HisnPlusViewModel by viewModel()
+    private lateinit var channelsAdapter: PlusChannelsAdapter
+    private var lastChannelClickAtMs = 0L
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
+        super.onCreate(savedInstanceState)
+        binding = ActivityHisnPlusBinding.inflate(layoutInflater)
+        setContentView(binding.root)
+
+        ViewCompat.setOnApplyWindowInsetsListener(binding.layoutRootHisnPlus) { view, windowInsets ->
+            val insets = windowInsets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            view.setPadding(insets.left, insets.top, insets.right, insets.bottom)
+            windowInsets
+        }
+
+        setupToolbar()
+        setupRecyclerViews()
+        setupListeners()
+        observeState()
+        viewModel.refreshAll(forceConfig = false)
+    }
+
+    private fun setupToolbar() {
+        binding.toolbarHisnPlus.setNavigationOnClickListener { finish() }
+    }
+
+    private fun setupRecyclerViews() {
+        binding.rvComparison.layoutManager = LinearLayoutManager(this)
+        binding.rvComparison.adapter = PlusComparisonAdapter(PlusComparisonAdapter.buildDefaultItems())
+        binding.rvComparison.itemAnimator = null
+
+        channelsAdapter = PlusChannelsAdapter(
+            onCopyClick = { channel ->
+                if (isChannelClickDebounced()) return@PlusChannelsAdapter
+                val label = if (Locale.getDefault().language.startsWith("ar")) {
+                    channel.titleAr
+                } else {
+                    channel.titleEn
+                }
+                copyText(label, channel.displayValue)
+            },
+            onOpenClick = { channel ->
+                if (isChannelClickDebounced()) return@PlusChannelsAdapter
+                openChannel(channel)
+            }
+        )
+        binding.rvPaymentMethods.layoutManager = LinearLayoutManager(this)
+        binding.rvPaymentMethods.adapter = channelsAdapter
+        binding.rvPaymentMethods.itemAnimator = null
+    }
+
+    private fun setupListeners() {
+        binding.btnOpenCustomization.setOnClickListener {
+            startActivity(PlusCustomizationActivity.createIntent(this))
+        }
+
+        binding.btnClaimGiftVault.setOnClickListener {
+            viewModel.claimGiftVault()
+        }
+
+        binding.btnConfirmTransfer.setOnClickListener {
+            supportFragmentManager.showSafely(PlusPaymentConfirmBottomSheet.TAG) {
+                PlusPaymentConfirmBottomSheet.newInstance(PlusGiftMode.SELF)
+            }
+        }
+
+        binding.btnGiftPlus.setOnClickListener {
+            supportFragmentManager.showSafely(PlusPaymentConfirmBottomSheet.TAG) {
+                PlusPaymentConfirmBottomSheet.newInstance(PlusGiftMode.DIRECT_CODE)
+            }
+        }
+
+        binding.btnRedeemGift.setOnClickListener {
+            supportFragmentManager.showSafely(PlusRedeemGiftBottomSheet.TAG) {
+                PlusRedeemGiftBottomSheet.newInstance()
+            }
+        }
+
+        binding.btnRetryConfig.setOnClickListener {
+            if (isChannelClickDebounced()) return@setOnClickListener
+            viewModel.refreshAll(forceConfig = true)
+        }
+
+        binding.btnShareApp.setOnClickListener {
+            if (isChannelClickDebounced()) return@setOnClickListener
+            shareApp()
+        }
+    }
+
+    private fun observeState() {
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch {
+                    viewModel.uiState.collect { state -> renderState(state) }
+                }
+                launch {
+                    viewModel.feedbackEvents.collect { event -> handleFeedback(event) }
+                }
+            }
+        }
+    }
+
+    private fun renderState(state: HisnPlusUiState) {
+        val isArabic = Locale.getDefault().language.startsWith("ar")
+
+        // 0. Subtle loading bar & offline retry banner
+        binding.pbLoadingPlus.isVisible = state.configSnapshot.isRefreshing || state.account.isRefreshing
+        binding.cardOfflineRetry.isVisible =
+            state.configSnapshot.source == PlusConfigSource.FALLBACK && !state.configSnapshot.isRefreshing
+
+        // 1. Active Plus Status
+        val entitlement = state.account.state
+        binding.cardPlusActiveStatus.isVisible = entitlement is PlusEntitlementState.Active
+        if (entitlement is PlusEntitlementState.Active) {
+            if (entitlement.inGracePeriod) {
+                binding.tvActiveStatusTitle.setText(R.string.plus_status_grace_title)
+                binding.tvActiveStatusDesc.setText(R.string.plus_status_grace_desc)
+            } else {
+                binding.tvActiveStatusTitle.setText(R.string.plus_status_active_title)
+                binding.tvActiveStatusDesc.text = getString(R.string.plus_status_active_days, entitlement.daysRemaining)
+            }
+        }
+
+        // 2. Request Status Card (Pending / Approved Gift Code / Rejected)
+        renderRequestStatus(state.account.latestRequest)
+
+        // 3. Gift Vault Card
+        binding.cardGiftVault.isVisible = state.account.giftVaultAvailable && !state.account.isPlusActive
+        binding.btnClaimGiftVault.isEnabled = !state.isSubmitting
+
+        // 4. Transparency Meter
+        val meter = state.configSnapshot.config.transparencyMeter
+        binding.cardTransparencyMeter.isVisible = meter.enabled
+        if (meter.enabled) {
+            val month = if (isArabic) meter.monthLabelAr else meter.monthLabelEn
+            binding.tvMeterTitle.text = getString(R.string.plus_meter_title, month)
+            binding.pbMeterCoverage.progress = meter.coveragePercent.coerceIn(0, 100)
+            binding.tvMeterPercent.text = getString(R.string.plus_meter_percent, meter.coveragePercent)
+            binding.tvMeterSupporters.isVisible = meter.activeSupportersCount > 0
+            binding.tvMeterSupporters.text = getString(R.string.plus_meter_supporters, meter.activeSupportersCount)
+            binding.tvMeterNote.text = if (isArabic) meter.noteAr else meter.noteEn
+        }
+
+        // 5. Plan Selector (Primary 3-Month + Calm Secondary 1-Month)
+        renderPlans(state, isArabic)
+
+        // 6. Channels
+        val channels = state.configSnapshot.config.enabledChannels()
+        binding.tvMethodsTitle.isVisible = channels.isNotEmpty()
+        channelsAdapter.submitList(channels)
+
+        // 7. Support Telegram link
+        val supportUrl = state.configSnapshot.config.supportTelegramUrl?.trim().orEmpty()
+        val hasValidSupportUrl = supportUrl.isNotEmpty() && PlusActionValidator.isSafeHttpsUrl(supportUrl)
+        binding.btnSupportTelegram.isVisible = hasValidSupportUrl
+        if (hasValidSupportUrl) {
+            binding.btnSupportTelegram.setOnClickListener {
+                if (isChannelClickDebounced()) return@setOnClickListener
+                openExternalHttpsUrl(supportUrl, R.string.plus_method_open_failed)
+            }
+        } else {
+            binding.btnSupportTelegram.setOnClickListener(null)
+        }
+    }
+
+    private fun renderRequestStatus(request: PlusPendingRequestSummary?) {
+        if (request == null) {
+            binding.cardRequestStatus.isVisible = false
+            return
+        }
+
+        when (request.status.uppercase()) {
+            "PENDING" -> {
+                binding.cardRequestStatus.isVisible = true
+                binding.tvRequestStatusTitle.setText(R.string.plus_req_pending_title)
+                binding.tvRequestStatusDesc.setText(R.string.plus_req_pending_desc)
+                binding.tvRequestGiftCode.isVisible = false
+                binding.layoutRequestGiftActions.isVisible = false
+                binding.btnRequestAction.isVisible = true
+                binding.btnRequestAction.setText(R.string.plus_req_refresh)
+                binding.btnRequestAction.setOnClickListener { viewModel.refreshAll(forceConfig = false) }
+            }
+            "APPROVED" -> {
+                val code = request.giftCode?.takeIf { it.isNotBlank() }
+                if (code == null) {
+                    binding.cardRequestStatus.isVisible = false
+                    return
+                }
+                binding.cardRequestStatus.isVisible = true
+                binding.tvRequestStatusTitle.setText(R.string.plus_req_approved_gift_title)
+                binding.tvRequestStatusDesc.setText(R.string.plus_req_approved_gift_desc)
+                binding.tvRequestGiftCode.isVisible = true
+                binding.tvRequestGiftCode.text = code
+                binding.layoutRequestGiftActions.isVisible = true
+                binding.btnRequestAction.isVisible = false
+                binding.btnCopyGiftCode.setOnClickListener {
+                    copyText(getString(R.string.plus_title), code, R.string.plus_req_code_copied)
+                }
+                binding.btnShareGiftCode.setOnClickListener { shareGiftCode(code) }
+            }
+            "REJECTED" -> {
+                binding.cardRequestStatus.isVisible = true
+                binding.tvRequestStatusTitle.setText(R.string.plus_req_rejected_title)
+                binding.tvRequestStatusDesc.text = request.rejectionReason?.takeIf { it.isNotBlank() }
+                    ?: getString(R.string.plus_req_rejected_default)
+                binding.tvRequestGiftCode.isVisible = false
+                binding.layoutRequestGiftActions.isVisible = false
+                binding.btnRequestAction.isVisible = true
+                binding.btnRequestAction.setText(R.string.plus_req_try_again)
+                binding.btnRequestAction.setOnClickListener {
+                    supportFragmentManager.showSafely(PlusPaymentConfirmBottomSheet.TAG) {
+                        PlusPaymentConfirmBottomSheet.newInstance(request.giftMode)
+                    }
+                }
+            }
+            else -> binding.cardRequestStatus.isVisible = false
+        }
+    }
+
+    private fun renderPlans(state: HisnPlusUiState, isArabic: Boolean) {
+        val enabled = state.configSnapshot.config.enabledPlans()
+        val primaryPlan = state.configSnapshot.config.defaultPlan() ?: enabled.firstOrNull()
+        val secondaryPlan = enabled.firstOrNull { it.id != primaryPlan?.id }
+
+        val goldStroke = MaterialColors.getColor(binding.root, R.attr.colorPlusGold)
+        val goldBg = MaterialColors.getColor(binding.root, R.attr.colorPlusGoldContainer)
+        val outlineStroke = MaterialColors.getColor(binding.root, com.google.android.material.R.attr.colorOutlineVariant)
+        val surfaceBg = MaterialColors.getColor(binding.root, com.google.android.material.R.attr.colorSurfaceContainer)
+
+        val dp = resources.displayMetrics.density
+        if (primaryPlan != null) {
+            val isSelected = state.selectedPlan?.id == primaryPlan.id
+            binding.cardPrimaryPlan.isVisible = true
+            binding.tvPrimaryPlanTitle.text = if (isArabic) primaryPlan.titleAr else primaryPlan.titleEn
+            binding.tvPrimaryPlanPrice.text = getString(R.string.plus_plan_price_egp, primaryPlan.priceEgp)
+            binding.tvPrimaryPlanSubtitle.text = if (isArabic) primaryPlan.subtitleAr else primaryPlan.subtitleEn
+            val badgeText = if (isArabic) primaryPlan.badgeAr else primaryPlan.badgeEn
+            binding.tvPrimaryPlanBadge.isVisible = !badgeText.isNullOrBlank()
+            if (!badgeText.isNullOrBlank()) {
+                binding.tvPrimaryPlanBadge.text = badgeText
+            }
+            binding.cardPrimaryPlan.setCardBackgroundColor(if (isSelected) goldBg else surfaceBg)
+            binding.cardPrimaryPlan.strokeColor = if (isSelected) goldStroke else outlineStroke
+            binding.cardPrimaryPlan.strokeWidth = ((if (isSelected) 2 else 1) * dp).toInt()
+            binding.cardPrimaryPlan.setOnClickListener { viewModel.selectPlan(primaryPlan.id) }
+        } else {
+            binding.cardPrimaryPlan.isVisible = false
+        }
+
+        if (secondaryPlan != null) {
+            val isSelected = state.selectedPlan?.id == secondaryPlan.id
+            binding.cardSecondaryPlan.isVisible = true
+            binding.tvSecondaryPlanLabel.text = getString(R.string.plus_plan_secondary_prompt, secondaryPlan.priceEgp)
+            binding.tvSecondaryPlanPrice.text = getString(R.string.plus_plan_price_egp, secondaryPlan.priceEgp)
+            binding.cardSecondaryPlan.setCardBackgroundColor(if (isSelected) goldBg else surfaceBg)
+            binding.cardSecondaryPlan.strokeColor = if (isSelected) goldStroke else outlineStroke
+            binding.cardSecondaryPlan.strokeWidth = ((if (isSelected) 2 else 1) * dp).toInt()
+            binding.cardSecondaryPlan.setOnClickListener { viewModel.selectPlan(secondaryPlan.id) }
+        } else {
+            binding.cardSecondaryPlan.isVisible = false
+        }
+    }
+
+    private fun handleFeedback(event: HisnPlusFeedbackEvent) {
+        val paymentSheet = supportFragmentManager.findFragmentByTag(PlusPaymentConfirmBottomSheet.TAG)
+            as? PlusPaymentConfirmBottomSheet
+        val redeemSheet = supportFragmentManager.findFragmentByTag(PlusRedeemGiftBottomSheet.TAG)
+            as? PlusRedeemGiftBottomSheet
+
+        when (event) {
+            HisnPlusFeedbackEvent.RequestSubmitted -> {
+                paymentSheet?.dismissAllowingStateLoss()
+                HisnFeedback.show(binding.root, R.string.plus_sheet_submit_ok, HisnFeedback.Severity.SUCCESS)
+            }
+            HisnPlusFeedbackEvent.GiftRedeemed -> {
+                redeemSheet?.dismissAllowingStateLoss()
+                HisnFeedback.show(binding.root, R.string.plus_redeem_ok, HisnFeedback.Severity.SUCCESS)
+            }
+            HisnPlusFeedbackEvent.VaultClaimed -> {
+                HisnFeedback.show(binding.root, R.string.plus_vault_claimed_ok, HisnFeedback.Severity.SUCCESS)
+            }
+            is HisnPlusFeedbackEvent.ShowMessage -> {
+                val anchor = paymentSheet?.view ?: redeemSheet?.view ?: binding.root
+                val text = event.messageText?.takeIf { it.isNotBlank() } ?: getString(event.messageRes)
+                HisnFeedback.show(
+                    anchor,
+                    text,
+                    if (event.isError) HisnFeedback.Severity.ERROR else HisnFeedback.Severity.INFO
+                )
+            }
+        }
+    }
+
+    private fun isChannelClickDebounced(): Boolean {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastChannelClickAtMs < CHANNEL_CLICK_DEBOUNCE_MS) return true
+        lastChannelClickAtMs = now
+        return false
+    }
+
+    private fun openChannel(channel: PlusPaymentChannel) {
+        val rawUrl = channel.actionUrl?.trim().orEmpty()
+        if (rawUrl.isEmpty()) return
+
+        if (PlusActionValidator.isValidUssd(rawUrl)) {
+            val dialUri = Uri.fromParts("tel", rawUrl, null)
+            try {
+                startActivity(Intent(Intent.ACTION_DIAL, dialUri))
+            } catch (e: ActivityNotFoundException) {
+                Timber.tag(TAG).w(e, "No activity to handle Plus USSD dialer")
+                HisnFeedback.show(binding.root, R.string.plus_method_open_failed, HisnFeedback.Severity.WARNING)
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "Failed opening Plus USSD dialer")
+                HisnFeedback.show(binding.root, R.string.plus_method_open_failed, HisnFeedback.Severity.WARNING)
+            }
+            return
+        }
+
+        if (!PlusActionValidator.isSafeHttpsUrl(rawUrl)) {
+            Timber.tag(TAG).w("Blocked unsafe Plus channel URL")
+            HisnFeedback.show(binding.root, R.string.plus_method_open_failed, HisnFeedback.Severity.WARNING)
+            return
+        }
+
+        val uri = runCatching { Uri.parse(rawUrl) }.getOrNull() ?: return
+
+        if (channel.requiresBankingCloak) {
+            val targetPkg = channel.targetPackage?.takeIf { it.isNotBlank() }
+                ?: BankingCloakManager.INSTAPAY_PACKAGE
+            val ok = try {
+                BankingCloakManager.launchUriWithCloakIfNeeded(this, uri, targetPkg)
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "Failed launching cloaked Plus channel URL")
+                false
+            }
+            if (!ok) {
+                HisnFeedback.show(binding.root, R.string.plus_method_open_failed, HisnFeedback.Severity.WARNING)
+            }
+            return
+        }
+
+        openExternalHttpsUrl(rawUrl, R.string.plus_method_open_failed)
+    }
+
+    private fun openExternalHttpsUrl(rawUrl: String, errorRes: Int) {
+        if (!PlusActionValidator.isSafeHttpsUrl(rawUrl)) {
+            Timber.tag(TAG).w("Blocked unsafe external URL")
+            HisnFeedback.show(binding.root, errorRes, HisnFeedback.Severity.WARNING)
+            return
+        }
+        val uri = runCatching { Uri.parse(rawUrl) }.getOrNull() ?: return
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, uri))
+        } catch (e: ActivityNotFoundException) {
+            Timber.tag(TAG).w(e, "No activity to handle external HTTPS URL")
+            HisnFeedback.show(binding.root, errorRes, HisnFeedback.Severity.WARNING)
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Failed launching external HTTPS URL")
+            HisnFeedback.show(binding.root, errorRes, HisnFeedback.Severity.WARNING)
+        }
+    }
+
+    private fun shareApp() {
+        try {
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, getString(R.string.plus_share_message))
+            }
+            startActivity(Intent.createChooser(send, getString(R.string.plus_share_chooser_title)))
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Failed sharing app")
+            HisnFeedback.show(binding.root, R.string.plus_share_failed, HisnFeedback.Severity.WARNING)
+        }
+    }
+
+    private fun copyText(label: String, value: String, successRes: Int? = null) {
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+        clipboard.setPrimaryClip(ClipData.newPlainText(label, value))
+        val msg = if (successRes != null) {
+            getString(successRes)
+        } else {
+            getString(R.string.plus_method_copied, value)
+        }
+        HisnFeedback.show(binding.root, msg, HisnFeedback.Severity.SUCCESS)
+    }
+
+    private fun shareGiftCode(code: String) {
+        try {
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, getString(R.string.plus_req_share_message, code))
+            }
+            startActivity(Intent.createChooser(send, getString(R.string.plus_req_share_code)))
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Failed sharing gift code")
+        }
+    }
+
+    companion object {
+        private const val TAG = "Hisn_PlusActivity"
+        private const val CHANNEL_CLICK_DEBOUNCE_MS = 600L
+    }
+}

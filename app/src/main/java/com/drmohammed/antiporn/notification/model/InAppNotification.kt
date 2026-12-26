@@ -31,7 +31,7 @@ enum class NotificationActionType(val key: String) {
     OPEN_OTA("OPEN_OTA"),                       // Open OTA update checker
     LAUNCH_APP("LAUNCH_APP"),                   // Launch approved application package
     APPROVE_LOCAL_DNS_FALLBACK("APPROVE_LOCAL_DNS_FALLBACK"), // Open one-time Local DNS VPN fallback consent dialog
-    OPEN_WAQF_SUPPORT("OPEN_WAQF_SUPPORT"),     // Open Waqf support activity
+    OPEN_HISN_PLUS("OPEN_HISN_PLUS"),           // Open Hisn Plus activity
     OPEN_URL("OPEN_URL"),                       // Open validated HTTPS URL in external browser
     OPEN_ANNOUNCEMENT("OPEN_ANNOUNCEMENT"),     // Open rich broadcast announcement bottom sheet
     OPEN_ACCESSIBILITY_SETTINGS("OPEN_ACCESSIBILITY_SETTINGS"), // Open Android Accessibility Settings

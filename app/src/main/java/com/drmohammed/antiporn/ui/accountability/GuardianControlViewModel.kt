@@ -17,6 +17,7 @@ import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.data.repository.UnlockRequestRepository
 import com.drmohammed.antiporn.data.repository.completeGuardianSideTeardownCleanup
 import com.drmohammed.antiporn.data.repository.isPendingGuardianTeardown
+import com.drmohammed.antiporn.plus.domain.PlusAccountabilityBadgeSyncer
 import com.drmohammed.antiporn.ui.common.HisnFeedback
 import com.drmohammed.antiporn.ui.control.gate.model.GuardianUnlockRequest
 import com.drmohammed.antiporn.ui.control.gate.model.UnlockRequestStatus
@@ -886,7 +887,8 @@ class GuardianControlViewModel(
         val wardActiveFortressIsEmergency: Boolean,
         val wardActiveFortressEndsAtWall: Long,
         val wardIsCurfewActiveNow: Boolean,
-        val wardActiveModesUpdatedAt: Long
+        val wardActiveModesUpdatedAt: Long,
+        val wardPlusBadgeVisible: Boolean
     )
 
     private fun extractTelemetry(
@@ -920,7 +922,8 @@ class GuardianControlViewModel(
         wardIsCurfewActiveNow = snapshot?.getBoolean("wardIsCurfewActiveNow")
             ?: policy.wardIsCurfewActiveNow,
         wardActiveModesUpdatedAt = snapshot?.getLong("wardActiveModesUpdatedAt")
-            ?: policy.wardActiveModesUpdatedAt
+            ?: policy.wardActiveModesUpdatedAt,
+        wardPlusBadgeVisible = snapshot?.getBoolean(PlusAccountabilityBadgeSyncer.FIELD_WARD_PLUS_BADGE_VISIBLE) == true
     )
 
     private fun applyTelemetryToState(
@@ -942,7 +945,8 @@ class GuardianControlViewModel(
         wardActiveFortressIsEmergency = telemetry.wardActiveFortressIsEmergency,
         wardActiveFortressEndsAtWall = telemetry.wardActiveFortressEndsAtWall,
         wardIsCurfewActiveNow = telemetry.wardIsCurfewActiveNow,
-        wardActiveModesUpdatedAt = telemetry.wardActiveModesUpdatedAt
+        wardActiveModesUpdatedAt = telemetry.wardActiveModesUpdatedAt,
+        isWardPlusBadgeVisible = telemetry.wardPlusBadgeVisible
     )
 
     companion object {

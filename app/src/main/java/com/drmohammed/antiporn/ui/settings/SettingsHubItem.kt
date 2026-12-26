@@ -9,6 +9,11 @@ enum class SettingsRowAction {
     LANGUAGE,
     THEME,
     NOTIFICATIONS,
+    PLUS_THEMES,
+    PLUS_ICONS,
+    PLUS_FONTS,
+    PLUS_HOME_LOCK,
+    PLUS_WAQFA_THEMES,
     OTA_UPDATES,
     DIAGNOSTICS
 }
@@ -17,7 +22,8 @@ enum class SettingsBadgeTone {
     NONE,
     SUCCESS,
     WARNING,
-    PRIMARY
+    PRIMARY,
+    PLUS_GOLD
 }
 
 data class SettingsRowModel(

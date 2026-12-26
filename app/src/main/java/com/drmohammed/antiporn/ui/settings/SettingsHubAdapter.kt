@@ -150,6 +150,12 @@ class SettingsHubAdapter(
                             MaterialColors.getColor(rowBinding.root, androidx.appcompat.R.attr.colorPrimary)
                         )
                     }
+                    SettingsBadgeTone.PLUS_GOLD -> {
+                        rowBinding.tvRowBadge.setBackgroundResource(R.drawable.bg_plus_gold_badge)
+                        rowBinding.tvRowBadge.setTextColor(
+                            MaterialColors.getColor(rowBinding.root, R.attr.colorOnPlusGoldContainer)
+                        )
+                    }
                     SettingsBadgeTone.NONE -> Unit
                 }
             } else {
@@ -169,7 +175,7 @@ class SettingsHubAdapter(
         fun bind(item: SettingsHubItem.SupportBanner) {
             binding.tvSupportTitle.text = item.title
             binding.tvSupportSubtitle.text = item.subtitle
-            binding.cardWaqfSupport.setOnClickListener { runDebounced(onSupportClick) }
+            binding.cardPlusSupport.setOnClickListener { runDebounced(onSupportClick) }
         }
     }
 

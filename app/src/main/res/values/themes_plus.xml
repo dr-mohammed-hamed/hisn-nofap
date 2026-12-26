@@ -1,0 +1,200 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- ========================================================================= -->
+    <!-- HISN PLUS THEME OVERLAYS (DAY MODE)                                       -->
+    <!-- Applied dynamically via activity.theme.applyStyle(resId, true).           -->
+    <!-- ========================================================================= -->
+
+    <style name="ThemeOverlay.Hisn.Palette.MidnightAmoled" parent="">
+        <item name="colorPrimary">@color/hisn_palette_amoled_day_primary</item>
+        <item name="colorOnPrimary">@color/hisn_palette_white</item>
+        <item name="colorPrimaryContainer">@color/hisn_palette_amoled_day_primary_container</item>
+        <item name="colorOnPrimaryContainer">@color/hisn_palette_teal_950</item>
+        <item name="colorSurface">@color/hisn_palette_amoled_day_surface</item>
+        <item name="colorOnSurface">@color/hisn_palette_black</item>
+        <item name="colorSurfaceContainerLowest">@color/hisn_palette_white</item>
+        <item name="colorSurfaceContainerLow">@color/hisn_palette_amoled_day_surface</item>
+        <item name="colorSurfaceContainer">@color/hisn_palette_white</item>
+        <item name="colorSurfaceContainerHigh">@color/hisn_palette_amoled_day_surface_high</item>
+        <item name="colorSurfaceContainerHighest">@color/hisn_palette_slate_200</item>
+        <item name="colorOutline">@color/hisn_palette_slate_500</item>
+        <item name="colorOutlineVariant">@color/hisn_palette_amoled_day_outline</item>
+        <item name="colorNavItemActive">@color/hisn_palette_amoled_day_primary</item>
+        <item name="android:windowBackground">@color/hisn_palette_amoled_day_surface</item>
+        <item name="android:colorBackground">@color/hisn_palette_amoled_day_surface</item>
+        <item name="colorBackgroundFloating">@color/hisn_palette_white</item>
+    </style>
+
+    <style name="ThemeOverlay.Hisn.Palette.DeepSapphire" parent="">
+        <item name="colorPrimary">@color/hisn_palette_sapphire_700</item>
+        <item name="colorOnPrimary">@color/hisn_palette_white</item>
+        <item name="colorPrimaryContainer">@color/hisn_palette_sapphire_tint_light</item>
+        <item name="colorOnPrimaryContainer">@color/hisn_palette_sapphire_900</item>
+        <item name="colorSurface">@color/hisn_palette_sapphire_day_surface</item>
+        <item name="colorSurfaceContainerLowest">@color/hisn_palette_white</item>
+        <item name="colorSurfaceContainerLow">@color/hisn_palette_sapphire_day_surface</item>
+        <item name="colorSurfaceContainer">@color/hisn_palette_white</item>
+        <item name="colorSurfaceContainerHigh">@color/hisn_palette_sapphire_day_surface_high</item>
+        <item name="colorSurfaceContainerHighest">@color/hisn_palette_sapphire_tint_light</item>
+        <item name="colorNavItemActive">@color/hisn_palette_sapphire_700</item>
+        <item name="android:windowBackground">@color/hisn_palette_sapphire_day_surface</item>
+        <item name="android:colorBackground">@color/hisn_palette_sapphire_day_surface</item>
+        <item name="colorBackgroundFloating">@color/hisn_palette_white</item>
+    </style>
+
+    <style name="ThemeOverlay.Hisn.Palette.WarmParchment" parent="">
+        <item name="colorPrimary">@color/hisn_palette_parchment_primary_light</item>
+        <item name="colorOnPrimary">@color/hisn_palette_white</item>
+        <item name="colorPrimaryContainer">@color/hisn_palette_parchment_primary_container_light</item>
+        <item name="colorOnPrimaryContainer">@color/hisn_palette_parchment_on_primary_container_light</item>
+        <item name="colorSurface">@color/hisn_palette_parchment_surface_light</item>
+        <item name="colorOnSurface">@color/hisn_palette_parchment_ink_light</item>
+        <item name="colorOnSurfaceVariant">@color/hisn_palette_parchment_ink_variant_light</item>
+        <item name="colorSurfaceContainerLowest">@color/hisn_palette_parchment_card_light</item>
+        <item name="colorSurfaceContainerLow">@color/hisn_palette_parchment_surface_light</item>
+        <item name="colorSurfaceContainer">@color/hisn_palette_parchment_card_light</item>
+        <item name="colorSurfaceContainerHigh">@color/hisn_palette_parchment_high_light</item>
+        <item name="colorSurfaceContainerHighest">@color/hisn_palette_parchment_highest_light</item>
+        <item name="colorOutlineVariant">@color/hisn_palette_parchment_outline_light</item>
+        <item name="colorNavItemActive">@color/hisn_palette_parchment_primary_light</item>
+        <item name="android:windowBackground">@color/hisn_palette_parchment_surface_light</item>
+        <item name="android:colorBackground">@color/hisn_palette_parchment_surface_light</item>
+        <item name="colorBackgroundFloating">@color/hisn_palette_parchment_card_light</item>
+    </style>
+
+    <style name="ThemeOverlay.Hisn.Palette.MinimalSlate" parent="">
+        <item name="colorPrimary">@color/hisn_palette_slate_700</item>
+        <item name="colorOnPrimary">@color/hisn_palette_white</item>
+        <item name="colorPrimaryContainer">@color/hisn_palette_slate_200</item>
+        <item name="colorOnPrimaryContainer">@color/hisn_palette_slate_950</item>
+        <item name="colorSecondary">@color/hisn_palette_slate_600</item>
+        <item name="colorSecondaryContainer">@color/hisn_palette_slate_150</item>
+        <item name="colorOnSecondaryContainer">@color/hisn_palette_slate_900</item>
+        <item name="colorSurface">@color/hisn_palette_minimal_day_surface</item>
+        <item name="colorSurfaceContainerLowest">@color/hisn_palette_white</item>
+        <item name="colorSurfaceContainerLow">@color/hisn_palette_minimal_day_surface</item>
+        <item name="colorSurfaceContainer">@color/hisn_palette_white</item>
+        <item name="colorSurfaceContainerHigh">@color/hisn_palette_minimal_day_high</item>
+        <item name="colorSurfaceContainerHighest">@color/hisn_palette_slate_200</item>
+        <item name="colorNavItemActive">@color/hisn_palette_slate_700</item>
+        <item name="android:windowBackground">@color/hisn_palette_minimal_day_surface</item>
+        <item name="android:colorBackground">@color/hisn_palette_minimal_day_surface</item>
+        <item name="colorBackgroundFloating">@color/hisn_palette_white</item>
+    </style>
+
+    <!-- ========================================================================= -->
+    <!-- HISN PLUS FONT OVERLAYS (OFFLINE BUNDLED SIL OFL ARABIC FONTS)            -->
+    <!-- ========================================================================= -->
+
+    <style name="ThemeOverlay.Hisn.Font.Tajawal" parent="">
+        <item name="hisnFontFamily">@font/hisn_font_primary</item>
+        <item name="android:fontFamily">@font/hisn_font_primary</item>
+        <item name="fontFamily">@font/hisn_font_primary</item>
+    </style>
+
+    <style name="ThemeOverlay.Hisn.Font.Cairo" parent="">
+        <item name="hisnFontFamily">@font/hisn_font_cairo</item>
+        <item name="android:fontFamily">@font/hisn_font_cairo</item>
+        <item name="fontFamily">@font/hisn_font_cairo</item>
+    </style>
+
+    <style name="ThemeOverlay.Hisn.Font.IbmPlex" parent="">
+        <item name="hisnFontFamily">@font/hisn_font_ibm_plex</item>
+        <item name="android:fontFamily">@font/hisn_font_ibm_plex</item>
+        <item name="fontFamily">@font/hisn_font_ibm_plex</item>
+    </style>
+
+    <style name="ThemeOverlay.Hisn.Font.Amiri" parent="">
+        <item name="hisnFontFamily">@font/hisn_font_amiri</item>
+        <item name="android:fontFamily">@font/hisn_font_amiri</item>
+        <item name="fontFamily">@font/hisn_font_amiri</item>
+    </style>
+
+    <!-- ========================================================================= -->
+    <!-- HISN PLUS WAQFA CALM VISUAL THEME OVERLAYS (DAY MODE, NO AUDIO)           -->
+    <!-- ========================================================================= -->
+
+    <style name="ThemeOverlay.Hisn.Waqfa.DawnCalm" parent="">
+        <item name="colorPrimary">@color/hisn_palette_waqfa_dawn_day_primary</item>
+        <item name="colorOnPrimary">@color/hisn_palette_white</item>
+        <item name="colorPrimaryContainer">@color/hisn_palette_waqfa_dawn_day_high</item>
+        <item name="colorOnPrimaryContainer">@color/hisn_palette_waqfa_dawn_day_ink</item>
+        <item name="colorSurface">@color/hisn_palette_waqfa_dawn_day_surface</item>
+        <item name="colorOnSurface">@color/hisn_palette_waqfa_dawn_day_ink</item>
+        <item name="colorOnSurfaceVariant">@color/hisn_palette_waqfa_dawn_day_ink_var</item>
+        <item name="colorSurfaceContainerLowest">@color/hisn_palette_waqfa_dawn_day_card</item>
+        <item name="colorSurfaceContainerLow">@color/hisn_palette_waqfa_dawn_day_surface</item>
+        <item name="colorSurfaceContainer">@color/hisn_palette_waqfa_dawn_day_card</item>
+        <item name="colorSurfaceContainerHigh">@color/hisn_palette_waqfa_dawn_day_high</item>
+        <item name="colorOutlineVariant">@color/hisn_palette_waqfa_dawn_day_outline</item>
+        <item name="android:windowBackground">@color/hisn_palette_waqfa_dawn_day_surface</item>
+        <item name="android:colorBackground">@color/hisn_palette_waqfa_dawn_day_surface</item>
+    </style>
+
+    <style name="ThemeOverlay.Hisn.Waqfa.NightSerenity" parent="">
+        <item name="colorPrimary">@color/hisn_palette_waqfa_night_primary</item>
+        <item name="colorOnPrimary">@color/hisn_palette_waqfa_night_on_primary</item>
+        <item name="colorPrimaryContainer">@color/hisn_palette_waqfa_night_high</item>
+        <item name="colorOnPrimaryContainer">@color/hisn_palette_waqfa_night_ink</item>
+        <item name="colorSurface">@color/hisn_palette_waqfa_night_surface</item>
+        <item name="colorOnSurface">@color/hisn_palette_waqfa_night_ink</item>
+        <item name="colorOnSurfaceVariant">@color/hisn_palette_waqfa_night_ink_var</item>
+        <item name="colorSurfaceContainerLowest">@color/hisn_palette_waqfa_night_surface</item>
+        <item name="colorSurfaceContainerLow">@color/hisn_palette_waqfa_night_surface</item>
+        <item name="colorSurfaceContainer">@color/hisn_palette_waqfa_night_card</item>
+        <item name="colorSurfaceContainerHigh">@color/hisn_palette_waqfa_night_high</item>
+        <item name="colorOutlineVariant">@color/hisn_palette_waqfa_night_outline</item>
+        <item name="colorDanger">@color/hisn_palette_red_400</item>
+        <item name="colorOnDanger">@color/hisn_palette_slate_975</item>
+        <item name="colorDangerContainer">@color/hisn_palette_red_bg_dark</item>
+        <item name="colorOnDangerContainer">@color/hisn_palette_red_400</item>
+        <item name="colorSuccess">@color/hisn_palette_emerald_400</item>
+        <item name="colorSuccessContainer">@color/hisn_palette_emerald_bg_dark</item>
+        <item name="colorOnSuccessContainer">@color/hisn_palette_emerald_400</item>
+        <item name="colorCaution">@color/hisn_palette_amber_400</item>
+        <item name="colorCautionContainer">@color/hisn_palette_amber_bg_dark</item>
+        <item name="colorOnCautionContainer">@color/hisn_palette_amber_400</item>
+        <item name="colorOutline">@color/hisn_palette_slate_500</item>
+        <item name="colorPlusGold">@color/hisn_palette_gold_400</item>
+        <item name="colorPlusGoldContainer">@color/hisn_palette_gold_bg_dark</item>
+        <item name="colorOnPlusGoldContainer">@color/hisn_palette_gold_ink_dark</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="o_mr1">false</item>
+        <item name="android:windowBackground">@color/hisn_palette_waqfa_night_surface</item>
+        <item name="android:colorBackground">@color/hisn_palette_waqfa_night_surface</item>
+    </style>
+
+    <style name="ThemeOverlay.Hisn.Waqfa.WarmPaper" parent="">
+        <item name="colorPrimary">@color/hisn_palette_waqfa_paper_day_primary</item>
+        <item name="colorOnPrimary">@color/hisn_palette_white</item>
+        <item name="colorPrimaryContainer">@color/hisn_palette_waqfa_paper_day_high</item>
+        <item name="colorOnPrimaryContainer">@color/hisn_palette_waqfa_paper_day_ink</item>
+        <item name="colorSurface">@color/hisn_palette_waqfa_paper_day_surface</item>
+        <item name="colorOnSurface">@color/hisn_palette_waqfa_paper_day_ink</item>
+        <item name="colorOnSurfaceVariant">@color/hisn_palette_waqfa_paper_day_ink_var</item>
+        <item name="colorSurfaceContainerLowest">@color/hisn_palette_waqfa_paper_day_card</item>
+        <item name="colorSurfaceContainerLow">@color/hisn_palette_waqfa_paper_day_surface</item>
+        <item name="colorSurfaceContainer">@color/hisn_palette_waqfa_paper_day_card</item>
+        <item name="colorSurfaceContainerHigh">@color/hisn_palette_waqfa_paper_day_high</item>
+        <item name="colorOutlineVariant">@color/hisn_palette_waqfa_paper_day_outline</item>
+        <item name="android:windowBackground">@color/hisn_palette_waqfa_paper_day_surface</item>
+        <item name="android:colorBackground">@color/hisn_palette_waqfa_paper_day_surface</item>
+    </style>
+
+    <style name="ThemeOverlay.Hisn.Waqfa.PureMinimal" parent="">
+        <item name="colorPrimary">@color/hisn_palette_waqfa_min_day_primary</item>
+        <item name="colorOnPrimary">@color/hisn_palette_white</item>
+        <item name="colorPrimaryContainer">@color/hisn_palette_waqfa_min_day_high</item>
+        <item name="colorOnPrimaryContainer">@color/hisn_palette_waqfa_min_day_primary</item>
+        <item name="colorSurface">@color/hisn_palette_waqfa_min_day_surface</item>
+        <item name="colorOnSurface">@color/hisn_palette_waqfa_min_day_primary</item>
+        <item name="colorOnSurfaceVariant">@color/hisn_palette_slate_600</item>
+        <item name="colorSurfaceContainerLowest">@color/hisn_palette_waqfa_min_day_card</item>
+        <item name="colorSurfaceContainerLow">@color/hisn_palette_waqfa_min_day_surface</item>
+        <item name="colorSurfaceContainer">@color/hisn_palette_waqfa_min_day_card</item>
+        <item name="colorSurfaceContainerHigh">@color/hisn_palette_waqfa_min_day_high</item>
+        <item name="colorOutlineVariant">@color/hisn_palette_waqfa_min_day_outline</item>
+        <item name="android:windowBackground">@color/hisn_palette_waqfa_min_day_surface</item>
+        <item name="android:colorBackground">@color/hisn_palette_waqfa_min_day_surface</item>
+    </style>
+</resources>

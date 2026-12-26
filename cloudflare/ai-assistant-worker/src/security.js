@@ -243,6 +243,14 @@ export function getImageDailyLimit(env) {
   return parsePositiveInt(env?.IMAGE_DAILY_LIMIT_PER_DEVICE, 5);
 }
 
+export function getPlusLimits(env) {
+  return {
+    plusDailyLimit: parsePositiveInt(env?.PLUS_DAILY_LIMIT_PER_DEVICE, 60),
+    plusImageDailyLimit: parsePositiveInt(env?.PLUS_IMAGE_DAILY_LIMIT_PER_DEVICE, 15),
+    plusPaidDailyCap: parsePositiveInt(env?.PLUS_PAID_DAILY_CAP, 2000),
+  };
+}
+
 export function getActivationCoachLimits(env) {
   return {
     coachDailyLimit: parsePositiveInt(env?.ACTIVATION_COACH_DAILY_LIMIT, 15),
@@ -415,11 +423,12 @@ function getPaidQuotaStub(env) {
   return env.PAID_QUOTA_DO.get(id);
 }
 
-async function readPaidUsedFromDo(env, isoDate) {
+async function readPaidUsedFromDo(env, isoDate, bucket = "free") {
   const stub = getPaidQuotaStub(env);
   if (!stub) return null;
+  const normalizedBucket = bucket === "plus" ? "plus" : "free";
   const res = await stub.fetch(
-    `https://paid-quota.internal/status?dateKey=${encodeURIComponent(isoDate)}`,
+    `https://paid-quota.internal/status?dateKey=${encodeURIComponent(isoDate)}&bucket=${normalizedBucket}`,
     { method: "GET" }
   );
   if (!res.ok) {
@@ -444,38 +453,64 @@ async function readPaidUsedToday(env, isoDate, nowMs, { preloadedMetrics, metric
   return readLegacyCounter(env, `rl:paid:${isoDate}`, nowMs);
 }
 
+async function readPlusPaidUsedToday(env, isoDate, nowMs, { preloadedMetrics, metricsLoaded = false } = {}) {
+  let blob = null;
+  if (metricsLoaded) {
+    blob = preloadedMetrics;
+  } else {
+    const state = await readDailyMetricsState(env, getDailyMetricsKey(isoDate), nowMs);
+    blob = state.data;
+  }
+  if (blob && hasFiniteNonNegNumber(blob.plusPaidUsed)) {
+    return Math.trunc(blob.plusPaidUsed);
+  }
+  return 0;
+}
+
 export async function getPaidUsageStatus(env, nowMs = Date.now()) {
   const enabled = await isPaidFallbackEnabled(env);
   const dailyCap = getPaidDailyCap(env);
+  const plusDailyCap = getPlusLimits(env).plusPaidDailyCap;
   const isoDate = getIsoDate(nowMs);
   let usedToday = 0;
+  let plusUsedToday = 0;
   try {
-    const doUsed = await readPaidUsedFromDo(env, isoDate);
+    const [doUsed, doPlusUsed] = await Promise.all([
+      readPaidUsedFromDo(env, isoDate, "free"),
+      readPaidUsedFromDo(env, isoDate, "plus"),
+    ]);
     usedToday = doUsed !== null ? doUsed : await readPaidUsedToday(env, isoDate, nowMs);
+    plusUsedToday = doPlusUsed !== null ? doPlusUsed : await readPlusPaidUsedToday(env, isoDate, nowMs);
   } catch (err) {
     console.warn(JSON.stringify({ event: "paid_usage_read_failed", errorName: err?.name || "Error" }));
     usedToday = null;
+    plusUsedToday = null;
   }
   return {
     enabled,
     dailyCap,
     usedToday,
     remainingToday: usedToday === null ? null : Math.max(0, dailyCap - usedToday),
+    plusDailyCap,
+    plusUsedToday,
+    plusRemainingToday: plusUsedToday === null ? null : Math.max(0, plusDailyCap - plusUsedToday),
   };
 }
 
 export async function canUsePaidQuota(
   env,
   nowMs = Date.now(),
-  { preloadedMetrics, metricsLoaded = false, inFlightPaid = 0 } = {}
+  { preloadedMetrics, metricsLoaded = false, inFlightPaid = 0, isPlus = false } = {}
 ) {
   const enabled = await isPaidFallbackEnabled(env);
   if (!enabled) {
     return { allowed: false, reason: "paid_disabled", usedToday: 0, dailyCap: 0, remainingToday: 0 };
   }
-  const dailyCap = getPaidDailyCap(env);
+  const dailyCap = isPlus ? getPlusLimits(env).plusPaidDailyCap : getPaidDailyCap(env);
   const isoDate = getIsoDate(nowMs);
-  const used = await readPaidUsedToday(env, isoDate, nowMs, { preloadedMetrics, metricsLoaded });
+  const used = isPlus
+    ? await readPlusPaidUsedToday(env, isoDate, nowMs, { preloadedMetrics, metricsLoaded })
+    : await readPaidUsedToday(env, isoDate, nowMs, { preloadedMetrics, metricsLoaded });
   const effectiveUsed = used + toNonNegInt(inFlightPaid);
   if (effectiveUsed >= dailyCap) {
     return {
@@ -497,7 +532,7 @@ export async function canUsePaidQuota(
 export async function reservePaidQuota(
   env,
   nowMs = Date.now(),
-  { preloadedMetrics, metricsLoaded = false, inFlightPaid = 0 } = {}
+  { preloadedMetrics, metricsLoaded = false, inFlightPaid = 0, isPlus = false } = {}
 ) {
   const enabled = await isPaidFallbackEnabled(env);
   if (!enabled) {
@@ -511,7 +546,8 @@ export async function reservePaidQuota(
     };
   }
 
-  const dailyCap = getPaidDailyCap(env);
+  const dailyCap = isPlus ? getPlusLimits(env).plusPaidDailyCap : getPaidDailyCap(env);
+  const bucket = isPlus ? "plus" : "free";
   const isoDate = getIsoDate(nowMs);
   const stub = getPaidQuotaStub(env);
 
@@ -519,7 +555,7 @@ export async function reservePaidQuota(
     const res = await stub.fetch("https://paid-quota.internal/reserve", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ dateKey: isoDate, cap: dailyCap }),
+      body: JSON.stringify({ dateKey: isoDate, bucket, cap: dailyCap }),
     });
     if (!res.ok) {
       throw new Error(`PaidQuotaCoordinator reserve HTTP ${res.status}`);
@@ -551,6 +587,7 @@ export async function reservePaidQuota(
     preloadedMetrics,
     metricsLoaded,
     inFlightPaid,
+    isPlus,
   });
   return {
     ...fallback,
@@ -558,15 +595,16 @@ export async function reservePaidQuota(
   };
 }
 
-export async function refundPaidQuota(env, nowMs = Date.now()) {
+export async function refundPaidQuota(env, nowMs = Date.now(), { isPlus = false } = {}) {
   const stub = getPaidQuotaStub(env);
   if (!stub) return { ok: false, refunded: false };
   const isoDate = getIsoDate(nowMs);
+  const bucket = isPlus ? "plus" : "free";
   try {
     const res = await stub.fetch("https://paid-quota.internal/refund", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ dateKey: isoDate }),
+      body: JSON.stringify({ dateKey: isoDate, bucket }),
     });
     if (!res.ok) {
       console.warn(
@@ -584,9 +622,12 @@ export async function refundPaidQuota(env, nowMs = Date.now()) {
   }
 }
 
-export async function getDeviceQuotaStatus(env, installId, nowMs = Date.now()) {
-  const { dailyLimit } = getRateLimitConfig(env);
-  const imageDailyLimit = getImageDailyLimit(env);
+export async function getDeviceQuotaStatus(env, installId, nowMs = Date.now(), { isPlus = false } = {}) {
+  const { dailyLimit: freeDailyLimit } = getRateLimitConfig(env);
+  const freeImageDailyLimit = getImageDailyLimit(env);
+  const { plusDailyLimit, plusImageDailyLimit } = getPlusLimits(env);
+  const dailyLimit = isPlus ? plusDailyLimit : freeDailyLimit;
+  const imageDailyLimit = isPlus ? plusImageDailyLimit : freeImageDailyLimit;
   const { coachDailyLimit, coachWebSearchLimit } = getActivationCoachLimits(env);
   const safeId = sanitizeInstallId(installId);
   const dailyKey = getDeviceDailyKey(safeId, getIsoDate(nowMs));
@@ -684,10 +725,19 @@ export async function checkAndIncrementRateLimits(
   installId,
   nowMs = Date.now(),
   clientIp = null,
-  { hasImages = false, isActivationCoach = false, isDeviceOwner = false, requestWebSearch = false } = {}
+  {
+    hasImages = false,
+    isActivationCoach = false,
+    isDeviceOwner = false,
+    requestWebSearch = false,
+    isPlus = false,
+  } = {}
 ) {
-  const { dailyLimit, minuteLimit, globalDailyCap } = getRateLimitConfig(env);
-  const imageDailyLimit = getImageDailyLimit(env);
+  const { dailyLimit: freeDailyLimit, minuteLimit, globalDailyCap } = getRateLimitConfig(env);
+  const freeImageDailyLimit = getImageDailyLimit(env);
+  const { plusDailyLimit, plusImageDailyLimit } = getPlusLimits(env);
+  const dailyLimit = isPlus ? plusDailyLimit : freeDailyLimit;
+  const imageDailyLimit = isPlus ? plusImageDailyLimit : freeImageDailyLimit;
   const { coachDailyLimit, coachWebSearchLimit } = getActivationCoachLimits(env);
   const useCoachQuota = Boolean(isActivationCoach && !isDeviceOwner);
   const safeId = sanitizeInstallId(installId);
@@ -713,7 +763,7 @@ export async function checkAndIncrementRateLimits(
     : 0;
 
   if (minuteCount >= minuteLimit || (ipMinuteKey && ipMinuteCount >= minuteLimit * 2)) {
-    const quota = await getDeviceQuotaStatus(env, safeId, nowMs);
+    const quota = await getDeviceQuotaStatus(env, safeId, nowMs, { isPlus });
     return {
       allowed: false,
       reason: "minute_limit_exceeded",
@@ -724,12 +774,13 @@ export async function checkAndIncrementRateLimits(
   }
 
   if (ipDailyKey && ipDailyCount >= dailyLimit * 3) {
-    const quota = await getDeviceQuotaStatus(env, safeId, nowMs);
+    const quota = await getDeviceQuotaStatus(env, safeId, nowMs, { isPlus });
     return {
       allowed: false,
-      reason: "daily_limit_exceeded",
+      reason: isPlus ? "plus_fair_use_reached" : "daily_limit_exceeded",
+      scope: "ip_daily",
       retryAfterSeconds: 3600,
-      remainingToday: quota.remainingToday,
+      remainingToday: 0,
       imageRemainingToday: quota.imageRemainingToday,
     };
   }
@@ -760,7 +811,7 @@ export async function checkAndIncrementRateLimits(
       const limiterKey = safeIp ? `${safeId}:${safeIp}` : safeId;
       const { success } = await env.RATE_LIMITER.limit({ key: limiterKey });
       if (!success) {
-        const quota = await getDeviceQuotaStatus(env, safeId, nowMs);
+        const quota = await getDeviceQuotaStatus(env, safeId, nowMs, { isPlus });
         return {
           allowed: false,
           reason: "minute_limit_exceeded",
@@ -859,7 +910,7 @@ export async function checkAndIncrementRateLimits(
         if (dev.count >= dailyLimit) {
           return {
             allowed: false,
-            reason: "daily_limit_exceeded",
+            reason: isPlus ? "plus_fair_use_reached" : "daily_limit_exceeded",
             retryAfterSeconds: 3600,
             remainingToday: 0,
             imageRemainingToday: 0,
@@ -869,7 +920,7 @@ export async function checkAndIncrementRateLimits(
         if (hasImages && dev.imgCount >= imageDailyLimit) {
           return {
             allowed: false,
-            reason: "image_daily_limit_exceeded",
+            reason: isPlus ? "plus_image_fair_use_reached" : "image_daily_limit_exceeded",
             retryAfterSeconds: 3600,
             remainingToday: Math.max(0, dailyLimit - dev.count),
             imageRemainingToday: 0,
@@ -942,6 +993,7 @@ function emptyDailyMetrics(isoDate) {
     requestsFailed: 0,
     globalUsed: 0,
     paidUsed: 0,
+    plusPaidUsed: 0,
     imageRequests: 0,
     imagesTotal: 0,
     failovers: 0,
@@ -1017,6 +1069,7 @@ export async function recordDailyMetrics(
     preloadedMetrics = undefined,
     metricsLoaded = false,
     metricsCorrupt = false,
+    isPlus = false,
   } = {},
   nowMs = Date.now()
 ) {
@@ -1072,15 +1125,26 @@ export async function recordDailyMetrics(
     }
 
     blob.requestsTotal += 1;
+    blob.plusPaidUsed = toNonNegInt(blob.plusPaidUsed);
     if (usedPaid) {
-      blob.paidUsed += 1;
+      if (isPlus) {
+        blob.plusPaidUsed += 1;
+      } else {
+        blob.paidUsed += 1;
+      }
     }
-    // Avoid clobbering paidUsed downwards when PaidQuotaCoordinator DO is authoritative.
+    // Avoid clobbering paidUsed / plusPaidUsed downwards when PaidQuotaCoordinator DO is authoritative.
     if (getPaidQuotaStub(env)) {
       try {
-        const doUsed = await readPaidUsedFromDo(env, isoDate);
+        const [doUsed, doPlusUsed] = await Promise.all([
+          readPaidUsedFromDo(env, isoDate, "free"),
+          readPaidUsedFromDo(env, isoDate, "plus"),
+        ]);
         if (doUsed !== null) {
           blob.paidUsed = Math.max(blob.paidUsed, doUsed);
+        }
+        if (doPlusUsed !== null) {
+          blob.plusPaidUsed = Math.max(blob.plusPaidUsed, doPlusUsed);
         }
       } catch (err) {
         console.warn(

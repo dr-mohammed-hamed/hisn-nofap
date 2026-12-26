@@ -10,6 +10,7 @@ import com.drmohammed.antiporn.assistant.ui.AssistantOutcomeReducer
 import com.drmohammed.antiporn.assistant.ui.AssistantUiState
 import com.drmohammed.antiporn.assistant.ui.isImageOnlyPlaceholder
 import com.drmohammed.antiporn.assistant.ui.lowQuotaMessageResId
+import com.drmohammed.antiporn.assistant.ui.withPlusEntitlement
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -46,6 +47,8 @@ class AssistantUiReducerTest {
         R.string.assistant_error_paused -> "paused"
         R.string.assistant_error_rate_limited -> "retry:$formatArg"
         R.string.assistant_error_rate_limited_generic -> "rate_limited"
+        R.string.assistant_error_plus_fair_use -> "plus_fair_use"
+        R.string.assistant_error_plus_image_fair_use -> "plus_image_fair_use"
         R.string.assistant_error_payload_too_large -> "payload_too_large_fallback"
         R.string.assistant_error_image_too_large -> "image_too_large_fallback"
         R.string.assistant_error_generic -> "generic_error"
@@ -265,6 +268,85 @@ class AssistantUiReducerTest {
         assertEquals(R.string.assistant_quota_low_3, lowQuotaMessageResId(3))
         assertEquals(R.string.assistant_quota_low_2, lowQuotaMessageResId(2))
         assertEquals(R.string.assistant_quota_low_1, lowQuotaMessageResId(1))
+    }
+
+    @Test
+    fun `withPlusEntitlement clears stale Free quotas on upgrade and preserves Plus quotas when already active`() {
+        val exhaustedFree = AssistantUiState(
+            isPlusActive = false,
+            remainingToday = 0,
+            imageRemainingToday = 0
+        )
+
+        val upgraded = exhaustedFree.withPlusEntitlement(isPlusActive = true)
+        assertTrue(upgraded.isPlusActive)
+        assertNull(upgraded.remainingToday)
+        assertNull(upgraded.imageRemainingToday)
+
+        val plusWithFairUseExhausted = AssistantUiState(
+            isPlusActive = true,
+            remainingToday = 0,
+            imageRemainingToday = 0
+        )
+        val stillPlus = plusWithFairUseExhausted.withPlusEntitlement(isPlusActive = true)
+        assertTrue(stillPlus.isPlusActive)
+        assertEquals(0, stillPlus.remainingToday)
+        assertEquals(0, stillPlus.imageRemainingToday)
+
+        val downgraded = upgraded.copy(remainingToday = 5, imageRemainingToday = 2)
+            .withPlusEntitlement(isPlusActive = false)
+        assertFalse(downgraded.isPlusActive)
+        assertEquals(5, downgraded.remainingToday)
+        assertEquals(2, downgraded.imageRemainingToday)
+    }
+
+    @Test
+    fun `lowQuotaMessageResId suppresses notice for Plus subscribers even at low counts`() {
+        assertNull(lowQuotaMessageResId(3, isPlusActive = true))
+        assertNull(lowQuotaMessageResId(2, isPlusActive = true))
+        assertNull(lowQuotaMessageResId(1, isPlusActive = true))
+        assertNull(lowQuotaMessageResId(0, isPlusActive = true))
+        assertEquals(R.string.assistant_quota_low_2, lowQuotaMessageResId(2, isPlusActive = false))
+    }
+
+    @Test
+    fun `reduce maps Plus fair use error codes to calm localized strings and drops rejected image`() {
+        val img = sampleAttachment(id = "plus-img-rejected")
+        val initial = AssistantUiState(isLoading = true, isPlusActive = true)
+
+        val chatFairUse = AssistantOutcomeReducer.reduce(
+            current = initial,
+            outcome = SendMessageOutcome.RateLimited(
+                retryAfterSeconds = 3600,
+                message = "Server message with 60 limit",
+                failedUserText = "Hello",
+                errorCode = "plus_fair_use_reached",
+                remainingToday = 0
+            ),
+            resolveString = ::resolveStub
+        )
+        assertFalse(chatFairUse.isLoading)
+        assertEquals("plus_fair_use", chatFairUse.errorBanner)
+        assertEquals("Hello", chatFairUse.restoredDraftText)
+        assertEquals(0, chatFairUse.remainingToday)
+
+        val imageFairUse = AssistantOutcomeReducer.reduce(
+            current = initial,
+            outcome = SendMessageOutcome.RateLimited(
+                retryAfterSeconds = 3600,
+                message = "Server message with 15 limit",
+                failedUserText = "Check this",
+                failedImages = listOf(img),
+                errorCode = "plus_image_fair_use_reached",
+                imageRemainingToday = 0
+            ),
+            resolveString = ::resolveStub
+        )
+        assertFalse(imageFairUse.isLoading)
+        assertEquals("plus_image_fair_use", imageFairUse.errorBanner)
+        assertEquals("Check this", imageFairUse.restoredDraftText)
+        assertTrue(imageFairUse.pendingImages.isEmpty())
+        assertEquals(0, imageFairUse.imageRemainingToday)
     }
 
     @Test

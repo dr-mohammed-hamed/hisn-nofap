@@ -12,3 +12,8 @@ r2.bucket.name=your-releases-bucket
 
 # 3. Release Signing Keystore Password (Optional - only needed for running scripts/publish_new_release.ps1)
 # release.keystore.password=YourSecurePassword
+
+# 4. Hisn Plus Cloudflare Worker (Optional)
+# plus.api.url=https://hisn-plus-worker.your-subdomain.workers.dev
+# plus.client.key=your-shared-client-key
+# plus.public.key.b64=your-ed25519-public-key-base64
