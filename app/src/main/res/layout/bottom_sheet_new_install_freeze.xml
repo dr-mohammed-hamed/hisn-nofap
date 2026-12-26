@@ -53,6 +53,7 @@
                 android:clickable="true"
                 android:focusable="true"
                 android:foreground="?attr/selectableItemBackground"
+                android:minHeight="@dimen/hisn_touch_min"
                 app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
                 app:cardCornerRadius="14dp"
                 app:cardElevation="0dp"
@@ -63,6 +64,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:gravity="center_vertical"
+                    android:minHeight="@dimen/hisn_touch_min"
                     android:orientation="horizontal"
                     android:paddingHorizontal="14dp"
                     android:paddingVertical="10dp">
@@ -419,7 +421,9 @@
                                 android:id="@+id/switchVpnApps"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:contentDescription="@string/freeze_smart_vpn_apps" />
+                                android:contentDescription="@string/freeze_smart_vpn_apps"
+                                android:minWidth="@dimen/hisn_touch_min"
+                                android:minHeight="@dimen/hisn_touch_min" />
                         </LinearLayout>
 
                         <View
@@ -468,7 +472,9 @@
                                 android:id="@+id/switchUnmanagedBrowsers"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:contentDescription="@string/freeze_smart_unmanaged_browsers" />
+                                android:contentDescription="@string/freeze_smart_unmanaged_browsers"
+                                android:minWidth="@dimen/hisn_touch_min"
+                                android:minHeight="@dimen/hisn_touch_min" />
                         </LinearLayout>
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>

@@ -3,7 +3,6 @@ package com.drmohammed.antiporn.ui.accountability
 import android.os.SystemClock
 import android.view.View
 import android.widget.TextView
-import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.drmohammed.antiporn.R
@@ -11,11 +10,9 @@ import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.fortress.model.FortressesConfig
 import com.drmohammed.antiporn.data.repository.AccountabilityRepository
-import com.drmohammed.antiporn.data.repository.GuardianTeardownAlreadyCompletedException
 import com.drmohammed.antiporn.data.repository.PolicyRepository
-import com.drmohammed.antiporn.data.repository.cancelGuardianImmediateTeardown
 import com.drmohammed.antiporn.data.repository.rejectDeviceOwnerDeactivation
-import com.drmohammed.antiporn.data.repository.requestGuardianImmediateTeardown
+import com.drmohammed.antiporn.ui.common.HisnFeedback
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import com.drmohammed.antiporn.ui.common.showSafely
@@ -41,11 +38,13 @@ class GuardianAlertsViewBinder(
     private val btnRejectBreakout: MaterialButton,
     private val wardNameProvider: () -> String,
     private val wardIdProvider: () -> String,
+    private val wardPairingCodeProvider: () -> String? = { null },
     private val policyProvider: () -> DevicePolicyBundle,
     private val isSelfControlAllowedProvider: () -> Boolean,
     private val onPolicyReverted: (DevicePolicyBundle) -> Unit,
     private val onPolicyAcknowledged: (DevicePolicyBundle) -> Unit,
-    private val onTeardownAlreadyCompleted: () -> Unit = {}
+    private val onStartImmediateTeardown: () -> Unit = {},
+    private val onCancelPendingTeardown: () -> Unit = {}
 ) {
     private var lastRejectBreakoutClickTime = 0L
     private val btnApproveImmediateTeardown: MaterialButton? by lazy {
@@ -53,6 +52,19 @@ class GuardianAlertsViewBinder(
     }
     private val btnCancelPendingTeardown: MaterialButton? by lazy {
         activity.findViewById(R.id.btnCancelPendingTeardown)
+    }
+
+    private fun feedbackAnchor(): View =
+        activity.findViewById(android.R.id.content) ?: cardSelfControlAlertBanner
+
+    private fun showFeedback(resId: Int, severity: HisnFeedback.Severity) {
+        if (activity.isFinishing || activity.isDestroyed) return
+        HisnFeedback.show(feedbackAnchor(), resId, severity)
+    }
+
+    private fun showFeedback(message: String, severity: HisnFeedback.Severity) {
+        if (activity.isFinishing || activity.isDestroyed) return
+        HisnFeedback.show(feedbackAnchor(), message, severity)
     }
 
     fun setupListeners() {
@@ -66,7 +78,7 @@ class GuardianAlertsViewBinder(
             }
             val wardId = wardIdProvider()
             if (wardId.isBlank()) {
-                Toast.makeText(activity.applicationContext, R.string.toast_policy_push_failed, Toast.LENGTH_SHORT).show()
+                showFeedback(R.string.toast_policy_push_failed, HisnFeedback.Severity.ERROR)
                 return@setOnClickListener
             }
             btnRevertSelfControlChanges.isEnabled = false
@@ -110,14 +122,14 @@ class GuardianAlertsViewBinder(
                     if (revertedPolicy != null) {
                         cardSelfControlAlertBanner.visibility = View.GONE
                         onPolicyReverted(revertedPolicy)
-                        Toast.makeText(activity, R.string.toast_self_control_reverted, Toast.LENGTH_SHORT).show()
+                        showFeedback(R.string.toast_self_control_reverted, HisnFeedback.Severity.SUCCESS)
                     } else {
-                        Toast.makeText(activity, R.string.toast_policy_push_failed, Toast.LENGTH_LONG).show()
+                        showFeedback(R.string.toast_policy_push_failed, HisnFeedback.Severity.ERROR)
                     }
                 } catch (e: Exception) {
                     if (e is CancellationException) throw e
                     Timber.tag(TAG).e(e, "Error reverting self-control policy")
-                    Toast.makeText(activity.applicationContext, R.string.toast_policy_push_failed, Toast.LENGTH_LONG).show()
+                    showFeedback(R.string.toast_policy_push_failed, HisnFeedback.Severity.ERROR)
                 } finally {
                     if (!activity.isFinishing && !activity.isDestroyed) {
                         btnRevertSelfControlChanges.isEnabled = true
@@ -130,7 +142,7 @@ class GuardianAlertsViewBinder(
             if (activity.isFinishing || activity.isDestroyed) return@setOnClickListener
             val wardId = wardIdProvider()
             if (wardId.isBlank()) {
-                Toast.makeText(activity.applicationContext, R.string.toast_policy_push_failed, Toast.LENGTH_SHORT).show()
+                showFeedback(R.string.toast_policy_push_failed, HisnFeedback.Severity.ERROR)
                 return@setOnClickListener
             }
             btnDismissSelfControlAlert.isEnabled = false
@@ -156,14 +168,14 @@ class GuardianAlertsViewBinder(
                     if (acknowledgedPolicy != null) {
                         cardSelfControlAlertBanner.visibility = View.GONE
                         onPolicyAcknowledged(acknowledgedPolicy)
-                        Toast.makeText(activity, R.string.toast_self_control_dismissed, Toast.LENGTH_SHORT).show()
+                        showFeedback(R.string.toast_self_control_dismissed, HisnFeedback.Severity.INFO)
                     } else {
-                        Toast.makeText(activity, R.string.toast_policy_push_failed, Toast.LENGTH_LONG).show()
+                        showFeedback(R.string.toast_policy_push_failed, HisnFeedback.Severity.ERROR)
                     }
                 } catch (e: Exception) {
                     if (e is CancellationException) throw e
                     Timber.tag(TAG).e(e, "Error dismissing self-control alert")
-                    Toast.makeText(activity.applicationContext, R.string.toast_policy_push_failed, Toast.LENGTH_LONG).show()
+                    showFeedback(R.string.toast_policy_push_failed, HisnFeedback.Severity.ERROR)
                 } finally {
                     if (!activity.isFinishing && !activity.isDestroyed) {
                         btnDismissSelfControlAlert.isEnabled = true
@@ -193,21 +205,23 @@ class GuardianAlertsViewBinder(
                     if (activity.isFinishing || activity.isDestroyed) return@launch
                     result.fold(
                         onSuccess = {
-                            Toast.makeText(activity, R.string.toast_breakout_rejected, Toast.LENGTH_SHORT).show()
+                            showFeedback(R.string.toast_breakout_rejected, HisnFeedback.Severity.SUCCESS)
                             cardBreakoutAlertBanner.visibility = View.GONE
                         },
                         onFailure = { err ->
-                            Toast.makeText(activity, err.localizedMessage ?: activity.getString(R.string.error_unknown), Toast.LENGTH_LONG).show()
+                            showFeedback(
+                                err.localizedMessage ?: activity.getString(R.string.error_unknown),
+                                HisnFeedback.Severity.ERROR
+                            )
                         }
                     )
                 } catch (e: Exception) {
                     if (e is CancellationException) throw e
                     Timber.tag(TAG).e(e, "Error rejecting breakout")
-                    Toast.makeText(
-                        activity.applicationContext,
+                    showFeedback(
                         e.localizedMessage ?: activity.getString(R.string.error_unknown),
-                        Toast.LENGTH_LONG
-                    ).show()
+                        HisnFeedback.Severity.ERROR
+                    )
                 } finally {
                     if (!activity.isFinishing && !activity.isDestroyed) {
                         btnRejectBreakout.isEnabled = true
@@ -218,140 +232,52 @@ class GuardianAlertsViewBinder(
         }
 
         btnApproveImmediateTeardown?.setOnClickListener {
-            if (activity.isFinishing || activity.isDestroyed) return@setOnClickListener
-            val wardId = wardIdProvider()
-            if (wardId.isBlank()) return@setOnClickListener
-            val wardName = wardNameProvider()
-            activity.supportFragmentManager.showSafely(RemoteTeardownDialogFragment.TAG_STAGE1) {
-                RemoteTeardownDialogFragment.newInstance(
-                    RemoteTeardownDialogFragment.MODE_STAGE1_WARNING,
-                    wardName
-                )
-            }
+            openStartTeardownDialog()
         }
 
         btnCancelPendingTeardown?.setOnClickListener {
-            if (activity.isFinishing || activity.isDestroyed) return@setOnClickListener
-            val wardId = wardIdProvider()
-            if (wardId.isBlank()) return@setOnClickListener
-            val wardName = wardNameProvider()
-            activity.supportFragmentManager.showSafely(RemoteTeardownDialogFragment.TAG_CANCEL) {
-                RemoteTeardownDialogFragment.newInstance(
-                    RemoteTeardownDialogFragment.MODE_CANCEL_PENDING,
-                    wardName
-                )
-            }
+            openCancelTeardownDialog()
+        }
+    }
+
+    fun openStartTeardownDialog() {
+        if (activity.isFinishing || activity.isDestroyed) return
+        val wardId = wardIdProvider()
+        if (wardId.isBlank()) return
+        val wardName = wardNameProvider()
+        val pairingCode = wardPairingCodeProvider()
+        activity.supportFragmentManager.showSafely(RemoteTeardownDialogFragment.TAG_STAGE1) {
+            RemoteTeardownDialogFragment.newInstance(
+                mode = RemoteTeardownDialogFragment.MODE_STAGE1_WARNING,
+                wardName = wardName,
+                wardId = wardId,
+                pairingCode = pairingCode
+            )
+        }
+    }
+
+    fun openCancelTeardownDialog() {
+        if (activity.isFinishing || activity.isDestroyed) return
+        val wardId = wardIdProvider()
+        if (wardId.isBlank()) return
+        val wardName = wardNameProvider()
+        val pairingCode = wardPairingCodeProvider()
+        activity.supportFragmentManager.showSafely(RemoteTeardownDialogFragment.TAG_CANCEL) {
+            RemoteTeardownDialogFragment.newInstance(
+                mode = RemoteTeardownDialogFragment.MODE_CANCEL_PENDING,
+                wardName = wardName,
+                wardId = wardId,
+                pairingCode = pairingCode
+            )
         }
     }
 
     fun executeApprovedImmediateTeardown() {
-        if (activity.isFinishing || activity.isDestroyed) return
-        val wardId = wardIdProvider()
-        if (wardId.isBlank()) return
-        btnApproveImmediateTeardown?.isEnabled = false
-        btnRejectBreakout.isEnabled = false
-        activity.lifecycleScope.launch {
-            try {
-                val accountRepo = AccountabilityRepository.getInstance(activity.applicationContext)
-                val result = accountRepo.requestGuardianImmediateTeardown(wardId)
-                if (activity.isFinishing || activity.isDestroyed) return@launch
-                result.fold(
-                    onSuccess = { requestedAt ->
-                        val updated = policyProvider().copy(
-                            deactivationStatus = DevicePolicyBundle.DEACTIVATION_STATUS_PENDING,
-                            deactivationRequestedAt = requestedAt,
-                            deactivationUnlockAt = maxOf(1L, requestedAt - 60_000L),
-                            deactivationHasQr = false,
-                            remoteTeardownRequestedAt = requestedAt
-                        )
-                        onPolicyAcknowledged(updated)
-                        Toast.makeText(
-                            activity.applicationContext,
-                            R.string.toast_guardian_remote_teardown_sent,
-                            Toast.LENGTH_LONG
-                        ).show()
-                    },
-                    onFailure = { err ->
-                        val msg = err.localizedMessage ?: activity.getString(R.string.error_unknown)
-                        Toast.makeText(
-                            activity.applicationContext,
-                            activity.getString(R.string.toast_guardian_remote_teardown_failed, msg),
-                            Toast.LENGTH_LONG
-                        ).show()
-                    }
-                )
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                Timber.tag(TAG).e(e, "Error approving immediate teardown")
-                val msg = e.localizedMessage ?: activity.getString(R.string.error_unknown)
-                Toast.makeText(
-                    activity.applicationContext,
-                    activity.getString(R.string.toast_guardian_remote_teardown_failed, msg),
-                    Toast.LENGTH_LONG
-                ).show()
-            } finally {
-                if (!activity.isFinishing && !activity.isDestroyed) {
-                    btnApproveImmediateTeardown?.isEnabled = true
-                    btnRejectBreakout.isEnabled = true
-                }
-            }
-        }
+        onStartImmediateTeardown()
     }
 
     fun executeCancelPendingTeardown() {
-        if (activity.isFinishing || activity.isDestroyed) return
-        val wardId = wardIdProvider()
-        if (wardId.isBlank()) return
-        btnCancelPendingTeardown?.isEnabled = false
-        activity.lifecycleScope.launch {
-            try {
-                val accountRepo = AccountabilityRepository.getInstance(activity.applicationContext)
-                val result = accountRepo.cancelGuardianImmediateTeardown(wardId)
-                if (activity.isFinishing || activity.isDestroyed) return@launch
-                result.fold(
-                    onSuccess = {
-                        val updated = policyProvider().copy(
-                            deactivationStatus = DevicePolicyBundle.DEACTIVATION_STATUS_CANCELLED,
-                            deactivationRequestedAt = null,
-                            deactivationUnlockAt = null,
-                            deactivationHasQr = false,
-                            remoteTeardownRequestedAt = null
-                        )
-                        onPolicyAcknowledged(updated)
-                        Toast.makeText(
-                            activity.applicationContext,
-                            R.string.toast_guardian_remote_teardown_cancelled,
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    },
-                    onFailure = { err ->
-                        if (err is GuardianTeardownAlreadyCompletedException) {
-                            onTeardownAlreadyCompleted()
-                        } else {
-                            val msg = err.localizedMessage ?: activity.getString(R.string.error_unknown)
-                            Toast.makeText(
-                                activity.applicationContext,
-                                activity.getString(R.string.toast_guardian_remote_teardown_failed, msg),
-                                Toast.LENGTH_LONG
-                            ).show()
-                        }
-                    }
-                )
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                Timber.tag(TAG).e(e, "Error cancelling pending remote teardown")
-                val msg = e.localizedMessage ?: activity.getString(R.string.error_unknown)
-                Toast.makeText(
-                    activity.applicationContext,
-                    activity.getString(R.string.toast_guardian_remote_teardown_failed, msg),
-                    Toast.LENGTH_LONG
-                ).show()
-            } finally {
-                if (!activity.isFinishing && !activity.isDestroyed) {
-                    btnCancelPendingTeardown?.isEnabled = true
-                }
-            }
-        }
+        onCancelPendingTeardown()
     }
 
     fun renderPolicyAlerts(policy: DevicePolicyBundle) {
@@ -359,13 +285,13 @@ class GuardianAlertsViewBinder(
         val wardName = wardNameProvider()
         if (!policy.guardianPolicySnapshot.isNullOrBlank() || policy.lastSelfModifiedAt != null) {
             cardSelfControlAlertBanner.visibility = View.VISIBLE
-            val formattedTime = if (policy.lastSelfModifiedAt != null) {
+            val modifiedAt = policy.lastSelfModifiedAt
+            tvSelfControlAlertMsg.text = if (modifiedAt != null && modifiedAt > 0L) {
                 val sdf = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault())
-                sdf.format(Date(policy.lastSelfModifiedAt))
+                activity.getString(R.string.guardian_self_control_alert_msg, wardName, sdf.format(Date(modifiedAt)))
             } else {
-                ""
+                activity.getString(R.string.guardian_self_control_alert_msg_no_time, wardName)
             }
-            tvSelfControlAlertMsg.text = activity.getString(R.string.guardian_self_control_alert_msg, wardName, formattedTime)
         } else {
             cardSelfControlAlertBanner.visibility = View.GONE
         }

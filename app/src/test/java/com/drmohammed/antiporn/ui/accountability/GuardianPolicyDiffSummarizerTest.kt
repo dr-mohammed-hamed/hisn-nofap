@@ -31,7 +31,75 @@ class GuardianPolicyDiffSummarizerTest {
             }
         },
         moreChanges = { remaining -> "and $remaining more changes" },
-        fallback = "The ward modified allowed protection settings."
+        fallback = "The ward modified allowed protection settings.",
+        joinSeparator = ", ",
+        wordShieldAdded = { c -> if (c == 1) "1 word added" else "$c words added" },
+        wordShieldRemoved = { c -> if (c == 1) "1 word removed" else "$c words removed" },
+        wordShieldEnabledChanged = "status changed",
+        wordShieldReactionChanged = "action changed",
+        webSitesAdded = { c -> if (c == 1) "1 site added" else "$c sites added" },
+        webSitesRemoved = { c -> if (c == 1) "1 site removed" else "$c sites removed" },
+        webDnsOrModeChanged = "DNS or filter mode changed",
+        appsFreezeAdded = { c -> if (c == 1) "1 app added to freeze" else "$c apps added to freeze" },
+        appsFreezeRemoved = { c -> if (c == 1) "1 app removed from freeze" else "$c apps removed from freeze" },
+        appsTimerChanged = { c -> if (c == 1) "1 app timer changed" else "$c app timers changed" },
+        appsRulesChanged = "app rules changed",
+        waqfaAppsAdded = { c -> if (c == 1) "1 app added" else "$c apps added" },
+        waqfaAppsRemoved = { c -> if (c == 1) "1 app removed" else "$c apps removed" },
+        pageShieldChanged = { c -> if (c == 1) "1 app setting changed" else "$c app settings changed" },
+        fortressesChanged = { c -> if (c == 1) "1 fortress changed" else "$c fortresses changed" },
+        curfewChanged = "schedule or status changed",
+        aiShieldChanged = "status or sensitivity changed",
+        otherSettingsChanged = "system settings changed",
+        toggledFallback = "status or settings changed"
+    )
+
+    private val arabicDiffStrings = GuardianPolicyDiffSummarizer.DiffStrings(
+        domainLabel = { domain ->
+            when (domain) {
+                DiffDomain.WEB_FILTER -> "المواقع والشبكة"
+                DiffDomain.APP_MANAGER -> "إدارة التطبيقات"
+                DiffDomain.FORTRESSES -> "الحصون"
+                DiffDomain.CURFEW -> "الحظر الليلي"
+                DiffDomain.WAQFA -> "نظام وقفة"
+                DiffDomain.PAGE_SHIELD -> "درع الصفحات"
+                DiffDomain.WORD_SHIELD -> "درع الكلمات"
+                DiffDomain.AI_SHIELD -> "الدرع الذكي"
+                DiffDomain.OTHER_SETTINGS -> "إعدادات أخرى"
+            }
+        },
+        moreChanges = { remaining -> "و$remaining تعديلات أخرى" },
+        fallback = "عدّل المكفول بعض إعدادات الحماية.",
+        joinSeparator = "، ",
+        wordShieldAdded = { c ->
+            when (c) {
+                1 -> "أُضيفت كلمة واحدة"
+                2 -> "أُضيفت كلمتان"
+                in 3..10 -> "أُضيفت $c كلمات"
+                else -> "أُضيفت $c كلمة"
+            }
+        },
+        wordShieldRemoved = { c ->
+            when (c) {
+                1 -> "أُزيلت كلمة واحدة"
+                2 -> "أُزيلت كلمتان"
+                in 3..10 -> "أُزيلت $c كلمات"
+                else -> "أُزيلت $c كلمة"
+            }
+        },
+        wordShieldEnabledChanged = "تغيّر التفعيل",
+        wordShieldReactionChanged = "تغيّر الإجراء",
+        webSitesAdded = { c -> if (c == 1) "أُضيف موقع واحد" else "أُضيفت $c مواقع" },
+        webSitesRemoved = { c -> if (c == 1) "أُزيل موقع واحد" else "أُزيلت $c مواقع" },
+        webDnsOrModeChanged = "تغيّر الـ DNS أو وضع التصفية",
+        appsFreezeAdded = { c -> if (c == 1) "أُضيف تطبيق واحد للتجميد" else "أُضيفت $c تطبيقات للتجميد" },
+        appsFreezeRemoved = { c -> if (c == 1) "أُزيل تطبيق واحد من التجميد" else "أُزيلت $c تطبيقات من التجميد" },
+        waqfaAppsAdded = { c -> if (c == 1) "أُضيف تطبيق واحد" else "أُضيفت $c تطبيقات" },
+        waqfaAppsRemoved = { c -> if (c == 1) "أُزيل تطبيق واحد" else "أُزيلت $c تطبيقات" },
+        curfewChanged = "تغيّر الموعد أو التفعيل",
+        aiShieldChanged = "تغيّر التفعيل أو الحساسية",
+        otherSettingsChanged = "تغيّرت إعدادات النظام",
+        toggledFallback = "تغيّر التفعيل أو الإعدادات"
     )
 
     private val hubStrings = GuardianPolicyDiffSummarizer.GuardianHubSummaryStrings(
@@ -89,7 +157,13 @@ class GuardianPolicyDiffSummarizerTest {
         assertEquals(listOf(DiffDomain.WEB_FILTER, DiffDomain.CURFEW), domains)
 
         val lines = GuardianPolicyDiffSummarizer.summarizeDiffLines(base, current, diffStrings)
-        assertEquals(listOf("• Sites & Network", "• Night Curfew"), lines)
+        assertEquals(
+            listOf(
+                "1. Sites & Network: DNS or filter mode changed",
+                "2. Night Curfew: schedule or status changed"
+            ),
+            lines
+        )
     }
 
     @Test
@@ -111,9 +185,9 @@ class GuardianPolicyDiffSummarizerTest {
         val lines = GuardianPolicyDiffSummarizer.summarizeDiffLines(base, current, diffStrings)
         assertEquals(
             listOf(
-                "• Sites & Network",
-                "• App Management",
-                "• Fortresses",
+                "1. Sites & Network: DNS or filter mode changed",
+                "2. App Management: 1 app added to freeze",
+                "3. Fortresses: 1 fortress changed",
                 "• and 2 more changes"
             ),
             lines
@@ -126,7 +200,7 @@ class GuardianPolicyDiffSummarizerTest {
         val current = base.copy(
             isScreenAiEnabledGlobally = true,
             pageShieldConfig = PageShieldConfig(isEnabled = true),
-            wordShieldConfig = WordShieldConfig(isEnabled = true, blockedWords = listOf("blocked"))
+            wordShieldConfig = WordShieldConfig(isEnabled = true, blockedWords = listOf("blocked_secret_word"))
         )
 
         val domains = GuardianPolicyDiffSummarizer.detectChangedDomains(base, current)
@@ -134,10 +208,68 @@ class GuardianPolicyDiffSummarizerTest {
             listOf(DiffDomain.PAGE_SHIELD, DiffDomain.WORD_SHIELD, DiffDomain.AI_SHIELD),
             domains
         )
+        val lines = GuardianPolicyDiffSummarizer.summarizeDiffLines(base, current, diffStrings)
         assertEquals(
-            listOf("• Page Shield", "• Word Shield", "• AI Visual Shield"),
-            GuardianPolicyDiffSummarizer.summarizeDiffLines(base, current, diffStrings)
+            listOf(
+                "1. Page Shield: status or settings changed",
+                "2. Word Shield: 1 word added, status changed",
+                "3. AI Visual Shield: status or sensitivity changed"
+            ),
+            lines
         )
+        assertTrue(lines.none { it.contains("blocked_secret_word") })
+    }
+
+    @Test
+    fun summarizeDiffLines_arabicQuantitativeWordShield_neverLeaksRawWords() {
+        val base = DevicePolicyBundle.defaultPolicy().copy(
+            wordShieldConfig = WordShieldConfig(isEnabled = true, blockedWords = listOf("secret_old"))
+        )
+        val addedOne = base.copy(
+            wordShieldConfig = WordShieldConfig(isEnabled = true, blockedWords = listOf("secret_old", "secret_new"))
+        )
+        val linesAddOne = GuardianPolicyDiffSummarizer.summarizeDiffLines(base, addedOne, arabicDiffStrings)
+        assertEquals(listOf("1. درع الكلمات: أُضيفت كلمة واحدة"), linesAddOne)
+        assertTrue(linesAddOne.none { it.contains("secret_") })
+
+        val addedTwo = base.copy(
+            wordShieldConfig = WordShieldConfig(isEnabled = true, blockedWords = listOf("secret_old", "s1", "s2"))
+        )
+        val linesAddTwo = GuardianPolicyDiffSummarizer.summarizeDiffLines(base, addedTwo, arabicDiffStrings)
+        assertEquals(listOf("1. درع الكلمات: أُضيفت كلمتان"), linesAddTwo)
+
+        val removedOne = base.copy(
+            wordShieldConfig = WordShieldConfig(isEnabled = true, blockedWords = emptyList())
+        )
+        val linesRemoveOne = GuardianPolicyDiffSummarizer.summarizeDiffLines(base, removedOne, arabicDiffStrings)
+        assertEquals(listOf("1. درع الكلمات: أُزيلت كلمة واحدة"), linesRemoveOne)
+        assertTrue(linesRemoveOne.none { it.contains("secret_old") })
+    }
+
+    @Test
+    fun summarizeDiffLines_webAndApps_neverLeakDomainsOrPackages() {
+        val base = DevicePolicyBundle.defaultPolicy().copy(
+            customBlockedUrls = setOf("private-domain.example")
+        )
+        val current = base.copy(
+            customBlockedUrls = setOf("new-secret.example"),
+            customBlacklistPackages = setOf("com.secret.app"),
+            waqfaConfig = WaqfaConfig(isEnabled = true, targetPackages = setOf("com.waqfa.secret"))
+        )
+        val lines = GuardianPolicyDiffSummarizer.summarizeDiffLines(base, current, diffStrings)
+        assertEquals(
+            listOf(
+                "1. Sites & Network: 1 site added, 1 site removed",
+                "2. App Management: 1 app added to freeze",
+                "3. Waqfa System: 1 app added"
+            ),
+            lines
+        )
+        val joined = lines.joinToString("\n")
+        assertTrue(!joined.contains("private-domain.example"))
+        assertTrue(!joined.contains("new-secret.example"))
+        assertTrue(!joined.contains("com.secret.app"))
+        assertTrue(!joined.contains("com.waqfa.secret"))
     }
 
     @Test
@@ -147,6 +279,37 @@ class GuardianPolicyDiffSummarizerTest {
         assertEquals(
             listOf(DiffDomain.OTHER_SETTINGS),
             GuardianPolicyDiffSummarizer.detectChangedDomains(base, current)
+        )
+    }
+
+    @Test
+    fun summarizeDiffLines_webMoveFromBlockedToAllowed_reportsDelta() {
+        val base = DevicePolicyBundle.defaultPolicy().copy(
+            customBlockedUrls = setOf("example.com")
+        )
+        val current = base.copy(
+            customBlockedUrls = emptySet(),
+            customAllowedUrls = setOf("EXAMPLE.COM")
+        )
+        val lines = GuardianPolicyDiffSummarizer.summarizeDiffLines(base, current, diffStrings)
+        assertEquals(
+            listOf("1. Sites & Network: 1 site added, 1 site removed"),
+            lines
+        )
+    }
+
+    @Test
+    fun summarizeDiffLines_wordShieldTargetPackagesOnly_usesToggledFallback() {
+        val base = DevicePolicyBundle.defaultPolicy().copy(
+            wordShieldConfig = WordShieldConfig(isEnabled = true, targetPackages = listOf("com.a"))
+        )
+        val current = base.copy(
+            wordShieldConfig = WordShieldConfig(isEnabled = true, targetPackages = listOf("com.a", "com.b"))
+        )
+        val lines = GuardianPolicyDiffSummarizer.summarizeDiffLines(base, current, diffStrings)
+        assertEquals(
+            listOf("1. Word Shield: status or settings changed"),
+            lines
         )
     }
 

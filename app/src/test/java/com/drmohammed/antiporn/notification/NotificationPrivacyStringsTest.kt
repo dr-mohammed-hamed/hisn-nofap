@@ -28,11 +28,14 @@ class NotificationPrivacyStringsTest {
     private val inAppOnlyKeys = setOf(
         "guardian_alert_a11y_tamper_title",
         "guardian_alert_a11y_tamper_msg",
+        "guardian_alert_a11y_pending_title",
+        "guardian_alert_a11y_pending_msg",
         "guardian_alert_a11y_pending_qr_title",
         "guardian_alert_a11y_pending_qr_msg",
         "guardian_alert_usage_access_pending_title",
         "guardian_alert_usage_access_pending_msg",
         "guardian_self_control_alert_msg",
+        "guardian_self_control_alert_msg_no_time",
         "guardian_deactivation_alert_msg"
     )
 

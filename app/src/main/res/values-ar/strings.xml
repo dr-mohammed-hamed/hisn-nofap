@@ -1861,10 +1861,12 @@
     <string name="guardian_vision_ai_title">حارس غض البصر (الذكاء الاصطناعي)</string>
     <string name="guardian_vision_ai_desc">تفعيل الفحص الذكي اللحظي لحفظ العورات على جهاز المكفول</string>
     <string name="guardian_vision_ai_banking_note">ميزة تجريبية: افتح تطبيقات البنوك من «الدخول البنكي الآمن» لتجنب أي تعارض.</string>
-    <string name="guardian_alert_a11y_tamper_title">تنبيه: تم إيقاف خدمة الوصول على جهاز المكفول</string>
+    <string name="guardian_alert_a11y_tamper_title">خدمة الوصول متوقفة على جهاز المكفول</string>
     <string name="guardian_alert_a11y_tamper_msg">خدمة الوصول متوقفة على جهاز المكفول. اطلب منه إعادة تفعيلها.</string>
-    <string name="guardian_alert_a11y_pending_qr_title">بانتظار تفعيل خدمة الوصول يدوياً</string>
-    <string name="guardian_alert_a11y_pending_qr_msg">يلزم تشغيل خدمة الوصول على جهاز المكفول. أُرسل إليه الإرشاد.</string>
+    <string name="guardian_alert_a11y_pending_title">بانتظار تشغيل خدمة الوصول عند المكفول</string>
+    <string name="guardian_alert_a11y_pending_msg">بعض الدروع المفعّلة تحتاج تشغيل خدمة الوصول على جهاز المكفول لتعمل.</string>
+    <string name="guardian_alert_a11y_pending_qr_title">بانتظار تشغيل خدمة الوصول عند المكفول</string>
+    <string name="guardian_alert_a11y_pending_qr_msg">بعض الدروع المفعّلة تحتاج تشغيل خدمة الوصول على جهاز المكفول لتعمل.</string>
     <string name="guardian_alert_usage_access_pending_title">بانتظار إذن الوصول لبيانات الاستخدام</string>
     <string name="guardian_alert_usage_access_pending_msg">يتطلب نظام «وَقْفَة» تفعيل إذن الوصول لبيانات الاستخدام على جهاز المكفول ليعمل بشكل كامل. تم إرسال إشعار توجيهي للجهاز.</string>
 
@@ -4408,4 +4410,155 @@
         <item quantity="other">%1$d ساعة</item>
     </plurals>
     <string name="fortress_duration_hours_and_minutes">%1$s و%2$s</string>
+
+    <!-- Phase 3+4 UX Improvements -->
+    <string name="title_guardian_control_short">إدارة المكفول</string>
+    <string name="btn_end_supervision">إنهاء الإشراف</string>
+    <string name="btn_full_teardown">إزالة الحماية الكاملة</string>
+    <string name="supervision_mgmt_row_title">إدارة الإشراف</string>
+    <string name="supervision_mgmt_row_subtitle">إنهاء العلاقة أو إزالة الحماية الكاملة</string>
+    <string name="supervision_mgmt_end_title">إنهاء الإشراف فقط</string>
+    <string name="supervision_mgmt_end_desc">ينتهي إشرافك على «%1$s»، وتُعاد إعدادات الحماية للوضع الافتراضي ويُنشأ رمز ربط جديد. تبقى حماية حِصن مفعّلة على الجهاز.</string>
+    <string name="supervision_mgmt_teardown_title">إزالة الحماية الكاملة</string>
+    <string name="supervision_mgmt_teardown_desc">إجراء فوري يتجاوز مهلة الـ 48 ساعة: تتوقف كل الدروع والقيود وينتهي الإشراف ويُتاح حذف حِصن وضبط المصنع (ويُنفّذ عند الاتصال إذا كان الجهاز غير متصل).</string>
+    <string name="guardian_self_control_alert_msg_no_time">غيّر %1$s إعدادات الحماية.</string>
+    <string name="guardian_self_control_restore_scope_hint">الاستعادة تعيد جميع الأقسام المعدّلة لآخر نسخة أرسلتها.</string>
+    <string name="guardian_diff_list_sep">، </string>
+    <string name="guardian_diff_word_enabled_changed">تغيّر التفعيل</string>
+    <string name="guardian_diff_word_reaction_changed">تغيّر الإجراء</string>
+    <plurals name="guardian_diff_word_added">
+        <item quantity="zero">لم تُضف كلمات</item>
+        <item quantity="one">أُضيفت كلمة واحدة</item>
+        <item quantity="two">أُضيفت كلمتان</item>
+        <item quantity="few">أُضيفت %1$d كلمات</item>
+        <item quantity="many">أُضيفت %1$d كلمة</item>
+        <item quantity="other">أُضيفت %1$d كلمة</item>
+    </plurals>
+    <plurals name="guardian_diff_word_removed">
+        <item quantity="zero">لم تُزل كلمات</item>
+        <item quantity="one">أُزيلت كلمة واحدة</item>
+        <item quantity="two">أُزيلت كلمتان</item>
+        <item quantity="few">أُزيلت %1$d كلمات</item>
+        <item quantity="many">أُزيلت %1$d كلمة</item>
+        <item quantity="other">أُزيلت %1$d كلمة</item>
+    </plurals>
+    <plurals name="guardian_diff_web_sites_added">
+        <item quantity="zero">لم تُضف مواقع</item>
+        <item quantity="one">أُضيف موقع واحد</item>
+        <item quantity="two">أُضيف موقعان</item>
+        <item quantity="few">أُضيفت %1$d مواقع</item>
+        <item quantity="many">أُضيف %1$d موقعاً</item>
+        <item quantity="other">أُضيف %1$d موقع</item>
+    </plurals>
+    <plurals name="guardian_diff_web_sites_removed">
+        <item quantity="zero">لم تُزل مواقع</item>
+        <item quantity="one">أُزيل موقع واحد</item>
+        <item quantity="two">أُزيل موقعان</item>
+        <item quantity="few">أُزيلت %1$d مواقع</item>
+        <item quantity="many">أُزيل %1$d موقعاً</item>
+        <item quantity="other">أُزيل %1$d موقع</item>
+    </plurals>
+    <string name="guardian_diff_web_dns_or_mode_changed">تغيّر الـ DNS أو وضع التصفية</string>
+    <plurals name="guardian_diff_apps_freeze_added">
+        <item quantity="zero">لم يُضف تطبيق للتجميد</item>
+        <item quantity="one">أُضيف تطبيق واحد للتجميد</item>
+        <item quantity="two">أُضيف تطبيقان للتجميد</item>
+        <item quantity="few">أُضيفت %1$d تطبيقات للتجميد</item>
+        <item quantity="many">أُضيف %1$d تطبيقاً للتجميد</item>
+        <item quantity="other">أُضيف %1$d تطبيق للتجميد</item>
+    </plurals>
+    <plurals name="guardian_diff_apps_freeze_removed">
+        <item quantity="zero">لم يُزل تطبيق من التجميد</item>
+        <item quantity="one">أُزيل تطبيق واحد من التجميد</item>
+        <item quantity="two">أُزيل تطبيقان من التجميد</item>
+        <item quantity="few">أُزيلت %1$d تطبيقات من التجميد</item>
+        <item quantity="many">أُزيل %1$d تطبيقاً من التجميد</item>
+        <item quantity="other">أُزيل %1$d تطبيق من التجميد</item>
+    </plurals>
+    <plurals name="guardian_diff_apps_timer_changed">
+        <item quantity="zero">تغيّرت إعدادات التطبيقات</item>
+        <item quantity="one">تغيّر مؤقت تطبيق واحد</item>
+        <item quantity="two">تغيّر مؤقت تطبيقين</item>
+        <item quantity="few">تغيّرت مؤقتات %1$d تطبيقات</item>
+        <item quantity="many">تغيّرت مؤقتات %1$d تطبيقاً</item>
+        <item quantity="other">تغيّرت مؤقتات %1$d تطبيق</item>
+    </plurals>
+    <string name="guardian_diff_apps_rules_changed">تغيّرت قواعد التطبيقات</string>
+    <plurals name="guardian_diff_waqfa_apps_added">
+        <item quantity="zero">لم يُضف تطبيق</item>
+        <item quantity="one">أُضيف تطبيق واحد</item>
+        <item quantity="two">أُضيف تطبيقان</item>
+        <item quantity="few">أُضيفت %1$d تطبيقات</item>
+        <item quantity="many">أُضيف %1$d تطبيقاً</item>
+        <item quantity="other">أُضيف %1$d تطبيق</item>
+    </plurals>
+    <plurals name="guardian_diff_waqfa_apps_removed">
+        <item quantity="zero">لم يُزل تطبيق</item>
+        <item quantity="one">أُزيل تطبيق واحد</item>
+        <item quantity="two">أُزيل تطبيقان</item>
+        <item quantity="few">أُزيلت %1$d تطبيقات</item>
+        <item quantity="many">أُزيل %1$d تطبيقاً</item>
+        <item quantity="other">أُزيل %1$d تطبيق</item>
+    </plurals>
+    <plurals name="guardian_diff_page_shield_changed">
+        <item quantity="zero">تغيّر التفعيل أو الإجراء</item>
+        <item quantity="one">تغيّرت إعدادات تطبيق واحد</item>
+        <item quantity="two">تغيّرت إعدادات تطبيقين</item>
+        <item quantity="few">تغيّرت إعدادات %1$d تطبيقات</item>
+        <item quantity="many">تغيّرت إعدادات %1$d تطبيقاً</item>
+        <item quantity="other">تغيّرت إعدادات %1$d تطبيق</item>
+    </plurals>
+    <plurals name="guardian_diff_fortresses_changed">
+        <item quantity="zero">تغيّرت إعدادات الحصون</item>
+        <item quantity="one">تغيّر حصن واحد</item>
+        <item quantity="two">تغيّر حصنان</item>
+        <item quantity="few">تغيّرت %1$d حصون</item>
+        <item quantity="many">تغيّر %1$d حصناً</item>
+        <item quantity="other">تغيّر %1$d حصن</item>
+    </plurals>
+    <string name="guardian_diff_curfew_changed">تغيّر الموعد أو التفعيل</string>
+    <string name="guardian_diff_ai_changed">تغيّر التفعيل أو الحساسية</string>
+    <string name="guardian_diff_other_changed">تغيّرت إعدادات النظام</string>
+    <string name="guardian_diff_toggled">تغيّر التفعيل أو الإعدادات</string>
+    <string name="other_settings_device_specific_section_title">إعدادات خاصة ببعض الأجهزة</string>
+    <string name="hidden_browser_app_details_title">تفاصيل التطبيق</string>
+    <string name="hidden_browser_copy_package_btn">نسخ اسم الحزمة</string>
+    <string name="hidden_browser_package_copied">تم نسخ اسم الحزمة</string>
+    <string name="hidden_browser_package_label">اسم الحزمة:</string>
+
+    <!-- SA2: SC-01, SC-02, SC-03, SC-06, PAR-07 -->
+    <string name="self_control_vault_compact_title">الأقفال · %1$d</string>
+    <string name="web_filter_section_what_to_block">ما الذي تريد حجبه؟</string>
+    <string name="web_filter_section_where_applied">أين يطبّق؟</string>
+    <string name="web_filter_section_dns">خادم الحماية (DNS)</string>
+    <string name="web_filter_advanced_details_title">إعدادات متقدمة وتفاصيل الاتصال</string>
+    <string name="curfew_state_blocked">محظور</string>
+    <string name="curfew_state_allowed_short">يفتح</string>
+    <string name="curfew_state_open_no_net">يفتح بلا إنترنت</string>
+    <string name="curfew_state_open_with_net">يفتح مع الإنترنت</string>
+    <string name="curfew_picker_summary_3state">يفتح مع الإنترنت: %1$d · بلا إنترنت: %2$d · البقية محظورة (%3$d)</string>
+    <string name="curfew_picker_summary_allow_no_net">يفتح بلا إنترنت: %1$d · محظور: %2$d</string>
+    <string name="curfew_picker_summary_block_mode">محظور: %1$d · يفتح: %2$d</string>
+    <string name="curfew_next_effect_summary_disabled">الحظر الليلي متوقف حالياً.</string>
+    <string name="curfew_next_effect_summary_allow_net">التأثير القادم: %1$s إلى %2$s · الإنترنت متاح للمستثناة · %3$s</string>
+    <string name="curfew_next_effect_summary_allow_no_net">التأثير القادم: %1$s إلى %2$s · بلا إنترنت للمستثناة · %3$s</string>
+    <string name="curfew_next_effect_summary_block">التأثير القادم: %1$s إلى %2$s · حظر المحددة فقط · %3$s</string>
+    <plurals name="curfew_next_effect_exceptions_plural">
+        <item quantity="zero">بلا استثناءات</item>
+        <item quantity="one">استثناء واحد</item>
+        <item quantity="two">استثناءان</item>
+        <item quantity="few">%1$d استثناءات</item>
+        <item quantity="many">%1$d استثناءً</item>
+        <item quantity="other">%1$d استثناء</item>
+    </plurals>
+    <plurals name="curfew_next_effect_blocked_plural">
+        <item quantity="zero">بلا تطبيقات محظورة</item>
+        <item quantity="one">تطبيق واحد محظور</item>
+        <item quantity="two">تطبيقان محظوران</item>
+        <item quantity="few">%1$d تطبيقات محظورة</item>
+        <item quantity="many">%1$d تطبيقاً محظوراً</item>
+        <item quantity="other">%1$d تطبيق محظور</item>
+    </plurals>
+    <string name="app_groups_entry_title">مجموعات التطبيقات</string>
+    <string name="app_groups_local_only_subtitle">حدود وقت مجمّعة · على هذا الجهاز فقط</string>
 </resources>

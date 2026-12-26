@@ -30,6 +30,7 @@
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:layout_marginEnd="8dp"
             android:layout_weight="1"
             android:orientation="vertical">
 
@@ -51,7 +52,8 @@
                 android:ellipsize="end"
                 android:maxLines="1"
                 android:textAppearance="@style/TextAppearance.Hisn.Monospace"
-                android:textColor="?attr/colorOutline"
+                android:textColor="?attr/colorOnSurfaceVariant"
+                android:textDirection="ltr"
                 tools:text="com.android.chrome" />
 
             <!-- Compact Status & Quota Badges -->
@@ -149,7 +151,6 @@
             android:id="@+id/ivCardChevron"
             android:layout_width="20dp"
             android:layout_height="20dp"
-            android:layout_marginStart="8dp"
             android:contentDescription="@null"
             android:src="@drawable/ic_chevron_forward"
             app:tint="?attr/colorOutline" />

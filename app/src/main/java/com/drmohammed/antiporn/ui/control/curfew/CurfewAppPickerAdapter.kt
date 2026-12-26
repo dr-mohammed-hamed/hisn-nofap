@@ -10,15 +10,15 @@ import com.drmohammed.antiporn.databinding.ItemCurfewAppPickerBinding
 import com.drmohammed.antiporn.ui.accountability.AppIconResolver
 
 /**
- * RecyclerView adapter for [CurfewAppPickerBottomSheet] allowing per-app Run/Block and Net selection.
+ * RecyclerView adapter for [CurfewAppPickerBottomSheet] presenting a clear 3-state chip selector
+ * (Blocked / Open without internet / Open with internet) when allow-list + net isolation are active,
+ * or a clear 2-state chip selector otherwise.
  */
 class CurfewAppPickerAdapter(
     private val isLocalMode: Boolean,
-    // main: when false the "Net" checkbox is hidden (run-only curfew exemption picking).
     private val allowNetSelection: Boolean = true,
     private val isBlockMode: Boolean = false,
-    private val onRunToggled: (CurfewAppPickerBottomSheet.CurfewAppItem, Boolean) -> Unit,
-    private val onNetToggled: (CurfewAppPickerBottomSheet.CurfewAppItem, Boolean) -> Unit
+    private val onFlagsChanged: (CurfewAppPickerBottomSheet.CurfewAppItem, isRunAllowed: Boolean, isNetAllowed: Boolean) -> Unit
 ) : RecyclerView.Adapter<CurfewAppPickerAdapter.ViewHolder>() {
 
     private val items: MutableList<CurfewAppPickerBottomSheet.CurfewAppItem> = mutableListOf()
@@ -54,6 +54,7 @@ class CurfewAppPickerAdapter(
 
     override fun onViewRecycled(holder: ViewHolder) {
         super.onViewRecycled(holder)
+        holder.binding.cgAppSelectionState.setOnCheckedStateChangeListener(null)
         AppIconResolver.cancelLoad(holder.binding.ivAppIcon)
     }
 
@@ -71,29 +72,40 @@ class CurfewAppPickerAdapter(
             isLocalMode = isLocalMode
         )
 
-        binding.cbRun.setOnCheckedChangeListener(null)
-        binding.cbNet.setOnCheckedChangeListener(null)
+        binding.cgAppSelectionState.setOnCheckedStateChangeListener(null)
 
-        binding.cbRun.setText(if (isBlockMode) R.string.curfew_picker_cb_block else R.string.curfew_picker_opt_run)
-        binding.cbRun.isChecked = item.isRunAllowed
-        binding.cbNet.isChecked = item.isNetAllowed
-        val showNet = allowNetSelection && !isBlockMode
-        binding.cbNet.visibility = if (showNet) View.VISIBLE else View.GONE
+        val showNetState = allowNetSelection && !isBlockMode
+        binding.chipStateOpenWithNet.visibility = if (showNetState) View.VISIBLE else View.GONE
+        binding.chipStateBlocked.setText(R.string.curfew_state_blocked)
+        binding.chipStateOpenNoNet.setText(
+            if (isBlockMode) R.string.curfew_state_allowed_short else R.string.curfew_state_open_no_net
+        )
 
-        binding.cbNet.isEnabled = showNet && item.isRunAllowed
-        binding.cbNet.alpha = if (item.isRunAllowed) 1.0f else 0.45f
-
-        binding.cbRun.setOnCheckedChangeListener { _, isChecked ->
-            onRunToggled(item, isChecked)
+        val checkedChipId = if (isBlockMode) {
+            if (item.isRunAllowed) R.id.chipStateBlocked else R.id.chipStateOpenNoNet
+        } else {
+            when (CurfewAppSelectionState.fromFlags(item.isRunAllowed, item.isNetAllowed, showNetState)) {
+                CurfewAppSelectionState.BLOCKED -> R.id.chipStateBlocked
+                CurfewAppSelectionState.OPEN_NO_NET -> R.id.chipStateOpenNoNet
+                CurfewAppSelectionState.OPEN_WITH_NET -> R.id.chipStateOpenWithNet
+            }
         }
+        binding.cgAppSelectionState.check(checkedChipId)
 
-        binding.cbNet.setOnCheckedChangeListener { _, isChecked ->
-            onNetToggled(item, isChecked)
-        }
-
-        binding.root.setOnClickListener {
-            val newChecked = !binding.cbRun.isChecked
-            binding.cbRun.isChecked = newChecked
+        binding.cgAppSelectionState.setOnCheckedStateChangeListener { _, checkedIds ->
+            val selectedId = checkedIds.firstOrNull() ?: return@setOnCheckedStateChangeListener
+            if (isBlockMode) {
+                val blocked = selectedId == R.id.chipStateBlocked
+                onFlagsChanged(item, blocked, false)
+            } else {
+                val selectedState = when (selectedId) {
+                    R.id.chipStateOpenWithNet -> CurfewAppSelectionState.OPEN_WITH_NET
+                    R.id.chipStateOpenNoNet -> CurfewAppSelectionState.OPEN_NO_NET
+                    else -> CurfewAppSelectionState.BLOCKED
+                }
+                val (runAllowed, netAllowed) = CurfewAppSelectionState.toFlags(selectedState)
+                onFlagsChanged(item, runAllowed, netAllowed && showNetState)
+            }
         }
     }
 }

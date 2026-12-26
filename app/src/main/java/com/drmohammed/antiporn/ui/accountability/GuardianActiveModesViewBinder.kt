@@ -157,8 +157,8 @@ internal class GuardianActiveModesViewBinder(
                     strokeAndTint = amber,
                     bgColor = amberBg,
                     textColor = MaterialColors.getColor(card, com.google.android.material.R.attr.colorOnSurface, amber),
-                    titleRes = R.string.guardian_alert_a11y_pending_qr_title,
-                    msgRes = R.string.guardian_alert_a11y_pending_qr_msg
+                    titleRes = R.string.guardian_alert_a11y_pending_title,
+                    msgRes = R.string.guardian_alert_a11y_pending_msg
                 )
             }
             state.wardHasUsageStats == false && isUsageRequired -> {

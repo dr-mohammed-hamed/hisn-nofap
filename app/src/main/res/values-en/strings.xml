@@ -1573,10 +1573,12 @@
     <string name="guardian_vision_ai_title">Vision Guard AI</string>
     <string name="guardian_vision_ai_desc">Enable on-device real-time modesty inspection on the ward device</string>
     <string name="guardian_vision_ai_banking_note">Experimental: Open banking apps via Safe Banking to avoid conflicts.</string>
-    <string name="guardian_alert_a11y_tamper_title">Alert: Accessibility Service Disabled on Ward Device</string>
+    <string name="guardian_alert_a11y_tamper_title">Accessibility service is off on the supervised device</string>
     <string name="guardian_alert_a11y_tamper_msg">Accessibility is off on the supervised device. Ask them to turn it back on.</string>
-    <string name="guardian_alert_a11y_pending_qr_title">Waiting for Manual Accessibility Activation</string>
-    <string name="guardian_alert_a11y_pending_qr_msg">Accessibility must be enabled on the supervised device. Instructions sent.</string>
+    <string name="guardian_alert_a11y_pending_title">Waiting for accessibility service on the supervised device</string>
+    <string name="guardian_alert_a11y_pending_msg">Some enabled shields require the accessibility service to be turned on on the supervised device to work.</string>
+    <string name="guardian_alert_a11y_pending_qr_title">Waiting for accessibility service on the supervised device</string>
+    <string name="guardian_alert_a11y_pending_qr_msg">Some enabled shields require the accessibility service to be turned on on the supervised device to work.</string>
     <string name="guardian_alert_usage_access_pending_title">Waiting for Usage Access Permission</string>
     <string name="guardian_alert_usage_access_pending_msg">Waqfa requires Usage Access permission on the ward device to operate properly. A prompt notification has been sent.</string>
 
@@ -4026,4 +4028,103 @@
         <item quantity="other">%1$d hours</item>
     </plurals>
     <string name="fortress_duration_hours_and_minutes">%1$s and %2$s</string>
+
+    <!-- Phase 3+4 UX Improvements -->
+    <string name="title_guardian_control_short">Manage Ward</string>
+    <string name="btn_end_supervision">End Supervision</string>
+    <string name="btn_full_teardown">Remove Full Protection</string>
+    <string name="supervision_mgmt_row_title">Manage Supervision</string>
+    <string name="supervision_mgmt_row_subtitle">End supervision or remove full protection</string>
+    <string name="supervision_mgmt_end_title">End supervision only</string>
+    <string name="supervision_mgmt_end_desc">Your supervision of \"%1$s\" will end, protection settings reset to defaults, and a new pairing code is created. Hisn protection remains active on the device.</string>
+    <string name="supervision_mgmt_teardown_title">Remove full protection</string>
+    <string name="supervision_mgmt_teardown_desc">Immediate action bypassing the 48-hour wait: all shields and restrictions stop, supervision ends, and uninstall and factory reset become available (runs when online if offline).</string>
+    <string name="guardian_self_control_alert_msg_no_time">%1$s changed protection settings.</string>
+    <string name="guardian_self_control_restore_scope_hint">Restoring reverts all modified sections to the last version you sent.</string>
+    <string name="guardian_diff_list_sep">, </string>
+    <string name="guardian_diff_word_enabled_changed">status changed</string>
+    <string name="guardian_diff_word_reaction_changed">action changed</string>
+    <plurals name="guardian_diff_word_added">
+        <item quantity="one">1 word added</item>
+        <item quantity="other">%1$d words added</item>
+    </plurals>
+    <plurals name="guardian_diff_word_removed">
+        <item quantity="one">1 word removed</item>
+        <item quantity="other">%1$d words removed</item>
+    </plurals>
+    <plurals name="guardian_diff_web_sites_added">
+        <item quantity="one">1 site added</item>
+        <item quantity="other">%1$d sites added</item>
+    </plurals>
+    <plurals name="guardian_diff_web_sites_removed">
+        <item quantity="one">1 site removed</item>
+        <item quantity="other">%1$d sites removed</item>
+    </plurals>
+    <string name="guardian_diff_web_dns_or_mode_changed">DNS or filter mode changed</string>
+    <plurals name="guardian_diff_apps_freeze_added">
+        <item quantity="one">1 app added to freeze</item>
+        <item quantity="other">%1$d apps added to freeze</item>
+    </plurals>
+    <plurals name="guardian_diff_apps_freeze_removed">
+        <item quantity="one">1 app removed from freeze</item>
+        <item quantity="other">%1$d apps removed from freeze</item>
+    </plurals>
+    <plurals name="guardian_diff_apps_timer_changed">
+        <item quantity="one">1 app timer changed</item>
+        <item quantity="other">%1$d app timers changed</item>
+    </plurals>
+    <string name="guardian_diff_apps_rules_changed">app rules changed</string>
+    <plurals name="guardian_diff_waqfa_apps_added">
+        <item quantity="one">1 app added</item>
+        <item quantity="other">%1$d apps added</item>
+    </plurals>
+    <plurals name="guardian_diff_waqfa_apps_removed">
+        <item quantity="one">1 app removed</item>
+        <item quantity="other">%1$d apps removed</item>
+    </plurals>
+    <plurals name="guardian_diff_page_shield_changed">
+        <item quantity="one">1 app setting changed</item>
+        <item quantity="other">%1$d app settings changed</item>
+    </plurals>
+    <plurals name="guardian_diff_fortresses_changed">
+        <item quantity="one">1 fortress changed</item>
+        <item quantity="other">%1$d fortresses changed</item>
+    </plurals>
+    <string name="guardian_diff_curfew_changed">schedule or status changed</string>
+    <string name="guardian_diff_ai_changed">status or sensitivity changed</string>
+    <string name="guardian_diff_other_changed">system settings changed</string>
+    <string name="guardian_diff_toggled">status or settings changed</string>
+    <string name="other_settings_device_specific_section_title">Device-specific settings</string>
+    <string name="hidden_browser_app_details_title">App details</string>
+    <string name="hidden_browser_copy_package_btn">Copy package name</string>
+    <string name="hidden_browser_package_copied">Package name copied</string>
+    <string name="hidden_browser_package_label">Package name:</string>
+
+    <!-- SA2: SC-01, SC-02, SC-03, SC-06, PAR-07 -->
+    <string name="self_control_vault_compact_title">Locks · %1$d</string>
+    <string name="web_filter_section_what_to_block">What do you want to block?</string>
+    <string name="web_filter_section_where_applied">Where does it apply?</string>
+    <string name="web_filter_section_dns">Protection server (DNS)</string>
+    <string name="web_filter_advanced_details_title">Advanced settings &amp; connection details</string>
+    <string name="curfew_state_blocked">Blocked</string>
+    <string name="curfew_state_allowed_short">Allowed</string>
+    <string name="curfew_state_open_no_net">Open without internet</string>
+    <string name="curfew_state_open_with_net">Open with internet</string>
+    <string name="curfew_picker_summary_3state">With internet: %1$d · Offline: %2$d · Rest blocked (%3$d)</string>
+    <string name="curfew_picker_summary_allow_no_net">Open offline: %1$d · Blocked: %2$d</string>
+    <string name="curfew_picker_summary_block_mode">Blocked: %1$d · Allowed: %2$d</string>
+    <string name="curfew_next_effect_summary_disabled">Night curfew is currently off.</string>
+    <string name="curfew_next_effect_summary_allow_net">Next effect: %1$s to %2$s · Internet allowed for exceptions · %3$s</string>
+    <string name="curfew_next_effect_summary_allow_no_net">Next effect: %1$s to %2$s · No internet for exceptions · %3$s</string>
+    <string name="curfew_next_effect_summary_block">Next effect: %1$s to %2$s · Block selected only · %3$s</string>
+    <plurals name="curfew_next_effect_exceptions_plural">
+        <item quantity="one">1 exception</item>
+        <item quantity="other">%1$d exceptions</item>
+    </plurals>
+    <plurals name="curfew_next_effect_blocked_plural">
+        <item quantity="one">1 blocked app</item>
+        <item quantity="other">%1$d blocked apps</item>
+    </plurals>
+    <string name="app_groups_entry_title">App groups</string>
+    <string name="app_groups_local_only_subtitle">Grouped time limits · On this device only</string>
 </resources>

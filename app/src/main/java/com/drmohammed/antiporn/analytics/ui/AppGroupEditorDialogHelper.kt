@@ -33,6 +33,8 @@ internal object AppGroupEditorDialogHelper {
         val padH = (16 * d).toInt()
         val padTop = (8 * d).toInt()
         val padBottom = (4 * d).toInt()
+        val minTouchPx = (48 * d).toInt()
+        val rowPadV = (8 * d).toInt()
         val selectedPkgs = existing?.packages?.toMutableSet() ?: linkedSetOf()
         val root = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
@@ -45,6 +47,7 @@ internal object AppGroupEditorDialogHelper {
         val nameInput = TextInputEditText(activity).apply {
             setText(existing?.name.orEmpty())
             isSingleLine = true
+            minimumHeight = minTouchPx
         }
         nameLayout.addView(nameInput)
         root.addView(nameLayout)
@@ -56,6 +59,7 @@ internal object AppGroupEditorDialogHelper {
             inputType = InputType.TYPE_CLASS_NUMBER
             setText((existing?.dailyLimitMinutes ?: 60).toString())
             isSingleLine = true
+            minimumHeight = minTouchPx
         }
         limitLayout.addView(limitInput)
         root.addView(limitLayout)
@@ -77,6 +81,7 @@ internal object AppGroupEditorDialogHelper {
         }
         val searchInput = TextInputEditText(activity).apply {
             isSingleLine = true
+            minimumHeight = minTouchPx
         }
         searchLayout.addView(searchInput)
         root.addView(searchLayout)
@@ -99,6 +104,12 @@ internal object AppGroupEditorDialogHelper {
             }
             for (item in filtered) {
                 val cb = CheckBox(activity).apply {
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    )
+                    minimumHeight = minTouchPx
+                    setPaddingRelative(paddingStart, rowPadV, paddingEnd, rowPadV)
                     text = item.appLabel
                     isChecked = item.packageName in selectedPkgs
                     setOnCheckedChangeListener { _, checked ->

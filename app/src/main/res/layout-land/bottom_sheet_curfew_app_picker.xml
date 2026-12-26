@@ -52,6 +52,20 @@
                 android:text="@string/curfew_picker_desc"
                 android:textAppearance="@style/TextAppearance.Hisn.Caption"
                 android:textColor="?attr/colorOnSurfaceVariant" />
+
+            <TextView
+                android:id="@+id/tvPickerSummary"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:ellipsize="end"
+                android:maxLines="2"
+                android:textAlignment="viewStart"
+                android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
+                android:textColor="?attr/colorPrimary"
+                android:visibility="gone"
+                tools:text="يفتح مع الإنترنت: 2 · بلا إنترنت: 1 · البقية محظورة (15)"
+                tools:visibility="visible" />
         </LinearLayout>
 
         <com.google.android.material.textfield.TextInputLayout

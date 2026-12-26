@@ -289,19 +289,19 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:gravity="center_vertical"
-                    android:minHeight="68dp"
+                    android:minHeight="60dp"
                     android:orientation="horizontal"
                     android:padding="@dimen/hisn_card_padding">
 
                     <FrameLayout
-                        android:layout_width="42dp"
-                        android:layout_height="42dp"
+                        android:layout_width="40dp"
+                        android:layout_height="40dp"
                         android:background="@drawable/bg_circle_soft"
                         android:backgroundTint="?attr/colorPrimaryContainer">
 
                         <ImageView
-                            android:layout_width="22dp"
-                            android:layout_height="22dp"
+                            android:layout_width="20dp"
+                            android:layout_height="20dp"
                             android:layout_gravity="center"
                             android:contentDescription="@null"
                             android:src="@drawable/ic_lock_key"
@@ -321,10 +321,10 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:ellipsize="end"
-                            android:maxLines="1"
+                            android:maxLines="2"
                             android:text="@string/lock_vault_title"
                             android:textAlignment="viewStart"
-                            android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
+                            android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
                             android:textColor="?attr/colorOnSurface" />
 
                         <TextView
@@ -334,7 +334,7 @@
                             android:layout_marginTop="2dp"
                             android:ellipsize="end"
                             android:fontFeatureSettings="tnum"
-                            android:maxLines="2"
+                            android:maxLines="1"
                             android:text="@string/lock_vault_subtitle_empty"
                             android:textAlignment="viewStart"
                             android:textAppearance="@style/TextAppearance.Hisn.Caption"

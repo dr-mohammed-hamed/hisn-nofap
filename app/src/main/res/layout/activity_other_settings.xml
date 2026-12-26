@@ -278,6 +278,19 @@
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
+            <!-- Optional section header shown for older remote wards when dual-apps capability is unknown -->
+            <TextView
+                android:id="@+id/tvDeviceSpecificSettingsHeader"
+                style="@style/Widget.Hisn.SectionHeader"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:layout_marginBottom="6dp"
+                android:paddingHorizontal="4dp"
+                android:text="@string/other_settings_device_specific_section_title"
+                android:textAlignment="viewStart"
+                android:visibility="gone" />
+
             <!-- Card 2.5: Allow Dual Apps (Xiaomi) -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/cardAllowDualApps"
@@ -507,80 +520,6 @@
                         app:cornerRadius="12dp"
                         app:icon="@drawable/ic_guide_book"
                         app:iconSize="16dp" />
-                </LinearLayout>
-            </com.google.android.material.card.MaterialCardView>
-
-            <!-- Card 4: Guardian Danger Zone (Visible ONLY in Remote Guardian mode) -->
-            <com.google.android.material.card.MaterialCardView
-                android:id="@+id/cardGuardianDangerTeardown"
-                style="@style/Widget.Hisn.Card.StatusDanger"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginBottom="12dp"
-                android:visibility="gone"
-                app:cardBackgroundColor="?attr/colorErrorContainer"
-                app:cardCornerRadius="@dimen/hisn_card_radius"
-                app:strokeColor="?attr/colorError"
-                tools:visibility="visible">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:padding="16dp">
-
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:text="@string/other_settings_danger_zone_title"
-                        android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
-                        android:textColor="?attr/colorOnErrorContainer" />
-
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
-                        android:lineSpacingExtra="2dp"
-                        android:text="@string/other_settings_danger_zone_desc"
-                        android:textAppearance="@style/TextAppearance.Hisn.Caption"
-                        android:textColor="?attr/colorOnErrorContainer" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnRemoteRemoveDeviceOwner"
-                        style="@style/Widget.Hisn.Button.Destructive"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="12dp"
-                        android:text="@string/btn_remote_remove_device_owner"
-                        android:textAppearance="@style/TextAppearance.Hisn.LabelMedium" />
-
-                    <LinearLayout
-                        android:id="@+id/layoutPendingRemoteTeardown"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
-                        android:orientation="vertical"
-                        android:visibility="gone">
-
-                        <TextView
-                            android:id="@+id/tvPendingRemoteTeardownStatus"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:lineSpacingExtra="2dp"
-                            android:text="@string/other_settings_remote_teardown_pending_status"
-                            android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
-                            android:textColor="?attr/colorOnErrorContainer" />
-
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btnCancelRemoteTeardown"
-                            style="@style/Widget.Hisn.Button.Outlined"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="8dp"
-                            android:text="@string/btn_cancel_remote_teardown"
-                            android:textColor="?attr/colorError"
-                            app:strokeColor="?attr/colorError" />
-                    </LinearLayout>
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 

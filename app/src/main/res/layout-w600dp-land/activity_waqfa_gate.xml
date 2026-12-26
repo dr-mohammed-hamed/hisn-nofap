@@ -348,26 +348,13 @@
                                 tools:text="تراجعتَ 5 مرة هذا الأسبوع — أحسنت"
                                 tools:visibility="visible" />
 
-                            <TextView
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:gravity="center"
-                                android:text="@string/waqfa_gate_neutral_prompt"
-                                android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
-                                android:textColor="?attr/colorOnSurface" />
-
-                            <View
-                                android:layout_width="match_parent"
-                                android:layout_height="1dp"
-                                android:layout_marginVertical="12dp"
-                                android:background="?attr/colorOutlineVariant" />
-
                             <!-- 1. Intention Selection -->
                             <TextView
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
+                                android:gravity="center"
                                 android:text="@string/waqfa_question_intent"
-                                android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
+                                android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
                                 android:textColor="?attr/colorOnSurface" />
 
                             <LinearLayout
@@ -408,7 +395,7 @@
                                 android:visibility="gone"
                                 tools:visibility="visible" />
 
-                            <!-- Progressive Details Group (Revealed on intent tap or btnRevealOptions) -->
+                            <!-- Progressive Details Group (Revealed on intent selection) -->
                             <LinearLayout
                                 android:id="@+id/layoutSessionDetailsGroup"
                                 android:layout_width="match_parent"
@@ -506,19 +493,6 @@
                 android:textColor="?attr/colorOnPrimary"
                 app:backgroundTint="?attr/colorPrimary"
                 app:cornerRadius="12dp" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnRevealOptions"
-                style="@style/Widget.Hisn.Button.Text"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:layout_weight="1"
-                android:minHeight="@dimen/hisn_touch_min"
-                android:text="@string/waqfa_continue_to_options_button"
-                android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
-                android:textColor="?attr/colorOnSurfaceVariant"
-                android:visibility="gone" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnStartSession"

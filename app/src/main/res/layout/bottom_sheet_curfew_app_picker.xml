@@ -38,6 +38,19 @@
         android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
         android:textColor="?attr/colorOnSurfaceVariant" />
 
+    <TextView
+        android:id="@+id/tvPickerSummary"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:paddingHorizontal="20dp"
+        android:textAlignment="viewStart"
+        android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
+        android:textColor="?attr/colorPrimary"
+        android:visibility="gone"
+        tools:text="يفتح مع الإنترنت: 2 · بلا إنترنت: 1 · البقية محظورة (15)"
+        tools:visibility="visible" />
+
     <!-- Search Input -->
     <com.google.android.material.textfield.TextInputLayout
         style="@style/Widget.Material3.TextInputLayout.OutlinedBox"

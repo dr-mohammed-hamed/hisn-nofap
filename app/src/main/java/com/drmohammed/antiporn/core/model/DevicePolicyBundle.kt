@@ -101,6 +101,7 @@ data class DevicePolicyBundle(
     val wardSdkInt: Int? = null,
     val wardNeedsGalaxyStoreKsp: Boolean = false,
     val wardHasKnoxServicePlugin: Boolean = false,
+    val wardSupportsDualApps: Boolean? = null,
     // Fortresses & Remote Mode Unlock policy fields
     val fortressesConfig: FortressesConfig = FortressesConfig.default(),
     val selfControlFortressesAllowed: Boolean = true,
@@ -369,6 +370,7 @@ data class DevicePolicyBundle(
         if (wardSdkInt != null) json.put("wardSdkInt", wardSdkInt)
         json.put("wardNeedsGalaxyStoreKsp", wardNeedsGalaxyStoreKsp)
         json.put("wardHasKnoxServicePlugin", wardHasKnoxServicePlugin)
+        if (wardSupportsDualApps != null) json.put("wardSupportsDualApps", wardSupportsDualApps)
         json.put("fortressesConfig", fortressesConfig.toJson())
         json.put("selfControlFortressesAllowed", selfControlFortressesAllowed)
         json.put("selfControlFortressUnlockAllowed", selfControlFortressUnlockAllowed)
@@ -587,6 +589,7 @@ data class DevicePolicyBundle(
             val wardSdkInt = (map["wardSdkInt"] as? Number)?.toInt()
             val wardNeedsGalaxyStoreKsp = (map["wardNeedsGalaxyStoreKsp"] as? Boolean) ?: false
             val wardHasKnoxServicePlugin = (map["wardHasKnoxServicePlugin"] as? Boolean) ?: false
+            val wardSupportsDualApps = map["wardSupportsDualApps"] as? Boolean
 
             val fortressesConfig = FortressesConfig.fromMap(map["fortressesConfig"])
             val selfControlFortressesAllowed = (map["selfControlFortressesAllowed"] as? Boolean) ?: true
@@ -706,6 +709,7 @@ data class DevicePolicyBundle(
                 wardSdkInt = wardSdkInt,
                 wardNeedsGalaxyStoreKsp = wardNeedsGalaxyStoreKsp,
                 wardHasKnoxServicePlugin = wardHasKnoxServicePlugin,
+                wardSupportsDualApps = wardSupportsDualApps,
                 fortressesConfig = fortressesConfig,
                 selfControlFortressesAllowed = selfControlFortressesAllowed,
                 selfControlFortressUnlockAllowed = selfControlFortressUnlockAllowed,
@@ -864,6 +868,11 @@ data class DevicePolicyBundle(
                 }
                 val wardNeedsGalaxyStoreKsp = json.optBoolean("wardNeedsGalaxyStoreKsp", false)
                 val wardHasKnoxServicePlugin = json.optBoolean("wardHasKnoxServicePlugin", false)
+                val wardSupportsDualApps = if (json.has("wardSupportsDualApps") && !json.isNull("wardSupportsDualApps")) {
+                    json.optBoolean("wardSupportsDualApps")
+                } else {
+                    null
+                }
                 val fortressesConfig = FortressesConfig.fromJson(json.optJSONObject("fortressesConfig"))
                 val selfControlFortressesAllowed = json.optBoolean("selfControlFortressesAllowed", true)
                 val selfControlFortressUnlockAllowed = json.optBoolean("selfControlFortressUnlockAllowed", true)
@@ -982,6 +991,7 @@ data class DevicePolicyBundle(
                     wardSdkInt = wardSdkInt,
                 wardNeedsGalaxyStoreKsp = wardNeedsGalaxyStoreKsp,
                 wardHasKnoxServicePlugin = wardHasKnoxServicePlugin,
+                wardSupportsDualApps = wardSupportsDualApps,
                     fortressesConfig = fortressesConfig,
                     selfControlFortressesAllowed = selfControlFortressesAllowed,
                     selfControlFortressUnlockAllowed = selfControlFortressUnlockAllowed,

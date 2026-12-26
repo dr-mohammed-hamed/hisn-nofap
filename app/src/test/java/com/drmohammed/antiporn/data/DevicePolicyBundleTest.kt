@@ -475,6 +475,23 @@ class DevicePolicyBundleTest {
     }
 
     @Test
+    fun testWardSupportsDualApps_roundtripAndToMapExclusion() {
+        assertEquals(null, DevicePolicyBundle.defaultPolicy().wardSupportsDualApps)
+        assertEquals(null, DevicePolicyBundle.fromMap(emptyMap()).wardSupportsDualApps)
+        assertEquals(null, DevicePolicyBundle.fromJsonOrNull("{}")?.wardSupportsDualApps)
+
+        val supported = DevicePolicyBundle(wardSupportsDualApps = true)
+        assertFalse(supported.toMap().containsKey("wardSupportsDualApps"))
+        assertEquals(true, DevicePolicyBundle.fromJsonOrNull(supported.toJson())?.wardSupportsDualApps)
+        assertEquals(true, DevicePolicyBundle.fromMap(mapOf("wardSupportsDualApps" to true)).wardSupportsDualApps)
+
+        val unsupported = DevicePolicyBundle(wardSupportsDualApps = false)
+        assertFalse(unsupported.toMap().containsKey("wardSupportsDualApps"))
+        assertEquals(false, DevicePolicyBundle.fromJsonOrNull(unsupported.toJson())?.wardSupportsDualApps)
+        assertEquals(false, DevicePolicyBundle.fromMap(mapOf("wardSupportsDualApps" to false)).wardSupportsDualApps)
+    }
+
+    @Test
     fun testBackgroundKeepAlive_roundtripAndDefaults() {
         assertFalse(DevicePolicyBundle.defaultPolicy().isBackgroundKeepAliveEnabled)
         assertFalse(requireNotNull(DevicePolicyBundle.fromJsonOrNull("{}")).isBackgroundKeepAliveEnabled)

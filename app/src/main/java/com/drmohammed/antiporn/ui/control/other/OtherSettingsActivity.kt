@@ -93,6 +93,7 @@ class OtherSettingsActivity : AppCompatActivity() {
     private lateinit var btnAutoDetectTimezone: MaterialButton
     private lateinit var btnResetToMakkah: MaterialButton
     private lateinit var switchAllowAppsDataClearing: MaterialSwitch
+    private lateinit var tvDeviceSpecificSettingsHeader: TextView
     private lateinit var cardAllowDualApps: View
     private lateinit var switchAllowDualApps: MaterialSwitch
     private lateinit var cardShowGalaxyStore: View
@@ -109,7 +110,6 @@ class OtherSettingsActivity : AppCompatActivity() {
     private var isSaving = false
     private var hasQueuedLocalSave = false
     private var tetheringConfirmDialog: AlertDialog? = null
-    private var isDangerZoneBusy = false
     private var isProgrammaticUpdate = false
     private var lastAutoDetectClickTime = 0L
     private var lastBatteryExemptionPromptTime = 0L
@@ -117,7 +117,6 @@ class OtherSettingsActivity : AppCompatActivity() {
     private var hasPendingResultOk = false
     private var pendingResultPolicyJson: String? = null
     private var pendingUnlockTimeZoneId: String? = null
-    private var dangerZoneBinding: GuardianRemoteTeardownUiHelper.OtherSettingsDangerZoneBinding? = null
 
     private val backPressedCallback = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() {
@@ -213,38 +212,10 @@ class OtherSettingsActivity : AppCompatActivity() {
             onSingleTargetAllowed = ::applyUnlockedSingleTarget,
             onSaveChainAllowed = ::executeSaveChanges
         )
-        if (isRemote) {
-            dangerZoneBinding = teardownUiHelper.bindOtherSettingsDangerZone(
-                activity = this,
-                wardId = wardId,
-                wardName = wardName,
-                policyProvider = { initialPolicy },
-                onPolicyUpdated = { updated ->
-                    initialPolicy = updated
-                    hasPendingResultOk = true
-                    pendingResultPolicyJson = updated.toJson()
-                    applyDraftToViews()
-                    updateSaveButtonState()
-                },
-                isExternalBusy = { isSaving },
-                onBusyChanged = { busy ->
-                    isDangerZoneBusy = busy
-                    updateSaveButtonState()
-                },
-                onAlreadyCompleted = { handleRemoteTeardownCompleted() }
-            )
-        }
         updateSaveButtonState()
     }
 
     private fun setupFragmentResultListeners() {
-        supportFragmentManager.setFragmentResultListener(RemoteTeardownDialogFragment.REQUEST_KEY, this) { _, bundle ->
-            when (bundle.getString(RemoteTeardownDialogFragment.RESULT_ACTION)) {
-                RemoteTeardownDialogFragment.ACTION_CONFIRM_TEARDOWN -> dangerZoneBinding?.executeImmediateTeardown?.invoke()
-                RemoteTeardownDialogFragment.ACTION_CANCEL_PENDING_TEARDOWN -> dangerZoneBinding?.executeCancelTeardown?.invoke()
-            }
-        }
-
         supportFragmentManager.setFragmentResultListener(REQ_DISCARD_CHANGES, this) { _, bundle ->
             if (bundle.getString(ConfirmActionDialogFragment.RESULT_BUTTON) == ConfirmActionDialogFragment.BUTTON_POSITIVE) {
                 backPressedCallback.isEnabled = false
@@ -361,9 +332,16 @@ class OtherSettingsActivity : AppCompatActivity() {
         btnResetToMakkah = findViewById(R.id.btnResetToMakkah)
         switchAllowAppsDataClearing = findViewById<MaterialSwitch>(R.id.switchAllowAppsDataClearing).apply { isSaveEnabled = false }
         switchBlockTethering = findViewById<MaterialSwitch>(R.id.switchBlockTethering).apply { isSaveEnabled = false }
+        tvDeviceSpecificSettingsHeader = findViewById(R.id.tvDeviceSpecificSettingsHeader)
         cardAllowDualApps = findViewById(R.id.cardAllowDualApps)
         switchAllowDualApps = findViewById<MaterialSwitch>(R.id.switchAllowDualApps).apply { isSaveEnabled = false }
-        cardAllowDualApps.visibility = if (shouldShowDualAppsToggle()) View.VISIBLE else View.GONE
+        val showDualApps = shouldShowDualAppsToggle()
+        cardAllowDualApps.visibility = if (showDualApps) View.VISIBLE else View.GONE
+        tvDeviceSpecificSettingsHeader.visibility = if (showDualApps && isRemote && initialPolicy.wardSupportsDualApps == null) {
+            View.VISIBLE
+        } else {
+            View.GONE
+        }
         cardShowGalaxyStore = findViewById(R.id.cardShowGalaxyStore)
         btnOpenGalaxyStore = findViewById(R.id.btnOpenGalaxyStore)
         btnPinGalaxyStoreShortcut = findViewById(R.id.btnPinGalaxyStoreShortcut)
@@ -393,7 +371,10 @@ class OtherSettingsActivity : AppCompatActivity() {
     }
 
     private fun shouldShowDualAppsToggle(): Boolean {
-        if (isRemote) return true
+        if (isRemote) {
+            // Hide when ward explicitly reports no Dual Apps support; show when true or unknown (older ward app).
+            return initialPolicy.wardSupportsDualApps != false
+        }
         if (com.drmohammed.antiporn.provisioning.engine.OemProvisioningHelper.isXiaomi()) return true
         return com.drmohammed.antiporn.shields.XiaomiDualAppsHelper.isEnginePresent(this)
     }
@@ -456,7 +437,7 @@ class OtherSettingsActivity : AppCompatActivity() {
             updateSaveButtonState()
             return
         }
-        if (isSaving || isDangerZoneBusy || !hasUnsavedChanges()) {
+        if (isSaving || !hasUnsavedChanges()) {
             if (isSaving && hasUnsavedChanges()) {
                 hasQueuedLocalSave = true
             }
@@ -520,7 +501,7 @@ class OtherSettingsActivity : AppCompatActivity() {
     }
 
     private fun requestTimezoneChange(newZoneId: String, onAfterAllowed: (() -> Unit)? = null) {
-        if (newZoneId == selectedTimeZoneId || isSaving || isDangerZoneBusy) return
+        if (newZoneId == selectedTimeZoneId || isSaving) return
         val applyChange: () -> Unit = {
             pendingUnlockTimeZoneId = null
             selectedTimeZoneId = newZoneId
@@ -731,7 +712,7 @@ class OtherSettingsActivity : AppCompatActivity() {
 
         btnAutoDetectTimezone.setOnClickListener {
             val now = SystemClock.elapsedRealtime()
-            if (now - lastAutoDetectClickTime < 800L || isSaving || isDangerZoneBusy) return@setOnClickListener
+            if (now - lastAutoDetectClickTime < 800L || isSaving) return@setOnClickListener
             lastAutoDetectClickTime = now
             val detected = IslamicTimeZoneRegistry.detectCurrentDeviceOption()
             val detectedMsg = getString(R.string.timezone_detected_toast, detected.displayText(isEnglishUiActive()))
@@ -810,7 +791,7 @@ class OtherSettingsActivity : AppCompatActivity() {
     }
 
     private fun updateSaveButtonState() {
-        val controlsEnabled = !isSaving && !isDangerZoneBusy
+        val controlsEnabled = !isSaving
         switchLockDateTime.isEnabled = controlsEnabled
         switchAllowAppsDataClearing.isEnabled = controlsEnabled
         switchAllowDualApps.isEnabled = controlsEnabled
@@ -833,7 +814,7 @@ class OtherSettingsActivity : AppCompatActivity() {
         if (!isRemote && !com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.requireDeviceOwnerOrPrompt(this)) {
             return
         }
-        if (isSaving || isDangerZoneBusy || !hasUnsavedChanges()) return
+        if (isSaving || !hasUnsavedChanges()) return
         val draft = initialPolicy.copy(
             isDateTimeLocked = isDateTimeLocked,
             isClearAppDataAllowed = isClearAppDataAllowed,
@@ -852,10 +833,9 @@ class OtherSettingsActivity : AppCompatActivity() {
     }
 
     private fun executeSaveChanges() {
-        if (isSaving || isDangerZoneBusy || !hasUnsavedChanges()) return
+        if (isSaving || !hasUnsavedChanges()) return
         isSaving = true
         updateSaveButtonState()
-        dangerZoneBinding?.refresh?.invoke()
 
         val prevBackgroundKeepAlive = initialPolicy.isBackgroundKeepAliveEnabled
         val snapshot = OtherSettingsPersistenceRunner.DraftSnapshot(
@@ -880,7 +860,6 @@ class OtherSettingsActivity : AppCompatActivity() {
                 withContext(Dispatchers.Main) {
                     if (isFinishing || isDestroyed) return@withContext
                     isSaving = false
-                    dangerZoneBinding?.refresh?.invoke()
                     if (finalSavedPolicy != null) {
                         lockDelegate.clearAllDraftAuthorizations()
                         val updatedJson = finalSavedPolicy.toJson()
@@ -931,7 +910,6 @@ class OtherSettingsActivity : AppCompatActivity() {
                     if (isFinishing || isDestroyed) return@withContext
                     isSaving = false
                     hasQueuedLocalSave = false
-                    dangerZoneBinding?.refresh?.invoke()
                     showSaveFailed()
                 }
             }

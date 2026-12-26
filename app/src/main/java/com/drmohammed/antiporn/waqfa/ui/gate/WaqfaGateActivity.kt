@@ -497,11 +497,6 @@ class WaqfaGateActivity : AppCompatActivity() {
             retreatToHome()
         }
 
-        binding.btnRevealOptions.setOnClickListener {
-            HisnHaptics.toggle(it)
-            viewModel.revealSessionOptions()
-        }
-
         binding.btnIntentPurposeful.setOnClickListener {
             HisnHaptics.toggle(it)
             viewModel.setIntentType(WaqfaIntentType.PURPOSEFUL)
@@ -711,7 +706,6 @@ class WaqfaGateActivity : AppCompatActivity() {
 
         if (!state.isBreathingComplete) {
             binding.layoutDecisionPhase.visibility = View.GONE
-            binding.btnRevealOptions.visibility = View.GONE
             binding.btnStartSession.visibility = View.GONE
             if (state.pauseMode == WaqfaPauseMode.DHIKR_COUNTER) {
                 breathingHelper.cancel()
@@ -748,7 +742,6 @@ class WaqfaGateActivity : AppCompatActivity() {
             binding.layoutDhikrPhase.visibility = View.GONE
             binding.layoutDecisionPhase.visibility = View.VISIBLE
             binding.layoutSessionDetailsGroup.visibility = if (state.isDetailsRevealed) View.VISIBLE else View.GONE
-            binding.btnRevealOptions.visibility = if (state.isDetailsRevealed) View.GONE else View.VISIBLE
             binding.btnStartSession.visibility = if (state.isDetailsRevealed) View.VISIBLE else View.GONE
         }
         // 1. تلوين أزرار النية وفقاً لمعايير Material 3 الدلالية والوضع الفاتح/الداكن

@@ -674,7 +674,9 @@ open class AccountabilityRepository(
                 targetUids.add(resolvedActiveUid)
             }
 
+            var firstRemoteFailure: Exception? = null
             for (targetUid in targetUids) {
+                var policyRevokedOrDetached = false
                 try {
                     val policyDoc = firestore.collection("policies").document(targetUid).get().await()
                     val currentVersion = policyDoc.getLong("version") ?: 1L
@@ -687,11 +689,25 @@ open class AccountabilityRepository(
                         now = TrustedTimeProvider.currentTimeMillis(appContext)
                     )
                     firestore.collection("policies").document(targetUid).set(safeDefaultPolicy.toMap(), SetOptions.merge()).await()
+                    policyRevokedOrDetached = true
                     val maskedTarget = com.drmohammed.antiporn.telemetry.AiTelemetryReporter.maskIdentifier(targetUid)
                     Log.i(TAG, "Revoked cloud policy for ward UID: $maskedTarget (v${safeDefaultPolicy.version})")
                 } catch (e: Exception) {
                     if (e is kotlinx.coroutines.CancellationException) throw e
-                    Log.w(TAG, "Policy doc revocation warning for UID ${com.drmohammed.antiporn.telemetry.AiTelemetryReporter.maskIdentifier(targetUid)}: ${e.message}")
+                    val isAlreadyDetached = e is com.google.firebase.firestore.FirebaseFirestoreException &&
+                        (e.code == com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED ||
+                            e.code == com.google.firebase.firestore.FirebaseFirestoreException.Code.NOT_FOUND)
+                    if (isAlreadyDetached) {
+                        policyRevokedOrDetached = true
+                        Log.w(TAG, "Policy doc already detached for UID ${com.drmohammed.antiporn.telemetry.AiTelemetryReporter.maskIdentifier(targetUid)}: ${e.message}")
+                    } else {
+                        Log.e(TAG, "Policy doc revocation failed for UID ${com.drmohammed.antiporn.telemetry.AiTelemetryReporter.maskIdentifier(targetUid)}", e)
+                        if (firstRemoteFailure == null) firstRemoteFailure = e
+                    }
+                }
+
+                if (!policyRevokedOrDetached) {
+                    continue
                 }
 
                 // Delete relation in cloud
@@ -705,6 +721,10 @@ open class AccountabilityRepository(
                 // Delete locally from SQLite and clear any pending remote teardown marker
                 partnerDao.deletePartnerByIdAndRoleBlocking(targetUid, PartnerEntity.ROLE_WARD)
                 clearPendingGuardianTeardownMarker(targetUid)
+            }
+
+            if (firstRemoteFailure != null) {
+                throw firstRemoteFailure
             }
 
             val maskedTargets = targetUids.joinToString(",") {

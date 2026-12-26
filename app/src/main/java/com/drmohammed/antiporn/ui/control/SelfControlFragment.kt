@@ -7,6 +7,7 @@ import android.os.SystemClock
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.isVisible
@@ -14,6 +15,7 @@ import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import com.google.android.material.color.MaterialColors
 import com.drmohammed.antiporn.MainActivity
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.analytics.ui.ScreenTimeAnalyticsActivity
@@ -227,16 +229,16 @@ class SelfControlFragment : Fragment() {
 
         // Bind pre-computed off-main-thread live summaries once ready (avoid empty-string flash)
         val summaries = state.hubSummaries
-        if (summaries.webFilterSummary.isNotEmpty()) binding.tvWebFilterStatus.text = summaries.webFilterSummary
-        if (summaries.appManagerSummary.isNotEmpty()) binding.tvAppManagerStatus.text = summaries.appManagerSummary
-        if (summaries.screenTimeSummary.isNotEmpty()) binding.tvScreenTimeStatus.text = summaries.screenTimeSummary
-        if (summaries.fortressesSummary.isNotEmpty()) binding.tvFortressesStatus.text = summaries.fortressesSummary
-        if (summaries.curfewSummary.isNotEmpty()) binding.tvCurfewStatus.text = summaries.curfewSummary
-        if (summaries.waqfaSummary.isNotEmpty()) binding.tvWaqfaStatus.text = summaries.waqfaSummary
-        if (summaries.aiShieldSummary.isNotEmpty()) binding.tvAiShieldStatus.text = summaries.aiShieldSummary
-        if (summaries.pageShieldSummary.isNotEmpty()) binding.tvPageShieldStatus.text = summaries.pageShieldSummary
-        if (summaries.wordShieldSummary.isNotEmpty()) binding.tvWordShieldStatus.text = summaries.wordShieldSummary
-        if (summaries.otherSettingsSummary.isNotEmpty()) binding.tvOtherSettingsStatus.text = summaries.otherSettingsSummary
+        applyHubStatusSummary(binding.tvWebFilterStatus, summaries.webFilterSummary)
+        applyHubStatusSummary(binding.tvAppManagerStatus, summaries.appManagerSummary)
+        applyHubStatusSummary(binding.tvScreenTimeStatus, summaries.screenTimeSummary)
+        applyHubStatusSummary(binding.tvFortressesStatus, summaries.fortressesSummary)
+        applyHubStatusSummary(binding.tvCurfewStatus, summaries.curfewSummary)
+        applyHubStatusSummary(binding.tvWaqfaStatus, summaries.waqfaSummary)
+        applyHubStatusSummary(binding.tvAiShieldStatus, summaries.aiShieldSummary)
+        applyHubStatusSummary(binding.tvPageShieldStatus, summaries.pageShieldSummary)
+        applyHubStatusSummary(binding.tvWordShieldStatus, summaries.wordShieldSummary)
+        applyHubStatusSummary(binding.tvOtherSettingsStatus, summaries.otherSettingsSummary)
 
         if (state.pendingApprovalsCount == 0 || (isSupervised && !policy.selfControlNewAppsAllowed)) {
             lastRenderedApprovalsCount = 0
@@ -354,12 +356,33 @@ class SelfControlFragment : Fragment() {
         )
     }
 
+    private fun applyHubStatusSummary(tv: TextView, summary: String) {
+        if (summary.isEmpty()) return
+        tv.text = summary
+        val disabledText = getString(R.string.self_control_status_disabled)
+        val pendingPermText = getString(R.string.self_control_summary_saved_pending_perm)
+        val previewText = getString(R.string.self_control_status_preview)
+        val previewDraftText = getString(R.string.self_control_status_preview_draft)
+        val colorAttr = when (summary) {
+            disabledText, previewText, previewDraftText -> com.google.android.material.R.attr.colorOnSurfaceVariant
+            pendingPermText -> R.attr.colorCaution
+            else -> androidx.appcompat.R.attr.colorPrimary
+        }
+        tv.alpha = 1.0f
+        tv.setTextColor(MaterialColors.getColor(tv, colorAttr))
+    }
+
     private fun syncLockCardUi(refreshPills: Boolean = true) {
         val b = _binding ?: return
         val allLockedIds = lockStore.getAllLockedTargetIds()
         val pagesCount = allLockedIds.count { LockTargetIds.scopeOf(it) == LockScope.PAGE }
         val optionsCount = allLockedIds.count { LockTargetIds.scopeOf(it) == LockScope.CONTROL }
-        b.tvSelfControlLockTitle.setText(R.string.lock_vault_title)
+        val totalLocks = pagesCount + optionsCount
+        b.tvSelfControlLockTitle.text = if (totalLocks > 0) {
+            getString(R.string.self_control_vault_compact_title, totalLocks)
+        } else {
+            getString(R.string.lock_vault_title)
+        }
         b.tvSelfControlLockDesc.text = SelfControlLockSettingsRenderer.formatCountsSummary(
             resources,
             pagesCount,
@@ -693,6 +716,7 @@ class SelfControlFragment : Fragment() {
     }
 
     companion object {
+        private const val OFF_STATUS_ALPHA = 0.72f
         private const val KEY_PENDING_GUARD_PREFIX = "pending_guard_"
         private const val TAG_NAV_FORTRESSES = "qr_nav_fortresses"
         private const val TAG_NAV_CURFEW = "qr_nav_curfew"

@@ -32,7 +32,7 @@
             android:paddingTop="8dp"
             android:paddingBottom="24dp">
 
-            <!-- 1. Compact 1-Line Protection Status Strip -->
+            <!-- 1. Top Status Card (A11Y-04: badge placed below title for full width at large font scales) -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/cardEngineStatus"
                 style="@style/Widget.Hisn.Card.StatusSuccess"
@@ -44,18 +44,19 @@
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
+                    android:gravity="top"
                     android:orientation="horizontal"
                     android:paddingHorizontal="14dp"
-                    android:paddingVertical="11dp">
+                    android:paddingVertical="12dp">
 
                     <ImageView
                         android:id="@+id/ivEngineStatusIcon"
                         android:layout_width="22dp"
                         android:layout_height="22dp"
+                        android:layout_marginTop="2dp"
                         android:contentDescription="@null"
                         android:src="@drawable/ic_shield_dns"
-                        app:tint="@color/status_green" />
+                        app:tint="?attr/colorSuccess" />
 
                     <LinearLayout
                         android:layout_width="0dp"
@@ -68,9 +69,8 @@
                             android:id="@+id/tvEngineStatusTitle"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:ellipsize="end"
-                            android:maxLines="2"
                             android:text="@string/web_engine_status_light_title"
+                            android:textAlignment="viewStart"
                             android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
                             android:textColor="?attr/colorOnSurface" />
 
@@ -78,137 +78,104 @@
                             android:id="@+id/tvRemoteFallbackTelemetry"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="2dp"
-                            android:ellipsize="end"
-                            android:maxLines="2"
+                            android:layout_marginTop="3dp"
+                            android:textAlignment="viewStart"
                             android:textAppearance="@style/TextAppearance.Hisn.Caption"
                             android:textColor="?attr/colorOnSurfaceVariant"
                             android:visibility="gone" />
-                    </LinearLayout>
-
-                    <com.google.android.material.card.MaterialCardView
-                        android:id="@+id/cardEngineStatusBadge"
-                        style="@style/Widget.Hisn.Card.Badge"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="8dp"
-                        app:cardBackgroundColor="?attr/colorSuccessContainer">
-
-                        <TextView
-                            android:id="@+id/tvEngineStatusBadge"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:paddingHorizontal="8dp"
-                            android:paddingVertical="3dp"
-                            android:text="@string/web_engine_status_light_badge"
-                            android:textAppearance="@style/TextAppearance.Hisn.Overline"
-                            android:textColor="?attr/colorOnSuccessContainer" />
-                    </com.google.android.material.card.MaterialCardView>
-                </LinearLayout>
-            </com.google.android.material.card.MaterialCardView>
-
-            <!-- 2. Card 1: Encrypted Protection Server (DNS) -->
-            <com.google.android.material.card.MaterialCardView
-                style="@style/Widget.Hisn.Card.Surface"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginBottom="12dp">
-
-                <LinearLayout
-                    android:id="@+id/layoutDnsSummaryRow"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:background="?attr/selectableItemBackground"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center_vertical"
-                    android:minHeight="64dp"
-                    android:orientation="horizontal"
-                    android:padding="16dp">
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="4dp"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:text="@string/web_dns_active_label"
-                            android:textAppearance="@style/TextAppearance.Hisn.Caption"
-                            android:textColor="?attr/colorOnSurfaceVariant" />
-
-                        <TextView
-                            android:id="@+id/tvDnsActiveSummary"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="3dp"
-                            android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
-                            android:textColor="?attr/colorOnSurface"
-                            tools:text="@string/web_dns_summary_cloudflare" />
-
-                        <TextView
-                            android:id="@+id/tvDnsActiveHost"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="2dp"
-                            android:ellipsize="end"
-                            android:maxLines="2"
-                            android:textAppearance="@style/TextAppearance.Hisn.Monospace"
-                            android:textColor="?attr/colorOnSurfaceVariant"
-                            android:textDirection="ltr"
-                            android:visibility="gone"
-                            tools:text="family.cloudflare-dns.com" />
 
                         <com.google.android.material.card.MaterialCardView
-                            android:id="@+id/cardDnsAdblockBadge"
+                            android:id="@+id/cardEngineStatusBadge"
                             style="@style/Widget.Hisn.Card.Badge"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
+                            android:layout_gravity="start"
                             android:layout_marginTop="6dp"
-                            android:visibility="gone"
-                            app:cardBackgroundColor="?attr/colorSuccessContainer"
-                            tools:visibility="visible">
+                            app:cardBackgroundColor="?attr/colorSuccessContainer">
 
                             <TextView
-                                android:id="@+id/tvDnsAdblockBadge"
+                                android:id="@+id/tvEngineStatusBadge"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:paddingHorizontal="8dp"
                                 android:paddingVertical="3dp"
-                                android:text="@string/web_dns_adblock_included_badge"
+                                android:text="@string/web_engine_status_light_badge"
                                 android:textAppearance="@style/TextAppearance.Hisn.Overline"
                                 android:textColor="?attr/colorOnSuccessContainer" />
                         </com.google.android.material.card.MaterialCardView>
                     </LinearLayout>
-
-                    <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
-                        android:id="@+id/pillLockWebDns"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="4dp"
-                        android:visibility="gone" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnChangeDns"
-                        style="@style/Widget.Material3.Button.TonalButton"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:minHeight="48dp"
-                        android:text="@string/web_dns_btn_change"
-                        android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
-                        app:cornerRadius="12dp" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
-            <!-- 3. Card 2: Websites & Study Mode -->
+            <!-- Inline Unaffiliated / Secondary Profile Warning (hidden unless detected) -->
             <com.google.android.material.card.MaterialCardView
+                android:id="@+id/layoutUnaffiliatedWarning"
+                style="@style/Widget.Hisn.Card.StatusWarning"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="12dp"
+                android:visibility="gone"
+                app:cardCornerRadius="14dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="12dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <ImageView
+                            android:layout_width="20dp"
+                            android:layout_height="20dp"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_warning_amber" />
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="8dp"
+                            android:layout_weight="1"
+                            android:text="@string/web_unaffiliated_inline_warning"
+                            android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                            android:textColor="?attr/colorOnSurface" />
+                    </LinearLayout>
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnResolveSecondaryProfile"
+                        style="@style/Widget.Material3.Button.TextButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="end"
+                        android:layout_marginTop="4dp"
+                        android:minHeight="48dp"
+                        android:text="@string/btn_resolve_secondary_profile_now"
+                        android:textAppearance="@style/TextAppearance.Hisn.LabelSmall" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <!-- 2. Section: What do you want to block? (Website Rules) -->
+            <TextView
+                android:id="@+id/tvWebSectionWhatToBlock"
+                style="@style/Widget.Hisn.SectionHeader"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:layout_marginBottom="6dp"
+                android:paddingHorizontal="4dp"
+                android:text="@string/web_filter_section_what_to_block"
+                android:textAlignment="viewStart" />
+
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/cardWebsiteRules"
                 style="@style/Widget.Hisn.Card.Surface"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="12dp">
+                android:layout_marginBottom="16dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -277,7 +244,7 @@
                         </com.google.android.material.card.MaterialCardView>
                     </LinearLayout>
 
-                    <!-- Website Summary + Scope Badge + Manage Button -->
+                    <!-- Website Summary + Scope Badge -->
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -430,58 +397,195 @@
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
-            <!-- Inline Unaffiliated / Secondary Profile Warning (hidden unless detected) -->
-            <com.google.android.material.card.MaterialCardView
-                android:id="@+id/layoutUnaffiliatedWarning"
-                style="@style/Widget.Hisn.Card.StatusWarning"
+            <!-- 3. Section: Where does it apply? (Browsers & In-App Browser Shield) -->
+            <TextView
+                android:id="@+id/tvWebSectionWhereApplied"
+                style="@style/Widget.Hisn.SectionHeader"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="12dp"
-                android:visibility="gone"
-                app:cardCornerRadius="14dp">
+                android:layout_marginBottom="6dp"
+                android:paddingHorizontal="4dp"
+                android:text="@string/web_filter_section_where_applied"
+                android:textAlignment="viewStart" />
+
+            <!-- Installed Browsers & Guard Summary Card -->
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/cardInstalledBrowsersSummary"
+                style="@style/Widget.Hisn.Card.Surface"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="12dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:padding="16dp">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="12dp"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="@string/installed_browsers_card_title"
+                            android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                            android:textColor="?attr/colorOnSurface" />
+
+                        <TextView
+                            android:id="@+id/tvInstalledBrowsersSummary"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:ellipsize="end"
+                            android:maxLines="2"
+                            android:text="@string/installed_browsers_summary_loading"
+                            android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                            android:textColor="?attr/colorOnSurfaceVariant" />
+
+                        <LinearLayout
+                            android:id="@+id/layoutBrowserIconsCluster"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal"
+                            android:visibility="gone" />
+                    </LinearLayout>
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnManageInstalledBrowsers"
+                        style="@style/Widget.Material3.Button.TonalButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:minHeight="48dp"
+                        android:text="@string/installed_browsers_btn_manage" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <!-- Hidden Browser Shield Summary Card -->
+            <include
+                android:id="@+id/includeHiddenBrowserSummary"
+                layout="@layout/view_hidden_browser_summary_card"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="16dp" />
+
+            <!-- 4. Section: Protection Server (DNS) — DIRECTLY VISIBLE (A11Y-04: button below description) -->
+            <TextView
+                android:id="@+id/tvWebSectionDns"
+                style="@style/Widget.Hisn.SectionHeader"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="6dp"
+                android:paddingHorizontal="4dp"
+                android:text="@string/web_filter_section_dns"
+                android:textAlignment="viewStart" />
+
+            <com.google.android.material.card.MaterialCardView
+                style="@style/Widget.Hisn.Card.Surface"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="16dp">
+
+                <LinearLayout
+                    android:id="@+id/layoutDnsSummaryRow"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="?attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:minHeight="64dp"
                     android:orientation="vertical"
-                    android:padding="12dp">
+                    android:padding="16dp">
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/web_dns_active_label"
+                        android:textAlignment="viewStart"
+                        android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                        android:textColor="?attr/colorOnSurfaceVariant" />
+
+                    <TextView
+                        android:id="@+id/tvDnsActiveSummary"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:textAlignment="viewStart"
+                        android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                        android:textColor="?attr/colorOnSurface"
+                        tools:text="@string/web_dns_summary_cloudflare" />
+
+                    <TextView
+                        android:id="@+id/tvDnsActiveHost"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:ellipsize="end"
+                        android:maxLines="2"
+                        android:textAppearance="@style/TextAppearance.Hisn.Monospace"
+                        android:textColor="?attr/colorOnSurfaceVariant"
+                        android:textDirection="ltr"
+                        android:visibility="gone"
+                        tools:text="family.cloudflare-dns.com" />
+
+                    <com.google.android.material.card.MaterialCardView
+                        android:id="@+id/cardDnsAdblockBadge"
+                        style="@style/Widget.Hisn.Card.Badge"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="start"
+                        android:layout_marginTop="6dp"
+                        android:visibility="gone"
+                        app:cardBackgroundColor="?attr/colorSuccessContainer"
+                        tools:visibility="visible">
+
+                        <TextView
+                            android:id="@+id/tvDnsAdblockBadge"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:paddingHorizontal="8dp"
+                            android:paddingVertical="3dp"
+                            android:text="@string/web_dns_adblock_included_badge"
+                            android:textAppearance="@style/TextAppearance.Hisn.Overline"
+                            android:textColor="?attr/colorOnSuccessContainer" />
+                    </com.google.android.material.card.MaterialCardView>
 
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
                         android:gravity="center_vertical"
                         android:orientation="horizontal">
 
-                        <ImageView
-                            android:layout_width="20dp"
-                            android:layout_height="20dp"
-                            android:contentDescription="@null"
-                            android:src="@drawable/ic_warning_amber" />
-
-                        <TextView
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnChangeDns"
+                            style="@style/Widget.Material3.Button.TonalButton"
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
-                            android:layout_marginStart="8dp"
                             android:layout_weight="1"
-                            android:text="@string/web_unaffiliated_inline_warning"
-                            android:textAppearance="@style/TextAppearance.Hisn.Caption"
-                            android:textColor="?attr/colorOnSurface" />
-                    </LinearLayout>
+                            android:minHeight="48dp"
+                            android:text="@string/web_dns_btn_change"
+                            android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
+                            app:cornerRadius="12dp" />
 
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnResolveSecondaryProfile"
-                        style="@style/Widget.Material3.Button.TextButton"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_gravity="end"
-                        android:layout_marginTop="4dp"
-                        android:minHeight="48dp"
-                        android:text="@string/btn_resolve_secondary_profile_now"
-                        android:textAppearance="@style/TextAppearance.Hisn.LabelSmall" />
+                        <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
+                            android:id="@+id/pillLockWebDns"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="4dp"
+                            android:visibility="gone" />
+                    </LinearLayout>
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
-            <!-- 4. Collapsible Advanced Settings -->
+            <!-- 5. Collapsible Advanced Settings & Connection Details -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/layoutAdvancedSection"
                 style="@style/Widget.Hisn.Card.Surface"
@@ -511,7 +615,8 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="@string/web_advanced_section_title"
+                            android:text="@string/web_filter_advanced_details_title"
+                            android:textAlignment="viewStart"
                             android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
                             android:textColor="?attr/colorOnSurface" />
 
@@ -800,8 +905,6 @@
                                             android:layout_width="match_parent"
                                             android:layout_height="wrap_content"
                                             android:layout_marginTop="2dp"
-                                            android:ellipsize="end"
-                                            android:maxLines="2"
                                             android:text="@string/web_advanced_vpn_impact_note"
                                             android:textAppearance="@style/TextAppearance.Hisn.Caption"
                                             android:textColor="?attr/colorCaution" />
@@ -942,72 +1045,6 @@
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
-            <!-- 4.5 Installed Browsers & Guard Summary Card -->
-            <com.google.android.material.card.MaterialCardView
-                android:id="@+id/cardInstalledBrowsersSummary"
-                style="@style/Widget.Hisn.Card.Surface"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginBottom="12dp">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:padding="16dp">
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="12dp"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:text="@string/installed_browsers_card_title"
-                            android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
-                            android:textColor="?attr/colorOnSurface" />
-
-                        <TextView
-                            android:id="@+id/tvInstalledBrowsersSummary"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="2dp"
-                            android:ellipsize="end"
-                            android:maxLines="2"
-                            android:text="@string/installed_browsers_summary_loading"
-                            android:textAppearance="@style/TextAppearance.Hisn.Caption"
-                            android:textColor="?attr/colorOnSurfaceVariant" />
-
-                        <LinearLayout
-                            android:id="@+id/layoutBrowserIconsCluster"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="8dp"
-                            android:gravity="center_vertical"
-                            android:orientation="horizontal"
-                            android:visibility="gone" />
-                    </LinearLayout>
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnManageInstalledBrowsers"
-                        style="@style/Widget.Material3.Button.TonalButton"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/installed_browsers_btn_manage" />
-                </LinearLayout>
-            </com.google.android.material.card.MaterialCardView>
-
-            <!-- 5. Hidden Browser Shield Summary Card -->
-            <include
-                android:id="@+id/includeHiddenBrowserSummary"
-                layout="@layout/view_hidden_browser_summary_card"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content" />
-
         </LinearLayout>
     </ScrollView>
 
@@ -1037,7 +1074,7 @@
                 android:gravity="center"
                 android:text="@string/web_unsaved_changes_hint"
                 android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
-                android:textColor="@color/status_orange"
+                android:textColor="?attr/colorCaution"
                 android:visibility="gone"
                 tools:visibility="visible" />
 

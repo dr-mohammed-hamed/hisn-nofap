@@ -845,11 +845,8 @@ class HiddenBrowserShieldSettingsActivity : AppCompatActivity() {
     )
 
     private fun renderRemoteWarning(state: HiddenBrowserShieldUiState) {
-        val shouldWarn = state.isRemote &&
-            state.config.isEnabled &&
-            state.wardHasAccessibilityService == false &&
-            state.wardCanWriteSecureSettings == false
-        binding.cardHiddenBrowserRemoteWarning.visibility = if (shouldWarn) View.VISIBLE else View.GONE
+        // Unified into cardHiddenBrowserEngineStatus so remote mode shows a single clear alert without assuming QR.
+        binding.cardHiddenBrowserRemoteWarning.visibility = View.GONE
     }
 
     private fun showDiscardConfirmationDialog() {

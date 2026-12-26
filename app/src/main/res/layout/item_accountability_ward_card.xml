@@ -130,7 +130,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginStart="@dimen/hisn_space_xs"
                 android:minHeight="@dimen/hisn_control_height"
-                android:text="@string/btn_delete_partner"
+                android:text="@string/btn_end_supervision"
                 android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
                 android:textColor="?attr/colorDanger"
                 app:cornerRadius="@dimen/hisn_radius_xs"

@@ -142,6 +142,7 @@ data class WebFilterUiState(
                 isFullSystemFiltering = policy.isFullSystemFilteringEnabled,
                 isAdBlocking = policy.isFullSystemFilteringEnabled && policy.isAdBlockingEnabled,
                 isLocalVpnFallbackEnabled = policy.isLocalVpnFallbackEnabled,
+                isAdvancedExpanded = policy.isFullSystemFilteringEnabled || policy.isLocalVpnFallbackEnabled,
                 unmanagedBrowserGuardConfig = policy.unmanagedBrowserGuardConfig.normalized(),
                 guardianLockedTargets = policy.guardianLockedTargets
             )

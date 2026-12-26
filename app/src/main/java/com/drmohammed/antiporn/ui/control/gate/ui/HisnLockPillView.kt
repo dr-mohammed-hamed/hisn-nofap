@@ -395,7 +395,7 @@ class HisnLockPillView @JvmOverloads constructor(
 
             LockBadgeState.GUARDIAN_APPROVAL_IDLE -> {
                 capsule.setBackgroundResource(R.drawable.bg_lock_pill_guardian)
-                iconView.setImageResource(R.drawable.ic_shield_device_owner)
+                iconView.setImageResource(resolveGuardianIconRes(state))
                 val tint = MaterialColors.getColor(
                     this,
                     com.google.android.material.R.attr.colorOnSecondaryContainer
@@ -415,7 +415,7 @@ class HisnLockPillView @JvmOverloads constructor(
 
             LockBadgeState.GUARDIAN_APPROVAL_PENDING -> {
                 capsule.setBackgroundResource(R.drawable.bg_app_badge_amber)
-                iconView.setImageResource(R.drawable.ic_shield_device_owner)
+                iconView.setImageResource(resolveGuardianIconRes(state))
                 val tint = MaterialColors.getColor(
                     this,
                     com.google.android.material.R.attr.colorOnSurface
@@ -435,7 +435,7 @@ class HisnLockPillView @JvmOverloads constructor(
 
             LockBadgeState.GUARDIAN_APPROVAL_READY -> {
                 capsule.setBackgroundResource(R.drawable.bg_app_badge_green)
-                iconView.setImageResource(R.drawable.ic_lock_open_rounded)
+                iconView.setImageResource(resolveGuardianIconRes(state))
                 val tint = MaterialColors.getColor(
                     this,
                     com.google.android.material.R.attr.colorOnSurface
@@ -455,7 +455,7 @@ class HisnLockPillView @JvmOverloads constructor(
 
             LockBadgeState.GUARDIAN_HARD_LOCKED -> {
                 capsule.setBackgroundResource(R.drawable.bg_badge_high_risk)
-                iconView.setImageResource(R.drawable.ic_shield_device_owner)
+                iconView.setImageResource(resolveGuardianIconRes(state))
                 val tint = MaterialColors.getColor(
                     this,
                     androidx.appcompat.R.attr.colorError
@@ -598,6 +598,14 @@ class HisnLockPillView @JvmOverloads constructor(
     companion object {
         internal const val LOCKED_ICON_SIZE_DP = 14
         internal const val UNLOCKED_ICON_SIZE_DP = 18
+
+        internal fun resolveGuardianIconRes(state: LockBadgeState): Int = when (state) {
+            LockBadgeState.GUARDIAN_HARD_LOCKED -> R.drawable.ic_lock_closed_rounded
+            LockBadgeState.GUARDIAN_APPROVAL_IDLE -> R.drawable.ic_shield_device_owner
+            LockBadgeState.GUARDIAN_APPROVAL_PENDING -> R.drawable.ic_lock_hourglass
+            LockBadgeState.GUARDIAN_APPROVAL_READY -> R.drawable.ic_lock_open_rounded
+            else -> throw IllegalArgumentException("Expected guardian lock state, got $state")
+        }
 
         internal fun resolveUnlockedPresentation(
             hideWhenUnlocked: Boolean,

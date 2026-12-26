@@ -80,7 +80,10 @@
                         android:id="@+id/swHiddenBrowserMaster"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="8dp" />
+                        android:layout_marginStart="8dp"
+                        android:contentDescription="@string/hidden_browser_master_switch"
+                        android:minWidth="@dimen/hisn_touch_min"
+                        android:minHeight="@dimen/hisn_touch_min" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 

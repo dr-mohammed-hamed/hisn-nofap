@@ -64,6 +64,7 @@ internal class CurfewSettingsViewBinder(
     private lateinit var tvCurfewBlockListInternetNote: TextView
     private lateinit var tvCurfewAppsTitle: TextView
     private lateinit var tvCurfewAllowedAppsCount: TextView
+    private lateinit var tvCurfewNextEffectSummary: TextView
     private lateinit var btnSelectCurfewApps: MaterialButton
     private lateinit var cardBottomBarCurfew: View
     private lateinit var btnSaveCurfewChanges: MaterialButton
@@ -90,6 +91,7 @@ internal class CurfewSettingsViewBinder(
         tvCurfewBlockListInternetNote = activity.findViewById(R.id.tvCurfewBlockListInternetNote)
         tvCurfewAppsTitle = activity.findViewById(R.id.tvCurfewAppsTitle)
         tvCurfewAllowedAppsCount = activity.findViewById(R.id.tvCurfewAllowedAppsCount)
+        tvCurfewNextEffectSummary = activity.findViewById(R.id.tvCurfewNextEffectSummary)
         btnSelectCurfewApps = activity.findViewById(R.id.btnSelectCurfewApps)
         cardBottomBarCurfew = activity.findViewById(R.id.cardBottomBarCurfew)
         btnSaveCurfewChanges = activity.findViewById(R.id.btnSaveCurfewChanges)
@@ -351,6 +353,7 @@ internal class CurfewSettingsViewBinder(
             } else {
                 activity.getString(R.string.curfew_blocked_apps_count_format, count)
             }
+            updateNextEffectSummary()
             return
         }
         val allowedCount = selectedCurfewWhitelist.size
@@ -360,26 +363,75 @@ internal class CurfewSettingsViewBinder(
             netCount > 0 -> activity.getString(R.string.curfew_allowed_apps_count_with_net_format, allowedCount, netCount)
             else -> activity.getString(R.string.curfew_allowed_apps_count_format, allowedCount)
         }
+        updateNextEffectSummary()
+    }
+
+    private fun formatTimeForLocale(h: Int, m: Int): String {
+        val is24Hour = android.text.format.DateFormat.is24HourFormat(activity)
+        val locale = Locale.getDefault()
+        return if (is24Hour) {
+            String.format(locale, "%02d:%02d", h, m)
+        } else {
+            val cal = Calendar.getInstance()
+            cal.set(Calendar.HOUR_OF_DAY, h)
+            cal.set(Calendar.MINUTE, m)
+            SimpleDateFormat("hh:mm a", locale).format(cal.time)
+        }
+    }
+
+    fun updateNextEffectSummary() {
+        if (!::tvCurfewNextEffectSummary.isInitialized) return
+        if (!isCurfewEnabled) {
+            tvCurfewNextEffectSummary.setText(R.string.curfew_next_effect_summary_disabled)
+            return
+        }
+        val startFormatted = formatTimeForLocale(selectedStartHour, selectedStartMinute)
+        val endFormatted = formatTimeForLocale(selectedEndHour, selectedEndMinute)
+        if (selectedAppMode == FortressAppMode.BLOCK_LIST) {
+            val blockedCount = selectedCurfewBlacklist.size
+            val blockedText = activity.resources.getQuantityString(
+                R.plurals.curfew_next_effect_blocked_plural,
+                blockedCount,
+                blockedCount
+            )
+            tvCurfewNextEffectSummary.text = activity.getString(
+                R.string.curfew_next_effect_summary_block,
+                startFormatted,
+                endFormatted,
+                blockedText
+            )
+        } else {
+            val allowedCount = selectedCurfewWhitelist.size
+            val exceptionsText = activity.resources.getQuantityString(
+                R.plurals.curfew_next_effect_exceptions_plural,
+                allowedCount,
+                allowedCount
+            )
+            val netAllowedCount = if (!isCurfewInternetKillEnabled) {
+                allowedCount
+            } else {
+                selectedCurfewVpnBypass.count { it in selectedCurfewWhitelist }
+            }
+            val templateRes = if (allowedCount > 0 && netAllowedCount > 0) {
+                R.string.curfew_next_effect_summary_allow_net
+            } else {
+                R.string.curfew_next_effect_summary_allow_no_net
+            }
+            tvCurfewNextEffectSummary.text = activity.getString(
+                templateRes,
+                startFormatted,
+                endFormatted,
+                exceptionsText
+            )
+        }
     }
 
     fun updateTimingLabels() {
-        val is24Hour = android.text.format.DateFormat.is24HourFormat(activity)
-        val cal = Calendar.getInstance()
-
-        fun format(h: Int, m: Int): String {
-            return if (is24Hour) {
-                String.format(Locale.US, "%02d:%02d", h, m)
-            } else {
-                cal.set(Calendar.HOUR_OF_DAY, h)
-                cal.set(Calendar.MINUTE, m)
-                SimpleDateFormat("hh:mm a", Locale.getDefault()).format(cal.time)
-            }
-        }
-
-        btnChangeStartTime.text = format(selectedStartHour, selectedStartMinute)
-        btnChangeEndTime.text = format(selectedEndHour, selectedEndMinute)
-        btnChangeWeekendStartTime.text = format(selectedWeekendStartHour, selectedWeekendStartMinute)
-        btnChangeWeekendEndTime.text = format(selectedWeekendEndHour, selectedWeekendEndMinute)
+        btnChangeStartTime.text = formatTimeForLocale(selectedStartHour, selectedStartMinute)
+        btnChangeEndTime.text = formatTimeForLocale(selectedEndHour, selectedEndMinute)
+        btnChangeWeekendStartTime.text = formatTimeForLocale(selectedWeekendStartHour, selectedWeekendStartMinute)
+        btnChangeWeekendEndTime.text = formatTimeForLocale(selectedWeekendEndHour, selectedWeekendEndMinute)
+        updateNextEffectSummary()
     }
 
     fun hasUnsavedChanges(initialPolicy: DevicePolicyBundle): Boolean =
@@ -410,6 +462,7 @@ internal class CurfewSettingsViewBinder(
         cardBottomBarCurfew.visibility = if (dirty) View.VISIBLE else View.GONE
         btnSaveCurfewChanges.isEnabled = dirty && !isSaving
         btnSaveCurfewChanges.alpha = if (dirty && !isSaving) 1.0f else 0.5f
+        updateNextEffectSummary()
     }
 
     fun setControlsEnabled(enabled: Boolean) {

@@ -13,10 +13,13 @@ import com.drmohammed.antiporn.data.local.db.HisnRoomDatabase
 import com.drmohammed.antiporn.data.local.db.dao.PartnerDao
 import com.drmohammed.antiporn.data.local.db.entity.PartnerEntity
 import com.drmohammed.antiporn.data.repository.AccountabilityRepository
+import com.drmohammed.antiporn.data.repository.GuardianTeardownAlreadyCompletedException
 import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.data.repository.UnlockRequestRepository
+import com.drmohammed.antiporn.data.repository.cancelGuardianImmediateTeardown
 import com.drmohammed.antiporn.data.repository.completeGuardianSideTeardownCleanup
 import com.drmohammed.antiporn.data.repository.isPendingGuardianTeardown
+import com.drmohammed.antiporn.data.repository.requestGuardianImmediateTeardown
 import com.drmohammed.antiporn.plus.domain.PlusAccountabilityBadgeSyncer
 import com.drmohammed.antiporn.ui.common.HisnFeedback
 import com.drmohammed.antiporn.ui.control.gate.model.GuardianUnlockRequest
@@ -84,6 +87,8 @@ class GuardianControlViewModel(
     @Volatile
     private var isListenerDesired: Boolean = false
     @Volatile
+    private var isTerminalEnded: Boolean = false
+    @Volatile
     private var isNetworkOnline: Boolean = true
     private var pendingRemoteAiPatch: Pair<Boolean, String>? = null
 
@@ -147,9 +152,15 @@ class GuardianControlViewModel(
                 val maskedActiveId = AiTelemetryReporter.maskIdentifier(activeWardId)
                 val maskedName = AiTelemetryReporter.maskIdentifier(resolvedWardName)
 
-                if (activeWardId != state.wardId || resolvedWardName != state.wardName) {
+                if (activeWardId != state.wardId || resolvedWardName != state.wardName || activePartner?.pairingCode != state.wardPairingCode) {
                     Timber.tag(TAG).i("[UidMigration] GuardianControlViewModel switched wardId from %s to %s (name: %s)", maskedOldId, maskedActiveId, maskedName)
-                    _uiState.update { it.copy(wardId = activeWardId, wardName = resolvedWardName) }
+                    _uiState.update {
+                        it.copy(
+                            wardId = activeWardId,
+                            wardName = resolvedWardName,
+                            wardPairingCode = activePartner?.pairingCode
+                        )
+                    }
                 }
 
                 var isOffline = false
@@ -238,6 +249,7 @@ class GuardianControlViewModel(
                 _uiState.update { current ->
                     val keepExistingPolicy = !isLivePolicy && current.initialPolicySnapshot != null
                     val effectivePolicy = if (keepExistingPolicy) current.currentPolicy else policy
+                    val hasPendingLocalTeardown = accountabilityRepository.isPendingGuardianTeardown(activeWardId)
                     shouldRecomputeDerived = !keepExistingPolicy ||
                         telemetry.wardActiveFortressId != current.wardActiveFortressId ||
                         telemetry.wardActiveFortressEndsAtWall != current.wardActiveFortressEndsAtWall ||
@@ -250,6 +262,7 @@ class GuardianControlViewModel(
                     applyTelemetryToState(
                         current.copy(
                             wardId = activeWardId,
+                            hasPendingLocalTeardown = hasPendingLocalTeardown,
                             isLoading = false,
                             isOffline = isOffline,
                             isPolicyFromCache = isPolicyFromCache,
@@ -595,6 +608,203 @@ class GuardianControlViewModel(
         }
     }
 
+    fun revokeSupervision() {
+        var targetWardId = ""
+        var acquired = false
+        _uiState.update { current ->
+            val candidate = current.wardId.trim()
+            if (candidate.isBlank() || current.isSaving || isTerminalEnded) {
+                current
+            } else {
+                targetWardId = candidate
+                acquired = true
+                current.copy(isSaving = true)
+            }
+        }
+        if (!acquired) return
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val result = accountabilityRepository.revokeSupervision(targetWardId)
+                result.fold(
+                    onSuccess = {
+                        isTerminalEnded = true
+                        loadWardJob?.cancel()
+                        stopPolicyListener()
+                        _events.send(GuardianControlEvent.SupervisionEnded)
+                    },
+                    onFailure = { err ->
+                        val app = getApplication<Application>()
+                        val msg = err.localizedMessage?.takeIf { it.isNotBlank() }
+                            ?: app.getString(R.string.error_unknown)
+                        _events.send(
+                            GuardianControlEvent.ShowFeedbackString(
+                                app.getString(R.string.toast_partner_delete_failed, msg),
+                                HisnFeedback.Severity.ERROR
+                            )
+                        )
+                    }
+                )
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                Timber.tag(TAG).e(e, "Error revoking supervision for ward")
+                val app = getApplication<Application>()
+                val msg = e.localizedMessage?.takeIf { it.isNotBlank() }
+                    ?: app.getString(R.string.error_unknown)
+                _events.send(
+                    GuardianControlEvent.ShowFeedbackString(
+                        app.getString(R.string.toast_partner_delete_failed, msg),
+                        HisnFeedback.Severity.ERROR
+                    )
+                )
+            } finally {
+                _uiState.update { it.copy(isSaving = false) }
+            }
+        }
+    }
+
+    fun executeApprovedImmediateTeardown() {
+        var targetWardId = ""
+        var acquired = false
+        _uiState.update { current ->
+            val candidate = current.wardId.trim()
+            if (candidate.isBlank() || current.isSaving || isTerminalEnded) {
+                current
+            } else {
+                targetWardId = candidate
+                acquired = true
+                current.copy(isSaving = true)
+            }
+        }
+        if (!acquired) return
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val result = accountabilityRepository.requestGuardianImmediateTeardown(targetWardId)
+                result.fold(
+                    onSuccess = { requestedAt ->
+                        _uiState.update { current ->
+                            current.copy(
+                                hasPendingLocalTeardown = true,
+                                currentPolicy = current.currentPolicy.copy(
+                                    deactivationStatus = DevicePolicyBundle.DEACTIVATION_STATUS_PENDING,
+                                    deactivationRequestedAt = requestedAt,
+                                    deactivationUnlockAt = maxOf(1L, requestedAt - 60_000L),
+                                    deactivationHasQr = false,
+                                    remoteTeardownRequestedAt = requestedAt
+                                )
+                            )
+                        }
+                        _events.send(
+                            GuardianControlEvent.ShowFeedbackRes(
+                                R.string.toast_guardian_remote_teardown_sent,
+                                HisnFeedback.Severity.INFO
+                            )
+                        )
+                    },
+                    onFailure = { err ->
+                        val app = getApplication<Application>()
+                        val msg = err.localizedMessage?.takeIf { it.isNotBlank() }
+                            ?: app.getString(R.string.error_unknown)
+                        _events.send(
+                            GuardianControlEvent.ShowFeedbackString(
+                                app.getString(R.string.toast_guardian_remote_teardown_failed, msg),
+                                HisnFeedback.Severity.ERROR
+                            )
+                        )
+                    }
+                )
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                Timber.tag(TAG).e(e, "Error approving immediate teardown")
+                val app = getApplication<Application>()
+                val msg = e.localizedMessage?.takeIf { it.isNotBlank() }
+                    ?: app.getString(R.string.error_unknown)
+                _events.send(
+                    GuardianControlEvent.ShowFeedbackString(
+                        app.getString(R.string.toast_guardian_remote_teardown_failed, msg),
+                        HisnFeedback.Severity.ERROR
+                    )
+                )
+            } finally {
+                _uiState.update { it.copy(isSaving = false) }
+            }
+        }
+    }
+
+    fun executeCancelPendingTeardown() {
+        var targetWardId = ""
+        var acquired = false
+        _uiState.update { current ->
+            val candidate = current.wardId.trim()
+            if (candidate.isBlank() || current.isSaving || isTerminalEnded) {
+                current
+            } else {
+                targetWardId = candidate
+                acquired = true
+                current.copy(isSaving = true)
+            }
+        }
+        if (!acquired) return
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val result = accountabilityRepository.cancelGuardianImmediateTeardown(targetWardId)
+                result.fold(
+                    onSuccess = {
+                        _uiState.update { current ->
+                            current.copy(
+                                hasPendingLocalTeardown = false,
+                                currentPolicy = current.currentPolicy.copy(
+                                    deactivationStatus = DevicePolicyBundle.DEACTIVATION_STATUS_CANCELLED,
+                                    deactivationRequestedAt = null,
+                                    deactivationUnlockAt = null,
+                                    deactivationHasQr = false,
+                                    remoteTeardownRequestedAt = null
+                                )
+                            )
+                        }
+                        _events.send(
+                            GuardianControlEvent.ShowFeedbackRes(
+                                R.string.toast_guardian_remote_teardown_cancelled,
+                                HisnFeedback.Severity.SUCCESS
+                            )
+                        )
+                    },
+                    onFailure = { err ->
+                        if (err is GuardianTeardownAlreadyCompletedException) {
+                            isTerminalEnded = true
+                            loadWardJob?.cancel()
+                            stopPolicyListener()
+                            _events.send(GuardianControlEvent.SupervisionEnded)
+                        } else {
+                            val app = getApplication<Application>()
+                            val msg = err.localizedMessage?.takeIf { it.isNotBlank() }
+                                ?: app.getString(R.string.error_unknown)
+                            _events.send(
+                                GuardianControlEvent.ShowFeedbackString(
+                                    app.getString(R.string.toast_guardian_remote_teardown_failed, msg),
+                                    HisnFeedback.Severity.ERROR
+                                )
+                            )
+                        }
+                    }
+                )
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                Timber.tag(TAG).e(e, "Error cancelling pending remote teardown")
+                val app = getApplication<Application>()
+                val msg = e.localizedMessage?.takeIf { it.isNotBlank() }
+                    ?: app.getString(R.string.error_unknown)
+                _events.send(
+                    GuardianControlEvent.ShowFeedbackString(
+                        app.getString(R.string.toast_guardian_remote_teardown_failed, msg),
+                        HisnFeedback.Severity.ERROR
+                    )
+                )
+            } finally {
+                _uiState.update { it.copy(isSaving = false) }
+            }
+        }
+    }
+
     fun renameWard(newName: String) {
         val state = _uiState.value
         if (newName.isBlank() || newName == state.wardName) return
@@ -628,6 +838,7 @@ class GuardianControlViewModel(
 
     fun startPolicyListener() {
         synchronized(listenerLock) {
+            if (isTerminalEnded) return
             isListenerDesired = true
             attachPolicyListenerLocked()
         }
@@ -636,10 +847,10 @@ class GuardianControlViewModel(
     private fun attachPolicyListenerLocked() {
         val state = _uiState.value
         val targetWardId = state.wardId.trim()
-        if (targetWardId.isBlank()) return
+        if (targetWardId.isBlank() || isTerminalEnded) return
         val maskedWardId = AiTelemetryReporter.maskIdentifier(targetWardId)
         synchronized(listenerLock) {
-            if (!isListenerDesired) return
+            if (!isListenerDesired || isTerminalEnded) return
             removeListenersLocked()
             if (listeningWardId != targetWardId) {
                 pendingAppsCount = 0

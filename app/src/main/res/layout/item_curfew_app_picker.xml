@@ -5,7 +5,6 @@
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="?attr/selectableItemBackground"
     android:orientation="vertical"
     android:paddingHorizontal="16dp"
     android:paddingVertical="10dp">
@@ -37,6 +36,7 @@
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
                 android:maxLines="2"
+                android:textAlignment="viewStart"
                 android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
                 android:textColor="?attr/colorOnSurface"
                 tools:text="واتساب" />
@@ -48,40 +48,51 @@
                 android:layout_marginTop="2dp"
                 android:ellipsize="end"
                 android:maxLines="1"
+                android:textAlignment="viewStart"
                 android:textAppearance="@style/TextAppearance.Hisn.Caption"
                 android:textColor="?attr/colorOnSurfaceVariant"
+                android:textDirection="ltr"
                 tools:text="com.whatsapp" />
         </LinearLayout>
     </LinearLayout>
 
-    <LinearLayout
+    <com.google.android.material.chip.ChipGroup
+        android:id="@+id/cgAppSelectionState"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginStart="56dp"
-        android:layout_marginTop="4dp"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
+        android:layout_marginTop="8dp"
+        app:chipSpacingHorizontal="8dp"
+        app:chipSpacingVertical="6dp"
+        app:selectionRequired="true"
+        app:singleLine="false"
+        app:singleSelection="true">
 
-        <com.google.android.material.checkbox.MaterialCheckBox
-            android:id="@+id/cbRun"
+        <com.google.android.material.chip.Chip
+            android:id="@+id/chipStateBlocked"
+            style="@style/Widget.Hisn.Chip.Filter"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginEnd="12dp"
-            android:minHeight="48dp"
-            android:text="@string/curfew_picker_opt_run"
-            android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
-            android:textColor="?attr/colorOnSurface"
-            app:buttonTint="?attr/colorPrimary" />
+            android:text="@string/curfew_state_blocked"
+            app:chipMinHeight="40dp"
+            app:ensureMinTouchTargetSize="true" />
 
-        <com.google.android.material.checkbox.MaterialCheckBox
-            android:id="@+id/cbNet"
+        <com.google.android.material.chip.Chip
+            android:id="@+id/chipStateOpenNoNet"
+            style="@style/Widget.Hisn.Chip.Filter"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:minHeight="48dp"
-            android:text="@string/curfew_picker_opt_net"
-            android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
-            android:textColor="?attr/colorOnSurface"
-            app:buttonTint="?attr/colorPrimary" />
-    </LinearLayout>
+            android:text="@string/curfew_state_open_no_net"
+            app:chipMinHeight="40dp"
+            app:ensureMinTouchTargetSize="true" />
+
+        <com.google.android.material.chip.Chip
+            android:id="@+id/chipStateOpenWithNet"
+            style="@style/Widget.Hisn.Chip.Filter"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/curfew_state_open_with_net"
+            app:chipMinHeight="40dp"
+            app:ensureMinTouchTargetSize="true" />
+    </com.google.android.material.chip.ChipGroup>
 
 </LinearLayout>

@@ -1,0 +1,161 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.core.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="?attr/colorSurface"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingHorizontal="20dp"
+        android:paddingTop="12dp"
+        android:paddingBottom="28dp">
+
+        <View
+            style="@style/Widget.Hisn.BottomSheet.Handle"
+            android:layout_marginBottom="16dp" />
+
+        <!-- Header: Title + Full Ward Identity with Short Safe ID -->
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/supervision_mgmt_row_title"
+            android:textAlignment="viewStart"
+            android:textAppearance="@style/TextAppearance.Hisn.TitleLarge"
+            android:textColor="?attr/colorOnSurface" />
+
+        <TextView
+            android:id="@+id/tvSupervisionSheetWardIdentity"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:layout_marginBottom="16dp"
+            android:ellipsize="end"
+            android:maxLines="2"
+            android:textAlignment="viewStart"
+            android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+            android:textColor="?attr/colorOnSurfaceVariant"
+            tools:text="هاتف أحمد (#AH12CD)" />
+
+        <!-- Section 1: End Supervision Only (Protection stays active) -->
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/cardEndSupervisionOnly"
+            style="@style/Widget.Hisn.Card.Surface"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="12dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="16dp">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/supervision_mgmt_end_title"
+                    android:textAlignment="viewStart"
+                    android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                    android:textColor="?attr/colorOnSurface" />
+
+                <TextView
+                    android:id="@+id/tvEndSupervisionDesc"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:lineSpacingExtra="2dp"
+                    android:textAlignment="viewStart"
+                    android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+                    android:textColor="?attr/colorOnSurfaceVariant"
+                    tools:text="ينتهي إشرافك على «أحمد (#AH12CD)»، وتُعاد إعدادات الحماية للوضع الافتراضي ويُنشأ رمز ربط جديد. تبقى حماية حِصن مفعّلة على الجهاز." />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnEndSupervisionOnly"
+                    style="@style/Widget.Hisn.Button.Outlined"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:text="@string/btn_end_supervision"
+                    android:textAppearance="@style/TextAppearance.Hisn.LabelMedium" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <!-- Section 2: Full Immediate Protection Removal (Danger) -->
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/cardFullTeardownSection"
+            style="@style/Widget.Hisn.Card.StatusDanger"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="16dp">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/supervision_mgmt_teardown_title"
+                    android:textAlignment="viewStart"
+                    android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                    android:textColor="?attr/colorOnDangerContainer" />
+
+                <TextView
+                    android:id="@+id/tvFullTeardownDesc"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:lineSpacingExtra="2dp"
+                    android:text="@string/supervision_mgmt_teardown_desc"
+                    android:textAlignment="viewStart"
+                    android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+                    android:textColor="?attr/colorOnDangerContainer" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnFullImmediateTeardown"
+                    style="@style/Widget.Hisn.Button.Destructive"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:text="@string/btn_full_teardown"
+                    android:textAppearance="@style/TextAppearance.Hisn.LabelLarge" />
+
+                <LinearLayout
+                    android:id="@+id/layoutPendingTeardownInSheet"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:orientation="vertical"
+                    android:visibility="gone"
+                    tools:visibility="visible">
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:lineSpacingExtra="2dp"
+                        android:text="@string/other_settings_remote_teardown_pending_status"
+                        android:textAlignment="viewStart"
+                        android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
+                        android:textColor="?attr/colorOnDangerContainer" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnCancelPendingTeardownSheet"
+                        style="@style/Widget.Hisn.Button.Outlined"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text="@string/btn_cancel_remote_teardown"
+                        android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
+                        android:textColor="?attr/colorDanger"
+                        app:strokeColor="?attr/colorDanger" />
+                </LinearLayout>
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+    </LinearLayout>
+</androidx.core.widget.NestedScrollView>

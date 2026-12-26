@@ -27,6 +27,8 @@ data class GuardianHubSummaries(
 data class GuardianControlUiState(
     val wardId: String = "",
     val wardName: String = "",
+    val wardPairingCode: String? = null,
+    val hasPendingLocalTeardown: Boolean = false,
     val isLoading: Boolean = true,
     val isSaving: Boolean = false,
     val isOffline: Boolean = false,

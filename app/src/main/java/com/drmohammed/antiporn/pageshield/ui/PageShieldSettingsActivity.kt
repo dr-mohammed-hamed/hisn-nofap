@@ -530,7 +530,7 @@ class PageShieldSettingsActivity : AppCompatActivity() {
                 }
                 else -> {
                     applyEngineStatusStyle(
-                        textRes = R.string.page_shield_engine_status_remote_needs_manual,
+                        textRes = R.string.guardian_alert_a11y_pending_title,
                         tintColor = amberColor,
                         bgColor = amberBg
                     )
@@ -589,11 +589,8 @@ class PageShieldSettingsActivity : AppCompatActivity() {
     }
 
     private fun renderRemoteWarning(state: PageShieldSettingsUiState) {
-        val shouldWarn = state.isRemote &&
-            state.config.isEnabled &&
-            state.wardHasAccessibilityService == false &&
-            state.wardCanWriteSecureSettings == false
-        binding.cardPageShieldRemoteWarning.visibility = if (shouldWarn) View.VISIBLE else View.GONE
+        // Unified into cardPageShieldEngineStatus so remote mode shows a single clear alert without assuming QR.
+        binding.cardPageShieldRemoteWarning.visibility = View.GONE
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

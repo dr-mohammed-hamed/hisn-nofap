@@ -85,7 +85,10 @@
                     <com.google.android.material.materialswitch.MaterialSwitch
                         android:id="@+id/switchMasterSelfControl"
                         android:layout_width="wrap_content"
-                        android:layout_height="wrap_content" />
+                        android:layout_height="wrap_content"
+                        android:contentDescription="@string/guardian_self_control_master_switch"
+                        android:minWidth="@dimen/hisn_touch_min"
+                        android:minHeight="@dimen/hisn_touch_min" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
@@ -157,7 +160,10 @@
                         <com.google.android.material.materialswitch.MaterialSwitch
                             android:id="@+id/switchPermCurfew"
                             android:layout_width="wrap_content"
-                            android:layout_height="wrap_content" />
+                            android:layout_height="wrap_content"
+                            android:contentDescription="@string/self_control_perm_curfew"
+                            android:minWidth="@dimen/hisn_touch_min"
+                            android:minHeight="@dimen/hisn_touch_min" />
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
 
@@ -211,7 +217,10 @@
                         <com.google.android.material.materialswitch.MaterialSwitch
                             android:id="@+id/switchPermWeb"
                             android:layout_width="wrap_content"
-                            android:layout_height="wrap_content" />
+                            android:layout_height="wrap_content"
+                            android:contentDescription="@string/self_control_perm_web"
+                            android:minWidth="@dimen/hisn_touch_min"
+                            android:minHeight="@dimen/hisn_touch_min" />
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
 
@@ -265,7 +274,10 @@
                         <com.google.android.material.materialswitch.MaterialSwitch
                             android:id="@+id/switchPermApps"
                             android:layout_width="wrap_content"
-                            android:layout_height="wrap_content" />
+                            android:layout_height="wrap_content"
+                            android:contentDescription="@string/self_control_perm_apps"
+                            android:minWidth="@dimen/hisn_touch_min"
+                            android:minHeight="@dimen/hisn_touch_min" />
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
 
@@ -319,7 +331,10 @@
                         <com.google.android.material.materialswitch.MaterialSwitch
                             android:id="@+id/switchPermWaqfa"
                             android:layout_width="wrap_content"
-                            android:layout_height="wrap_content" />
+                            android:layout_height="wrap_content"
+                            android:contentDescription="@string/self_control_perm_waqfa"
+                            android:minWidth="@dimen/hisn_touch_min"
+                            android:minHeight="@dimen/hisn_touch_min" />
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
 
@@ -373,7 +388,10 @@
                         <com.google.android.material.materialswitch.MaterialSwitch
                             android:id="@+id/switchPermPageShield"
                             android:layout_width="wrap_content"
-                            android:layout_height="wrap_content" />
+                            android:layout_height="wrap_content"
+                            android:contentDescription="@string/self_control_perm_page_shield"
+                            android:minWidth="@dimen/hisn_touch_min"
+                            android:minHeight="@dimen/hisn_touch_min" />
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
 
@@ -427,7 +445,10 @@
                         <com.google.android.material.materialswitch.MaterialSwitch
                             android:id="@+id/switchPermWordShield"
                             android:layout_width="wrap_content"
-                            android:layout_height="wrap_content" />
+                            android:layout_height="wrap_content"
+                            android:contentDescription="@string/self_control_perm_word_shield"
+                            android:minWidth="@dimen/hisn_touch_min"
+                            android:minHeight="@dimen/hisn_touch_min" />
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
 
@@ -481,7 +502,10 @@
                         <com.google.android.material.materialswitch.MaterialSwitch
                             android:id="@+id/switchPermHiddenBrowser"
                             android:layout_width="wrap_content"
-                            android:layout_height="wrap_content" />
+                            android:layout_height="wrap_content"
+                            android:contentDescription="@string/self_control_perm_hidden_browser"
+                            android:minWidth="@dimen/hisn_touch_min"
+                            android:minHeight="@dimen/hisn_touch_min" />
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
 
@@ -535,7 +559,10 @@
                         <com.google.android.material.materialswitch.MaterialSwitch
                             android:id="@+id/switchPermNewApps"
                             android:layout_width="wrap_content"
-                            android:layout_height="wrap_content" />
+                            android:layout_height="wrap_content"
+                            android:contentDescription="@string/self_control_perm_new_apps"
+                            android:minWidth="@dimen/hisn_touch_min"
+                            android:minHeight="@dimen/hisn_touch_min" />
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
 
@@ -589,7 +616,10 @@
                         <com.google.android.material.materialswitch.MaterialSwitch
                             android:id="@+id/switchPermFortresses"
                             android:layout_width="wrap_content"
-                            android:layout_height="wrap_content" />
+                            android:layout_height="wrap_content"
+                            android:contentDescription="@string/self_control_perm_fortresses"
+                            android:minWidth="@dimen/hisn_touch_min"
+                            android:minHeight="@dimen/hisn_touch_min" />
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
 
@@ -643,7 +673,10 @@
                         <com.google.android.material.materialswitch.MaterialSwitch
                             android:id="@+id/switchPermFortressUnlock"
                             android:layout_width="wrap_content"
-                            android:layout_height="wrap_content" />
+                            android:layout_height="wrap_content"
+                            android:contentDescription="@string/self_control_perm_fortress_unlock"
+                            android:minWidth="@dimen/hisn_touch_min"
+                            android:minHeight="@dimen/hisn_touch_min" />
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
 
@@ -697,7 +730,10 @@
                         <com.google.android.material.materialswitch.MaterialSwitch
                             android:id="@+id/switchPermOtherSettings"
                             android:layout_width="wrap_content"
-                            android:layout_height="wrap_content" />
+                            android:layout_height="wrap_content"
+                            android:contentDescription="@string/self_control_perm_other_settings"
+                            android:minWidth="@dimen/hisn_touch_min"
+                            android:minHeight="@dimen/hisn_touch_min" />
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
 
@@ -751,7 +787,10 @@
                         <com.google.android.material.materialswitch.MaterialSwitch
                             android:id="@+id/switchPermLockSettings"
                             android:layout_width="wrap_content"
-                            android:layout_height="wrap_content" />
+                            android:layout_height="wrap_content"
+                            android:contentDescription="@string/self_control_perm_lock_settings_title"
+                            android:minWidth="@dimen/hisn_touch_min"
+                            android:minHeight="@dimen/hisn_touch_min" />
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
             </LinearLayout>

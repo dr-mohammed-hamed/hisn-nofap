@@ -122,7 +122,7 @@ object HiddenBrowserSummaryCardBinder {
                 state.wardCanWriteSecureSettings == true ->
                     Triple(R.string.hidden_browser_engine_status_remote_auto_ready, onSecondary, secondaryBg)
                 else ->
-                    Triple(R.string.hidden_browser_engine_status_remote_needs_manual, amberColor, amberBg)
+                    Triple(R.string.guardian_alert_a11y_pending_title, amberColor, amberBg)
             }
         } else {
             val runtimeStatus = com.drmohammed.antiporn.accessibility.control.resolveAccessibilityShieldStatus(

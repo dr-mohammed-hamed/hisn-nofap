@@ -182,7 +182,11 @@ internal fun collectWardCapabilityFields(
         "wardCapabilitiesUpdatedAt" to now,
         "wardSdkInt" to android.os.Build.VERSION.SDK_INT,
         "wardNeedsGalaxyStoreKsp" to com.drmohammed.antiporn.shields.SamsungGalaxyStoreHelper.isDeviceAffectedByKnoxGalaxyStoreLock(appContext),
-        "wardHasKnoxServicePlugin" to com.drmohammed.antiporn.shields.SamsungGalaxyStoreHelper.isKspInstalled(appContext)
+        "wardHasKnoxServicePlugin" to com.drmohammed.antiporn.shields.SamsungGalaxyStoreHelper.isKspInstalled(appContext),
+        "wardSupportsDualApps" to (
+            com.drmohammed.antiporn.provisioning.engine.OemProvisioningHelper.isXiaomi() ||
+                com.drmohammed.antiporn.shields.XiaomiDualAppsHelper.isEnginePresent(appContext)
+            )
     )
     if (recordTamper) {
         fields["wardA11yTamperAt"] = now

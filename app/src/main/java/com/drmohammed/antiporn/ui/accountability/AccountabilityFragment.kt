@@ -348,11 +348,6 @@ class AccountabilityFragment : Fragment() {
             )
         }
 
-        binding.btnEnableSupervisionGuardian.setOnClickListener {
-            viewModel.enableCloudAsGuardian()
-            showAddPartnerDialog()
-        }
-
         binding.btnCancelPairingSession.setOnClickListener {
             binding.btnCancelPairingSession.isEnabled = false
             viewModel.cancelTemporaryPairingSession {
@@ -688,12 +683,18 @@ class AccountabilityFragment : Fragment() {
         }
 
         itemBinding.btnDeleteWard.setOnClickListener {
+            val wardIdentity = WardIdentityFormatter.formatWardIdentity(
+                name = partner.displayName,
+                wardId = partner.id,
+                pairingCode = partner.pairingCode,
+                fallbackName = getString(R.string.status_ward_badge)
+            )
             childFragmentManager.showSafely(TAG_REVOKE_WARD) {
                 ConfirmActionDialogFragment.newInstance(
                     requestKey = REQ_REVOKE_WARD,
                     titleRes = R.string.dialog_revoke_ward_title,
-                    messageText = getString(R.string.dialog_revoke_ward_msg, partner.displayName),
-                    positiveRes = R.string.btn_delete_partner,
+                    messageText = getString(R.string.dialog_revoke_ward_msg, wardIdentity),
+                    positiveRes = R.string.btn_end_supervision,
                     negativeRes = R.string.dialog_btn_cancel,
                     payload = bundleOf(KEY_PARTNER_ID to partner.id)
                 )

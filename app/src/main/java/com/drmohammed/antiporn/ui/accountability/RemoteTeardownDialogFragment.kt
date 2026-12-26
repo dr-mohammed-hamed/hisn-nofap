@@ -31,6 +31,8 @@ class RemoteTeardownDialogFragment : DialogFragment() {
 
     private var mode: Int = MODE_STAGE1_WARNING
     private var wardName: String = ""
+    private var wardId: String = ""
+    private var pairingCode: String? = null
     private var requestKey: String = REQUEST_KEY
     private var countdownStartElapsedMs: Long = 0L
     private var ackChecked: Boolean = false
@@ -48,6 +50,10 @@ class RemoteTeardownDialogFragment : DialogFragment() {
             ?: args.getInt(ARG_MODE, MODE_STAGE1_WARNING)
         wardName = savedInstanceState?.getString(STATE_WARD_NAME)
             ?: args.getString(ARG_WARD_NAME).orEmpty()
+        wardId = savedInstanceState?.getString(STATE_WARD_ID)
+            ?: args.getString(ARG_WARD_ID).orEmpty()
+        pairingCode = savedInstanceState?.getString(STATE_PAIRING_CODE)
+            ?: args.getString(ARG_PAIRING_CODE)
         requestKey = args.getString(ARG_REQUEST_KEY) ?: REQUEST_KEY
         countdownStartElapsedMs = savedInstanceState?.getLong(
             STATE_COUNTDOWN_START_ELAPSED_MS,
@@ -55,7 +61,12 @@ class RemoteTeardownDialogFragment : DialogFragment() {
         ) ?: SystemClock.elapsedRealtime()
         ackChecked = savedInstanceState?.getBoolean(STATE_ACK_CHECKED, false) ?: false
 
-        val displayName = wardName.trim().ifBlank { ctx.getString(R.string.status_ward_badge) }
+        val displayName = WardIdentityFormatter.formatWardIdentity(
+            name = wardName,
+            wardId = wardId,
+            pairingCode = pairingCode,
+            fallbackName = ctx.getString(R.string.status_ward_badge)
+        )
         redColor = MaterialColors.getColor(
             ctx,
             androidx.appcompat.R.attr.colorError,
@@ -77,7 +88,13 @@ class RemoteTeardownDialogFragment : DialogFragment() {
             .setPositiveButton(R.string.btn_remote_teardown_stage1_continue) { d, _ ->
                 d.dismiss()
                 parentFragmentManager.showSafely(TAG_STAGE2) {
-                    newInstance(MODE_STAGE2_COUNTDOWN, displayName, requestKey)
+                    newInstance(
+                        mode = MODE_STAGE2_COUNTDOWN,
+                        wardName = wardName,
+                        requestKey = requestKey,
+                        wardId = wardId,
+                        pairingCode = pairingCode
+                    )
                 }
             }
             .setNegativeButton(android.R.string.cancel, null)
@@ -188,13 +205,16 @@ class RemoteTeardownDialogFragment : DialogFragment() {
 
     override fun onStart() {
         super.onStart()
-        if (mode == MODE_STAGE2_COUNTDOWN && remainingSeconds() > 0) {
-            countdownJob?.cancel()
-            countdownJob = lifecycleScope.launch {
-                while (isActive && remainingSeconds() > 0) {
-                    delay(1_000L)
-                    if (!isAdded) break
-                    syncStage2ButtonState()
+        if (mode == MODE_STAGE2_COUNTDOWN) {
+            syncStage2ButtonState()
+            if (remainingSeconds() > 0) {
+                countdownJob?.cancel()
+                countdownJob = lifecycleScope.launch {
+                    while (isActive && remainingSeconds() > 0) {
+                        delay(1_000L)
+                        if (!isAdded) break
+                        syncStage2ButtonState()
+                    }
                 }
             }
         }
@@ -210,6 +230,8 @@ class RemoteTeardownDialogFragment : DialogFragment() {
         super.onSaveInstanceState(outState)
         outState.putInt(STATE_MODE, mode)
         outState.putString(STATE_WARD_NAME, wardName)
+        outState.putString(STATE_WARD_ID, wardId)
+        outState.putString(STATE_PAIRING_CODE, pairingCode)
         outState.putLong(STATE_COUNTDOWN_START_ELAPSED_MS, countdownStartElapsedMs)
         outState.putBoolean(STATE_ACK_CHECKED, activeAckCheckBox?.isChecked ?: ackChecked)
     }
@@ -258,9 +280,13 @@ class RemoteTeardownDialogFragment : DialogFragment() {
 
         private const val ARG_MODE = "arg_mode"
         private const val ARG_WARD_NAME = "arg_ward_name"
+        private const val ARG_WARD_ID = "arg_ward_id"
+        private const val ARG_PAIRING_CODE = "arg_pairing_code"
         private const val ARG_REQUEST_KEY = "arg_request_key"
         private const val STATE_MODE = "state_mode"
         private const val STATE_WARD_NAME = "state_ward_name"
+        private const val STATE_WARD_ID = "state_ward_id"
+        private const val STATE_PAIRING_CODE = "state_pairing_code"
         private const val STATE_COUNTDOWN_START_ELAPSED_MS = "state_countdown_start_elapsed_ms"
         private const val STATE_ACK_CHECKED = "state_ack_checked"
         private const val COUNTDOWN_SECONDS = 5
@@ -268,12 +294,16 @@ class RemoteTeardownDialogFragment : DialogFragment() {
         fun newInstance(
             mode: Int,
             wardName: String,
-            requestKey: String = REQUEST_KEY
+            requestKey: String = REQUEST_KEY,
+            wardId: String = "",
+            pairingCode: String? = null
         ): RemoteTeardownDialogFragment {
             return RemoteTeardownDialogFragment().apply {
                 arguments = bundleOf(
                     ARG_MODE to mode,
                     ARG_WARD_NAME to wardName,
+                    ARG_WARD_ID to wardId,
+                    ARG_PAIRING_CODE to pairingCode,
                     ARG_REQUEST_KEY to requestKey
                 )
             }

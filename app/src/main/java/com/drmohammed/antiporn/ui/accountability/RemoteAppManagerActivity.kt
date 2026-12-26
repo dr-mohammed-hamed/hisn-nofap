@@ -17,6 +17,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.analytics.ui.AppGroupsActivity
 import com.drmohammed.antiporn.appmanager.domain.ManagedAppCounts
 import com.drmohammed.antiporn.appmanager.domain.ManagedAppFilter
 import com.drmohammed.antiporn.core.model.AppScheduleWindow
@@ -261,6 +262,17 @@ class RemoteAppManagerActivity : AppCompatActivity() {
                 val targetCfg = pending ?: return@registerSingleUnlockHandler
                 viewModel.commitLocalNewInstallFreezeConfig(targetCfg)
             }
+            selfControlGuard.reattachPendingUnlock(
+                activity = this,
+                fragmentManager = supportFragmentManager,
+                lifecycleOwner = this,
+                requestKey = REQ_UNLOCK_APP_GROUPS,
+                savedPendingBundle = savedInstanceState?.getBundle(STATE_PENDING_APP_GROUPS_GUARD)
+            ) { result ->
+                if (result.granted && !isFinishing && !isDestroyed) {
+                    startActivity(Intent(this, AppGroupsActivity::class.java))
+                }
+            }
             optionLockHelper.reattachPendingUnlocks(savedInstanceState)
         }
 
@@ -305,6 +317,9 @@ class RemoteAppManagerActivity : AppCompatActivity() {
         super.onSaveInstanceState(outState)
         if (::optionLockHelper.isInitialized && isLocalMode) {
             optionLockHelper.exportPendingUnlocks(outState)
+            selfControlGuard.exportPendingFlow(REQ_UNLOCK_APP_GROUPS)?.let {
+                outState.putBundle(STATE_PENDING_APP_GROUPS_GUARD, it)
+            }
         }
         outState.putString(STATE_PENDING_NEW_INSTALL_FREEZE, pendingNewInstallFreezeConfigJson)
         outState.putString(STATE_AUTHORIZED_NEW_INSTALL_FREEZE, authorizedNewInstallFreezeConfigJson)
@@ -492,6 +507,7 @@ class RemoteAppManagerActivity : AppCompatActivity() {
             }
         }
 
+        binding.cardAppGroupsEntry.isVisible = isLocalMode
         if (isLocalMode) {
             binding.toolbarAppManager.title = getString(R.string.local_app_manager_toolbar_title)
             binding.tvWardName.isVisible = false
@@ -515,6 +531,30 @@ class RemoteAppManagerActivity : AppCompatActivity() {
         )
         binding.rvAppsList.layoutManager = LinearLayoutManager(this)
         binding.rvAppsList.adapter = adapter
+    }
+
+    private fun openAppGroupsWithGate() {
+        if (!isLocalMode || isFinishing || isDestroyed) return
+        if (!SelfControlAccessGateRegistry.isSectionPermitted(this, SelfControlSection.APP_GROUPS)) {
+            HisnFeedback.show(
+                anchorContainer = binding.layoutRootAppManager,
+                messageRes = R.string.self_control_section_locked_by_guardian,
+                severity = HisnFeedback.Severity.WARNING
+            )
+            return
+        }
+        selfControlGuard.requireUnlockForTarget(
+            activity = this,
+            fragmentManager = supportFragmentManager,
+            lifecycleOwner = this,
+            requestKey = REQ_UNLOCK_APP_GROUPS,
+            targetId = LockTargetIds.PAGE_APP_GROUPS,
+            section = SelfControlSection.APP_GROUPS
+        ) { result ->
+            if (result.granted && !isFinishing && !isDestroyed) {
+                startActivity(Intent(this, AppGroupsActivity::class.java))
+            }
+        }
     }
 
     private fun openSystemAppsManager() {
@@ -550,6 +590,9 @@ class RemoteAppManagerActivity : AppCompatActivity() {
 
         binding.cardFreezeNewInstalls.setOnClickListener {
             openNewInstallFreezeConfigSheet()
+        }
+        binding.cardAppGroupsEntry.setOnClickListener {
+            openAppGroupsWithGate()
         }
 
         val filterChips = listOf(
@@ -1041,6 +1084,8 @@ class RemoteAppManagerActivity : AppCompatActivity() {
         private const val REQ_CONFIRM_FREEZE_ALL = "req_ram_confirm_freeze_all"
         private const val TAG_CONFIRM_FREEZE_ALL = "tag_ram_confirm_freeze_all"
         private const val REQ_UNLOCK_NEW_INSTALLS = "req_ram_unlock_new_installs"
+        private const val REQ_UNLOCK_APP_GROUPS = "req_ram_unlock_app_groups"
+        private const val STATE_PENDING_APP_GROUPS_GUARD = "state_pending_app_groups_guard"
         private const val REQ_UNLOCK_SAVE = "req_ram_unlock_save"
         private const val STATE_PENDING_NEW_INSTALL_FREEZE = "state_pending_new_install_freeze"
         private const val STATE_AUTHORIZED_NEW_INSTALL_FREEZE = "state_authorized_new_install_freeze"

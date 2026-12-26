@@ -98,27 +98,10 @@ class CurfewAppPickerBottomSheet : BottomSheetDialogFragment() {
             isLocalMode = !isRemote,
             allowNetSelection = allowNetSelection,
             isBlockMode = isBlockMode,
-            onRunToggled = { item, isChecked ->
-                item.isRunAllowed = isChecked
-                if (!isChecked) {
-                    item.isNetAllowed = false
-                }
+            onFlagsChanged = { item, runAllowed, netAllowed ->
+                item.isRunAllowed = runAllowed
+                item.isNetAllowed = netAllowed
                 updateConfirmButton()
-                val index = filteredApps.indexOf(item)
-                if (index != -1) {
-                    adapter.notifyItemChanged(index)
-                }
-            },
-            onNetToggled = { item, isChecked ->
-                item.isNetAllowed = isChecked
-                if (isChecked) {
-                    item.isRunAllowed = true
-                }
-                updateConfirmButton()
-                val index = filteredApps.indexOf(item)
-                if (index != -1) {
-                    adapter.notifyItemChanged(index)
-                }
             }
         )
         adapter.submitItems(filteredApps)
@@ -230,16 +213,48 @@ class CurfewAppPickerBottomSheet : BottomSheetDialogFragment() {
     }
 
     private fun updateConfirmButton() {
+        val b = _binding ?: return
         val isBlockMode = FortressAppMode.fromWire(arguments?.getString(ARG_PICKER_MODE)) == FortressAppMode.BLOCK_LIST
-        val count = allApps.count { it.isRunAllowed }
+        val allowNetSelection = !isBlockMode && (arguments?.getBoolean(ARG_ALLOW_NET_SELECTION, true) ?: true)
+        if (isAppsLoaded) {
+            val counts = CurfewSelectionCounts.fromItems(
+                items = allApps,
+                allowNetSelection = allowNetSelection,
+                isBlockMode = isBlockMode,
+                hiddenSelectedRunPackages = hiddenInitialRunPackages,
+                hiddenSelectedNetPackages = hiddenInitialVpnBypass
+            )
+            b.tvPickerSummary.isVisible = true
+            b.tvPickerSummary.text = when {
+                isBlockMode -> getString(
+                    R.string.curfew_picker_summary_block_mode,
+                    counts.blocked,
+                    counts.openNoNet
+                )
+                allowNetSelection -> getString(
+                    R.string.curfew_picker_summary_3state,
+                    counts.openWithNet,
+                    counts.openNoNet,
+                    counts.blocked
+                )
+                else -> getString(
+                    R.string.curfew_picker_summary_allow_no_net,
+                    counts.openNoNet,
+                    counts.blocked
+                )
+            }
+        } else {
+            b.tvPickerSummary.isVisible = false
+        }
+        val count = (allApps.filter { it.isRunAllowed }.map { it.packageName }.toSet() + hiddenInitialRunPackages).size
         if (count > 0) {
-            binding.btnConfirmSelection.text = if (isBlockMode) {
+            b.btnConfirmSelection.text = if (isBlockMode) {
                 getString(R.string.curfew_picker_btn_confirm_block_count, count)
             } else {
                 getString(R.string.curfew_picker_btn_confirm_count, count)
             }
         } else {
-            binding.btnConfirmSelection.text = getString(R.string.curfew_picker_btn_confirm)
+            b.btnConfirmSelection.text = getString(R.string.curfew_picker_btn_confirm)
         }
     }
 

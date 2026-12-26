@@ -134,8 +134,8 @@ All styles inherit `Base.TextAppearance.Hisn` (`@font/hisn_font_primary` -> Taja
 | Precedence | `LockBadgeState` | Background / Accent | Behavior / Notes |
 | :---: | :--- | :--- | :--- |
 | 1 | `GUARDIAN_LOCKED` | `bg_lock_pill_guardian` + `ic_shield_device_owner` | Hard override (`isGuardianLocked == true`); tap opens `GuardianLockedInfoDialogFragment` |
-| 2 | `GUARDIAN_HARD_LOCKED` | `bg_badge_high_risk` + `colorError` | Hard guardian approval block |
-| 3 | `GUARDIAN_APPROVAL_PENDING` / `READY` / `IDLE` | Amber (`Pending`) / Green (`Ready`, `ic_lock_open_rounded`) / Guardian pill (`Idle`/`Rejected`) | Live guardian approval workflow states |
+| 2 | `GUARDIAN_HARD_LOCKED` | `bg_badge_high_risk` + `colorError` + `ic_lock_closed_rounded` | Hard guardian approval block |
+| 3 | `GUARDIAN_APPROVAL_PENDING` / `READY` / `IDLE` | Amber (`Pending`, `ic_lock_hourglass`) / Green (`Ready`, `ic_lock_open_rounded`) / Guardian pill (`Idle`/`Rejected`, `ic_shield_device_owner`) | Live guardian approval workflow states |
 | 4 | `EMERGENCY_PENDING` | `bg_badge_high_risk` + `status_red` | Highest local priority when `supportsEmergencyDelay` recovery is active |
 | 5 | `LOCKED_TIMELOCK` | `bg_app_badge_amber` + `ic_lock_hourglass` | Active `TIME_LOCK_VAULT` |
 | 6 | `DELAY_PENDING` / `DELAY_READY` / `DELAY_IDLE` | Delay countdown / ready / idle styling | `DELAYED_UNLOCK` states |

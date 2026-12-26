@@ -490,6 +490,16 @@
             android:paddingTop="12dp"
             android:paddingBottom="14dp">
 
+            <TextView
+                android:id="@+id/tvCurfewNextEffectSummary"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="8dp"
+                android:textAlignment="viewStart"
+                android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                android:textColor="?attr/colorOnSurfaceVariant"
+                tools:text="التأثير القادم: 22:00 إلى 06:00 · بلا إنترنت للمستثناة · 2 استثناء" />
+
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnSaveCurfewChanges"
                 style="@style/Widget.Hisn.Button.Primary"

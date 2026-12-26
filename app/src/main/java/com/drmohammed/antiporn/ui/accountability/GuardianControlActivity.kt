@@ -49,6 +49,7 @@ class GuardianControlActivity : AppCompatActivity() {
 
     private lateinit var rootView: View
     private lateinit var toolbar: MaterialToolbar
+    private lateinit var tvWardFullName: TextView
     private lateinit var btnEditWardName: MaterialButton
     private lateinit var ivWardPlusStar: ImageView
     private lateinit var layoutLiveSyncBadge: LinearLayout
@@ -64,6 +65,7 @@ class GuardianControlActivity : AppCompatActivity() {
     private lateinit var tvWardApprovalsBadge: TextView
     private lateinit var tvWardApprovalsSummary: TextView
     private lateinit var btnOpenWardApprovalsHub: MaterialButton
+    private lateinit var tileSupervisionManagement: MaterialCardView
 
     private lateinit var alertsViewBinder: GuardianAlertsViewBinder
     private lateinit var liveSyncViewBinder: GuardianLiveSyncViewBinder
@@ -128,6 +130,22 @@ class GuardianControlActivity : AppCompatActivity() {
             }
         }
 
+        supportFragmentManager.setFragmentResultListener(SupervisionManagementBottomSheet.REQUEST_KEY, this) { _, bundle ->
+            when (bundle.getString(SupervisionManagementBottomSheet.RESULT_ACTION)) {
+                SupervisionManagementBottomSheet.ACTION_END_SUPERVISION -> showConfirmEndSupervisionDialog()
+                SupervisionManagementBottomSheet.ACTION_START_FULL_TEARDOWN -> alertsViewBinder.openStartTeardownDialog()
+                SupervisionManagementBottomSheet.ACTION_CANCEL_PENDING_TEARDOWN -> alertsViewBinder.openCancelTeardownDialog()
+            }
+        }
+
+        supportFragmentManager.setFragmentResultListener(REQ_CONFIRM_END_SUPERVISION, this) { _, bundle ->
+            if (bundle.getString(com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment.RESULT_BUTTON) ==
+                com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment.BUTTON_POSITIVE
+            ) {
+                viewModel.revokeSupervision()
+            }
+        }
+
         supportFragmentManager.setFragmentResultListener(
             AiShieldSettingsBottomSheet.RESULT_KEY_REMOTE_AI_SAVED,
             this
@@ -163,6 +181,7 @@ class GuardianControlActivity : AppCompatActivity() {
             onBackPressedDispatcher.onBackPressed()
         }
 
+        tvWardFullName = findViewById(R.id.tvWardFullName)
         btnEditWardName = findViewById(R.id.btnEditWardName)
         ivWardPlusStar = findViewById(R.id.ivWardPlusStar)
         updateWardTitle(wardName)
@@ -187,6 +206,7 @@ class GuardianControlActivity : AppCompatActivity() {
         tvWardApprovalsBadge = findViewById(R.id.tvWardApprovalsBadge)
         tvWardApprovalsSummary = findViewById(R.id.tvWardApprovalsSummary)
         btnOpenWardApprovalsHub = findViewById(R.id.btnOpenWardApprovalsHub)
+        tileSupervisionManagement = findViewById(R.id.tileSupervisionManagement)
 
         alertsViewBinder = GuardianAlertsViewBinder(
             activity = this,
@@ -199,11 +219,13 @@ class GuardianControlActivity : AppCompatActivity() {
             btnRejectBreakout = findViewById(R.id.btnRejectBreakout),
             wardNameProvider = { viewModel.uiState.value.wardName },
             wardIdProvider = { viewModel.uiState.value.wardId },
+            wardPairingCodeProvider = { viewModel.uiState.value.wardPairingCode },
             policyProvider = { viewModel.uiState.value.currentPolicy },
             isSelfControlAllowedProvider = { viewModel.uiState.value.isSelfControlAllowed },
             onPolicyReverted = { reverted -> viewModel.onPolicyReverted(reverted) },
             onPolicyAcknowledged = { acknowledged -> viewModel.onPolicyAcknowledged(acknowledged) },
-            onTeardownAlreadyCompleted = { handleEvent(GuardianControlEvent.SupervisionEnded) }
+            onStartImmediateTeardown = { viewModel.executeApprovedImmediateTeardown() },
+            onCancelPendingTeardown = { viewModel.executeCancelPendingTeardown() }
         )
 
         policyTilesViewBinder = GuardianPolicyTilesViewBinder(
@@ -245,6 +267,54 @@ class GuardianControlActivity : AppCompatActivity() {
             startActivity(intent)
         }
         cardWardApprovalsSummary.setOnClickListener(openApprovalsHub)
+
+        tileSupervisionManagement.setOnClickListener {
+            val now = SystemClock.elapsedRealtime()
+            if (now - lastTileClickTime < 600L) return@setOnClickListener
+            lastTileClickTime = now
+            val state = viewModel.uiState.value
+            if (state.isLoading || state.initialPolicySnapshot == null) return@setOnClickListener
+            if (state.isSaving) {
+                HisnFeedback.show(
+                    rootView,
+                    R.string.guardian_policy_save_in_progress,
+                    HisnFeedback.Severity.WARNING
+                )
+                return@setOnClickListener
+            }
+            val currentPolicy = state.currentPolicy
+            val isPendingTeardown = (
+                currentPolicy.deactivationStatus == DevicePolicyBundle.DEACTIVATION_STATUS_PENDING &&
+                    (currentPolicy.remoteTeardownRequestedAt ?: 0L) > 0L
+                ) || state.hasPendingLocalTeardown
+            supportFragmentManager.showSafely(SupervisionManagementBottomSheet.TAG) {
+                SupervisionManagementBottomSheet.newInstance(
+                    wardId = state.wardId.ifBlank { wardId },
+                    wardName = state.wardName.ifBlank { wardName },
+                    pairingCode = state.wardPairingCode,
+                    isPendingTeardown = isPendingTeardown
+                )
+            }
+        }
+    }
+
+    private fun showConfirmEndSupervisionDialog() {
+        val state = viewModel.uiState.value
+        val identity = WardIdentityFormatter.formatWardIdentity(
+            name = state.wardName.ifBlank { wardName },
+            wardId = state.wardId.ifBlank { wardId },
+            pairingCode = state.wardPairingCode,
+            fallbackName = getString(R.string.status_ward_badge)
+        )
+        supportFragmentManager.showSafely(TAG_CONFIRM_END_SUPERVISION) {
+            com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment.newInstance(
+                requestKey = REQ_CONFIRM_END_SUPERVISION,
+                titleRes = R.string.dialog_revoke_ward_title,
+                messageText = getString(R.string.dialog_revoke_ward_msg, identity),
+                positiveRes = R.string.btn_end_supervision,
+                negativeRes = R.string.dialog_btn_cancel
+            )
+        }
     }
 
     private fun openRemoteAiShieldSheet(state: GuardianControlUiState) {
@@ -365,6 +435,8 @@ class GuardianControlActivity : AppCompatActivity() {
         renderApprovalsSummaryCard(state.pendingApprovalsCount, state.hasApprovalsCountError)
         activeModesViewBinder.render(state)
         alertsViewBinder.renderPolicyAlerts(state.currentPolicy)
+        alertsViewBinder.setInputsEnabled(!state.isSaving)
+        tileSupervisionManagement.isEnabled = policyReady && !state.isSaving
         renderSelfControlDiffSummary(state.selfControlDiffLines)
         activeModesViewBinder.renderWardCapabilityAlert(state)
 
@@ -423,12 +495,9 @@ class GuardianControlActivity : AppCompatActivity() {
     }
 
     private fun updateWardTitle(name: String) {
-        val displayName = name.trim()
-        toolbar.title = if (displayName.isNotBlank()) {
-            getString(R.string.guardian_control_ward_name, displayName)
-        } else {
-            getString(R.string.title_guardian_control)
-        }
+        val displayName = name.trim().ifBlank { getString(R.string.status_ward_badge) }
+        toolbar.title = getString(R.string.title_guardian_control_short)
+        tvWardFullName.text = displayName
     }
 
     private fun handleEvent(event: GuardianControlEvent) {
@@ -442,7 +511,7 @@ class GuardianControlActivity : AppCompatActivity() {
             is GuardianControlEvent.WardTeardownCompleted -> {
                 Toast.makeText(
                     applicationContext,
-                    R.string.toast_guardian_remote_teardown_completed,
+                    getString(R.string.toast_guardian_remote_teardown_completed),
                     Toast.LENGTH_LONG
                 ).show()
                 finish()
@@ -450,7 +519,7 @@ class GuardianControlActivity : AppCompatActivity() {
             is GuardianControlEvent.SupervisionEnded -> {
                 Toast.makeText(
                     applicationContext,
-                    R.string.toast_guardian_supervision_ended,
+                    getString(R.string.toast_guardian_supervision_ended),
                     Toast.LENGTH_LONG
                 ).show()
                 finish()
@@ -497,5 +566,7 @@ class GuardianControlActivity : AppCompatActivity() {
         const val EXTRA_WARD_NAME = "extra_ward_name"
         private const val REQ_EDIT_WARD_NAME = "req_guardian_edit_ward_name"
         private const val TAG_EDIT_WARD_NAME = "tag_guardian_edit_ward_name"
+        private const val REQ_CONFIRM_END_SUPERVISION = "req_guardian_confirm_end_supervision"
+        private const val TAG_CONFIRM_END_SUPERVISION = "tag_guardian_confirm_end_supervision"
     }
 }

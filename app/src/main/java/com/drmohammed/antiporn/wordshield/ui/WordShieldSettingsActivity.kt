@@ -818,7 +818,7 @@ class WordShieldSettingsActivity : AppCompatActivity() {
                 state.wardCanWriteSecureSettings == true ->
                     applyEngineStatusStyle(R.string.word_shield_engine_status_remote_auto_ready, onSecondary, secondaryBg)
                 else ->
-                    applyEngineStatusStyle(R.string.word_shield_engine_status_remote_needs_manual, amberColor, amberBg)
+                    applyEngineStatusStyle(R.string.guardian_alert_a11y_pending_title, amberColor, amberBg)
             }
         } else {
             val runtimeStatus = com.drmohammed.antiporn.accessibility.control.resolveAccessibilityShieldStatus(
@@ -854,11 +854,8 @@ class WordShieldSettingsActivity : AppCompatActivity() {
     }
 
     private fun renderRemoteWarning(state: WordShieldSettingsUiState) {
-        val shouldWarn = state.isRemote &&
-            state.config.isEnabled &&
-            state.wardHasAccessibilityService == false &&
-            state.wardCanWriteSecureSettings == false
-        binding.cardWordShieldRemoteWarning.visibility = if (shouldWarn) View.VISIBLE else View.GONE
+        // Unified into cardWordShieldEngineStatus so remote mode shows a single clear alert without assuming QR.
+        binding.cardWordShieldRemoteWarning.visibility = View.GONE
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
