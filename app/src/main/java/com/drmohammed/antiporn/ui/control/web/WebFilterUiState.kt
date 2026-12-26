@@ -22,6 +22,7 @@ enum class DnsPreset {
  */
 data class WebFilterUiState(
     val isRemote: Boolean = false,
+    val isPreviewMode: Boolean = false,
     val wardId: String = "",
     val initialPolicy: DevicePolicyBundle = DevicePolicyBundle.defaultPolicy(),
     val dnsHost: String = DevicePolicyBundle.CLOUDFLARE_FAMILY_DNS_HOST,

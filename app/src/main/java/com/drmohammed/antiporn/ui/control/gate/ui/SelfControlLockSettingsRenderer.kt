@@ -13,6 +13,7 @@ import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.databinding.ActivitySelfControlLockSettingsBinding
 import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore
 import com.drmohammed.antiporn.ui.control.gate.model.SelfControlLockType
+import com.drmohammed.antiporn.ui.control.qr.SelfControlQrManager
 import com.google.android.material.color.MaterialColors
 import java.util.Locale
 
@@ -35,8 +36,9 @@ internal object SelfControlLockSettingsRenderer {
         }
 
         // Dynamic tab counters
+        val isQrReady = state.qrSetupState == SelfControlQrManager.QrSetupState.READY
         val configuredKeysCount =
-            (if (state.hasQrToken) 1 else 0) +
+            (if (isQrReady) 1 else 0) +
                 (if (binding.cardNfcLock.isVisible && state.hasNfcTag) 1 else 0) +
                 (if (state.hasSecretCode) 1 else 0) +
                 1 // Default Willpower Window is always configured
@@ -109,11 +111,19 @@ internal object SelfControlLockSettingsRenderer {
 
         // Reusable Keys
         binding.tvQrSummary.setText(
-            if (state.hasQrToken) R.string.lock_vault_qr_ready else R.string.lock_vault_qr_not_configured
+            when (state.qrSetupState) {
+                SelfControlQrManager.QrSetupState.READY -> R.string.lock_vault_qr_ready
+                SelfControlQrManager.QrSetupState.PENDING_VERIFICATION -> R.string.lock_vault_qr_pending_verification
+                SelfControlQrManager.QrSetupState.NOT_CONFIGURED -> R.string.lock_vault_qr_not_configured
+            }
         )
-        binding.btnViewQr.isVisible = state.hasQrToken
+        binding.btnViewQr.isVisible = isQrReady
         binding.btnConfigureQr.setText(
-            if (state.hasQrToken) R.string.lock_vault_action_regenerate else R.string.lock_vault_action_setup
+            when (state.qrSetupState) {
+                SelfControlQrManager.QrSetupState.READY -> R.string.lock_vault_action_regenerate
+                SelfControlQrManager.QrSetupState.PENDING_VERIFICATION -> R.string.lock_vault_action_continue_setup
+                SelfControlQrManager.QrSetupState.NOT_CONFIGURED -> R.string.lock_vault_action_setup
+            }
         )
         bindUsageText(binding.tvQrUsage, resources, state.lockTypeUsageCounts[SelfControlLockType.QR_CODE] ?: 0)
 

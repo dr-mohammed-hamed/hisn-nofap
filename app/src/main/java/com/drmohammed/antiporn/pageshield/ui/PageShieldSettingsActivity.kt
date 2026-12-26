@@ -22,6 +22,7 @@ import com.drmohammed.antiporn.accessibility.ui.AccessibilityActivationUiHelper
 import com.drmohammed.antiporn.accessibility.ui.AccessibilityOnboardingBottomSheet
 import com.drmohammed.antiporn.banking.BankingShortcutPromptHelper
 import com.drmohammed.antiporn.core.model.GuardianTargetLocksCodec
+import com.drmohammed.antiporn.core.network.NetworkConnectivityMonitor
 import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.data.repository.RemotePolicyHandoffCache
 import com.drmohammed.antiporn.databinding.ActivityPageShieldSettingsBinding
@@ -442,10 +443,15 @@ class PageShieldSettingsActivity : AppCompatActivity() {
                                 if (!isFinishing && !isDestroyed) {
                                     val current = viewModel.uiState.value
                                     binding.btnSavePageShieldSettings.isEnabled = !current.isLoading && current.hasUnsavedChanges
+                                    val isOfflineFail = current.isRemote && (
+                                        !NetworkConnectivityMonitor.isOnlineNow(this@PageShieldSettingsActivity) ||
+                                            PolicyRepository.getInstance(this@PageShieldSettingsActivity).lastRemotePushFailureWasOffline
+                                        )
                                     HisnFeedback.show(
                                         binding.root,
-                                        R.string.page_shield_save_failed_toast,
-                                        HisnFeedback.Severity.ERROR
+                                        if (isOfflineFail) R.string.toast_remote_save_offline_draft_kept
+                                        else R.string.page_shield_save_failed_toast,
+                                        if (isOfflineFail) HisnFeedback.Severity.WARNING else HisnFeedback.Severity.ERROR
                                     )
                                 }
                             }
@@ -531,26 +537,43 @@ class PageShieldSettingsActivity : AppCompatActivity() {
                 }
             }
         } else {
-            when {
-                state.isAccessibilityActive -> {
+            val runtimeStatus = com.drmohammed.antiporn.accessibility.control.resolveAccessibilityShieldStatus(
+                isEnabledInPolicy = state.config.isEnabled,
+                hasRules = state.config.appPolicies.values.any { it.enabledPageIds.isNotEmpty() },
+                isServiceBoundNow = state.isServiceBoundNow,
+                isEnabledInSystemSettings = state.isEnabledInSystemSettings,
+                isStandbyHealthy = state.isStandbyHealthy,
+                canWriteSecureSettings = state.canWriteSecureSettings
+            )
+            when (runtimeStatus) {
+                com.drmohammed.antiporn.accessibility.control.ShieldRuntimeStatus.ACTIVE -> {
                     applyEngineStatusStyle(
-                        textRes = R.string.page_shield_engine_status_active,
+                        textRes = R.string.shield_status_running_now,
                         tintColor = greenColor,
                         bgColor = greenBg
                     )
                 }
-                state.canWriteSecureSettings -> {
+                com.drmohammed.antiporn.accessibility.control.ShieldRuntimeStatus.READY_ON_DEMAND -> {
                     applyEngineStatusStyle(
-                        textRes = R.string.page_shield_engine_status_auto_ready,
+                        textRes = R.string.shield_status_ready_on_demand,
                         tintColor = onSecondaryContainer,
                         bgColor = secondaryBg
                     )
                 }
-                else -> {
+                com.drmohammed.antiporn.accessibility.control.ShieldRuntimeStatus.SAVED_PENDING_PERMISSION -> {
                     applyEngineStatusStyle(
-                        textRes = R.string.page_shield_engine_status_needs_manual,
+                        textRes = R.string.shield_status_saved_pending_a11y,
                         tintColor = amberColor,
                         bgColor = amberBg
+                    )
+                }
+                com.drmohammed.antiporn.accessibility.control.ShieldRuntimeStatus.OFF -> {
+                    val neutralTint = MaterialColors.getColor(binding.root, com.google.android.material.R.attr.colorOnSurfaceVariant)
+                    val neutralBg = MaterialColors.getColor(binding.root, com.google.android.material.R.attr.colorSurfaceContainerHigh)
+                    applyEngineStatusStyle(
+                        textRes = R.string.shield_status_off,
+                        tintColor = neutralTint,
+                        bgColor = neutralBg
                     )
                 }
             }

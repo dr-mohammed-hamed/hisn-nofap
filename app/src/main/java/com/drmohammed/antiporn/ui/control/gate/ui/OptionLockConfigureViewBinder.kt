@@ -100,7 +100,7 @@ internal class OptionLockConfigureViewBinder(
     fun isCredentialReady(type: SelfControlLockType): Boolean = when (type) {
         SelfControlLockType.RANDOM_SECRET_CODE -> lockStore.hasSecretCodeConfigured()
         SelfControlLockType.NFC_TAG -> lockStore.hasNfcTagConfigured()
-        SelfControlLockType.QR_CODE -> lockStore.hasQrTokenConfigured()
+        SelfControlLockType.QR_CODE -> lockStore.isQrReadyForUse()
         else -> true
     }
 

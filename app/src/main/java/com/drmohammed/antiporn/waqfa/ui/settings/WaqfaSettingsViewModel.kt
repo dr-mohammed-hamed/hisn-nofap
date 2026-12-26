@@ -5,9 +5,14 @@ import android.content.pm.PackageManager
 import androidx.annotation.VisibleForTesting
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.drmohammed.antiporn.accessibility.HisnAccessibilityService
 import com.drmohammed.antiporn.accessibility.bus.ForegroundAppEventBus
 import com.drmohammed.antiporn.accessibility.control.AccessibilityPolicyCoordinator
 import com.drmohammed.antiporn.accessibility.control.AccessibilityReconcileResult
+import com.drmohammed.antiporn.accessibility.control.AccessibilitySelfActivator
+import com.drmohammed.antiporn.accessibility.control.OnDemandA11yController
+import com.drmohammed.antiporn.accessibility.control.ShieldRuntimeStatus
+import com.drmohammed.antiporn.accessibility.control.resolveWaqfaRuntimeStatus
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.model.PolicyMergeUtils
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
@@ -83,6 +88,7 @@ data class WaqfaSettingsUiState(
     val engineType: WaqfaEngineType = WaqfaEngineType.DORMANT,
     val hasUsageStatsPermission: Boolean = false,
     val isAccessibilityActive: Boolean = false,
+    val runtimeStatus: ShieldRuntimeStatus = ShieldRuntimeStatus.OFF,
     val wardHasAccessibilityService: Boolean? = null,
     val wardHasUsageStats: Boolean? = null,
     val pendingUsageAccessPrompt: Boolean = false,
@@ -119,6 +125,7 @@ class WaqfaSettingsViewModel(
     private var dhikrStatsJob: Job? = null
     private var dhikrStatsGeneration: Long = 0L
     private var dhikrStatsObserverJob: Job? = null
+    private var engineStatusJob: Job? = null
 
     @VisibleForTesting
     internal var appLabelsLoaderOverride: ((Set<String>) -> List<WaqfaSelectedAppPreview>)? = null
@@ -414,26 +421,62 @@ class WaqfaSettingsViewModel(
         }
 
         val app = getApplication<Application>()
-        val (a11yActive, hasUsage) = engineStatusOverride?.invoke() ?: Pair(
-            AccessibilityPolicyCoordinator.isEffectivelyProtectedByAccessibility(app) ||
-                ForegroundAppEventBus.getInstance(app).isAccessibilityActive.value,
-            CurfewForegroundWatcher.hasUsageStatsPermission(app)
-        )
+        val override = engineStatusOverride
+        if (override != null) {
+            val pair = override()
+            applyLocalEngineStatus(WaqfaLocalStatusTuple(pair.first, pair.second, pair.first, false))
+            return
+        }
 
+        engineStatusJob?.cancel()
+        engineStatusJob = activeScope.launch(Dispatchers.IO) {
+            val bound = HisnAccessibilityService.instance != null ||
+                ForegroundAppEventBus.getInstance(app).isAccessibilityActive.value
+            val ready = AccessibilitySelfActivator.isServiceEnabledInSettings(app) ||
+                OnDemandA11yController.isStandbyHealthy(app) ||
+                AccessibilitySelfActivator.canWriteSecureSettings(app)
+            applyLocalEngineStatus(
+                WaqfaLocalStatusTuple(
+                    bound || ready,
+                    CurfewForegroundWatcher.hasUsageStatsPermission(app),
+                    bound,
+                    ready
+                )
+            )
+        }
+    }
+
+    private fun applyLocalEngineStatus(tuple: WaqfaLocalStatusTuple) {
+        val (a11yActive, hasUsage, isA11yBound, isA11yReadyOnDemand) = tuple
         val engine = when {
             a11yActive -> WaqfaEngineType.INSTANT_0MS
             hasUsage -> WaqfaEngineType.USAGE_STATS_FALLBACK
             else -> WaqfaEngineType.DORMANT
         }
 
-        _uiState.update {
-            it.copy(
+        _uiState.update { current ->
+            val status = resolveWaqfaRuntimeStatus(
+                isEnabledInPolicy = current.config.isEnabled,
+                hasApps = current.config.targetPackages.isNotEmpty(),
+                isA11yActive = isA11yBound,
+                isA11yReadyOnDemand = isA11yReadyOnDemand,
+                hasUsageStats = hasUsage
+            )
+            current.copy(
                 engineType = engine,
                 hasUsageStatsPermission = hasUsage,
-                isAccessibilityActive = a11yActive
+                isAccessibilityActive = a11yActive,
+                runtimeStatus = status
             )
         }
     }
+
+    private data class WaqfaLocalStatusTuple(
+        val a11yEffective: Boolean,
+        val hasUsageStats: Boolean,
+        val isA11yBound: Boolean,
+        val isA11yReadyOnDemand: Boolean
+    )
 
     fun setWaqfaEnabled(enabled: Boolean) {
         updateConfig { it.copy(isEnabled = enabled) }

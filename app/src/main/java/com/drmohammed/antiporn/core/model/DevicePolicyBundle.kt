@@ -95,6 +95,7 @@ data class DevicePolicyBundle(
     val wardHasAccessibilityService: Boolean? = null,
     val wardHasUsageStats: Boolean? = null,
     val wardCanWriteSecureSettings: Boolean? = null,
+    val wardLocalVpnFallbackActive: Boolean? = null,
     val wardCapabilitiesUpdatedAt: Long = 0L,
     val wardA11yTamperAt: Long = 0L,
     val wardSdkInt: Int? = null,
@@ -362,6 +363,7 @@ data class DevicePolicyBundle(
         if (wardHasAccessibilityService != null) json.put("wardHasAccessibilityService", wardHasAccessibilityService)
         if (wardHasUsageStats != null) json.put("wardHasUsageStats", wardHasUsageStats)
         if (wardCanWriteSecureSettings != null) json.put("wardCanWriteSecureSettings", wardCanWriteSecureSettings)
+        if (wardLocalVpnFallbackActive != null) json.put("wardLocalVpnFallbackActive", wardLocalVpnFallbackActive)
         json.put("wardCapabilitiesUpdatedAt", wardCapabilitiesUpdatedAt)
         json.put("wardA11yTamperAt", wardA11yTamperAt)
         if (wardSdkInt != null) json.put("wardSdkInt", wardSdkInt)
@@ -579,6 +581,7 @@ data class DevicePolicyBundle(
             val wardHasAccessibilityService = map["wardHasAccessibilityService"] as? Boolean
             val wardHasUsageStats = map["wardHasUsageStats"] as? Boolean
             val wardCanWriteSecureSettings = map["wardCanWriteSecureSettings"] as? Boolean
+            val wardLocalVpnFallbackActive = map["wardLocalVpnFallbackActive"] as? Boolean
             val wardCapabilitiesUpdatedAt = (map["wardCapabilitiesUpdatedAt"] as? Number)?.toLong() ?: 0L
             val wardA11yTamperAt = (map["wardA11yTamperAt"] as? Number)?.toLong() ?: 0L
             val wardSdkInt = (map["wardSdkInt"] as? Number)?.toInt()
@@ -697,6 +700,7 @@ data class DevicePolicyBundle(
                 wardHasAccessibilityService = wardHasAccessibilityService,
                 wardHasUsageStats = wardHasUsageStats,
                 wardCanWriteSecureSettings = wardCanWriteSecureSettings,
+                wardLocalVpnFallbackActive = wardLocalVpnFallbackActive,
                 wardCapabilitiesUpdatedAt = wardCapabilitiesUpdatedAt,
                 wardA11yTamperAt = wardA11yTamperAt,
                 wardSdkInt = wardSdkInt,
@@ -846,6 +850,11 @@ data class DevicePolicyBundle(
                 } else {
                     null
                 }
+                val wardLocalVpnFallbackActive = if (json.has("wardLocalVpnFallbackActive") && !json.isNull("wardLocalVpnFallbackActive")) {
+                    json.optBoolean("wardLocalVpnFallbackActive")
+                } else {
+                    null
+                }
                 val wardCapabilitiesUpdatedAt = json.optLong("wardCapabilitiesUpdatedAt", 0L)
                 val wardA11yTamperAt = json.optLong("wardA11yTamperAt", 0L)
                 val wardSdkInt = if (json.has("wardSdkInt") && !json.isNull("wardSdkInt")) {
@@ -967,6 +976,7 @@ data class DevicePolicyBundle(
                     wardHasAccessibilityService = wardHasAccessibilityService,
                     wardHasUsageStats = wardHasUsageStats,
                     wardCanWriteSecureSettings = wardCanWriteSecureSettings,
+                    wardLocalVpnFallbackActive = wardLocalVpnFallbackActive,
                     wardCapabilitiesUpdatedAt = wardCapabilitiesUpdatedAt,
                     wardA11yTamperAt = wardA11yTamperAt,
                     wardSdkInt = wardSdkInt,

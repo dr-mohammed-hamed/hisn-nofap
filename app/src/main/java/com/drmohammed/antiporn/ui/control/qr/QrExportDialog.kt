@@ -19,6 +19,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.print.PrintHelper
 import com.drmohammed.antiporn.AntiPornApplication
 import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.core.locale.withAppLocale
 import com.drmohammed.antiporn.databinding.DialogQrExportBinding
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
 import com.drmohammed.antiporn.ui.common.applyBottomSheetInsets
@@ -73,16 +74,20 @@ class QrExportDialog : BottomSheetDialogFragment() {
             val appCtx = context?.applicationContext ?: return@launch
             val bitmap = withContext(Dispatchers.Default) {
                 val qrManager = SelfControlQrManager.getInstance(appCtx)
-                val existing = qrManager.getSavedToken()
+                val existing = qrManager.getExportableToken()
                 if (existing == null && qrManager.hasToken()) {
                     return@withContext null
                 }
-                val token = existing ?: qrManager.generateAndSaveNewToken()
+                val token = existing ?: qrManager.generateAndSavePendingToken()
                 qrManager.generateQrBitmap(token, 512)
             }
             if (!isAdded || _binding == null) return@launch
             if (bitmap == null) {
-                Toast.makeText(appCtx, R.string.qr_token_decrypt_failed, Toast.LENGTH_LONG).show()
+                Toast.makeText(
+                    appCtx,
+                    appCtx.withAppLocale().getString(R.string.qr_token_decrypt_failed),
+                    Toast.LENGTH_LONG
+                ).show()
                 dismissAllowingStateLoss()
                 return@launch
             }
@@ -123,6 +128,7 @@ class QrExportDialog : BottomSheetDialogFragment() {
                         }
                         val lockStore = org.koin.core.context.GlobalContext.getOrNull()
                             ?.getOrNull<com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore>()
+                        val qrManager = SelfControlQrManager.getInstance(appCtx)
                         val ok = if (lockStore != null) {
                             if (!lockStore.isV3Authoritative()) {
                                 lockStore.trySetLockEnabled(
@@ -133,8 +139,11 @@ class QrExportDialog : BottomSheetDialogFragment() {
                                 true
                             }
                         } else {
-                            SelfControlQrManager.getInstance(appCtx).setQrLockEnabled(true)
+                            qrManager.setQrLockEnabled(true)
                             true
+                        }
+                        if (ok) {
+                            qrManager.markQrTokenReady()
                         }
                         true to ok
                     }
@@ -152,7 +161,11 @@ class QrExportDialog : BottomSheetDialogFragment() {
                         REQUEST_KEY_SETUP_COMPLETED,
                         Bundle().apply { putBoolean(RESULT_KEY_ENABLED, true) }
                     )
-                    Toast.makeText(appCtx, R.string.qr_wizard_test_success_toast, Toast.LENGTH_LONG).show()
+                    Toast.makeText(
+                        appCtx,
+                        appCtx.withAppLocale().getString(R.string.qr_wizard_test_success_toast),
+                        Toast.LENGTH_LONG
+                    ).show()
                     dismissAllowingStateLoss()
                 } finally {
                     if (!setupCompleted) {
@@ -229,11 +242,21 @@ class QrExportDialog : BottomSheetDialogFragment() {
                     scaleMode = PrintHelper.SCALE_MODE_FIT
                 }.printBitmap("AntiPorn_SelfControl_QR", bitmap)
             } else {
-                Toast.makeText(ctx.applicationContext, R.string.qr_export_print_not_supported, Toast.LENGTH_SHORT).show()
+                val appCtx = ctx.applicationContext
+                Toast.makeText(
+                    appCtx,
+                    appCtx.withAppLocale().getString(R.string.qr_export_print_not_supported),
+                    Toast.LENGTH_SHORT
+                ).show()
             }
         } catch (e: Exception) {
             Timber.tag(TAG).e(e, "Print helper failed")
-            Toast.makeText(ctx.applicationContext, R.string.qr_export_print_error, Toast.LENGTH_SHORT).show()
+            val appCtx = ctx.applicationContext
+            Toast.makeText(
+                appCtx,
+                appCtx.withAppLocale().getString(R.string.qr_export_print_error),
+                Toast.LENGTH_SHORT
+            ).show()
         }
     }
 
@@ -294,11 +317,19 @@ class QrExportDialog : BottomSheetDialogFragment() {
                             }
                         }
                     } else {
-                        Toast.makeText(appCtx, R.string.qr_export_save_error_gallery, Toast.LENGTH_SHORT).show()
+                        Toast.makeText(
+                            appCtx,
+                            appCtx.withAppLocale().getString(R.string.qr_export_save_error_gallery),
+                            Toast.LENGTH_SHORT
+                        ).show()
                     }
                 } else {
                     // Pre-Android 10: avoid SecurityException due to missing WRITE_EXTERNAL_STORAGE
-                    Toast.makeText(appCtx, R.string.qr_export_save_error_gallery, Toast.LENGTH_SHORT).show()
+                    Toast.makeText(
+                        appCtx,
+                        appCtx.withAppLocale().getString(R.string.qr_export_save_error_gallery),
+                        Toast.LENGTH_SHORT
+                    ).show()
                 }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
@@ -328,6 +359,9 @@ class QrExportDialog : BottomSheetDialogFragment() {
         val ctx = context?.applicationContext
         if (ctx != null && !setupCompleted) {
             val qrManager = SelfControlQrManager.getInstance(ctx)
+            if (qrManager.hasActiveToken()) {
+                qrManager.discardPendingToken()
+            }
             if (!qrManager.isQrLockEnabled()) {
                 parentFragmentManager.setFragmentResult(
                     REQUEST_KEY_SETUP_COMPLETED,

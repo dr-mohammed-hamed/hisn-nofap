@@ -14,10 +14,13 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
+import com.drmohammed.antiporn.core.network.NetworkConnectivityMonitor
+import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.data.repository.RemotePolicyHandoffCache
 import com.drmohammed.antiporn.databinding.ActivityGuardianSelfControlSettingsBinding
 import com.drmohammed.antiporn.fortress.ui.FortressesListActivity
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
+import com.drmohammed.antiporn.ui.common.HisnFeedback
 import kotlinx.coroutines.launch
 import org.koin.androidx.viewmodel.ext.android.viewModel
 import timber.log.Timber
@@ -144,11 +147,28 @@ class GuardianSelfControlSettingsActivity : AppCompatActivity() {
                     viewModel.events.collect { event ->
                         when (event) {
                             is GuardianSelfControlEvent.ShowToastRes -> {
-                                Toast.makeText(
-                                    this@GuardianSelfControlSettingsActivity,
-                                    event.resId,
-                                    Toast.LENGTH_SHORT
-                                ).show()
+                                val isOfflineFail = event.resId == R.string.toast_guardian_policy_save_failed && (
+                                    !NetworkConnectivityMonitor.isOnlineNow(this@GuardianSelfControlSettingsActivity) ||
+                                        PolicyRepository.getInstance(this@GuardianSelfControlSettingsActivity).lastRemotePushFailureWasOffline
+                                    )
+                                if (isOfflineFail) {
+                                    HisnFeedback.show(
+                                        binding.root,
+                                        R.string.toast_remote_save_offline_draft_kept,
+                                        HisnFeedback.Severity.WARNING
+                                    )
+                                } else {
+                                    val severity = if (event.resId == R.string.toast_guardian_policy_save_failed) {
+                                        HisnFeedback.Severity.ERROR
+                                    } else {
+                                        HisnFeedback.Severity.INFO
+                                    }
+                                    HisnFeedback.show(
+                                        binding.root,
+                                        event.resId,
+                                        severity
+                                    )
+                                }
                             }
                             is GuardianSelfControlEvent.RevertSwitchesToPolicy -> {
                                 val state = viewModel.uiState.value

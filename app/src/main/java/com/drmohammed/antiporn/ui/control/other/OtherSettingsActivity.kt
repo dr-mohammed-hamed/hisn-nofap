@@ -24,6 +24,7 @@ import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.model.GuardianTargetLocksCodec
 import com.drmohammed.antiporn.core.model.IslamicTimeZoneRegistry
 import com.drmohammed.antiporn.core.model.PolicyMergeUtils
+import com.drmohammed.antiporn.core.network.NetworkConnectivityMonitor
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.curfew.CurfewConfig
 import com.drmohammed.antiporn.data.repository.AccountabilityRepository
@@ -943,8 +944,20 @@ class OtherSettingsActivity : AppCompatActivity() {
             bindInitialPolicy()
         }
         updateSaveButtonState()
-        val failRes = if (isRemote) R.string.toast_guardian_policy_save_failed else R.string.toast_self_policy_save_failed
-        HisnFeedback.show(rootLayout, failRes, HisnFeedback.Severity.ERROR)
+        val isOfflineFail = isRemote && (
+            !NetworkConnectivityMonitor.isOnlineNow(this) ||
+                PolicyRepository.getInstance(this).lastRemotePushFailureWasOffline
+            )
+        val failRes = when {
+            isOfflineFail -> R.string.toast_remote_save_offline_draft_kept
+            isRemote -> R.string.toast_guardian_policy_save_failed
+            else -> R.string.toast_self_policy_save_failed
+        }
+        HisnFeedback.show(
+            rootLayout,
+            failRes,
+            if (isOfflineFail) HisnFeedback.Severity.WARNING else HisnFeedback.Severity.ERROR
+        )
     }
 
     private fun showDiscardConfirmationDialog() =

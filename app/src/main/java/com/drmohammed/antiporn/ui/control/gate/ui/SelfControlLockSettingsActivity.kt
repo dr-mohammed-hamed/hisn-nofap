@@ -199,7 +199,7 @@ class SelfControlLockSettingsActivity : AppCompatActivity() {
             if (!com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.requireDeviceOwnerOrPrompt(this)) {
                 return@setOnClickListener
             }
-            if (qrManager.hasToken()) {
+            if (qrManager.getQrSetupState() == SelfControlQrManager.QrSetupState.READY) {
                 runWithKeyProtection(SelfControlLockType.QR_CODE, ACTION_REGEN_QR) {
                     showRegenerateQrConfirm()
                 }
@@ -439,7 +439,7 @@ class SelfControlLockSettingsActivity : AppCompatActivity() {
                 // Regenerate token without stripping active v3 target locks!
                 lifecycleScope.launch {
                     withContext(Dispatchers.IO) {
-                        qrManager.generateAndSaveNewToken()
+                        qrManager.generateAndSavePendingToken()
                     }
                     if (!isFinishing && !isDestroyed) {
                         viewModel.refresh()

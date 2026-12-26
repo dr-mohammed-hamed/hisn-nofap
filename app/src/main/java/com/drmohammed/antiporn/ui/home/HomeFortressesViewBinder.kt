@@ -13,11 +13,13 @@ import androidx.appcompat.app.AlertDialog
 import androidx.core.view.isVisible
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.core.engine.ProtectionEngine
+import com.drmohammed.antiporn.core.locale.withAppLocale
 import com.drmohammed.antiporn.databinding.FragmentHomeBinding
 import com.drmohammed.antiporn.databinding.ItemFortressHomeRowBinding
 import com.drmohammed.antiporn.fortress.engine.FortressSessionController
 import com.drmohammed.antiporn.fortress.model.ActiveFortressSession
 import com.drmohammed.antiporn.fortress.model.FortressProfile
+import com.drmohammed.antiporn.fortress.ui.FortressStartConfirmationFormatter
 import com.drmohammed.antiporn.ui.common.HisnFeedback
 import com.drmohammed.antiporn.ui.common.HisnHaptics
 import com.google.android.material.button.MaterialButton
@@ -224,16 +226,17 @@ internal class HomeFortressesViewBinder(
         if (confirmDialog?.isShowing == true) return
 
         val displayName = profile.resolveDisplayName(ctx)
-        val baseMsg = when {
-            profile.isEmergency -> ctx.getString(R.string.dialog_fortress_start_msg_emergency, profile.durationMinutes)
-            profile.isInternetCutEnabled -> ctx.getString(R.string.dialog_fortress_start_msg_custom_net_cut, profile.durationMinutes)
-            else -> ctx.getString(R.string.dialog_fortress_start_msg_custom_no_net, profile.durationMinutes)
-        }
-        val msg = if (profile.isKioskModeEnabled) {
-            "$baseMsg\n${ctx.getString(R.string.dialog_fortress_start_kiosk_note)}"
-        } else {
-            baseMsg
-        }
+        val localizedAppCtx = appCtx.withAppLocale()
+        val pm = appCtx.packageManager
+        val msg = FortressStartConfirmationFormatter.format(
+            context = ctx,
+            profile = profile,
+            appNameResolver = { pkg ->
+                runCatching {
+                    pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
+                }.getOrNull()
+            }
+        )
 
         confirmDialog = MaterialAlertDialogBuilder(ctx)
             .setTitle(ctx.getString(R.string.dialog_fortress_start_title, displayName))
@@ -248,7 +251,7 @@ internal class HomeFortressesViewBinder(
                 if (blockedOnConfirm != null) {
                     showFeedback(
                         appCtx,
-                        appCtx.getString(blockedOnConfirm),
+                        localizedAppCtx.getString(blockedOnConfirm),
                         HisnFeedback.Severity.WARNING,
                         HisnFeedback.HapticKind.REJECT
                     )
@@ -260,11 +263,11 @@ internal class HomeFortressesViewBinder(
                     isOperationPending = false
                     val canUpdateUi = canUpdateAttachedUi()
                     if (success) {
-                        val startedMsg = appCtx.getString(R.string.toast_fortress_started, displayName, profile.durationMinutes)
+                        val startedMsg = localizedAppCtx.getString(R.string.toast_fortress_started, displayName, profile.durationMinutes)
                         if (canUpdateUi) {
                             showFeedback(appCtx, startedMsg, HisnFeedback.Severity.SUCCESS, HisnFeedback.HapticKind.CONFIRM)
                         } else {
-                            Toast.makeText(appCtx, startedMsg, Toast.LENGTH_SHORT).show()
+                            Toast.makeText(localizedAppCtx, startedMsg, Toast.LENGTH_SHORT).show()
                         }
                     } else {
                         val activeOther = FortressSessionController.getActiveSession(appCtx)?.let {
@@ -276,10 +279,11 @@ internal class HomeFortressesViewBinder(
                             !ProtectionEngine.isDeviceOwner(appCtx) -> R.string.status_no_device_owner_title
                             else -> R.string.status_need_enforce_desc
                         }
+                        val errorMsg = localizedAppCtx.getString(errorRes)
                         if (canUpdateUi) {
-                            showFeedback(appCtx, appCtx.getString(errorRes), HisnFeedback.Severity.ERROR, HisnFeedback.HapticKind.REJECT)
+                            showFeedback(appCtx, errorMsg, HisnFeedback.Severity.ERROR, HisnFeedback.HapticKind.REJECT)
                         } else {
-                            Toast.makeText(appCtx, errorRes, Toast.LENGTH_SHORT).show()
+                            Toast.makeText(localizedAppCtx, errorMsg, Toast.LENGTH_SHORT).show()
                         }
                     }
                     if (canUpdateUi) {
@@ -306,19 +310,21 @@ internal class HomeFortressesViewBinder(
 
         isOperationPending = true
         render(currentState)
+        val localizedAppCtx = appCtx.withAppLocale()
         onExtendFortress { success ->
             isOperationPending = false
             val canUpdateUi = canUpdateAttachedUi()
             if (success) {
+                val extendedMsg = localizedAppCtx.getString(R.string.toast_fortress_extended)
                 if (canUpdateUi) {
                     showFeedback(
                         appCtx,
-                        appCtx.getString(R.string.toast_fortress_extended),
+                        extendedMsg,
                         HisnFeedback.Severity.SUCCESS,
                         HisnFeedback.HapticKind.CONFIRM
                     )
                 } else {
-                    Toast.makeText(appCtx, R.string.toast_fortress_extended, Toast.LENGTH_SHORT).show()
+                    Toast.makeText(localizedAppCtx, extendedMsg, Toast.LENGTH_SHORT).show()
                 }
             } else {
                 val errorRes = if (!ProtectionEngine.isDeviceOwner(appCtx)) {
@@ -326,10 +332,11 @@ internal class HomeFortressesViewBinder(
                 } else {
                     R.string.status_need_enforce_desc
                 }
+                val errorMsg = localizedAppCtx.getString(errorRes)
                 if (canUpdateUi) {
-                    showFeedback(appCtx, appCtx.getString(errorRes), HisnFeedback.Severity.ERROR, HisnFeedback.HapticKind.REJECT)
+                    showFeedback(appCtx, errorMsg, HisnFeedback.Severity.ERROR, HisnFeedback.HapticKind.REJECT)
                 } else {
-                    Toast.makeText(appCtx, errorRes, Toast.LENGTH_SHORT).show()
+                    Toast.makeText(localizedAppCtx, errorMsg, Toast.LENGTH_SHORT).show()
                 }
             }
             if (canUpdateUi) {
@@ -352,19 +359,21 @@ internal class HomeFortressesViewBinder(
 
         isOperationPending = true
         render(currentState)
+        val localizedAppCtx = appCtx.withAppLocale()
         onExtendCurfew { success ->
             isOperationPending = false
             val canUpdateUi = canUpdateAttachedUi()
             if (success) {
+                val extendedMsg = localizedAppCtx.getString(R.string.toast_curfew_extended)
                 if (canUpdateUi) {
                     showFeedback(
                         appCtx,
-                        appCtx.getString(R.string.toast_curfew_extended),
+                        extendedMsg,
                         HisnFeedback.Severity.SUCCESS,
                         HisnFeedback.HapticKind.CONFIRM
                     )
                 } else {
-                    Toast.makeText(appCtx, R.string.toast_curfew_extended, Toast.LENGTH_SHORT).show()
+                    Toast.makeText(localizedAppCtx, extendedMsg, Toast.LENGTH_SHORT).show()
                 }
             } else {
                 val errorRes = if (!ProtectionEngine.isDeviceOwner(appCtx)) {
@@ -372,10 +381,11 @@ internal class HomeFortressesViewBinder(
                 } else {
                     R.string.toast_curfew_extend_rejected
                 }
+                val errorMsg = localizedAppCtx.getString(errorRes)
                 if (canUpdateUi) {
-                    showFeedback(appCtx, appCtx.getString(errorRes), HisnFeedback.Severity.ERROR, HisnFeedback.HapticKind.REJECT)
+                    showFeedback(appCtx, errorMsg, HisnFeedback.Severity.ERROR, HisnFeedback.HapticKind.REJECT)
                 } else {
-                    Toast.makeText(appCtx, errorRes, Toast.LENGTH_SHORT).show()
+                    Toast.makeText(localizedAppCtx, errorMsg, Toast.LENGTH_SHORT).show()
                 }
             }
             if (canUpdateUi) {

@@ -178,6 +178,7 @@ internal fun collectWardCapabilityFields(
         "wardHasAccessibilityService" to hasA11y,
         "wardHasUsageStats" to hasUsageStats,
         "wardCanWriteSecureSettings" to canWriteSecure,
+        "wardLocalVpnFallbackActive" to com.drmohammed.antiporn.core.network.dns.DnsResilienceManager.isLocalVpnFallbackActive(),
         "wardCapabilitiesUpdatedAt" to now,
         "wardSdkInt" to android.os.Build.VERSION.SDK_INT,
         "wardNeedsGalaxyStoreKsp" to com.drmohammed.antiporn.shields.SamsungGalaxyStoreHelper.isDeviceAffectedByKnoxGalaxyStoreLock(appContext),

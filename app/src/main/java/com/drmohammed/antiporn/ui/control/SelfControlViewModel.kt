@@ -6,16 +6,24 @@ import androidx.annotation.VisibleForTesting
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.accessibility.HisnAccessibilityService
+import com.drmohammed.antiporn.accessibility.control.AccessibilitySelfActivator
+import com.drmohammed.antiporn.accessibility.control.OnDemandA11yController
+import com.drmohammed.antiporn.accessibility.control.ShieldRuntimeStatus
+import com.drmohammed.antiporn.accessibility.control.resolveAccessibilityShieldStatus
+import com.drmohammed.antiporn.accessibility.control.resolveWaqfaRuntimeStatus
 import com.drmohammed.antiporn.core.locale.withAppLocale
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.model.PolicyMergeUtils
 import com.drmohammed.antiporn.curfew.CurfewEnforcer
+import com.drmohammed.antiporn.curfew.CurfewForegroundWatcher
 import com.drmohammed.antiporn.curfew.CurfewScheduler
 import com.drmohammed.antiporn.data.repository.ApprovalRepository
 import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.fortress.engine.EffectiveRestrictionResolver
 import com.drmohammed.antiporn.fortress.engine.FortressSessionController
 import com.drmohammed.antiporn.fortress.model.ActiveModesSnapshot
+import com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate
 import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -132,12 +140,24 @@ class SelfControlViewModel(
                 context = app,
                 policy = policy
             )
+            val isDeviceOwner = DeviceOwnerSaveGate.isDeviceOwner(app)
+            val isA11yBound = HisnAccessibilityService.instance != null
+            val isA11yEnabledInSettings = AccessibilitySelfActivator.isServiceEnabledInSettings(app)
+            val isStandbyHealthy = OnDemandA11yController.isStandbyHealthy(app)
+            val canWriteSecure = AccessibilitySelfActivator.canWriteSecureSettings(app)
+            val hasUsageStats = CurfewForegroundWatcher.hasUsageStatsPermission(app)
             val strings = HubSummaryStrings.fromContext(app)
             val summaries = withContext(Dispatchers.Default) {
                 buildHubSummaries(
                     policy = policy,
                     activeModesSnapshot = snapshot,
-                    strings = strings
+                    strings = strings,
+                    isDeviceOwner = isDeviceOwner,
+                    isA11yBound = isA11yBound,
+                    isA11yEnabledInSettings = isA11yEnabledInSettings,
+                    isStandbyHealthy = isStandbyHealthy,
+                    canWriteSecureSettings = canWriteSecure,
+                    hasUsageStats = hasUsageStats
                 )
             }
             _uiState.update {
@@ -511,6 +531,9 @@ class SelfControlViewModel(
     internal data class HubSummaryStrings(
         val enabled: String,
         val disabled: String,
+        val preview: String = disabled,
+        val previewDraft: String = preview,
+        val savedPendingPermission: String = enabled,
         val sensitivityStrict: String,
         val sensitivityBalanced: String,
         val sensitivityQuiet: String,
@@ -532,6 +555,9 @@ class SelfControlViewModel(
                 return HubSummaryStrings(
                     enabled = localized.getString(R.string.self_control_status_enabled),
                     disabled = localized.getString(R.string.self_control_status_disabled),
+                    preview = localized.getString(R.string.self_control_status_preview),
+                    previewDraft = localized.getString(R.string.self_control_status_preview_draft),
+                    savedPendingPermission = localized.getString(R.string.self_control_summary_saved_pending_perm),
                     sensitivityStrict = localized.getString(R.string.ai_sensitivity_strict),
                     sensitivityBalanced = balancedShort.ifEmpty { localized.getString(R.string.ai_sensitivity_balanced) },
                     sensitivityQuiet = localized.getString(R.string.ai_sensitivity_quiet),
@@ -624,79 +650,124 @@ class SelfControlViewModel(
         internal fun buildHubSummaries(
             policy: DevicePolicyBundle,
             activeModesSnapshot: ActiveModesSnapshot,
-            strings: HubSummaryStrings
+            strings: HubSummaryStrings,
+            isDeviceOwner: Boolean = true,
+            isA11yBound: Boolean = true,
+            isA11yEnabledInSettings: Boolean = true,
+            isStandbyHealthy: Boolean = false,
+            canWriteSecureSettings: Boolean = false,
+            hasUsageStats: Boolean = true
         ): SelfControlHubSummaries {
+            fun previewLabel(hasLocalConfig: Boolean): String =
+                if (hasLocalConfig) strings.previewDraft else strings.preview
+
             val webRuleCount = policy.customBlockedUrls.size + policy.customAllowedUrls.size
             val isWebActive = policy.browserFilterMode != DevicePolicyBundle.BROWSER_FILTER_OFF ||
                 policy.isFullSystemFilteringEnabled ||
                 webRuleCount > 0 ||
                 policy.isYouTubeRestrictedModeEnabled ||
                 policy.isAdBlockingEnabled
-            val webSummary = if (isWebActive) {
-                strings.webActive(resolveShortDnsLabel(policy.dnsHost, strings.disabled), webRuleCount)
-            } else {
-                strings.disabled
+            val webSummary = when {
+                !isDeviceOwner -> previewLabel(isWebActive)
+                isWebActive -> strings.webActive(resolveShortDnsLabel(policy.dnsHost, strings.disabled), webRuleCount)
+                else -> strings.disabled
             }
 
             val frozenCount = policy.customBlacklistPackages.size
             val timedCount = policy.appTimerConfig.trackedPackages().size
-            val appSummary = if (frozenCount == 0 && timedCount == 0) {
-                strings.disabled
-            } else {
-                strings.appsCounts(frozenCount, timedCount)
+            val appSummary = when {
+                !isDeviceOwner -> previewLabel(frozenCount > 0 || timedCount > 0)
+                frozenCount == 0 && timedCount == 0 -> strings.disabled
+                else -> strings.appsCounts(frozenCount, timedCount)
             }
 
             val isScreenTimeActive = policy.appTimerConfig.isEffectivelyActive() ||
                 policy.appScheduleConfig.isEffectivelyActive()
-            val screenTimeSummary = if (isScreenTimeActive) strings.enabled else strings.disabled
+            val screenTimeSummary = when {
+                !isDeviceOwner -> previewLabel(isScreenTimeActive)
+                isScreenTimeActive -> strings.enabled
+                else -> strings.disabled
+            }
 
             val customFortressesCount = policy.fortressesConfig.getCustomFortresses().size
             val totalFortressesCount = policy.fortressesConfig.getAllOrdered().size
             val activeFortressesCount = if (activeModesSnapshot.activeFortress != null) 1 else 0
-            val fortressesSummary = if (customFortressesCount == 0 && activeFortressesCount == 0) {
-                strings.disabled
-            } else {
-                strings.fortressesCounts(totalFortressesCount, activeFortressesCount)
+            val fortressesSummary = when {
+                !isDeviceOwner -> previewLabel(customFortressesCount > 0 || activeFortressesCount > 0)
+                customFortressesCount == 0 && activeFortressesCount == 0 -> strings.disabled
+                else -> strings.fortressesCounts(totalFortressesCount, activeFortressesCount)
             }
 
-            val curfewSummary = if (policy.isCurfewEnabled) {
-                val start = formatHourMinute(policy.curfewStartHour, policy.curfewStartMinute)
-                val end = formatHourMinute(policy.curfewEndHour, policy.curfewEndMinute)
-                strings.curfewActive(start, end)
-            } else {
-                strings.disabled
+            val curfewSummary = when {
+                !isDeviceOwner -> previewLabel(policy.isCurfewEnabled)
+                policy.isCurfewEnabled -> {
+                    val start = formatHourMinute(policy.curfewStartHour, policy.curfewStartMinute)
+                    val end = formatHourMinute(policy.curfewEndHour, policy.curfewEndMinute)
+                    strings.curfewActive(start, end)
+                }
+                else -> strings.disabled
             }
+
+            val isA11yReadyOnDemand = isA11yEnabledInSettings || isStandbyHealthy || canWriteSecureSettings
 
             val waqfaAppsCount = policy.waqfaConfig.targetPackages.size
-            val waqfaSummary = if (policy.waqfaConfig.isEnabled && waqfaAppsCount > 0) {
-                strings.waqfaActive(waqfaAppsCount)
-            } else {
-                strings.disabled
+            val waqfaStatus = resolveWaqfaRuntimeStatus(
+                isEnabledInPolicy = policy.waqfaConfig.isEnabled,
+                hasApps = waqfaAppsCount > 0,
+                isA11yActive = isA11yBound,
+                isA11yReadyOnDemand = isA11yReadyOnDemand,
+                hasUsageStats = hasUsageStats
+            )
+            val waqfaSummary = when {
+                !isDeviceOwner -> previewLabel(policy.waqfaConfig.isEnabled && waqfaAppsCount > 0)
+                waqfaStatus == ShieldRuntimeStatus.SAVED_PENDING_PERMISSION -> strings.savedPendingPermission
+                waqfaStatus != ShieldRuntimeStatus.OFF -> strings.waqfaActive(waqfaAppsCount)
+                else -> strings.disabled
             }
 
             val enabledPagesCount = policy.pageShieldConfig.appPolicies.values.sumOf { it.enabledPageIds.size }
-            val pageShieldSummary = if (policy.pageShieldConfig.isEnabled && enabledPagesCount > 0) {
-                strings.pageShieldActive(enabledPagesCount)
-            } else {
-                strings.disabled
+            val pageShieldStatus = resolveAccessibilityShieldStatus(
+                isEnabledInPolicy = policy.pageShieldConfig.isEnabled,
+                hasRules = enabledPagesCount > 0,
+                isServiceBoundNow = isA11yBound,
+                isEnabledInSystemSettings = isA11yEnabledInSettings,
+                isStandbyHealthy = isStandbyHealthy,
+                canWriteSecureSettings = canWriteSecureSettings
+            )
+            val pageShieldSummary = when {
+                !isDeviceOwner -> previewLabel(policy.pageShieldConfig.isEnabled && enabledPagesCount > 0)
+                pageShieldStatus == ShieldRuntimeStatus.SAVED_PENDING_PERMISSION -> strings.savedPendingPermission
+                pageShieldStatus != ShieldRuntimeStatus.OFF -> strings.pageShieldActive(enabledPagesCount)
+                else -> strings.disabled
             }
 
             val blockedWordsCount = policy.wordShieldConfig.blockedWords.count { it.isNotBlank() }
-            val wordShieldSummary = if (policy.wordShieldConfig.isEnabled && blockedWordsCount > 0) {
-                strings.wordShieldActive(blockedWordsCount)
-            } else {
-                strings.disabled
+            val wordShieldStatus = resolveAccessibilityShieldStatus(
+                isEnabledInPolicy = policy.wordShieldConfig.isEnabled,
+                hasRules = blockedWordsCount > 0,
+                isServiceBoundNow = isA11yBound,
+                isEnabledInSystemSettings = isA11yEnabledInSettings,
+                isStandbyHealthy = isStandbyHealthy,
+                canWriteSecureSettings = canWriteSecureSettings
+            )
+            val wordShieldSummary = when {
+                !isDeviceOwner -> previewLabel(policy.wordShieldConfig.isEnabled && blockedWordsCount > 0)
+                wordShieldStatus == ShieldRuntimeStatus.SAVED_PENDING_PERMISSION -> strings.savedPendingPermission
+                wordShieldStatus != ShieldRuntimeStatus.OFF -> strings.wordShieldActive(blockedWordsCount)
+                else -> strings.disabled
             }
 
-            val aiShieldSummary = if (policy.isScreenAiEnabledGlobally) {
-                val sensLabel = when (DevicePolicyBundle.normalizeScreenAiSensitivity(policy.screenAiSensitivity)) {
-                    DevicePolicyBundle.SCREEN_AI_SENSITIVITY_STRICT -> strings.sensitivityStrict
-                    DevicePolicyBundle.SCREEN_AI_SENSITIVITY_QUIET -> strings.sensitivityQuiet
-                    else -> strings.sensitivityBalanced
+            val aiShieldSummary = when {
+                !isDeviceOwner -> previewLabel(policy.isScreenAiEnabledGlobally)
+                policy.isScreenAiEnabledGlobally -> {
+                    val sensLabel = when (DevicePolicyBundle.normalizeScreenAiSensitivity(policy.screenAiSensitivity)) {
+                        DevicePolicyBundle.SCREEN_AI_SENSITIVITY_STRICT -> strings.sensitivityStrict
+                        DevicePolicyBundle.SCREEN_AI_SENSITIVITY_QUIET -> strings.sensitivityQuiet
+                        else -> strings.sensitivityBalanced
+                    }
+                    strings.aiShieldActive(sensLabel)
                 }
-                strings.aiShieldActive(sensLabel)
-            } else {
-                strings.disabled
+                else -> strings.disabled
             }
 
             val hasOtherSettingsActive = policy.isDateTimeLocked ||
@@ -705,7 +776,11 @@ class SelfControlViewModel(
                 policy.isTetheringBlocked ||
                 policy.isBackgroundKeepAliveEnabled ||
                 policy.isRecentsLockGuardEnabled
-            val otherSettingsSummary = if (hasOtherSettingsActive) strings.enabled else strings.disabled
+            val otherSettingsSummary = when {
+                !isDeviceOwner -> previewLabel(hasOtherSettingsActive)
+                hasOtherSettingsActive -> strings.enabled
+                else -> strings.disabled
+            }
 
             return SelfControlHubSummaries(
                 webFilterSummary = capSummary(webSummary),

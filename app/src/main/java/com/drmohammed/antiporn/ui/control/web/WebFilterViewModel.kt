@@ -91,6 +91,10 @@ class WebFilterViewModel(
         { AccessibilitySelfActivator.canWriteSecureSettings(it) }
 
     @VisibleForTesting
+    internal var isDeviceOwnerProvider: (Context) -> Boolean =
+        { com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.isDeviceOwner(it) }
+
+    @VisibleForTesting
     internal var coroutineScopeOverride: CoroutineScope? = null
 
     @VisibleForTesting
@@ -111,11 +115,12 @@ class WebFilterViewModel(
     fun initialize(isRemote: Boolean, wardId: String, initialPolicy: DevicePolicyBundle): Boolean {
         if (isInitialized) return false
         isInitialized = true
+        val preview = !isRemote && !isDeviceOwnerProvider(getApplication<Application>())
         _uiState.value = WebFilterUiState.fromPolicy(
             isRemote = isRemote,
             wardId = wardId,
             policy = initialPolicy
-        )
+        ).copy(isPreviewMode = preview)
         return true
     }
 
@@ -323,10 +328,12 @@ class WebFilterViewModel(
             try {
                 val blocked = isUnaffiliatedBlockedProvider(appCtx)
                 val canWrite = canWriteSecureSettingsProvider(appCtx)
+                val preview = !isDeviceOwnerProvider(appCtx)
                 _uiState.update {
                     it.copy(
                         isUnaffiliatedBlocked = blocked,
-                        canWriteSecureSettings = canWrite
+                        canWriteSecureSettings = canWrite,
+                        isPreviewMode = !it.isRemote && preview
                     )
                 }
             } catch (e: Exception) {

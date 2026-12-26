@@ -559,6 +559,9 @@ class PolicyRepository(
         enforcementHandler.enqueueApply(bundle, previousPolicy)
     }
 
+    val lastRemotePushFailureWasOffline: Boolean
+        get() = cloudSyncBridge.lastRemotePushFailureWasOffline
+
     suspend fun pushPolicyToWard(wardUid: String, bundle: DevicePolicyBundle): Boolean =
         cloudSyncBridge.pushPolicyToWard(wardUid, bundle)
 

@@ -27,6 +27,8 @@ import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.accessibility.control.AccessibilityReconcileResult
 import com.drmohammed.antiporn.accessibility.ui.AccessibilityOnboardingBottomSheet
 import com.drmohammed.antiporn.banking.BankingShortcutPromptHelper
+import com.drmohammed.antiporn.core.network.NetworkConnectivityMonitor
+import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.data.repository.RemotePolicyHandoffCache
 import com.drmohammed.antiporn.databinding.ActivityWaqfaSettingsBinding
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
@@ -625,10 +627,15 @@ class WaqfaSettingsActivity : AppCompatActivity() {
                             is WaqfaSettingsEvent.SaveFailed -> {
                                 if (!isFinishing && !isDestroyed) {
                                     renderSaveBar(viewModel.uiState.value)
+                                    val isOfflineFail = isRemote && (
+                                        !NetworkConnectivityMonitor.isOnlineNow(this@WaqfaSettingsActivity) ||
+                                            PolicyRepository.getInstance(this@WaqfaSettingsActivity).lastRemotePushFailureWasOffline
+                                        )
                                     HisnFeedback.show(
                                         binding.root,
-                                        R.string.waqfa_settings_save_failed_toast,
-                                        HisnFeedback.Severity.ERROR
+                                        if (isOfflineFail) R.string.toast_remote_save_offline_draft_kept
+                                        else R.string.waqfa_settings_save_failed_toast,
+                                        if (isOfflineFail) HisnFeedback.Severity.WARNING else HisnFeedback.Severity.ERROR
                                     )
                                 }
                             }
@@ -725,6 +732,11 @@ class WaqfaSettingsActivity : AppCompatActivity() {
         when {
             !config.isEnabled -> {
                 binding.cardWaqfaStatusBanner.visibility = View.GONE
+            }
+            !state.isRemote && state.runtimeStatus == com.drmohammed.antiporn.accessibility.control.ShieldRuntimeStatus.SAVED_PENDING_PERMISSION -> {
+                binding.tvWaqfaStatusMessage.setText(R.string.shield_status_saved_pending_perm)
+                binding.btnWaqfaStatusAction.visibility = View.VISIBLE
+                binding.cardWaqfaStatusBanner.visibility = View.VISIBLE
             }
             !state.isRemote && !state.hasUsageStatsPermission && !state.isAccessibilityActive -> {
                 binding.tvWaqfaStatusMessage.setText(R.string.waqfa_local_warning_usage_access)

@@ -1,11 +1,14 @@
 package com.drmohammed.antiporn.ui.accountability
 
+import android.content.DialogInterface
 import android.os.Bundle
 import android.text.InputType
+import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.transition.TransitionManager
+import androidx.appcompat.app.AlertDialog
 import androidx.core.content.ContextCompat
 import androidx.core.os.bundleOf
 import androidx.core.view.isVisible
@@ -33,9 +36,12 @@ import com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds
 import com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
 import com.drmohammed.antiporn.ui.control.gate.ui.LockTargetLabelResolver
 import com.drmohammed.antiporn.ui.control.gate.ui.SelfControlOptionLockHelper
+import com.google.android.material.bottomsheet.BottomSheetBehavior
+import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import com.google.android.material.chip.Chip
 import com.google.android.material.color.MaterialColors
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.launch
 import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.viewModel
@@ -66,6 +72,9 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
     private var isScheduleExpanded: Boolean = false
     private var isAdvancedExpanded: Boolean = false
     private var pendingCooldownMinutes: Int? = null
+    private var discardDialog: AlertDialog? = null
+    private var allowImmediateDismiss: Boolean = false
+    private var remoteSheetBehaviorCallback: BottomSheetBehavior.BottomSheetCallback? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -111,6 +120,10 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
                 viewModel.setGuardianTargetLockMode(targetId, mode)
             }
         )
+        if (!viewModel.uiState.value.isLocalMode) {
+            viewModel.beginRemoteSheetSession(targetPackageName)
+            setupRemoteBackAndCancelGuard()
+        }
         if (viewModel.uiState.value.isLocalMode) {
             pendingCooldownMinutes = savedInstanceState?.getInt(STATE_PENDING_COOLDOWN_MINUTES, -1)?.takeIf { it > 0 }
             optionLockHelper.observeLockStoreUpdates()
@@ -144,7 +157,13 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
                 (activity as? RemoteAppManagerActivity)?.launchSubScreenForResult(intent)
                     ?: startActivity(intent)
             },
-            onNavigateAway = { dismiss() },
+            onNavigateAway = {
+                if (!viewModel.uiState.value.isLocalMode) {
+                    viewModel.commitRemoteSheetSession(targetPackageName)
+                }
+                allowImmediateDismiss = true
+                dismiss()
+            },
             onQuickUnsuspendIntercept = { overview, allow ->
                 val state = viewModel.uiState.value
                 if (!state.isLocalMode) {
@@ -476,7 +495,96 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
         b.root.postInvalidate()
     }
 
+    override fun onStart() {
+        super.onStart()
+        attachRemoteTouchAndDragGuards()
+    }
+
+    private fun setupRemoteBackAndCancelGuard() {
+        val currentDialog = dialog ?: return
+        currentDialog.setOnKeyListener { _, keyCode, event ->
+            if (!viewModel.uiState.value.isLocalMode &&
+                keyCode == KeyEvent.KEYCODE_BACK &&
+                event.action == KeyEvent.ACTION_UP &&
+                viewModel.hasRemoteSheetDraftChanges(targetPackageName)
+            ) {
+                showDiscardRemoteSheetDialog()
+                true
+            } else {
+                false
+            }
+        }
+    }
+
+    private fun attachRemoteTouchAndDragGuards() {
+        val currentDialog = dialog ?: return
+        currentDialog.findViewById<View>(com.google.android.material.R.id.touch_outside)
+            ?.setOnClickListener {
+                if (!viewModel.uiState.value.isLocalMode &&
+                    !allowImmediateDismiss &&
+                    viewModel.hasRemoteSheetDraftChanges(targetPackageName)
+                ) {
+                    showDiscardRemoteSheetDialog()
+                } else if (isCancelable) {
+                    currentDialog.cancel()
+                }
+            }
+        val behavior = (currentDialog as? BottomSheetDialog)?.behavior ?: return
+        remoteSheetBehaviorCallback?.let { behavior.removeBottomSheetCallback(it) }
+        val callback = object : BottomSheetBehavior.BottomSheetCallback() {
+            override fun onStateChanged(bottomSheet: View, newState: Int) {
+                if (!viewModel.uiState.value.isLocalMode &&
+                    !allowImmediateDismiss &&
+                    viewModel.hasRemoteSheetDraftChanges(targetPackageName) &&
+                    newState == BottomSheetBehavior.STATE_HIDDEN
+                ) {
+                    behavior.state = BottomSheetBehavior.STATE_EXPANDED
+                    showDiscardRemoteSheetDialog()
+                }
+            }
+
+            override fun onSlide(bottomSheet: View, slideOffset: Float) = Unit
+        }
+        remoteSheetBehaviorCallback = callback
+        behavior.addBottomSheetCallback(callback)
+    }
+
+    override fun onCancel(dialog: DialogInterface) {
+        if (!viewModel.uiState.value.isLocalMode &&
+            !allowImmediateDismiss &&
+            viewModel.hasRemoteSheetDraftChanges(targetPackageName)
+        ) {
+            showDiscardRemoteSheetDialog()
+            return
+        }
+        super.onCancel(dialog)
+    }
+
+    private fun showDiscardRemoteSheetDialog() {
+        val act = activity ?: return
+        if (!isAdded || act.isFinishing || act.isDestroyed) return
+        if (discardDialog?.isShowing == true) return
+        discardDialog = MaterialAlertDialogBuilder(act)
+            .setTitle(R.string.dialog_unsaved_changes_title)
+            .setMessage(R.string.dialog_unsaved_changes_msg)
+            .setPositiveButton(R.string.btn_discard_changes) { d, _ ->
+                d.dismiss()
+                viewModel.discardRemoteSheetSession(targetPackageName)
+                allowImmediateDismiss = true
+                dismissAllowingStateLoss()
+            }
+            .setNegativeButton(R.string.btn_keep_editing, null)
+            .setOnDismissListener { discardDialog = null }
+            .show()
+    }
+
     override fun onDestroyView() {
+        remoteSheetBehaviorCallback?.let { cb ->
+            (dialog as? BottomSheetDialog)?.behavior?.removeBottomSheetCallback(cb)
+        }
+        remoteSheetBehaviorCallback = null
+        discardDialog?.dismiss()
+        discardDialog = null
         AppIconResolver.cancelLoad(binding.ivSheetAppIcon)
         _binding = null
         super.onDestroyView()
@@ -525,7 +633,13 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
     }
 
     private fun setupClickListeners() {
-        binding.btnSheetDone.setOnClickListener { dismiss() }
+        binding.btnSheetDone.setOnClickListener {
+            if (!viewModel.uiState.value.isLocalMode) {
+                viewModel.commitRemoteSheetSession(targetPackageName)
+            }
+            allowImmediateDismiss = true
+            dismiss()
+        }
         binding.rowExpandDailyTimer.setOnClickListener {
             HisnHaptics.toggle(it)
             isDailyTimerExpanded = !isDailyTimerExpanded
@@ -571,9 +685,16 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
         b.tvSheetAppName.text = overview.appName
         b.tvSheetPackageName.text = overview.packageName
         b.tvSheetHighRiskBadge.visibility = if (overview.isHighRisk) View.VISIBLE else View.GONE
-        b.btnSheetDone.setText(
-            if (state.isLocalMode) R.string.app_control_btn_close else R.string.app_control_btn_apply_draft
-        )
+        if (state.isLocalMode) {
+            b.btnSheetDone.setText(R.string.app_control_btn_close)
+            isCancelable = true
+        } else {
+            val sheetDirty = viewModel.hasRemoteSheetDraftChanges(overview.packageName)
+            b.btnSheetDone.setText(
+                if (sheetDirty) R.string.app_control_btn_apply_draft else R.string.app_control_btn_close
+            )
+            isCancelable = !sheetDirty
+        }
 
         AppIconResolver.loadIcon(
             imageView = b.ivSheetAppIcon,

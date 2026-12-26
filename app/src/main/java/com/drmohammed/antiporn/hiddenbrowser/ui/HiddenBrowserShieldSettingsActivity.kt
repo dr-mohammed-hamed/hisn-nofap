@@ -23,6 +23,7 @@ import com.drmohammed.antiporn.accessibility.ui.AccessibilityActivationUiHelper
 import com.drmohammed.antiporn.accessibility.ui.AccessibilityOnboardingBottomSheet
 import com.drmohammed.antiporn.banking.BankingShortcutPromptHelper
 import com.drmohammed.antiporn.core.model.GuardianTargetLocksCodec
+import com.drmohammed.antiporn.core.network.NetworkConnectivityMonitor
 import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.data.repository.RemotePolicyHandoffCache
 import com.drmohammed.antiporn.databinding.ActivityHiddenBrowserShieldSettingsBinding
@@ -619,7 +620,16 @@ class HiddenBrowserShieldSettingsActivity : AppCompatActivity() {
                             is HiddenBrowserShieldSettingsEvent.SaveFailed -> if (!isFinishing && !isDestroyed) {
                                 val dirty = viewModel.hasUnsavedChanges()
                                 binding.btnSaveHiddenBrowserSettings.isEnabled = dirty && !viewModel.uiState.value.isLoading
-                                Toast.makeText(this@HiddenBrowserShieldSettingsActivity, R.string.hidden_browser_save_failed_toast, Toast.LENGTH_SHORT).show()
+                                val isOfflineFail = isRemote && (
+                                    !NetworkConnectivityMonitor.isOnlineNow(this@HiddenBrowserShieldSettingsActivity) ||
+                                        PolicyRepository.getInstance(this@HiddenBrowserShieldSettingsActivity).lastRemotePushFailureWasOffline
+                                    )
+                                HisnFeedback.show(
+                                    binding.root,
+                                    if (isOfflineFail) R.string.toast_remote_save_offline_draft_kept
+                                    else R.string.hidden_browser_save_failed_toast,
+                                    if (isOfflineFail) HisnFeedback.Severity.WARNING else HisnFeedback.Severity.ERROR
+                                )
                             }
                             is HiddenBrowserShieldSettingsEvent.RemoteLoadFailed -> if (!isFinishing && !isDestroyed) {
                                 Toast.makeText(this@HiddenBrowserShieldSettingsActivity, R.string.toast_guardian_policy_save_failed, Toast.LENGTH_SHORT).show()

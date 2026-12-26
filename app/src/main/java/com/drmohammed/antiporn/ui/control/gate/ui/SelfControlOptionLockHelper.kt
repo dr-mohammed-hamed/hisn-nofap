@@ -3,6 +3,7 @@ package com.drmohammed.antiporn.ui.control.gate.ui
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.Gravity
+import android.view.View
 import android.widget.Toast
 import androidx.annotation.VisibleForTesting
 import androidx.appcompat.widget.Toolbar
@@ -16,6 +17,7 @@ import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.data.repository.PolicyRepository
+import com.drmohammed.antiporn.ui.common.HisnFeedback
 import com.drmohammed.antiporn.ui.common.showSafely
 import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
 import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
@@ -65,6 +67,33 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
     ) -> Unit)? = null,
     private val stepBadgeTextProvider: (stepNumber: Int, totalSteps: Int) -> String? = { step, total ->
         activity?.getString(R.string.lock_chain_step_indicator, step, total)
+    },
+    private val stepBadgeWithTargetProvider: (
+        stepNumber: Int,
+        totalSteps: Int,
+        targetId: String,
+        summary: String?
+    ) -> String? = { step, total, targetId, summary ->
+        val act = activity
+        val label = if (act != null) {
+            LockTargetLabelResolver.resolveTargetLabel(act, targetId, policyProvider())
+        } else {
+            null
+        }
+        val base = when {
+            total > 1 && act != null && !label.isNullOrBlank() ->
+                act.getString(R.string.lock_chain_step_with_target, step, total, label)
+            total > 1 ->
+                stepBadgeTextProvider(step, total)
+            else ->
+                label
+        }
+        when {
+            !base.isNullOrBlank() && !summary.isNullOrBlank() -> "$base\n$summary"
+            !base.isNullOrBlank() -> base
+            !summary.isNullOrBlank() -> summary
+            else -> null
+        }
     }
 ) {
     constructor(
@@ -168,7 +197,8 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
         val section: SelfControlSection,
         val onAllAllowed: () -> Unit,
         val onDenied: (() -> Unit)? = null,
-        var currentStepIndex: Int = 0
+        var currentStepIndex: Int = 0,
+        val targetChangeSummaries: Map<String, String> = emptyMap()
     )
 
     private val attachedPills = mutableListOf<AttachedPill>()
@@ -267,6 +297,38 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
                 onRuleChanged?.invoke()
             }
         }
+        val approvalRequestKey = "req_guardian_approval_$targetId"
+        val directUnlockKey = "req_guardian_direct_$targetId"
+        registerSingleUnlockHandler(directUnlockKey, targetId) {
+            showGuardianApprovalOnceSaveReminder()
+            refreshAllAttachedPills()
+        }
+        fm.setFragmentResultListener(approvalRequestKey, owner) { _, bundle ->
+            if (bundle.getBoolean(GuardianLockedInfoDialogFragment.RESULT_REQUEST_APPROVAL, false)) {
+                val requestedTarget = bundle.getString(GuardianLockedInfoDialogFragment.EXTRA_TARGET_ID)
+                    ?.takeIf { it.isNotBlank() }
+                    ?: targetId
+                val reqKey = "req_guardian_direct_$requestedTarget"
+                val onGranted = {
+                    showGuardianApprovalOnceSaveReminder()
+                    refreshAllAttachedPills()
+                }
+                registerSingleUnlockHandler(reqKey, requestedTarget, onGranted)
+                pendingSingleCallbacks[reqKey] = requestedTarget to onGranted
+                requestTargetUnlock(
+                    reqKey,
+                    requestedTarget,
+                    section
+                ) { result ->
+                    pendingSingleCallbacks.remove(reqKey)
+                    if (result.granted) {
+                        lockStore.consumeVerifiedTargetAccess(requestedTarget)
+                        onGranted()
+                    }
+                    refreshAllAttachedPills()
+                }
+            }
+        }
         if (isGuardianLocked) {
             pill.isClickable = true
             pill.isFocusable = true
@@ -308,12 +370,18 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
                     else ->
                         GuardianLockedInfoDialogFragment.MODE_APPROVAL_IDLE
                 }
+                val dialogRequestKey = if (statusMode == GuardianLockedInfoDialogFragment.MODE_APPROVAL_IDLE) {
+                    approvalRequestKey
+                } else {
+                    null
+                }
                 fm.showSafely("${GuardianLockedInfoDialogFragment.TAG}_$targetId") {
                     GuardianLockedInfoDialogFragment.newInstance(
                         targetId = targetId,
                         title = title,
                         isHardLocked = statusMode == GuardianLockedInfoDialogFragment.MODE_HARD_LOCKED,
-                        statusMode = statusMode
+                        statusMode = statusMode,
+                        requestKey = dialogRequestKey
                     )
                 }
                 return@setOnClickListener
@@ -421,12 +489,16 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
             onAllowed()
             return
         }
+        val wasGuardianApprovalLocked = isGuardianApprovalTarget(targetId)
         pendingSingleCallbacks[requestKey] = targetId to onAllowed
         requestTargetUnlock(requestKey, targetId, section) { result ->
             val saved = pendingSingleCallbacks.remove(requestKey)
             if (result.granted) {
                 lockStore.consumeVerifiedTargetAccess(targetId)
                 (saved?.second ?: onAllowed).invoke()
+                if (wasGuardianApprovalLocked) {
+                    showGuardianApprovalOnceSaveReminder()
+                }
                 refreshAllAttachedPills()
             } else {
                 lockStore.consumeVerifiedTargetAccess(targetId)
@@ -434,10 +506,30 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
         }
     }
 
+    private fun isGuardianApprovalTarget(targetId: String): Boolean {
+        val policy = policyProvider()
+        val guardianMode = if (policy?.isSupervised == true) policy.guardianLockModeFor(targetId) else null
+        val hasLocalGuardian = SelfControlLockType.GUARDIAN_APPROVAL in lockStore.getRuleFor(targetId).activeLocks
+        return guardianMode == GuardianTargetLockMode.APPROVAL_REQUIRED ||
+            (guardianMode == null && hasLocalGuardian)
+    }
+
+    private fun showGuardianApprovalOnceSaveReminder() {
+        val act = activity ?: return
+        if (act.isFinishing || act.isDestroyed) return
+        val contentRoot = act.findViewById<View>(android.R.id.content) ?: return
+        HisnFeedback.show(
+            contentRoot,
+            R.string.guardian_approval_once_save_reminder,
+            HisnFeedback.Severity.INFO
+        )
+    }
+
     fun interceptSaveWithWeakeningDiff(
         weakenedTargetIds: Set<String>,
         section: SelfControlSection,
         requestKey: String,
+        targetChangeSummaries: Map<String, String> = emptyMap(),
         onDenied: (() -> Unit)? = null,
         onAllAllowed: () -> Unit
     ) {
@@ -458,12 +550,14 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
             onAllAllowed()
             return
         }
+        val filteredSummaries = targetChangeSummaries.filterKeys { it in lockedTargets }
         val chain = PendingChain(
             requestKey = requestKey,
             remainingTargetIds = lockedTargets,
             section = section,
             onAllAllowed = onAllAllowed,
-            onDenied = onDenied
+            onDenied = onDenied,
+            targetChangeSummaries = filteredSummaries
         )
         pendingChains[requestKey] = chain
         runNextInChain(chain, lockedTargets, index = 0)
@@ -480,8 +574,9 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
         chain.currentStepIndex = index
         val currentTarget = allTargets[index]
         val stepKey = "${chain.requestKey}_step_$index"
-        val stepText = if (allTargets.size > 1) {
-            stepBadgeTextProvider(index + 1, allTargets.size)
+        val summary = chain.targetChangeSummaries[currentTarget]?.takeIf { it.isNotBlank() }
+        val stepText = if (allTargets.size > 1 || summary != null) {
+            stepBadgeWithTargetProvider(index + 1, allTargets.size, currentTarget, summary)
         } else {
             null
         }
@@ -530,6 +625,9 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
                 )
                 outState.putString("$KEY_CHAIN_SECTION_PREFIX${chain.requestKey}", chain.section.name)
                 outState.putInt("$KEY_CHAIN_STEP_INDEX_PREFIX${chain.requestKey}", chain.currentStepIndex)
+                chain.targetChangeSummaries.forEach { (targetId, summary) ->
+                    outState.putString("$KEY_CHAIN_SUMMARY_PREFIX${chain.requestKey}__$targetId", summary)
+                }
             }
         }
     }
@@ -578,13 +676,21 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
                         val sectionName = savedInstanceState.getString("$KEY_CHAIN_SECTION_PREFIX$reqKey")
                         val section = sectionName?.let { runCatching { SelfControlSection.valueOf(it) }.getOrNull() }
                             ?: durable.first
+                        val restoredSummaries = buildMap {
+                            targets.forEach { targetId ->
+                                savedInstanceState.getString("$KEY_CHAIN_SUMMARY_PREFIX${reqKey}__$targetId")
+                                    ?.takeIf { it.isNotBlank() }
+                                    ?.let { put(targetId, it) }
+                            }
+                        }
                         PendingChain(
                             requestKey = reqKey,
                             remainingTargetIds = targets,
                             section = section,
                             onAllAllowed = durable.second,
                             onDenied = durableChainDeniedHandlers[reqKey],
-                            currentStepIndex = safeIdx
+                            currentStepIndex = safeIdx,
+                            targetChangeSummaries = restoredSummaries
                         ).also { pendingChains[reqKey] = it }
                     }
                     val safeIdx = idx.coerceIn(0, chain.remainingTargetIds.lastIndex)
@@ -611,5 +717,6 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
         private const val KEY_CHAIN_TARGETS_PREFIX = "hisn_opt_lock_chain_targets_"
         private const val KEY_CHAIN_SECTION_PREFIX = "hisn_opt_lock_chain_section_"
         private const val KEY_CHAIN_STEP_INDEX_PREFIX = "hisn_opt_lock_chain_step_index_"
+        private const val KEY_CHAIN_SUMMARY_PREFIX = "hisn_opt_lock_chain_summary_"
     }
 }

@@ -751,7 +751,15 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
     }
     fun hasQrTokenConfigured(): Boolean {
         ensureMigrated()
-        return qrManagerProvider()?.hasToken() == true
+        return qrManagerProvider()?.isQrReadyForUse() == true
+    }
+    fun getQrSetupState(): SelfControlQrManager.QrSetupState {
+        ensureMigrated()
+        return qrManagerProvider()?.getQrSetupState() ?: SelfControlQrManager.QrSetupState.NOT_CONFIGURED
+    }
+    fun isQrReadyForUse(): Boolean {
+        ensureMigrated()
+        return qrManagerProvider()?.isQrReadyForUse() == true
     }
     fun getNfcTagLabel(): String? = nfcStore.getLabel()
     suspend fun saveNfcTagUid(uidHex: String, label: String, enableLock: Boolean = false): Boolean {

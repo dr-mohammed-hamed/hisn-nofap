@@ -7,6 +7,7 @@ import com.drmohammed.antiporn.cloud.auth.FirebaseAuthCoordinator
 import com.drmohammed.antiporn.cloud.fcm.AntiPornFirebaseMessagingService
 import com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
+import com.drmohammed.antiporn.core.network.NetworkConnectivityMonitor
 import com.drmohammed.antiporn.core.policy.AppPolicyRegistry
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.curfew.LegacyCurfewWhitelistMigrator
@@ -17,14 +18,18 @@ import com.drmohammed.antiporn.telemetry.AiTelemetryReporter
 import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.SetOptions
+import com.google.firebase.firestore.Source
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeout
 import timber.log.Timber
 import java.util.concurrent.atomic.AtomicLong
 
@@ -68,6 +73,10 @@ internal class PolicyCloudSyncBridge(
 
     @Volatile
     private var lastUnchangedLoggedSignature: String? = null
+
+    @Volatile
+    var lastRemotePushFailureWasOffline: Boolean = false
+        private set
 
     fun startFirestoreSync() {
         if (!isCloudSyncEnabledProvider()) {
@@ -617,17 +626,30 @@ internal class PolicyCloudSyncBridge(
         pushPolicyToWardWithResult(wardUid, bundle) != null
 
     private suspend fun pushPolicyToWardWithResult(wardUid: String, bundle: DevicePolicyBundle): DevicePolicyBundle? {
+        lastRemotePushFailureWasOffline = false
         if (wardUid.isBlank()) {
             Timber.tag(TAG).e("Refusing pushPolicyToWard: wardUid is blank")
+            return null
+        }
+        if (!NetworkConnectivityMonitor.isOnlineNow(appContext)) {
+            lastRemotePushFailureWasOffline = true
+            Timber.tag(TAG).w("Aborting pushPolicyToWard immediately: guardian device is offline (no ghost write)")
             return null
         }
         val maskedWardUid = AiTelemetryReporter.maskIdentifier(wardUid)
         val firestore = FirebaseFirestore.getInstance()
         val snap = try {
-            firestore.collection("policies").document(wardUid).get().await()
+            withTimeout(REMOTE_SERVER_READ_TIMEOUT_MS) {
+                firestore.collection("policies").document(wardUid).get(Source.SERVER).await()
+            }
+        } catch (e: TimeoutCancellationException) {
+            lastRemotePushFailureWasOffline = true
+            Timber.tag(TAG).w(e, "Timed out reading cloud policy version from server for wardUid=$maskedWardUid; aborting push before write")
+            return null
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            Timber.tag(TAG).w(e, "Failed reading current cloud policy version for wardUid=$maskedWardUid; aborting push")
+            lastRemotePushFailureWasOffline = isOfflinePushFailure(e, NetworkConnectivityMonitor.isOnlineNow(appContext))
+            Timber.tag(TAG).w(e, "Failed reading current cloud policy version from server for wardUid=$maskedWardUid; aborting push")
             return null
         }
         val cloudVersion = snap?.getLong("version") ?: 0L
@@ -644,9 +666,12 @@ internal class PolicyCloudSyncBridge(
             details = "wardUid=$maskedWardUid, version=$targetVersion, cloudVersion=$cloudVersion, curfew=${policyToPush.isCurfewEnabled}(${policyToPush.curfewStartHour}:${policyToPush.curfewStartMinute})"
         )
         return try {
-            firestore.collection("policies").document(wardUid)
-                .set(policyToPush.toMap(), SetOptions.merge())
-                .await()
+            withTimeout(REMOTE_SERVER_WRITE_TIMEOUT_MS) {
+                firestore.collection("policies").document(wardUid)
+                    .set(policyToPush.toMap(), SetOptions.merge())
+                    .await()
+            }
+            lastRemotePushFailureWasOffline = false
             Timber.tag(TAG).i("[SelfControlDiag] pushPolicyToWard SUCCESS for wardUid=$maskedWardUid (isSelfControlAllowed=${policyToPush.isSelfControlAllowed}, v$targetVersion)")
             BlackBoxRecorder.recordCloudSync(
                 appContext,
@@ -655,8 +680,23 @@ internal class PolicyCloudSyncBridge(
                 details = "wardUid=$maskedWardUid, version=$targetVersion"
             )
             policyToPush
+        } catch (e: TimeoutCancellationException) {
+            // Firestore SDK keeps the write queued after coroutine timeout; do not misreport as unsent offline abort.
+            lastRemotePushFailureWasOffline = false
+            Timber.tag(TAG).e(e, "[SelfControlDiag] pushPolicyToWard TIMED OUT mid-flight for wardUid=$maskedWardUid (v$targetVersion); pending write may still sync later")
+            BlackBoxRecorder.recordCloudSync(
+                appContext,
+                "PUSH_TO_WARD_TIMEOUT",
+                isSuccess = false,
+                error = "write_timeout",
+                details = "wardUid=$maskedWardUid, version=$targetVersion"
+            )
+            null
         } catch (e: Exception) {
             if (e is CancellationException) throw e
+            if (!NetworkConnectivityMonitor.isOnlineNow(appContext)) {
+                lastRemotePushFailureWasOffline = true
+            }
             Timber.tag(TAG).e(e, "[SelfControlDiag] pushPolicyToWard FAILED for wardUid=$maskedWardUid: ${e.message}")
             BlackBoxRecorder.recordCloudSync(
                 appContext,
@@ -677,25 +717,44 @@ internal class PolicyCloudSyncBridge(
         requireRemotePolicy: Boolean = false,
         transform: (DevicePolicyBundle) -> DevicePolicyBundle
     ): DevicePolicyBundle? {
+        lastRemotePushFailureWasOffline = false
         if (wardUid.isBlank()) {
             Timber.tag(TAG).e("Refusing remote policy patch push: wardUid is blank")
             return null
         }
-        val latestCloudPolicy = try {
-            val snap = FirebaseFirestore.getInstance()
-                .collection("policies")
-                .document(wardUid)
-                .get()
-                .await()
-            val data = snap?.data
-            if (snap != null && snap.exists() && data != null) {
-                DevicePolicyBundle.fromMap(data)
-            } else {
-                null
+        if (!NetworkConnectivityMonitor.isOnlineNow(appContext)) {
+            lastRemotePushFailureWasOffline = true
+            Timber.tag(TAG).w("Aborting mergeAndPushRemotePolicyPatch immediately: guardian device is offline (no ghost write)")
+            return null
+        }
+        val snap = try {
+            withTimeout(REMOTE_SERVER_READ_TIMEOUT_MS) {
+                FirebaseFirestore.getInstance()
+                    .collection("policies")
+                    .document(wardUid)
+                    .get(Source.SERVER)
+                    .await()
             }
+        } catch (e: TimeoutCancellationException) {
+            lastRemotePushFailureWasOffline = true
+            Timber.tag(TAG).w(e, "Timed out fetching latest cloud policy from server before remote patch push; aborting before write")
+            return null
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            Timber.tag(TAG).w(e, "Failed fetching latest cloud policy before remote patch push")
+            lastRemotePushFailureWasOffline = isOfflinePushFailure(e, NetworkConnectivityMonitor.isOnlineNow(appContext))
+            Timber.tag(TAG).w(e, "Failed fetching latest cloud policy from server before remote patch push; aborting before write")
+            return null
+        }
+        val data = snap?.data
+        val latestCloudPolicy = if (snap != null && snap.exists() && data != null) {
+            try {
+                DevicePolicyBundle.fromMap(data)
+            } catch (e: Exception) {
+                lastRemotePushFailureWasOffline = false
+                Timber.tag(TAG).e(e, "Failed deserializing latest cloud policy before remote patch push")
+                return null
+            }
+        } else {
             null
         }
         if (shouldAbortRemotePolicyPatch(latestCloudPolicy, fallbackPolicy, requireRemotePolicy)) {
@@ -732,6 +791,13 @@ internal class PolicyCloudSyncBridge(
     }
 
     internal fun currentListenerGeneration(): Long = listenerGeneration.get()
+
+    internal fun isOfflinePushFailure(e: Exception, isOnline: Boolean): Boolean {
+        val code = (e as? FirebaseFirestoreException)?.code
+        return !isOnline ||
+            code == FirebaseFirestoreException.Code.UNAVAILABLE ||
+            code == FirebaseFirestoreException.Code.DEADLINE_EXCEEDED
+    }
 
     internal fun advanceListenerGenerationForTesting(): Long = listenerGeneration.incrementAndGet()
 
@@ -836,6 +902,8 @@ internal class PolicyCloudSyncBridge(
 
     companion object {
         private const val TAG = "AntiPorn_PolicyRepo"
+        private const val REMOTE_SERVER_READ_TIMEOUT_MS = 10_000L
+        private const val REMOTE_SERVER_WRITE_TIMEOUT_MS = 12_000L
 
         @androidx.annotation.VisibleForTesting
         internal fun shouldAbortRemotePolicyPatch(

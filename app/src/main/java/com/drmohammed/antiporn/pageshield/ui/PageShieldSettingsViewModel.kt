@@ -8,6 +8,9 @@ import com.drmohammed.antiporn.accessibility.HisnAccessibilityService
 import com.drmohammed.antiporn.accessibility.control.AccessibilityPolicyCoordinator
 import com.drmohammed.antiporn.accessibility.control.AccessibilityReconcileResult
 import com.drmohammed.antiporn.accessibility.control.AccessibilitySelfActivator
+import com.drmohammed.antiporn.accessibility.control.OnDemandA11yController
+import com.drmohammed.antiporn.accessibility.control.ShieldRuntimeStatus
+import com.drmohammed.antiporn.accessibility.control.resolveAccessibilityShieldStatus
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.model.PolicyMergeUtils
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
@@ -25,6 +28,7 @@ import com.drmohammed.antiporn.ui.common.ShieldSaveActivationGuard
 import com.drmohammed.antiporn.ui.control.gate.model.GuardianTargetLockMode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -93,7 +97,11 @@ data class PageShieldSettingsUiState(
     val invalidFreezeDurationInputs: Map<String, String> = emptyMap(),
     val hasUnsavedChanges: Boolean = false,
     val isAccessibilityActive: Boolean = false,
+    val isServiceBoundNow: Boolean = false,
+    val isEnabledInSystemSettings: Boolean = false,
+    val isStandbyHealthy: Boolean = false,
     val canWriteSecureSettings: Boolean = false,
+    val runtimeStatus: ShieldRuntimeStatus = ShieldRuntimeStatus.OFF,
     val wardHasAccessibilityService: Boolean? = null,
     val wardCanWriteSecureSettings: Boolean? = null,
     val lastReconcileResult: AccessibilityReconcileResult? = null,
@@ -110,6 +118,7 @@ class PageShieldSettingsViewModel(
 
     private val _uiState = MutableStateFlow(PageShieldSettingsUiState())
     val uiState: StateFlow<PageShieldSettingsUiState> = _uiState.asStateFlow()
+    private var engineStatusJob: Job? = null
 
     private val _events = Channel<PageShieldSettingsEvent>(Channel.BUFFERED)
     val events: Flow<PageShieldSettingsEvent> = _events.receiveAsFlow()
@@ -193,14 +202,33 @@ class PageShieldSettingsViewModel(
     fun refreshEngineStatus() {
         if (_uiState.value.isRemote) return
         val app = getApplication<Application>()
-        val isActive = AccessibilityPolicyCoordinator.isEffectivelyProtectedByAccessibility(app)
-        val canWrite = AccessibilitySelfActivator.canWriteSecureSettings(app)
+        engineStatusJob?.cancel()
+        engineStatusJob = viewModelScope.launch(Dispatchers.IO) {
+            val isBound = HisnAccessibilityService.instance != null
+            val isEnabledInSettings = AccessibilitySelfActivator.isServiceEnabledInSettings(app)
+            val isStandby = OnDemandA11yController.isStandbyHealthy(app)
+            val canWrite = AccessibilitySelfActivator.canWriteSecureSettings(app)
+            val isActive = isBound || isEnabledInSettings || isStandby
 
-        _uiState.update {
-            it.copy(
-                isAccessibilityActive = isActive,
-                canWriteSecureSettings = canWrite
-            )
+            _uiState.update { current ->
+                val hasRules = current.config.appPolicies.values.any { it.enabledPageIds.isNotEmpty() }
+                val status = resolveAccessibilityShieldStatus(
+                    isEnabledInPolicy = current.config.isEnabled,
+                    hasRules = hasRules,
+                    isServiceBoundNow = isBound,
+                    isEnabledInSystemSettings = isEnabledInSettings,
+                    isStandbyHealthy = isStandby,
+                    canWriteSecureSettings = canWrite
+                )
+                current.copy(
+                    isAccessibilityActive = isActive,
+                    isServiceBoundNow = isBound,
+                    isEnabledInSystemSettings = isEnabledInSettings,
+                    isStandbyHealthy = isStandby,
+                    canWriteSecureSettings = canWrite,
+                    runtimeStatus = status
+                )
+            }
         }
     }
 

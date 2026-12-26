@@ -15,6 +15,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
+import com.drmohammed.antiporn.core.network.NetworkConnectivityMonitor
 import com.drmohammed.antiporn.core.model.GuardianTargetLocksCodec
 import com.drmohammed.antiporn.core.model.PolicyMergeUtils
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
@@ -604,8 +605,17 @@ class FortressEditorActivity : AppCompatActivity() {
                     backPressedCallback.isEnabled = false
                     finish()
                 } else {
-                    val failRes = if (isRemote) R.string.toast_guardian_policy_save_failed else R.string.toast_self_policy_save_failed
-                    HisnFeedback.show(binding.root, failRes, HisnFeedback.Severity.ERROR)
+                    val isOfflineFail = isRemote && (!NetworkConnectivityMonitor.isOnlineNow(this@FortressEditorActivity) || PolicyRepository.getInstance(this@FortressEditorActivity).lastRemotePushFailureWasOffline)
+                    val failRes = when {
+                        isOfflineFail -> R.string.toast_remote_save_offline_draft_kept
+                        isRemote -> R.string.toast_guardian_policy_save_failed
+                        else -> R.string.toast_self_policy_save_failed
+                    }
+                    HisnFeedback.show(
+                        binding.root,
+                        failRes,
+                        if (isOfflineFail) HisnFeedback.Severity.WARNING else HisnFeedback.Severity.ERROR
+                    )
                 }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
@@ -613,8 +623,17 @@ class FortressEditorActivity : AppCompatActivity() {
                 if (isFinishing || isDestroyed) return@launch
                 isSaving = false
                 viewBinder.setBusy(false)
-                val failRes = if (isRemote) R.string.toast_guardian_policy_save_failed else R.string.toast_self_policy_save_failed
-                HisnFeedback.show(binding.root, failRes, HisnFeedback.Severity.ERROR)
+                val isOfflineFail = isRemote && (!NetworkConnectivityMonitor.isOnlineNow(this@FortressEditorActivity) || PolicyRepository.getInstance(this@FortressEditorActivity).lastRemotePushFailureWasOffline)
+                val failRes = when {
+                    isOfflineFail -> R.string.toast_remote_save_offline_draft_kept
+                    isRemote -> R.string.toast_guardian_policy_save_failed
+                    else -> R.string.toast_self_policy_save_failed
+                }
+                HisnFeedback.show(
+                    binding.root,
+                    failRes,
+                    if (isOfflineFail) HisnFeedback.Severity.WARNING else HisnFeedback.Severity.ERROR
+                )
             }
         }
     }

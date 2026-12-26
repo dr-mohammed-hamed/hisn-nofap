@@ -103,6 +103,17 @@
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
+        <TextView
+            android:id="@+id/tvRemoteAiScopeNote"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/hisn_space_xs"
+            android:layout_marginHorizontal="@dimen/hisn_space_xxs"
+            android:text="@string/ai_shield_remote_scope_note"
+            android:textAppearance="@style/TextAppearance.Hisn.Caption"
+            android:textColor="?attr/colorOnSurfaceVariant"
+            android:visibility="gone" />
+
         <!-- Live Detection Metrics Summary (kept for compatibility and live active telemetry) -->
         <com.google.android.material.card.MaterialCardView
             android:id="@+id/cardAiSheetMetrics"

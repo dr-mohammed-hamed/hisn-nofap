@@ -422,4 +422,68 @@ class SelfControlQrManagerTest {
         assertTrue(offlineManager.isEmergencyDelayActiveAndElapsed())
         assertEquals(0L, offlineManager.getEmergencyDelayRemainingMs())
     }
+
+    @Test
+    fun testQrSetupState_legacyTokenWithoutStateKey_migratesToReady() {
+        fakePrefs.edit()
+            .putString(SelfControlQrManager.KEY_SAVED_TOKEN, "legacy_token_value")
+            .putString(SelfControlQrManager.KEY_SAVED_TOKEN_HASH, "legacy_hash_value")
+            .apply()
+
+        assertEquals(SelfControlQrManager.QrSetupState.READY, manager.getQrSetupState())
+        assertTrue(manager.isQrReadyForUse())
+    }
+
+    @Test
+    fun testQrSetupState_pendingTokenIsNotReadyUntilMarkedReady_andReusesSameToken() {
+        assertEquals(SelfControlQrManager.QrSetupState.NOT_CONFIGURED, manager.getQrSetupState())
+        assertFalse(manager.isQrReadyForUse())
+
+        val firstToken = manager.generateAndSavePendingToken()
+        assertEquals(SelfControlQrManager.QrSetupState.PENDING_VERIFICATION, manager.getQrSetupState())
+        assertFalse(manager.isQrReadyForUse())
+        assertTrue(manager.hasToken())
+
+        // Reopening setup sees the same saved token without regenerating
+        val reopenedToken = manager.getSavedToken()
+        assertEquals(firstToken, reopenedToken)
+        assertEquals(SelfControlQrManager.QrSetupState.PENDING_VERIFICATION, manager.getQrSetupState())
+        assertFalse(manager.isQrReadyForUse())
+
+        // Explicit confirmation promotes state to READY
+        manager.markQrTokenReady()
+        assertEquals(SelfControlQrManager.QrSetupState.READY, manager.getQrSetupState())
+        assertTrue(manager.isQrReadyForUse())
+        assertTrue(manager.verifyToken(firstToken))
+    }
+
+    @Test
+    fun testQrRegeneration_stagesPendingTokenWithoutDestroyingActiveReadyToken() {
+        val activeToken = manager.generateAndSaveNewToken()
+        assertEquals(SelfControlQrManager.QrSetupState.READY, manager.getQrSetupState())
+        assertTrue(manager.isQrReadyForUse())
+        assertTrue(manager.verifyToken(activeToken))
+
+        // Start regeneration without confirming
+        val pendingToken = manager.generateAndSavePendingToken()
+        assertEquals(pendingToken, manager.getExportableToken())
+        assertEquals(SelfControlQrManager.QrSetupState.READY, manager.getQrSetupState())
+        assertTrue(manager.isQrReadyForUse())
+        assertTrue(manager.verifyToken(activeToken))
+        assertFalse(manager.verifyToken(pendingToken))
+
+        // Cancel regeneration restores clean active state
+        manager.discardPendingToken()
+        assertEquals(activeToken, manager.getExportableToken())
+        assertTrue(manager.verifyToken(activeToken))
+        assertFalse(manager.hasPendingToken())
+
+        // Regenerate and confirm promotes atomically
+        val confirmedNewToken = manager.generateAndSavePendingToken()
+        manager.markQrTokenReady()
+        assertFalse(manager.hasPendingToken())
+        assertEquals(confirmedNewToken, manager.getSavedToken())
+        assertFalse(manager.verifyToken(activeToken))
+        assertTrue(manager.verifyToken(confirmedNewToken))
+    }
 }

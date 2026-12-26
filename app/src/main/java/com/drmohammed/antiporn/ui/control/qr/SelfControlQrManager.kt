@@ -69,6 +69,17 @@ class SelfControlQrManager internal constructor(
         { android.os.SystemClock.elapsedRealtime() }
     )
 
+    enum class QrSetupState(val wireValue: String) {
+        NOT_CONFIGURED("not_configured"),
+        PENDING_VERIFICATION("pending_verification"),
+        READY("ready");
+
+        companion object {
+            fun fromWireValue(value: String?): QrSetupState? =
+                entries.firstOrNull { it.wireValue == value }
+        }
+    }
+
     companion object {
         private const val TAG = "AntiPorn_QrManager"
 
@@ -76,6 +87,9 @@ class SelfControlQrManager internal constructor(
         const val KEY_QR_LOCK_ENABLED = "qr_lock_enabled"
         const val KEY_SAVED_TOKEN = "saved_token"
         const val KEY_SAVED_TOKEN_HASH = "saved_token_hash"
+        const val KEY_PENDING_TOKEN = "pending_token"
+        const val KEY_PENDING_TOKEN_HASH = "pending_token_hash"
+        const val KEY_QR_SETUP_STATE = "qr_setup_state"
         const val KEY_EMERGENCY_DELAY_ENABLED = "emergency_delay_enabled"
         const val KEY_EMERGENCY_DELAY_HOURS = "emergency_delay_hours"
         const val KEY_EMERGENCY_DELAY_REQUESTED_AT = "emergency_delay_requested_at"
@@ -112,35 +126,133 @@ class SelfControlQrManager internal constructor(
      * Retrieves the decrypted token when encrypted via KeyStore (migrating legacy plaintext if needed).
      */
     fun getSavedToken(): String? = synchronized(stateLock) {
-        val raw = prefs.getString(KEY_SAVED_TOKEN, null) ?: return@synchronized null
+        readAndMigrateToken(KEY_SAVED_TOKEN, KEY_SAVED_TOKEN_HASH)
+            ?: readAndMigrateToken(KEY_PENDING_TOKEN, KEY_PENDING_TOKEN_HASH)
+    }
+
+    fun getPendingToken(): String? = synchronized(stateLock) {
+        readAndMigrateToken(KEY_PENDING_TOKEN, KEY_PENDING_TOKEN_HASH)
+    }
+
+    fun getExportableToken(): String? = synchronized(stateLock) {
+        readAndMigrateToken(KEY_PENDING_TOKEN, KEY_PENDING_TOKEN_HASH)
+            ?: readAndMigrateToken(KEY_SAVED_TOKEN, KEY_SAVED_TOKEN_HASH)
+    }
+
+    private fun readAndMigrateToken(tokenKey: String, hashKey: String): String? {
+        val raw = prefs.getString(tokenKey, null) ?: return null
         if (raw.startsWith(SelfControlQrCrypto.ENCRYPTED_TOKEN_PREFIX)) {
-            return@synchronized decryptToken(raw)
+            return decryptToken(raw)
         }
         val encrypted = encryptToken(raw)
-        val tokenHash = prefs.getString(KEY_SAVED_TOKEN_HASH, null)
+        val tokenHash = prefs.getString(hashKey, null)
             ?.takeIf { it.isNotBlank() }
             ?: computeSha256(raw)
         if (!encrypted.isNullOrBlank() && encrypted != raw) {
             prefs.edit()
-                .putString(KEY_SAVED_TOKEN, encrypted)
-                .putString(KEY_SAVED_TOKEN_HASH, tokenHash)
+                .putString(tokenKey, encrypted)
+                .putString(hashKey, tokenHash)
                 .apply()
         }
-        raw
+        return raw
     }
 
-    fun getSavedTokenHash(): String? = prefs.getString(KEY_SAVED_TOKEN_HASH, null)
+    fun getSavedTokenHash(): String? =
+        prefs.getString(KEY_SAVED_TOKEN_HASH, null)?.takeIf { it.isNotBlank() }
+            ?: prefs.getString(KEY_PENDING_TOKEN_HASH, null)?.takeIf { it.isNotBlank() }
 
-    fun hasToken(): Boolean = !getSavedTokenHash().isNullOrBlank() || !getSavedToken().isNullOrBlank()
+    fun hasActiveToken(): Boolean =
+        !prefs.getString(KEY_SAVED_TOKEN_HASH, null).isNullOrBlank() ||
+            !prefs.getString(KEY_SAVED_TOKEN, null).isNullOrBlank()
 
-    fun generateAndSaveNewToken(): String = synchronized(stateLock) {
+    fun hasPendingToken(): Boolean =
+        !prefs.getString(KEY_PENDING_TOKEN_HASH, null).isNullOrBlank() ||
+            !prefs.getString(KEY_PENDING_TOKEN, null).isNullOrBlank()
+
+    fun hasToken(): Boolean = hasActiveToken() || hasPendingToken()
+
+    fun getQrSetupState(): QrSetupState = synchronized(stateLock) {
+        if (hasActiveToken()) {
+            val stored = prefs.getString(KEY_QR_SETUP_STATE, null)
+            // Safe legacy migration: existing token saved before state key existed is treated as READY.
+            return@synchronized QrSetupState.fromWireValue(stored) ?: QrSetupState.READY
+        }
+        if (hasPendingToken()) {
+            return@synchronized QrSetupState.PENDING_VERIFICATION
+        }
+        QrSetupState.NOT_CONFIGURED
+    }
+
+    fun isQrReadyForUse(): Boolean = getQrSetupState() == QrSetupState.READY
+
+    fun generateAndSavePendingToken(): String = synchronized(stateLock) {
         val randomBytes = ByteArray(32)
         SecureRandom().nextBytes(randomBytes)
         val token = randomBytes.joinToString("") { String.format(Locale.ROOT, "%02x", it) }
         val tokenHash = computeSha256(token)
 
         val encryptedToken = encryptToken(token)
-        val editor = prefs.edit().putString(KEY_SAVED_TOKEN_HASH, tokenHash)
+        val editor = prefs.edit()
+            .putString(KEY_PENDING_TOKEN_HASH, tokenHash)
+        if (!encryptedToken.isNullOrBlank()) {
+            editor.putString(KEY_PENDING_TOKEN, encryptedToken)
+        } else {
+            editor.remove(KEY_PENDING_TOKEN)
+        }
+        editor.commit()
+
+        token
+    }
+
+    fun discardPendingToken() = synchronized(stateLock) {
+        if (!hasPendingToken()) return@synchronized
+        prefs.edit()
+            .remove(KEY_PENDING_TOKEN)
+            .remove(KEY_PENDING_TOKEN_HASH)
+            .commit()
+    }
+
+    fun markQrTokenReady() = synchronized(stateLock) {
+        val pendingHash = prefs.getString(KEY_PENDING_TOKEN_HASH, null)?.takeIf { it.isNotBlank() }
+        val pendingToken = prefs.getString(KEY_PENDING_TOKEN, null)?.takeIf { it.isNotBlank() }
+        if (pendingHash != null || pendingToken != null) {
+            val editor = prefs.edit()
+                .putString(KEY_QR_SETUP_STATE, QrSetupState.READY.wireValue)
+                .remove(KEY_PENDING_TOKEN)
+                .remove(KEY_PENDING_TOKEN_HASH)
+            if (pendingHash != null) {
+                editor.putString(KEY_SAVED_TOKEN_HASH, pendingHash)
+            } else {
+                editor.remove(KEY_SAVED_TOKEN_HASH)
+            }
+            if (pendingToken != null) {
+                editor.putString(KEY_SAVED_TOKEN, pendingToken)
+            } else {
+                editor.remove(KEY_SAVED_TOKEN)
+            }
+            editor.commit()
+            return@synchronized
+        }
+        if (!hasActiveToken()) return@synchronized
+        prefs.edit().putString(KEY_QR_SETUP_STATE, QrSetupState.READY.wireValue).commit()
+    }
+
+    fun generateAndSaveNewToken(): String = synchronized(stateLock) {
+        generateAndSaveTokenWithState(QrSetupState.READY)
+    }
+
+    private fun generateAndSaveTokenWithState(setupState: QrSetupState): String {
+        val randomBytes = ByteArray(32)
+        SecureRandom().nextBytes(randomBytes)
+        val token = randomBytes.joinToString("") { String.format(Locale.ROOT, "%02x", it) }
+        val tokenHash = computeSha256(token)
+
+        val encryptedToken = encryptToken(token)
+        val editor = prefs.edit()
+            .putString(KEY_SAVED_TOKEN_HASH, tokenHash)
+            .putString(KEY_QR_SETUP_STATE, setupState.wireValue)
+            .remove(KEY_PENDING_TOKEN)
+            .remove(KEY_PENDING_TOKEN_HASH)
         if (!encryptedToken.isNullOrBlank()) {
             editor.putString(KEY_SAVED_TOKEN, encryptedToken)
         } else {
@@ -148,19 +260,19 @@ class SelfControlQrManager internal constructor(
         }
         editor.commit()
 
-        token
+        return token
     }
 
     /**
-     * Verifies whether [scannedContent] matches the active lock token
+     * Verifies whether [scannedContent] matches the active confirmed lock token
      * using constant-time comparison to prevent timing attacks.
      */
     fun verifyToken(scannedContent: String): Boolean = synchronized(stateLock) {
         val trimmed = scannedContent.trim()
         if (trimmed.isEmpty()) return@synchronized false
 
-        val storedHash = getSavedTokenHash()
-        val storedToken = getSavedToken()
+        val storedHash = prefs.getString(KEY_SAVED_TOKEN_HASH, null)?.takeIf { it.isNotBlank() }
+        val storedToken = readAndMigrateToken(KEY_SAVED_TOKEN, KEY_SAVED_TOKEN_HASH)
 
         if (storedHash.isNullOrEmpty() && storedToken.isNullOrEmpty()) {
             return@synchronized false
@@ -290,6 +402,7 @@ class SelfControlQrManager internal constructor(
             .remove(KEY_EMERGENCY_DELAY_ACCUMULATED_ELAPSED_MS)
             .remove(KEY_SAVED_TOKEN)
             .remove(KEY_SAVED_TOKEN_HASH)
+            .remove(KEY_QR_SETUP_STATE)
             .commit()
     }
 

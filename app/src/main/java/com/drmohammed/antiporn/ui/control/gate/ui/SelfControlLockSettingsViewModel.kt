@@ -12,6 +12,7 @@ import com.drmohammed.antiporn.ui.control.gate.model.LockScope
 import com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds
 import com.drmohammed.antiporn.ui.control.gate.model.SelfControlLockType
 import com.drmohammed.antiporn.ui.control.gate.model.WillpowerWindowConfig
+import com.drmohammed.antiporn.ui.control.qr.SelfControlQrManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -31,6 +32,7 @@ data class LockSettingsUiState(
     val hasNfcTag: Boolean = false,
     val nfcTagLabel: String? = null,
     val hasQrToken: Boolean = false,
+    val qrSetupState: SelfControlQrManager.QrSetupState = SelfControlQrManager.QrSetupState.NOT_CONFIGURED,
     val isChargingNow: Boolean = false,
     val emergencyDelayHours: Int = EmergencyDelayBounds.DEFAULT_HOURS,
     val lockedTargetIds: List<String> = emptyList(),
@@ -137,6 +139,7 @@ class SelfControlLockSettingsViewModel(
             }
         }
 
+        val qrSetupState = lockStore.getQrSetupState()
         _uiState.value = LockSettingsUiState(
             activeLocks = active,
             combinationMode = lockStore.getCombinationMode(),
@@ -147,7 +150,8 @@ class SelfControlLockSettingsViewModel(
             isLegacyPin = lockStore.isLegacyPinMode(),
             hasNfcTag = lockStore.hasNfcTagConfigured(),
             nfcTagLabel = lockStore.getNfcTagLabel(),
-            hasQrToken = lockStore.hasQrTokenConfigured(),
+            hasQrToken = qrSetupState == SelfControlQrManager.QrSetupState.READY,
+            qrSetupState = qrSetupState,
             isChargingNow = chargerProvider.isCharging(),
             emergencyDelayHours = lockStore.getEmergencyDelayHours(),
             lockedTargetIds = allLockedIds,

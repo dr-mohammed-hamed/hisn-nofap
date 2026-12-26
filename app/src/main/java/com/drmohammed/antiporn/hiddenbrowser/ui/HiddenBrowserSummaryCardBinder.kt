@@ -125,13 +125,27 @@ object HiddenBrowserSummaryCardBinder {
                     Triple(R.string.hidden_browser_engine_status_remote_needs_manual, amberColor, amberBg)
             }
         } else {
-            when {
-                state.isAccessibilityActive ->
-                    Triple(R.string.hidden_browser_engine_status_active, greenColor, greenBg)
-                state.canWriteSecureSettings ->
-                    Triple(R.string.hidden_browser_engine_status_auto_ready, onSecondary, secondaryBg)
-                else ->
-                    Triple(R.string.hidden_browser_engine_status_needs_manual, amberColor, amberBg)
+            val runtimeStatus = com.drmohammed.antiporn.accessibility.control.resolveAccessibilityShieldStatus(
+                isEnabledInPolicy = state.config.isEnabled,
+                hasRules = state.config.appRules.isNotEmpty(),
+                isServiceBoundNow = state.isServiceBoundNow,
+                isEnabledInSystemSettings = state.isEnabledInSystemSettings,
+                isStandbyHealthy = state.isStandbyHealthy,
+                canWriteSecureSettings = state.canWriteSecureSettings
+            )
+            when (runtimeStatus) {
+                com.drmohammed.antiporn.accessibility.control.ShieldRuntimeStatus.ACTIVE ->
+                    Triple(R.string.shield_status_running_now, greenColor, greenBg)
+                com.drmohammed.antiporn.accessibility.control.ShieldRuntimeStatus.READY_ON_DEMAND ->
+                    Triple(R.string.shield_status_ready_on_demand, onSecondary, secondaryBg)
+                com.drmohammed.antiporn.accessibility.control.ShieldRuntimeStatus.SAVED_PENDING_PERMISSION ->
+                    Triple(R.string.shield_status_saved_pending_a11y, amberColor, amberBg)
+                com.drmohammed.antiporn.accessibility.control.ShieldRuntimeStatus.OFF ->
+                    Triple(
+                        R.string.shield_status_off,
+                        MaterialColors.getColor(card, com.google.android.material.R.attr.colorOnSurfaceVariant),
+                        MaterialColors.getColor(card, com.google.android.material.R.attr.colorSurfaceContainerHigh)
+                    )
             }
         }
         textView.setText(textRes)

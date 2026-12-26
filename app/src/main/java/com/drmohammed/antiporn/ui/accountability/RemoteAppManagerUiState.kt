@@ -115,7 +115,11 @@ data class LocalInstantSaveOutcome(
  * One-shot UI events emitted by [RemoteAppManagerViewModel].
  */
 sealed class RemoteAppManagerEvent {
-    data class ShowToastRes(val resId: Int, val isLong: Boolean = false) : RemoteAppManagerEvent()
+    data class ShowToastRes(
+        val resId: Int,
+        val isLong: Boolean = false,
+        val allowOfflineFallback: Boolean = true
+    ) : RemoteAppManagerEvent()
     data class ShowToastString(val message: String, val isLong: Boolean = false) : RemoteAppManagerEvent()
     data class ShowPluralToastRes(val pluralResId: Int, val quantity: Int, val isLong: Boolean = false) : RemoteAppManagerEvent()
     data class InstantSaveResult(val success: Boolean, val errorResId: Int? = null) : RemoteAppManagerEvent()

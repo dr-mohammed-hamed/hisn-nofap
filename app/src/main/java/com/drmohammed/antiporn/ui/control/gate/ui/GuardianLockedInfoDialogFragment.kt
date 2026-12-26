@@ -30,6 +30,7 @@ class GuardianLockedInfoDialogFragment : DialogFragment() {
         val ctx = requireContext()
         val targetId = arguments?.getString(EXTRA_TARGET_ID).orEmpty()
         val providedTitle = arguments?.getString(EXTRA_TITLE).orEmpty()
+        val requestKey = arguments?.getString(EXTRA_REQUEST_KEY)?.takeIf { it.isNotBlank() }
         val isHardLockedArg = arguments?.getBoolean(EXTRA_IS_HARD_LOCKED, false) == true
         val statusMode = arguments?.getString(EXTRA_STATUS_MODE)
             ?: if (isHardLockedArg) MODE_HARD_LOCKED else MODE_APPROVAL_IDLE
@@ -97,11 +98,27 @@ class GuardianLockedInfoDialogFragment : DialogFragment() {
         card.addView(tvBody)
         container.addView(card)
 
-        return MaterialAlertDialogBuilder(ctx)
+        val builder = MaterialAlertDialogBuilder(ctx)
             .setTitle(R.string.dialog_guardian_locked_info_title)
             .setView(container)
-            .setPositiveButton(android.R.string.ok, null)
-            .create()
+
+        if (statusMode == MODE_APPROVAL_IDLE && !isHardLocked && requestKey != null) {
+            builder
+                .setPositiveButton(R.string.btn_request_guardian_approval) { _, _ ->
+                    parentFragmentManager.setFragmentResult(
+                        requestKey,
+                        bundleOf(
+                            RESULT_REQUEST_APPROVAL to true,
+                            EXTRA_TARGET_ID to targetId
+                        )
+                    )
+                }
+                .setNegativeButton(R.string.app_control_btn_close, null)
+        } else {
+            builder.setPositiveButton(android.R.string.ok, null)
+        }
+
+        return builder.create()
     }
 
     companion object {
@@ -110,6 +127,8 @@ class GuardianLockedInfoDialogFragment : DialogFragment() {
         const val EXTRA_TITLE = "extra_title"
         const val EXTRA_IS_HARD_LOCKED = "extra_is_hard_locked"
         const val EXTRA_STATUS_MODE = "extra_status_mode"
+        const val EXTRA_REQUEST_KEY = "extra_request_key"
+        const val RESULT_REQUEST_APPROVAL = "result_request_approval"
         const val MODE_HARD_LOCKED = "hard_locked"
         const val MODE_APPROVAL_IDLE = "approval_idle"
         const val MODE_APPROVAL_PENDING = "approval_pending"
@@ -119,13 +138,15 @@ class GuardianLockedInfoDialogFragment : DialogFragment() {
             targetId: String,
             title: String? = null,
             isHardLocked: Boolean = false,
-            statusMode: String = if (isHardLocked) MODE_HARD_LOCKED else MODE_APPROVAL_IDLE
+            statusMode: String = if (isHardLocked) MODE_HARD_LOCKED else MODE_APPROVAL_IDLE,
+            requestKey: String? = null
         ): GuardianLockedInfoDialogFragment = GuardianLockedInfoDialogFragment().apply {
             arguments = bundleOf(
                 EXTRA_TARGET_ID to targetId,
                 EXTRA_TITLE to title,
                 EXTRA_IS_HARD_LOCKED to (isHardLocked || statusMode == MODE_HARD_LOCKED),
-                EXTRA_STATUS_MODE to statusMode
+                EXTRA_STATUS_MODE to statusMode,
+                EXTRA_REQUEST_KEY to requestKey
             )
         }
     }

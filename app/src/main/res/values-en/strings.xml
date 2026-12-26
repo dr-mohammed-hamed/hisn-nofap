@@ -901,12 +901,19 @@
     <string name="toast_partner_deleted">Partner removed successfully.</string>
     <string name="btn_retry">Retry</string>
     <string name="guardian_offline_banner_desc">Offline. Showing the last available settings.</string>
+    <string name="guardian_offline_last_received_now">Your device is offline. Showing the last received copy</string>
+    <string name="guardian_offline_last_received_minutes">Your device is offline. Showing the last received copy from %1$d min ago</string>
+    <string name="guardian_pending_writes_banner_desc">There are changes waiting to send automatically when back online.</string>
     <string name="guardian_access_denied_banner_desc">Supervision is unavailable for this device. You can remove it from the list.</string>
 
     <string name="guardian_sync_applied">Device acknowledged latest version</string>
     <string name="guardian_sync_pending">Waiting for ward sync...</string>
+    <string name="guardian_sync_pending_writes">Pending send</string>
+    <string name="guardian_sync_last_received">Last received copy</string>
+    <string name="guardian_sync_last_received_minutes">Last received %1$d min ago</string>
     <string name="guardian_sync_offline_minutes">Offline for %1$d min</string>
     <string name="toast_offline_policy_edit_note">Unable to reach the server; please check your internet connection and try again.</string>
+    <string name="toast_remote_save_offline_draft_kept">Couldn\'t send because your device is offline. Your changes stay here — try again when back online.</string>
     <string name="pairing_code_locked_badge">Pairing Code Locked</string>
     <string name="status_supervised_banner_title">Device Supervised</string>
     <string name="status_supervised_banner_desc">This device is managed by an accountability partner.</string>
@@ -1628,8 +1635,6 @@
     <string name="waqfa_usage_access_granted_toast">Usage Access permission granted!</string>
 
     <string name="page_shield_engine_status_active">Page Shield engine active (Accessibility running)</string>
-    <string name="page_shield_engine_status_auto_ready">Ready to auto-enable on save (System privilege available)</string>
-    <string name="page_shield_engine_status_needs_manual">Manual Accessibility activation required • Tap to set up</string>
     <string name="page_shield_engine_status_active_toast">Page Shield is active.</string>
     <string name="page_shield_engine_status_remote_active">Accessibility service is active on ward device</string>
     <string name="page_shield_engine_status_remote_auto_ready">Ward device supports automatic activation on save</string>
@@ -2005,9 +2010,6 @@
     <string name="home_btn_extend_fortress_minutes">+%1$dm Extend</string>
     <string name="fortress_countdown_format">Remaining: %1$s</string>
     <string name="dialog_fortress_start_title">Start %1$s</string>
-    <string name="dialog_fortress_start_msg_emergency">Internet will be isolated and non-allowed apps paused for %1$d minutes. Emergency Fortress cannot be cancelled manually without QR lock. Proceed?</string>
-    <string name="dialog_fortress_start_msg_custom_net_cut">Internet will be isolated and non-allowed apps paused for %1$d minutes. Proceed?</string>
-    <string name="dialog_fortress_start_msg_custom_no_net">Non-allowed apps will be paused for %1$d minutes. Proceed?</string>
     <string name="toast_fortress_started">%1$s activated for %2$d minutes</string>
     <string name="toast_fortress_another_active">Another fortress is already active</string>
     <string name="toast_curfew_blocks_fortress">Cannot start Fortress while Night Curfew is active</string>
@@ -2069,8 +2071,6 @@
     <string name="word_shield_master_switch">Enable Word Shield</string>
     <string name="word_shield_master_switch_desc">Detects blocked words locally on your device with no data sent off-device.</string>
     <string name="word_shield_engine_status_active">Word Shield engine active (Accessibility running)</string>
-    <string name="word_shield_engine_status_auto_ready">Ready to auto-enable on save (System privilege available)</string>
-    <string name="word_shield_engine_status_needs_manual">Manual Accessibility activation required • Tap to set up</string>
     <string name="word_shield_engine_status_active_toast">Word Shield is active.</string>
     <string name="word_shield_engine_status_remote_active">Accessibility service is active on ward device</string>
     <string name="word_shield_engine_status_remote_auto_ready">Ward device supports automatic activation on save</string>
@@ -2955,11 +2955,13 @@
     <string name="lock_vault_used_by_count">Used by %1$d lock(s)</string>
     <string name="lock_vault_unused">Not used currently</string>
     <string name="lock_vault_qr_ready">QR code ready to use</string>
+    <string name="lock_vault_qr_pending_verification">Created · Pending confirmation</string>
     <string name="lock_vault_qr_not_configured">No QR code created yet</string>
     <string name="lock_vault_timelock_vault_desc">Pick the lock duration directly when locking any page or option.</string>
     <string name="lock_vault_delay_vault_desc">Pick the waiting period directly when locking any page or option.</string>
     <string name="lock_vault_paragraph_vault_desc">Type the entire reflection to unlock.</string>
     <string name="lock_vault_action_setup">Set up</string>
+    <string name="lock_vault_action_continue_setup">Continue setup</string>
     <string name="lock_vault_action_change">Change</string>
     <string name="lock_vault_action_view_qr">View QR</string>
     <string name="lock_vault_action_regenerate">Regenerate</string>
@@ -3274,7 +3276,9 @@
     <string name="notif_ward_unlock_status_consumed">Used</string>
     <!-- Guardian Approval Lock V2.0 Ward UI -->
     <string name="dialog_guardian_locked_info_title">Guardian-Controlled Lock</string>
-    <string name="dialog_guardian_locked_info_body_approval">Only your guardian controls this lock. To change this setting, tap the setting itself to send an instant approval request.</string>
+    <string name="dialog_guardian_locked_info_body_approval">Changes need supervisor approval.</string>
+    <string name="btn_request_guardian_approval">Request approval</string>
+    <string name="guardian_approval_once_save_reminder">Supervisor approved once. Save to apply the change.</string>
     <string name="dialog_guardian_locked_info_body_hard">Your supervisor locked this option. Requests are unavailable.</string>
     <string name="guardian_locked_info_body_pending">An unlock request for this setting is waiting for your guardian’s decision.</string>
     <string name="guardian_locked_info_body_ready">Your guardian approved unlocking this setting. Tap the setting itself to apply the change.</string>
@@ -3492,6 +3496,7 @@
 
     <!-- UX V2 Phase 1 Unified Strings -->
     <string name="lock_chain_step_indicator">Lock %1$d of %2$d</string>
+    <string name="lock_chain_step_with_target">Lock %1$d of %2$d · %3$s</string>
     <string name="web_engine_status_light_badge">Battery friendly</string>
     <string name="web_engine_status_vpn_badge">All apps</string>
     <string name="web_dns_adblock_included_badge">Blocks ads via DNS</string>
@@ -3511,8 +3516,6 @@
     <string name="hidden_browser_mode_internal">In-app browser</string>
     <string name="hidden_browser_freeze_duration_label">Freeze duration (minutes)</string>
     <string name="hidden_browser_fortress_dropdown_label">Select fortress</string>
-    <string name="hidden_browser_engine_status_auto_ready">Ready to auto-enable on save (System privilege available)</string>
-    <string name="hidden_browser_engine_status_needs_manual">Manual Accessibility activation required • Tap to set up</string>
     <string name="hidden_browser_engine_status_remote_active">Accessibility service is active on ward device</string>
     <string name="hidden_browser_engine_status_remote_auto_ready">Ward device supports automatic activation on save</string>
     <string name="hidden_browser_engine_status_remote_needs_manual">Enabling this will require manual Accessibility approval on ward device</string>
@@ -3959,4 +3962,68 @@
         <item quantity="one">1 fortress • %2$d active</item>
         <item quantity="other">%1$d fortresses • %2$d active</item>
     </plurals>
+
+    <!-- EDGE-01: Preview Mode before Self-Activation -->
+    <string name="web_engine_status_preview_title">Preview mode — protection is not active yet</string>
+    <string name="web_engine_status_preview_desc">Changes will not be saved until self-activation is complete</string>
+    <string name="status_preview_badge">Preview</string>
+    <string name="installed_browsers_summary_preview">%1$d managed • %2$d needing attention (will be protected after activation)</string>
+    <string name="self_control_status_preview">Preview</string>
+    <string name="self_control_status_preview_draft">Preview draft</string>
+
+    <!-- EDGE-02: Honest Shield Runtime Status -->
+    <string name="shield_status_running_now">Running now</string>
+    <string name="shield_status_ready_on_demand">Ready on demand</string>
+    <string name="shield_status_saved_pending_perm">Saved · waiting for permission</string>
+    <string name="shield_status_saved_pending_a11y">Saved · waiting for Accessibility</string>
+    <string name="shield_status_off">Off</string>
+    <string name="self_control_summary_saved_pending_perm">Saved · waiting for permission</string>
+
+    <!-- PAR-05: Honest Remote AI Shield Draft State -->
+    <string name="ai_shield_remote_draft_will_enable">Will request activation after saving</string>
+    <string name="ai_shield_remote_draft_will_disable">Will turn off after saving</string>
+    <string name="status_draft_badge">Draft</string>
+    <string name="ai_shield_remote_policy_requested">Requested in ward policy — runtime depends on device consent</string>
+    <string name="ai_shield_remote_badge_requested">Requested</string>
+    <string name="ai_shield_remote_scope_note">The supervisor controls activation and sensitivity; the ward chooses included and excluded apps on their device.</string>
+
+    <!-- PAR-03: Remote Selected Mode vs Local VPN Fallback Telemetry -->
+    <string name="web_engine_status_remote_selected_light">Selected mode: Private DNS protection</string>
+    <string name="web_engine_status_remote_selected_vpn">Selected mode: Local VPN filtering</string>
+    <string name="web_remote_telemetry_fallback_active">Temporary local VPN fallback is active on the ward device</string>
+    <string name="web_remote_telemetry_primary_active">Standard connection is active per latest report</string>
+    <string name="web_remote_telemetry_unavailable">Current connection status is unavailable</string>
+
+    <!-- EDGE-04: Dynamic Fortress Start Confirmation -->
+    <string name="dialog_fortress_start_block_zero">Fortress will run for %1$s without freezing any apps. Internet stays available.</string>
+    <string name="dialog_fortress_start_block_one">\"%1$s\" will be frozen for %2$s. Internet stays available.</string>
+    <plurals name="dialog_fortress_start_block_plural">
+        <item quantity="one">1 selected app will be frozen for %2$s. Internet stays available.</item>
+        <item quantity="other">%1$d selected apps will be frozen for %2$s. Internet stays available.</item>
+    </plurals>
+    <plurals name="dialog_fortress_start_allow_net_cut_plural">
+        <item quantity="one">Only 1 app will be allowed with internet cut for %2$s.</item>
+        <item quantity="other">Only %1$d apps will be allowed with internet cut for %2$s.</item>
+    </plurals>
+    <plurals name="dialog_fortress_start_allow_net_cut_bypass_plural">
+        <item quantity="one">Only 1 app will be allowed with internet cut (%2$d bypass) for %3$s.</item>
+        <item quantity="other">Only %1$d apps will be allowed with internet cut (%2$d bypass) for %3$s.</item>
+    </plurals>
+    <plurals name="dialog_fortress_start_allow_no_net_plural">
+        <item quantity="one">All other apps except 1 will be frozen for %2$s. Internet stays available.</item>
+        <item quantity="other">All other apps except %1$d will be frozen for %2$s. Internet stays available.</item>
+    </plurals>
+    <plurals name="dialog_fortress_start_emergency_plural">
+        <item quantity="one">Emergency Fortress will cut internet and allow 1 app for %1$s. Emergency Fortress cannot be cancelled manually without QR lock.</item>
+        <item quantity="other">Emergency Fortress will cut internet and allow %2$d apps for %1$s. Emergency Fortress cannot be cancelled manually without QR lock.</item>
+    </plurals>
+    <plurals name="fortress_duration_minutes_plural">
+        <item quantity="one">1 minute</item>
+        <item quantity="other">%1$d minutes</item>
+    </plurals>
+    <plurals name="fortress_duration_hours_plural">
+        <item quantity="one">1 hour</item>
+        <item quantity="other">%1$d hours</item>
+    </plurals>
+    <string name="fortress_duration_hours_and_minutes">%1$s and %2$s</string>
 </resources>

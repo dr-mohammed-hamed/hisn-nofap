@@ -568,4 +568,70 @@ class SelfControlOptionLockHelperTest {
         driver.resolve("req_fallback_step_2", granted = true)
         assertEquals(1, completed)
     }
+
+    @Test
+    fun interceptSaveWithWeakeningDiff_includesTargetLabelAndSummary_andCancelStopsSave() {
+        val driver = FakeGuardDriver(store)
+        val emittedSteps = mutableListOf<Pair<String, String?>>()
+        val labels = mapOf(
+            LockTargetIds.WEB_DNS to "DNS الآمن",
+            LockTargetIds.WEB_SITE_RULES to "قواعد المواقع"
+        )
+        val helper = SelfControlOptionLockHelper(
+            activity = null,
+            fragmentManager = null,
+            lifecycleOwner = null,
+            lockStore = store,
+            isSectionPermittedCheck = { true },
+            onSectionDenied = {},
+            requestTargetUnlock = driver::requestUnlock,
+            exportGuardPendingFlow = driver::exportPendingFlow,
+            reattachGuardPendingUnlock = driver::reattachPendingUnlock,
+            requestTargetUnlockWithStep = { requestKey, targetId, section, stepBadgeText, onResult ->
+                emittedSteps.add(targetId to stepBadgeText)
+                driver.requestUnlock(requestKey, targetId, section, onResult)
+            },
+            stepBadgeWithTargetProvider = { step, total, targetId, summary ->
+                val base = "قفل $step من $total · ${labels[targetId] ?: targetId}"
+                if (!summary.isNullOrBlank()) "$base\n$summary" else base
+            }
+        )
+
+        assertTrue(store.setRuleFor(LockTargetIds.WEB_DNS, TargetLockRule(setOf(SelfControlLockType.QR_CODE))))
+        assertTrue(store.setRuleFor(LockTargetIds.WEB_SITE_RULES, TargetLockRule(setOf(SelfControlLockType.NFC_TAG))))
+
+        var saveAllowed = 0
+        var deniedCount = 0
+        helper.interceptSaveWithWeakeningDiff(
+            weakenedTargetIds = linkedSetOf(LockTargetIds.WEB_DNS, LockTargetIds.WEB_SITE_RULES),
+            section = SelfControlSection.WEB_FILTER,
+            requestKey = "req_save_summary",
+            targetChangeSummaries = mapOf(
+                LockTargetIds.WEB_DNS to "family.cloudflare-dns.com → dns.quad9.net",
+                LockTargetIds.WEB_SITE_RULES to "5 → 3"
+            ),
+            onDenied = { deniedCount++ }
+        ) { saveAllowed++ }
+
+        assertEquals(
+            listOf(
+                LockTargetIds.WEB_DNS to "قفل 1 من 2 · DNS الآمن\nfamily.cloudflare-dns.com → dns.quad9.net"
+            ),
+            emittedSteps
+        )
+
+        driver.resolve("req_save_summary_step_0", granted = true)
+        assertEquals(
+            listOf(
+                LockTargetIds.WEB_DNS to "قفل 1 من 2 · DNS الآمن\nfamily.cloudflare-dns.com → dns.quad9.net",
+                LockTargetIds.WEB_SITE_RULES to "قفل 2 من 2 · قواعد المواقع\n5 → 3"
+            ),
+            emittedSteps
+        )
+
+        // Cancel step 2 -> save must NOT proceed and onDenied runs
+        driver.resolve("req_save_summary_step_1", granted = false)
+        assertEquals(0, saveAllowed)
+        assertEquals(1, deniedCount)
+    }
 }

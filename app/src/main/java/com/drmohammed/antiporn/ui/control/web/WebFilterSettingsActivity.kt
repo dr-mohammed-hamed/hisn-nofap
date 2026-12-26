@@ -20,6 +20,7 @@ import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.core.engine.ProtectionEngine
 import com.drmohammed.antiporn.core.engine.SecondaryProfileDetector
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
+import com.drmohammed.antiporn.core.network.NetworkConnectivityMonitor
 import com.drmohammed.antiporn.curfew.CurfewVpnDnsBridge
 import com.drmohammed.antiporn.curfew.WebFilterCapabilityResult
 import com.drmohammed.antiporn.data.repository.PolicyRepository
@@ -742,6 +743,41 @@ class WebFilterSettingsActivity : AppCompatActivity() {
     }
 
     private fun renderEngineBanner(state: WebFilterUiState) = with(binding) {
+        if (!state.isRemote && state.isPreviewMode) {
+            val bg = MaterialColors.getColor(
+                root,
+                com.google.android.material.R.attr.colorSurfaceContainerHigh
+            )
+            val stroke = MaterialColors.getColor(
+                root,
+                com.google.android.material.R.attr.colorOutlineVariant
+            )
+            val onSurface = MaterialColors.getColor(
+                root,
+                com.google.android.material.R.attr.colorOnSurface
+            )
+            val onSurfaceVariant = MaterialColors.getColor(
+                root,
+                com.google.android.material.R.attr.colorOnSurfaceVariant
+            )
+            val caution = MaterialColors.getColor(root, R.attr.colorCaution)
+            cardEngineStatus.setCardBackgroundColor(bg)
+            cardEngineStatus.strokeColor = stroke
+            ivEngineStatusIcon.setImageResource(R.drawable.ic_shield_dns)
+            ivEngineStatusIcon.setColorFilter(onSurfaceVariant)
+            tvEngineStatusTitle.setText(R.string.web_engine_status_preview_title)
+            tvEngineStatusTitle.setTextColor(onSurface)
+            tvRemoteFallbackTelemetry.isVisible = true
+            tvRemoteFallbackTelemetry.setText(R.string.web_engine_status_preview_desc)
+            tvRemoteFallbackTelemetry.setTextColor(onSurfaceVariant)
+            cardEngineStatusBadge.setCardBackgroundColor(caution)
+            tvEngineStatusBadge.setText(R.string.status_preview_badge)
+            tvEngineStatusBadge.setTextColor(
+                MaterialColors.getColor(root, com.google.android.material.R.attr.colorSurface)
+            )
+            return@with
+        }
+
         val isLight = state.engineMode == EngineMode.LIGHT_PRIVATE_DNS
         val bg = MaterialColors.getColor(
             root,
@@ -759,13 +795,42 @@ class WebFilterSettingsActivity : AppCompatActivity() {
         cardEngineStatus.strokeColor = accent
         ivEngineStatusIcon.setImageResource(if (isLight) R.drawable.ic_shield_dns else R.drawable.ic_shield_vpn)
         ivEngineStatusIcon.setColorFilter(accent)
-        tvEngineStatusTitle.setText(if (isLight) R.string.web_engine_status_light_title else R.string.web_engine_status_vpn_title)
         cardEngineStatusBadge.setCardBackgroundColor(accent)
         tvEngineStatusBadge.setText(if (isLight) R.string.web_engine_status_light_badge else R.string.web_engine_status_vpn_badge)
         tvEngineStatusBadge.setTextColor(
             MaterialColors.getColor(root, com.google.android.material.R.attr.colorSurface)
         )
         tvEngineStatusTitle.setTextColor(onContainer)
+
+        if (state.isRemote) {
+            tvEngineStatusTitle.setText(
+                if (isLight) R.string.web_engine_status_remote_selected_light
+                else R.string.web_engine_status_remote_selected_vpn
+            )
+            val fallbackActive = state.initialPolicy.wardLocalVpnFallbackActive
+            tvRemoteFallbackTelemetry.isVisible = true
+            when (fallbackActive) {
+                true -> {
+                    tvRemoteFallbackTelemetry.setText(R.string.web_remote_telemetry_fallback_active)
+                    tvRemoteFallbackTelemetry.setTextColor(MaterialColors.getColor(root, R.attr.colorCaution))
+                }
+                false -> {
+                    tvRemoteFallbackTelemetry.setText(R.string.web_remote_telemetry_primary_active)
+                    tvRemoteFallbackTelemetry.setTextColor(onContainer)
+                }
+                null -> {
+                    tvRemoteFallbackTelemetry.setText(R.string.web_remote_telemetry_unavailable)
+                    tvRemoteFallbackTelemetry.setTextColor(
+                        MaterialColors.getColor(root, com.google.android.material.R.attr.colorOnSurfaceVariant)
+                    )
+                }
+            }
+        } else {
+            tvEngineStatusTitle.setText(
+                if (isLight) R.string.web_engine_status_light_title else R.string.web_engine_status_vpn_title
+            )
+            tvRemoteFallbackTelemetry.isVisible = false
+        }
     }
 
     private fun handleEvent(event: WebFilterUiEvent) {
@@ -786,11 +851,22 @@ class WebFilterSettingsActivity : AppCompatActivity() {
                 backPressedCallback.isEnabled = false
                 finish()
             }
-            is WebFilterUiEvent.SaveFailed -> HisnFeedback.show(
-                binding.layoutRootWebFilterSettings,
-                if (event.isRemote) R.string.toast_guardian_policy_save_failed else R.string.toast_self_policy_save_failed,
-                HisnFeedback.Severity.ERROR
-            )
+            is WebFilterUiEvent.SaveFailed -> {
+                val isOfflineFail = event.isRemote && (
+                    !NetworkConnectivityMonitor.isOnlineNow(this) ||
+                        PolicyRepository.getInstance(this).lastRemotePushFailureWasOffline
+                    )
+                val failRes = when {
+                    isOfflineFail -> R.string.toast_remote_save_offline_draft_kept
+                    event.isRemote -> R.string.toast_guardian_policy_save_failed
+                    else -> R.string.toast_self_policy_save_failed
+                }
+                HisnFeedback.show(
+                    binding.layoutRootWebFilterSettings,
+                    failRes,
+                    if (isOfflineFail) HisnFeedback.Severity.WARNING else HisnFeedback.Severity.ERROR
+                )
+            }
             is WebFilterUiEvent.ValidationErrorDns -> showAlert(event.title ?: getString(R.string.dns_probe_dialog_failed_title), event.message)
             is WebFilterUiEvent.InvalidDnsHostFormat -> HisnFeedback.show(
                 binding.layoutRootWebFilterSettings,

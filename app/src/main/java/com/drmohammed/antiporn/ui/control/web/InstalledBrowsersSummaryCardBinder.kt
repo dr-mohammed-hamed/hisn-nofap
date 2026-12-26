@@ -151,6 +151,18 @@ internal class InstalledBrowsersSummaryCardBinder(
     }
 
     private fun bindSnapshot(snapshot: SummarySnapshot, state: WebFilterUiState) {
+        if (!state.isRemote && state.isPreviewMode) {
+            tvSummary.text = context.getString(
+                R.string.installed_browsers_summary_preview,
+                snapshot.managedCount,
+                snapshot.unmanagedCount
+            )
+            tvSummary.setTextColor(
+                MaterialColors.getColor(tvSummary, com.google.android.material.R.attr.colorOnSurfaceVariant)
+            )
+            bindIconsCluster(snapshot.previews)
+            return
+        }
         val guardConfig = state.unmanagedBrowserGuardConfig
         val showAmberWarning = snapshot.unmanagedCount > 0 &&
             guardConfig.isEnabled &&

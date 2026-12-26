@@ -26,6 +26,7 @@ import com.drmohammed.antiporn.accessibility.ui.AccessibilityActivationUiHelper
 import com.drmohammed.antiporn.accessibility.ui.AccessibilityOnboardingBottomSheet
 import com.drmohammed.antiporn.banking.BankingShortcutPromptHelper
 import com.drmohammed.antiporn.core.model.GuardianTargetLocksCodec
+import com.drmohammed.antiporn.core.network.NetworkConnectivityMonitor
 import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.data.repository.RemotePolicyHandoffCache
 import com.drmohammed.antiporn.databinding.ActivityWordShieldSettingsBinding
@@ -610,10 +611,15 @@ class WordShieldSettingsActivity : AppCompatActivity() {
                             is WordShieldSettingsEvent.SaveFailed -> {
                                 if (!isFinishing && !isDestroyed) {
                                     binding.btnSaveWordShieldSettings.isEnabled = true
+                                    val isOfflineFail = isRemote && (
+                                        !NetworkConnectivityMonitor.isOnlineNow(this@WordShieldSettingsActivity) ||
+                                            PolicyRepository.getInstance(this@WordShieldSettingsActivity).lastRemotePushFailureWasOffline
+                                        )
                                     HisnFeedback.show(
                                         binding.root,
-                                        R.string.word_shield_save_failed_toast,
-                                        HisnFeedback.Severity.ERROR
+                                        if (isOfflineFail) R.string.toast_remote_save_offline_draft_kept
+                                        else R.string.word_shield_save_failed_toast,
+                                        if (isOfflineFail) HisnFeedback.Severity.WARNING else HisnFeedback.Severity.ERROR
                                     )
                                 }
                             }
@@ -815,13 +821,26 @@ class WordShieldSettingsActivity : AppCompatActivity() {
                     applyEngineStatusStyle(R.string.word_shield_engine_status_remote_needs_manual, amberColor, amberBg)
             }
         } else {
-            when {
-                state.isAccessibilityActive ->
-                    applyEngineStatusStyle(R.string.word_shield_engine_status_active, greenColor, greenBg)
-                state.canWriteSecureSettings ->
-                    applyEngineStatusStyle(R.string.word_shield_engine_status_auto_ready, onSecondary, secondaryBg)
-                else ->
-                    applyEngineStatusStyle(R.string.word_shield_engine_status_needs_manual, amberColor, amberBg)
+            val runtimeStatus = com.drmohammed.antiporn.accessibility.control.resolveAccessibilityShieldStatus(
+                isEnabledInPolicy = state.config.isEnabled,
+                hasRules = state.config.blockedWords.any { it.isNotBlank() },
+                isServiceBoundNow = state.isServiceBoundNow,
+                isEnabledInSystemSettings = state.isEnabledInSystemSettings,
+                isStandbyHealthy = state.isStandbyHealthy,
+                canWriteSecureSettings = state.canWriteSecureSettings
+            )
+            when (runtimeStatus) {
+                com.drmohammed.antiporn.accessibility.control.ShieldRuntimeStatus.ACTIVE ->
+                    applyEngineStatusStyle(R.string.shield_status_running_now, greenColor, greenBg)
+                com.drmohammed.antiporn.accessibility.control.ShieldRuntimeStatus.READY_ON_DEMAND ->
+                    applyEngineStatusStyle(R.string.shield_status_ready_on_demand, onSecondary, secondaryBg)
+                com.drmohammed.antiporn.accessibility.control.ShieldRuntimeStatus.SAVED_PENDING_PERMISSION ->
+                    applyEngineStatusStyle(R.string.shield_status_saved_pending_a11y, amberColor, amberBg)
+                com.drmohammed.antiporn.accessibility.control.ShieldRuntimeStatus.OFF -> {
+                    val neutralTint = MaterialColors.getColor(binding.root, com.google.android.material.R.attr.colorOnSurfaceVariant)
+                    val neutralBg = MaterialColors.getColor(binding.root, com.google.android.material.R.attr.colorSurfaceContainerHigh)
+                    applyEngineStatusStyle(R.string.shield_status_off, neutralTint, neutralBg)
+                }
             }
         }
     }

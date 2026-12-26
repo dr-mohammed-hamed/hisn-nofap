@@ -233,12 +233,35 @@ internal class WaqfaOptionLockDelegate(
             onAllAllowed()
             return
         }
+        val summaries = buildChangeSummaries(initialConfig, currentConfig, weakened)
         optionLockHelper.interceptSaveWithWeakeningDiff(
             weakenedTargetIds = weakened,
             section = SelfControlSection.WAQFA,
             requestKey = REQ_UNLOCK_WAQFA_SAVE,
+            targetChangeSummaries = summaries,
             onAllAllowed = onAllAllowed
         )
+    }
+
+    private fun buildChangeSummaries(
+        initial: WaqfaConfig,
+        current: WaqfaConfig,
+        weakened: Set<String>
+    ): Map<String, String> = buildMap {
+        if (LockTargetIds.WAQFA_APPS in weakened) {
+            val removed = initial.targetPackages.count { it !in current.targetPackages }
+            if (removed > 0) {
+                val before = initial.targetPackages.size
+                val after = current.targetPackages.size
+                put(LockTargetIds.WAQFA_APPS, if (before != after) "$before → $after" else "-$removed")
+            }
+        }
+        if (LockTargetIds.WAQFA_MASTER in weakened && initial.isEnabled && !current.isEnabled) {
+            put(
+                LockTargetIds.WAQFA_MASTER,
+                "${activity.getString(R.string.self_control_status_enabled)} → ${activity.getString(R.string.waqfa_card_status_inactive)}"
+            )
+        }
     }
 
     companion object {

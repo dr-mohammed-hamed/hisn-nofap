@@ -65,6 +65,7 @@ class RemoteAppManagerViewModel(
     private var inventoryListener: ListenerRegistration? = null
     private var isInitialized = false
     private val mutationMutex = Mutex()
+    private val remoteSheetSnapshots = mutableMapOf<String, AppControlPackageSnapshot>()
     private var loadJob: kotlinx.coroutines.Job? = null
     private var matchScanJob: kotlinx.coroutines.Job? = null
     private val loadGeneration = java.util.concurrent.atomic.AtomicLong(0L)
@@ -606,6 +607,31 @@ class RemoteAppManagerViewModel(
         }
     }
 
+    fun beginRemoteSheetSession(packageName: String) {
+        if (packageName.isBlank()) return
+        val state = _uiState.value
+        if (state.isLocalMode) return
+        if (!remoteSheetSnapshots.containsKey(packageName)) {
+            remoteSheetSnapshots[packageName] = AppControlPackageSnapshot.capture(state, packageName)
+        }
+    }
+
+    fun hasRemoteSheetDraftChanges(packageName: String): Boolean {
+        val snapshot = remoteSheetSnapshots[packageName] ?: return false
+        return snapshot.hasChanges(_uiState.value)
+    }
+
+    fun commitRemoteSheetSession(packageName: String) {
+        remoteSheetSnapshots.remove(packageName)
+    }
+
+    fun discardRemoteSheetSession(packageName: String) {
+        val snapshot = remoteSheetSnapshots.remove(packageName) ?: return
+        _uiState.update { current ->
+            RemoteAppManagerStateReducer.recomputeDerived(snapshot.restoreInto(current), aggregator)
+        }
+    }
+
     fun setGuardianTargetLockMode(
         targetId: String,
         mode: com.drmohammed.antiporn.ui.control.gate.model.GuardianTargetLockMode?
@@ -619,6 +645,7 @@ class RemoteAppManagerViewModel(
     }
 
     fun mergeSubScreenPolicyResult(updatedPolicy: DevicePolicyBundle) {
+        remoteSheetSnapshots.clear()
         _uiState.update { RemoteAppManagerStateReducer.mergeSubScreenPolicyResult(it, updatedPolicy, aggregator) }
     }
 
@@ -709,6 +736,7 @@ class RemoteAppManagerViewModel(
                 try {
                     when (val result = saveUseCase.saveChanges(getApplication(), _uiState.value)) {
                         is SaveChangesOutcome.Success -> {
+                            remoteSheetSnapshots.clear()
                             _uiState.update {
                                 RemoteAppManagerStateReducer.applyPolicyBaselines(it.copy(isSaving = false), result.updatedPolicy, aggregator)
                             }
@@ -716,10 +744,17 @@ class RemoteAppManagerViewModel(
                             _events.send(RemoteAppManagerEvent.SaveSuccess)
                         }
                         is SaveChangesOutcome.PartialApprovalFailure -> {
+                            remoteSheetSnapshots.clear()
                             _uiState.update {
                                 RemoteAppManagerStateReducer.applyPolicyBaselines(it.copy(isSaving = false), result.updatedPolicy, aggregator)
                             }
-                            _events.send(RemoteAppManagerEvent.ShowToastRes(R.string.toast_app_manager_save_failed, isLong = true))
+                            _events.send(
+                                RemoteAppManagerEvent.ShowToastRes(
+                                    R.string.toast_app_manager_save_failed,
+                                    isLong = true,
+                                    allowOfflineFallback = false
+                                )
+                            )
                         }
                         SaveChangesOutcome.PartialOrFailed -> {
                             _uiState.update { it.copy(isSaving = false) }

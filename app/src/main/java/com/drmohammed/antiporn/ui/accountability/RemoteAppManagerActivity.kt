@@ -21,6 +21,8 @@ import com.drmohammed.antiporn.appmanager.domain.ManagedAppCounts
 import com.drmohammed.antiporn.appmanager.domain.ManagedAppFilter
 import com.drmohammed.antiporn.core.model.AppScheduleWindow
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
+import com.drmohammed.antiporn.core.network.NetworkConnectivityMonitor
+import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.data.repository.RemotePolicyHandoffCache
 import com.drmohammed.antiporn.databinding.ActivityRemoteAppManagerBinding
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
@@ -944,10 +946,16 @@ class RemoteAppManagerActivity : AppCompatActivity() {
         val anchorBar = if (binding.cardBottomBarAppManager.isVisible) binding.cardBottomBarAppManager else null
         when (event) {
             is RemoteAppManagerEvent.ShowToastRes -> {
+                val isOfflineSaveFail = !isLocalMode &&
+                    event.allowOfflineFallback &&
+                    event.resId == R.string.toast_app_manager_save_failed && (
+                        !NetworkConnectivityMonitor.isOnlineNow(this) ||
+                            PolicyRepository.getInstance(this).lastRemotePushFailureWasOffline
+                        )
                 HisnFeedback.show(
                     anchorContainer = binding.layoutRootAppManager,
-                    messageRes = event.resId,
-                    severity = if (event.isLong) HisnFeedback.Severity.WARNING else HisnFeedback.Severity.INFO,
+                    messageRes = if (isOfflineSaveFail) R.string.toast_remote_save_offline_draft_kept else event.resId,
+                    severity = if (isOfflineSaveFail || event.isLong) HisnFeedback.Severity.WARNING else HisnFeedback.Severity.INFO,
                     anchorView = anchorBar
                 )
             }

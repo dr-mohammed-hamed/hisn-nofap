@@ -361,7 +361,7 @@ class OptionLockConfigBottomSheet : BottomSheetDialogFragment() {
 
         childFragmentManager.setFragmentResultListener(QrExportDialog.REQUEST_KEY_SETUP_COMPLETED, viewLifecycleOwner) { _, bundle ->
             if (!isAdded || _binding == null) return@setFragmentResultListener
-            if (bundle.getBoolean(QrExportDialog.RESULT_KEY_ENABLED, false) && lockStore.hasQrTokenConfigured()) {
+            if (bundle.getBoolean(QrExportDialog.RESULT_KEY_ENABLED, false) && lockStore.isQrReadyForUse()) {
                 selectedLocks.add(SelfControlLockType.QR_CODE)
                 renderConfigureMode()
             }

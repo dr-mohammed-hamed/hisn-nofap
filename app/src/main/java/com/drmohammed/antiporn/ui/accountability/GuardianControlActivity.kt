@@ -20,6 +20,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
+import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.data.repository.RemotePolicyHandoffCache
 import com.drmohammed.antiporn.fortress.ui.FortressesListActivity
 import com.drmohammed.antiporn.ui.common.HisnFeedback
@@ -338,11 +339,22 @@ class GuardianControlActivity : AppCompatActivity() {
     private fun renderUiState(state: GuardianControlUiState) {
         updateWardTitle(state.wardName)
         ivWardPlusStar.isVisible = state.isWardPlusBadgeVisible
-        cardOfflineBanner.visibility = if (state.isOffline || state.isAccessDenied) View.VISIBLE else View.GONE
-        tvOfflineStatus.setText(
-            if (state.isAccessDenied) R.string.guardian_access_denied_banner_desc
-            else R.string.guardian_offline_banner_desc
-        )
+        cardOfflineBanner.visibility =
+            if (state.isOffline || state.isAccessDenied || state.hasPendingRemoteWrites) View.VISIBLE else View.GONE
+        tvOfflineStatus.text = when {
+            state.isAccessDenied -> getString(R.string.guardian_access_denied_banner_desc)
+            state.hasPendingRemoteWrites -> getString(R.string.guardian_pending_writes_banner_desc)
+            else -> {
+                val now = TrustedTimeProvider.currentTimeMillis(this)
+                val refTs = if (state.lastServerSyncWallMs > 0L) state.lastServerSyncWallMs else state.lastAcknowledgedAt
+                val minutesAgo = if (refTs > 0L && now > refTs) (now - refTs) / 60000L else 0L
+                if (minutesAgo >= 1L) {
+                    getString(R.string.guardian_offline_last_received_minutes, minutesAgo)
+                } else {
+                    getString(R.string.guardian_offline_last_received_now)
+                }
+            }
+        }
         btnRetryLoadPolicy.isEnabled = !state.isLoading
 
         val policyReady = !state.isLoading && state.initialPolicySnapshot != null
@@ -360,7 +372,10 @@ class GuardianControlActivity : AppCompatActivity() {
             version = state.version,
             acknowledgedVersion = state.acknowledgedVersion,
             lastAcknowledgedAt = state.lastAcknowledgedAt,
-            lastHeartbeat = state.lastHeartbeat
+            lastHeartbeat = state.lastHeartbeat,
+            isGuardianOffline = state.isOffline,
+            hasPendingWrites = state.hasPendingRemoteWrites,
+            lastServerSyncWallMs = state.lastServerSyncWallMs
         )
     }
 

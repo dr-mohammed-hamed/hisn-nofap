@@ -178,12 +178,40 @@ internal class WebFilterOptionLockDelegate(
             onAllAllowed()
             return
         }
+        val summaries = buildChangeSummaries(state, weakened)
         optionLockHelper.interceptSaveWithWeakeningDiff(
             weakenedTargetIds = weakened,
             section = SelfControlSection.WEB_FILTER,
             requestKey = REQ_UNLOCK_WEB_SAVE,
+            targetChangeSummaries = summaries,
             onAllAllowed = onAllAllowed
         )
+    }
+
+    private fun buildChangeSummaries(
+        state: WebFilterUiState,
+        weakened: Set<String>
+    ): Map<String, String> = buildMap {
+        val initDns = state.initialPolicy.dnsHost.trim().ifBlank { DevicePolicyBundle.CLOUDFLARE_FAMILY_DNS_HOST }
+        val draftDns = state.dnsHost.trim().ifBlank { DevicePolicyBundle.CLOUDFLARE_FAMILY_DNS_HOST }
+        if (LockTargetIds.WEB_DNS in weakened && !initDns.equals(draftDns, ignoreCase = true)) {
+            put(LockTargetIds.WEB_DNS, "$initDns → $draftDns")
+        }
+        if (LockTargetIds.WEB_SITE_RULES in weakened) {
+            val initBlocked = state.initialPolicy.customBlockedUrls
+            val draftBlocked = state.blockedUrls
+            val initAllowed = state.initialPolicy.customAllowedUrls
+            val draftAllowed = state.allowedUrls
+            val blockedRemoved = initBlocked.count { it !in draftBlocked }
+            val allowedAdded = draftAllowed.count { it !in initAllowed }
+            if (draftBlocked.size != initBlocked.size) {
+                put(LockTargetIds.WEB_SITE_RULES, "${initBlocked.size} → ${draftBlocked.size}")
+            } else if (blockedRemoved > 0) {
+                put(LockTargetIds.WEB_SITE_RULES, "-$blockedRemoved")
+            } else if (allowedAdded > 0) {
+                put(LockTargetIds.WEB_SITE_RULES, "+$allowedAdded")
+            }
+        }
     }
 
     fun clearAllDraftAuthorizations() {

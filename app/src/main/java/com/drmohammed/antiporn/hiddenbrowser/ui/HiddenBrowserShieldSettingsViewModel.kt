@@ -4,10 +4,13 @@ import android.app.Application
 import android.content.pm.PackageManager
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.drmohammed.antiporn.accessibility.HisnAccessibilityService
 import com.drmohammed.antiporn.accessibility.control.AccessibilityPolicyCoordinator
 import com.drmohammed.antiporn.accessibility.control.AccessibilityReconcileResult
 import com.drmohammed.antiporn.accessibility.control.AccessibilitySelfActivator
 import com.drmohammed.antiporn.accessibility.control.OnDemandA11yController
+import com.drmohammed.antiporn.accessibility.control.ShieldRuntimeStatus
+import com.drmohammed.antiporn.accessibility.control.resolveAccessibilityShieldStatus
 import com.drmohammed.antiporn.accessibility.core.AccessibilityModuleRegistry
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.model.PolicyMergeUtils
@@ -61,7 +64,11 @@ data class HiddenBrowserShieldUiState(
     val wardId: String? = null,
     val isLoading: Boolean = false,
     val isAccessibilityActive: Boolean = false,
+    val isServiceBoundNow: Boolean = false,
+    val isEnabledInSystemSettings: Boolean = false,
+    val isStandbyHealthy: Boolean = false,
     val canWriteSecureSettings: Boolean = false,
+    val runtimeStatus: ShieldRuntimeStatus = ShieldRuntimeStatus.OFF,
     val wardHasAccessibilityService: Boolean? = null,
     val wardCanWriteSecureSettings: Boolean? = null,
     val appDisplayInfo: Map<String, String> = emptyMap(),
@@ -171,15 +178,30 @@ class HiddenBrowserShieldSettingsViewModel(
         val app = getApplication<Application>()
         engineStatusJob?.cancel()
         engineStatusJob = viewModelScope.launch(Dispatchers.IO) {
-            val isA11yActive = AccessibilityPolicyCoordinator.isEffectivelyProtectedByAccessibility(app)
+            val isBound = HisnAccessibilityService.instance != null
+            val isEnabledInSettings = AccessibilitySelfActivator.isServiceEnabledInSettings(app)
+            val isStandby = OnDemandA11yController.isStandbyHealthy(app)
+            val isA11yActive = isBound || isEnabledInSettings || isStandby
             val canWriteSecure = AccessibilitySelfActivator.canWriteSecureSettings(app)
             _uiState.update { state ->
                 if (state.isRemote) {
                     state
                 } else {
+                    val status = resolveAccessibilityShieldStatus(
+                        isEnabledInPolicy = state.config.isEnabled,
+                        hasRules = state.config.appRules.isNotEmpty(),
+                        isServiceBoundNow = isBound,
+                        isEnabledInSystemSettings = isEnabledInSettings,
+                        isStandbyHealthy = isStandby,
+                        canWriteSecureSettings = canWriteSecure
+                    )
                     state.copy(
                         isAccessibilityActive = isA11yActive,
-                        canWriteSecureSettings = canWriteSecure
+                        isServiceBoundNow = isBound,
+                        isEnabledInSystemSettings = isEnabledInSettings,
+                        isStandbyHealthy = isStandby,
+                        canWriteSecureSettings = canWriteSecure,
+                        runtimeStatus = status
                     )
                 }
             }

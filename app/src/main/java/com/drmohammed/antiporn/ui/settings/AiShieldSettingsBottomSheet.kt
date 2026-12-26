@@ -107,8 +107,10 @@ class AiShieldSettingsBottomSheet : BottomSheetDialogFragment() {
             binding.cardAiDiagnostics.isVisible = false
             binding.cardAiSheetMetrics.isVisible = false
             binding.cardManageAiTargetApps.isVisible = false
+            binding.tvRemoteAiScopeNote.isVisible = true
             renderRemoteDraftState(requireContext())
         } else {
+            binding.tvRemoteAiScopeNote.isVisible = false
             binding.btnSaveRemoteAiShield.isVisible = false
             renderState(viewModel.uiState.value, requireContext())
         }
@@ -370,23 +372,60 @@ class AiShieldSettingsBottomSheet : BottomSheetDialogFragment() {
                 binding.root,
                 com.google.android.material.R.attr.colorOnSurfaceVariant
             )
-            if (draftEnabled) {
-                binding.tvAiSheetStatus.setText(R.string.ai_shield_status_running_short)
-                binding.tvAiSheetStatus.setTextColor(ContextCompat.getColor(ctx, R.color.status_green))
-                binding.tvAiSheetStatusBadge.setText(R.string.ai_shield_badge_active)
-                binding.tvAiSheetStatusBadge.setTextColor(ContextCompat.getColor(ctx, R.color.status_green))
-                binding.tvAiSheetStatusBadge.setBackgroundResource(R.drawable.bg_app_badge_green)
-            } else {
-                binding.tvAiSheetStatus.setText(R.string.ai_shield_status_stopped_short)
-                binding.tvAiSheetStatus.setTextColor(onSurfaceVariant)
-                binding.tvAiSheetStatusBadge.setText(R.string.ai_shield_badge_stopped)
-                binding.tvAiSheetStatusBadge.setTextColor(onSurfaceVariant)
-                binding.tvAiSheetStatusBadge.setBackgroundResource(R.drawable.bg_app_badge_neutral)
+            val cautionColor = MaterialColors.getColor(binding.root, R.attr.colorCaution)
+            val primaryColor = MaterialColors.getColor(
+                binding.root,
+                androidx.appcompat.R.attr.colorPrimary
+            )
+            val dirty = hasRemoteDraftChanges()
+            val toggleChanged = draftEnabled != initialRemoteEnabled
+            when {
+                toggleChanged && draftEnabled -> {
+                    binding.tvAiSheetStatus.setText(R.string.ai_shield_remote_draft_will_enable)
+                    binding.tvAiSheetStatus.setTextColor(cautionColor)
+                    binding.tvAiSheetStatusBadge.setText(R.string.status_draft_badge)
+                    binding.tvAiSheetStatusBadge.setTextColor(cautionColor)
+                    binding.tvAiSheetStatusBadge.setBackgroundResource(R.drawable.bg_app_badge_amber)
+                }
+                toggleChanged && !draftEnabled -> {
+                    binding.tvAiSheetStatus.setText(R.string.ai_shield_remote_draft_will_disable)
+                    binding.tvAiSheetStatus.setTextColor(cautionColor)
+                    binding.tvAiSheetStatusBadge.setText(R.string.status_draft_badge)
+                    binding.tvAiSheetStatusBadge.setTextColor(cautionColor)
+                    binding.tvAiSheetStatusBadge.setBackgroundResource(R.drawable.bg_app_badge_amber)
+                }
+                dirty && initialRemoteEnabled -> {
+                    binding.tvAiSheetStatus.setText(R.string.ai_shield_remote_policy_requested)
+                    binding.tvAiSheetStatus.setTextColor(cautionColor)
+                    binding.tvAiSheetStatusBadge.setText(R.string.status_draft_badge)
+                    binding.tvAiSheetStatusBadge.setTextColor(cautionColor)
+                    binding.tvAiSheetStatusBadge.setBackgroundResource(R.drawable.bg_app_badge_amber)
+                }
+                dirty -> {
+                    binding.tvAiSheetStatus.setText(R.string.ai_shield_status_stopped_short)
+                    binding.tvAiSheetStatus.setTextColor(cautionColor)
+                    binding.tvAiSheetStatusBadge.setText(R.string.status_draft_badge)
+                    binding.tvAiSheetStatusBadge.setTextColor(cautionColor)
+                    binding.tvAiSheetStatusBadge.setBackgroundResource(R.drawable.bg_app_badge_amber)
+                }
+                !dirty && initialRemoteEnabled -> {
+                    binding.tvAiSheetStatus.setText(R.string.ai_shield_remote_policy_requested)
+                    binding.tvAiSheetStatus.setTextColor(primaryColor)
+                    binding.tvAiSheetStatusBadge.setText(R.string.ai_shield_remote_badge_requested)
+                    binding.tvAiSheetStatusBadge.setTextColor(primaryColor)
+                    binding.tvAiSheetStatusBadge.setBackgroundResource(R.drawable.bg_app_badge_primary)
+                }
+                else -> {
+                    binding.tvAiSheetStatus.setText(R.string.ai_shield_status_stopped_short)
+                    binding.tvAiSheetStatus.setTextColor(onSurfaceVariant)
+                    binding.tvAiSheetStatusBadge.setText(R.string.ai_shield_badge_stopped)
+                    binding.tvAiSheetStatusBadge.setTextColor(onSurfaceVariant)
+                    binding.tvAiSheetStatusBadge.setBackgroundResource(R.drawable.bg_app_badge_neutral)
+                }
             }
 
             renderSensitivity(draftSensitivity, isLocked = false)
 
-            val dirty = hasRemoteDraftChanges()
             binding.btnSaveRemoteAiShield.isVisible = dirty
             isCancelable = !dirty
         } finally {

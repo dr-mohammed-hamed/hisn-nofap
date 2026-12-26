@@ -536,13 +536,20 @@
     <string name="btn_retry">إعادة المحاولة</string>
 
     <string name="guardian_offline_banner_desc">تعذّر الاتصال. نعرض آخر إعدادات متاحة.</string>
+    <string name="guardian_offline_last_received_now">جهازك غير متصل. نعرض آخر نسخة مستلمة</string>
+    <string name="guardian_offline_last_received_minutes">جهازك غير متصل. نعرض آخر نسخة مستلمة منذ %1$d دقيقة</string>
+    <string name="guardian_pending_writes_banner_desc">توجد تعديلات بانتظار الإرسال تلقائياً عند عودة الاتصال.</string>
     <string name="guardian_access_denied_banner_desc">لم يعد هذا الجهاز متاحًا للإشراف. يمكنك إزالته من القائمة.</string>
 
     <string name="guardian_sync_applied">أقرّ الجهاز باستلام أحدث نسخة</string>
     <string name="guardian_sync_pending">بانتظار مزامنة هاتف المكفول...</string>
+    <string name="guardian_sync_pending_writes">بانتظار الإرسال</string>
+    <string name="guardian_sync_last_received">آخر نسخة مستلمة</string>
+    <string name="guardian_sync_last_received_minutes">آخر نسخة مستلمة منذ %1$d دقيقة</string>
     <string name="guardian_sync_offline_minutes">غير متصل منذ %1$d دقيقة</string>
 
     <string name="toast_offline_policy_edit_note">تعذر الوصول إلى الخادم؛ يرجى التحقق من الاتصال بالإنترنت ثم إعادة المحاولة.</string>
+    <string name="toast_remote_save_offline_draft_kept">تعذّر الإرسال لأن جهازك غير متصل. تبقى تعديلاتك هنا — أعد المحاولة بعد عودة الإنترنت.</string>
 
     <string name="error_ward_already_has_guardian">هذا الجهاز مقيد بالفعل بمشرف آخر ولا يمكن ربطه!</string>
 
@@ -1916,8 +1923,6 @@
     <string name="waqfa_usage_access_granted_toast">تم منح إذن الوصول لبيانات الاستخدام بنجاح!</string>
 
     <string name="page_shield_engine_status_active">محرك درع الصفحات نشط (خدمة الوصول تعمل)</string>
-    <string name="page_shield_engine_status_auto_ready">جاهز للتفعيل التلقائي فور الحفظ (صلاحية النظام متوفرة)</string>
-    <string name="page_shield_engine_status_needs_manual">يلزم تفعيل خدمة الوصول يدوياً • اضغط للإعداد</string>
     <string name="page_shield_engine_status_active_toast">درع الصفحات نشط الآن.</string>
     <string name="page_shield_engine_status_remote_active">خدمة الوصول نشطة على جهاز المكفول</string>
     <string name="page_shield_engine_status_remote_auto_ready">جهاز المكفول يدعم التفعيل التلقائي عند الحفظ</string>
@@ -2293,9 +2298,6 @@
     <string name="home_btn_extend_fortress_minutes">+%1$d د تمديد</string>
     <string name="fortress_countdown_format">المتبقي: %1$s</string>
     <string name="dialog_fortress_start_title">تفعيل %1$s</string>
-    <string name="dialog_fortress_start_msg_emergency">سيتم عزل الإنترنت وتجميد التطبيقات غير المستثناة لمدة %1$d دقيقة. لا يمكن إلغاء حصن الطوارئ يدوياً بدون قفل QR. هل تريد المتابعة؟</string>
-    <string name="dialog_fortress_start_msg_custom_net_cut">سيتم عزل الإنترنت وتجميد التطبيقات غير المستثناة لمدة %1$d دقيقة. هل تريد المتابعة؟</string>
-    <string name="dialog_fortress_start_msg_custom_no_net">سيتم تجميد التطبيقات غير المستثناة لمدة %1$d دقيقة. هل تريد المتابعة؟</string>
     <string name="toast_fortress_started">تم تفعيل %1$s لمدة %2$d دقيقة</string>
     <string name="toast_fortress_another_active">يوجد حصن آخر نشط حالياً</string>
     <string name="toast_curfew_blocks_fortress">لا يمكن تشغيل الحصن أثناء نشاط الحظر الليلي</string>
@@ -2358,8 +2360,6 @@
     <string name="word_shield_master_switch">تفعيل درع الكلمات</string>
     <string name="word_shield_master_switch_desc">يرصد الكلمات المحظورة محلياً على جهازك دون إرسال أي بيانات.</string>
     <string name="word_shield_engine_status_active">محرك درع الكلمات نشط (خدمة الوصول تعمل)</string>
-    <string name="word_shield_engine_status_auto_ready">جاهز للتفعيل التلقائي فور الحفظ (صلاحية النظام متوفرة)</string>
-    <string name="word_shield_engine_status_needs_manual">يلزم تفعيل خدمة الوصول يدوياً • اضغط للإعداد</string>
     <string name="word_shield_engine_status_active_toast">درع الكلمات نشط الآن.</string>
     <string name="word_shield_engine_status_remote_active">خدمة الوصول نشطة على جهاز المكفول</string>
     <string name="word_shield_engine_status_remote_auto_ready">جهاز المكفول يدعم التفعيل التلقائي عند الحفظ</string>
@@ -3258,11 +3258,13 @@
     <string name="lock_vault_used_by_count">مُستخدَم في %1$d قفل</string>
     <string name="lock_vault_unused">غير مستخدم حالياً</string>
     <string name="lock_vault_qr_ready">رمز QR جاهز للاستخدام</string>
+    <string name="lock_vault_qr_pending_verification">تم الإنشاء · بانتظار التحقق والتأكيد</string>
     <string name="lock_vault_qr_not_configured">لم يُنشأ رمز QR بعد</string>
     <string name="lock_vault_timelock_vault_desc">تختار مدة القفل مباشرةً عند قفل أي صفحة أو خيار.</string>
     <string name="lock_vault_delay_vault_desc">تختار مهلة الانتظار مباشرةً عند قفل أي صفحة أو خيار.</string>
     <string name="lock_vault_paragraph_vault_desc">اكتب فقرة الوعي كاملة لفتح القفل.</string>
     <string name="lock_vault_action_setup">إعداد</string>
+    <string name="lock_vault_action_continue_setup">متابعة التفعيل</string>
     <string name="lock_vault_action_change">تغيير</string>
     <string name="lock_vault_action_view_qr">عرض QR</string>
     <string name="lock_vault_action_regenerate">تجديد</string>
@@ -3589,7 +3591,9 @@
     <string name="notif_ward_unlock_status_consumed">مستخدم</string>
     <!-- Guardian Approval Lock V2.0 Ward UI -->
     <string name="dialog_guardian_locked_info_title">قفل تحت إشراف المشرف</string>
-    <string name="dialog_guardian_locked_info_body_approval">التحكم بهذا القفل من قِبل المشرف فقط. لتعديل هذا الخيار، اضغط عليه مباشرةً لإرسال طلب موافقة فوري للمشرف.</string>
+    <string name="dialog_guardian_locked_info_body_approval">يتطلب التعديل موافقة المشرف.</string>
+    <string name="btn_request_guardian_approval">طلب الموافقة</string>
+    <string name="guardian_approval_once_save_reminder">وافق المشرف مرة واحدة. احفظ لتطبيق التغيير.</string>
     <string name="dialog_guardian_locked_info_body_hard">أقفل المشرف هذا الخيار. لا يمكن طلب فتحه.</string>
     <string name="guardian_locked_info_body_pending">تم إرسال طلب فتح هذا الإعداد وهو الآن بانتظار قرار المشرف.</string>
     <string name="guardian_locked_info_body_ready">وافق المشرف على فتح هذا الإعداد. اضغط على الإعداد نفسه لإتمام التغيير.</string>
@@ -3807,6 +3811,7 @@
 
     <!-- UX V2 Phase 1 Unified Strings -->
     <string name="lock_chain_step_indicator">قفل %1$d من %2$d</string>
+    <string name="lock_chain_step_with_target">قفل %1$d من %2$d · %3$s</string>
     <string name="web_engine_status_light_badge">خفيف على البطارية</string>
     <string name="web_engine_status_vpn_badge">كل التطبيقات</string>
     <string name="web_dns_adblock_included_badge">يحجب الإعلانات عبر DNS</string>
@@ -3826,8 +3831,6 @@
     <string name="hidden_browser_mode_internal">المتصفح الداخلي</string>
     <string name="hidden_browser_freeze_duration_label">مدة التجميد (بالدقائق)</string>
     <string name="hidden_browser_fortress_dropdown_label">اختر الحصن</string>
-    <string name="hidden_browser_engine_status_auto_ready">جاهز للتفعيل التلقائي فور الحفظ (صلاحية النظام متوفرة)</string>
-    <string name="hidden_browser_engine_status_needs_manual">يلزم تفعيل خدمة الوصول يدوياً • اضغط للإعداد</string>
     <string name="hidden_browser_engine_status_remote_active">خدمة الوصول نشطة على جهاز المكفول</string>
     <string name="hidden_browser_engine_status_remote_auto_ready">جهاز المكفول يدعم التفعيل التلقائي عند الحفظ</string>
     <string name="hidden_browser_engine_status_remote_needs_manual">سيتطلب تفعيله موافقة يدوية لخدمة الوصول على جهاز المكفول</string>
@@ -4313,4 +4316,96 @@
         <item quantity="many">%1$d حصناً • %2$d نشط</item>
         <item quantity="other">%1$d حصن • %2$d نشط</item>
     </plurals>
+
+    <!-- EDGE-01: Preview Mode before Self-Activation -->
+    <string name="web_engine_status_preview_title">وضع المعاينة — الحماية غير مفعّلة بعد</string>
+    <string name="web_engine_status_preview_desc">لن تُحفظ التغييرات قبل إتمام التفعيل الذاتي</string>
+    <string name="status_preview_badge">معاينة</string>
+    <string name="installed_browsers_summary_preview">%1$d محمي بالسياسة • %2$d يحتاج انتباهاً (سيُحمى بعد التفعيل)</string>
+    <string name="self_control_status_preview">معاينة</string>
+    <string name="self_control_status_preview_draft">مسودة معاينة</string>
+
+    <!-- EDGE-02: Honest Shield Runtime Status -->
+    <string name="shield_status_running_now">يعمل الآن</string>
+    <string name="shield_status_ready_on_demand">جاهز عند الحاجة</string>
+    <string name="shield_status_saved_pending_perm">محفوظ · بانتظار الإذن</string>
+    <string name="shield_status_saved_pending_a11y">محفوظ · بانتظار خدمة الوصول</string>
+    <string name="shield_status_off">متوقف</string>
+    <string name="self_control_summary_saved_pending_perm">محفوظ · بانتظار الإذن</string>
+
+    <!-- PAR-05: Honest Remote AI Shield Draft State -->
+    <string name="ai_shield_remote_draft_will_enable">سيُطلب التفعيل بعد الحفظ</string>
+    <string name="ai_shield_remote_draft_will_disable">سيُوقف بعد الحفظ</string>
+    <string name="status_draft_badge">مسودة</string>
+    <string name="ai_shield_remote_policy_requested">مطلوب في سياسة المكفول — يعتمد التشغيل على موافقة الجهاز</string>
+    <string name="ai_shield_remote_badge_requested">مطلوب</string>
+    <string name="ai_shield_remote_scope_note">يتحكم المشرف في التفعيل والحساسية، ويحدّد المكفول التطبيقات المشمولة والمستثناة من جهازه.</string>
+
+    <!-- PAR-03: Remote Selected Mode vs Local VPN Fallback Telemetry -->
+    <string name="web_engine_status_remote_selected_light">الوضع المختار: حماية DNS الخاصة</string>
+    <string name="web_engine_status_remote_selected_vpn">الوضع المختار: تصفية VPN محلية</string>
+    <string name="web_remote_telemetry_fallback_active">يعمل اتصال VPN احتياطي مؤقتاً على جهاز المكفول</string>
+    <string name="web_remote_telemetry_primary_active">الاتصال المعتاد نشط حسب آخر بلاغ</string>
+    <string name="web_remote_telemetry_unavailable">حالة الاتصال الحالية غير متاحة</string>
+
+    <!-- EDGE-04: Dynamic Fortress Start Confirmation -->
+    <string name="dialog_fortress_start_block_zero">سيبدأ الحصن لمدة %1$s دون تجميد تطبيقات. سيبقى الإنترنت متاحاً.</string>
+    <string name="dialog_fortress_start_block_one">سيُجمّد «%1$s» لمدة %2$s. سيبقى الإنترنت متاحاً.</string>
+    <plurals name="dialog_fortress_start_block_plural">
+        <item quantity="zero">سيبدأ الحصن لمدة %2$s دون تجميد تطبيقات. سيبقى الإنترنت متاحاً.</item>
+        <item quantity="one">سيُجمّد تطبيق واحد محدد لمدة %2$s. سيبقى الإنترنت متاحاً.</item>
+        <item quantity="two">سيُجمّد تطبيقان محددان لمدة %2$s. سيبقى الإنترنت متاحاً.</item>
+        <item quantity="few">سيُجمّد %1$d تطبيقات محددة لمدة %2$s. سيبقى الإنترنت متاحاً.</item>
+        <item quantity="many">سيُجمّد %1$d تطبيقاً محدداً لمدة %2$s. سيبقى الإنترنت متاحاً.</item>
+        <item quantity="other">سيُجمّد %1$d تطبيق محدد لمدة %2$s. سيبقى الإنترنت متاحاً.</item>
+    </plurals>
+    <plurals name="dialog_fortress_start_allow_net_cut_plural">
+        <item quantity="zero">سيُجمّد باقي التطبيقات مع قطع الإنترنت لمدة %2$s.</item>
+        <item quantity="one">سيُسمح بتطبيق واحد فقط مع قطع الإنترنت لمدة %2$s.</item>
+        <item quantity="two">سيُسمح بتطبيقين فقط مع قطع الإنترنت لمدة %2$s.</item>
+        <item quantity="few">سيُسمح بـ %1$d تطبيقات فقط مع قطع الإنترنت لمدة %2$s.</item>
+        <item quantity="many">سيُسمح بـ %1$d تطبيقاً فقط مع قطع الإنترنت لمدة %2$s.</item>
+        <item quantity="other">سيُسمح بـ %1$d تطبيق فقط مع قطع الإنترنت لمدة %2$s.</item>
+    </plurals>
+    <plurals name="dialog_fortress_start_allow_net_cut_bypass_plural">
+        <item quantity="zero">سيُجمّد باقي التطبيقات مع قطع الإنترنت (استثناء %2$d) لمدة %3$s.</item>
+        <item quantity="one">سيُسمح بتطبيق واحد فقط مع قطع الإنترنت (مع استثناء %2$d للاتصال) لمدة %3$s.</item>
+        <item quantity="two">سيُسمح بتطبيقين فقط مع قطع الإنترنت (مع استثناء %2$d للاتصال) لمدة %3$s.</item>
+        <item quantity="few">سيُسمح بـ %1$d تطبيقات فقط مع قطع الإنترنت (مع استثناء %2$d للاتصال) لمدة %3$s.</item>
+        <item quantity="many">سيُسمح بـ %1$d تطبيقاً فقط مع قطع الإنترنت (مع استثناء %2$d للاتصال) لمدة %3$s.</item>
+        <item quantity="other">سيُسمح بـ %1$d تطبيق فقط مع قطع الإنترنت (مع استثناء %2$d للاتصال) لمدة %3$s.</item>
+    </plurals>
+    <plurals name="dialog_fortress_start_allow_no_net_plural">
+        <item quantity="zero">سيُجمّد باقي التطبيقات غير الأساسية لمدة %2$s. سيبقى الإنترنت متاحاً.</item>
+        <item quantity="one">سيُجمّد باقي التطبيقات باستثناء تطبيق واحد لمدة %2$s. سيبقى الإنترنت متاحاً.</item>
+        <item quantity="two">سيُجمّد باقي التطبيقات باستثناء تطبيقين لمدة %2$s. سيبقى الإنترنت متاحاً.</item>
+        <item quantity="few">سيُجمّد باقي التطبيقات باستثناء %1$d تطبيقات لمدة %2$s. سيبقى الإنترنت متاحاً.</item>
+        <item quantity="many">سيُجمّد باقي التطبيقات باستثناء %1$d تطبيقاً لمدة %2$s. سيبقى الإنترنت متاحاً.</item>
+        <item quantity="other">سيُجمّد باقي التطبيقات باستثناء %1$d تطبيق لمدة %2$s. سيبقى الإنترنت متاحاً.</item>
+    </plurals>
+    <plurals name="dialog_fortress_start_emergency_plural">
+        <item quantity="zero">سيُفعّل حصن الطوارئ مع قطع الإنترنت وتجميد التطبيقات لمدة %1$s. لا يمكن إلغاء حصن الطوارئ يدوياً بدون قفل QR.</item>
+        <item quantity="one">سيُفعّل حصن الطوارئ مع قطع الإنترنت والسماح بتطبيق واحد لمدة %1$s. لا يمكن إلغاء حصن الطوارئ يدوياً بدون قفل QR.</item>
+        <item quantity="two">سيُفعّل حصن الطوارئ مع قطع الإنترنت والسماح بتطبيقين لمدة %1$s. لا يمكن إلغاء حصن الطوارئ يدوياً بدون قفل QR.</item>
+        <item quantity="few">سيُفعّل حصن الطوارئ مع قطع الإنترنت والسماح بـ %2$d تطبيقات لمدة %1$s. لا يمكن إلغاء حصن الطوارئ يدوياً بدون قفل QR.</item>
+        <item quantity="many">سيُفعّل حصن الطوارئ مع قطع الإنترنت والسماح بـ %2$d تطبيقاً لمدة %1$s. لا يمكن إلغاء حصن الطوارئ يدوياً بدون قفل QR.</item>
+        <item quantity="other">سيُفعّل حصن الطوارئ مع قطع الإنترنت والسماح بـ %2$d تطبيق لمدة %1$s. لا يمكن إلغاء حصن الطوارئ يدوياً بدون قفل QR.</item>
+    </plurals>
+    <plurals name="fortress_duration_minutes_plural">
+        <item quantity="zero">%1$d دقيقة</item>
+        <item quantity="one">دقيقة واحدة</item>
+        <item quantity="two">دقيقتين</item>
+        <item quantity="few">%1$d دقائق</item>
+        <item quantity="many">%1$d دقيقة</item>
+        <item quantity="other">%1$d دقيقة</item>
+    </plurals>
+    <plurals name="fortress_duration_hours_plural">
+        <item quantity="zero">%1$d ساعة</item>
+        <item quantity="one">ساعة واحدة</item>
+        <item quantity="two">ساعتين</item>
+        <item quantity="few">%1$d ساعات</item>
+        <item quantity="many">%1$d ساعة</item>
+        <item quantity="other">%1$d ساعة</item>
+    </plurals>
+    <string name="fortress_duration_hours_and_minutes">%1$s و%2$s</string>
 </resources>
