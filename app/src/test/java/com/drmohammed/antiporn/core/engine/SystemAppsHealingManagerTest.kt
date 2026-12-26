@@ -164,6 +164,70 @@ class SystemAppsHealingManagerTest {
         )
     }
 
+    @Test
+    fun testShouldSkipSystemDisabledStoreHeal_skipsInstalledUnhiddenDisabledStore() {
+        val pkg = "com.xiaomi.mipicks"
+
+        val disabledStates = listOf(
+            PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+            PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER,
+            PackageManager.COMPONENT_ENABLED_STATE_DISABLED_UNTIL_USED
+        )
+        for (state in disabledStates) {
+            val disabledInstalledPm = FakeStorePackageManager(
+                pkg = pkg,
+                enabled = false,
+                installed = true,
+                hasLauncher = false,
+                enabledSetting = state
+            )
+            assertTrue(
+                "Should skip heal when installed, unhidden, and disabled (state=$state)",
+                SystemAppsHealingManager.shouldSkipSystemDisabledStoreHeal(disabledInstalledPm, pkg, isHidden = false)
+            )
+            assertFalse(
+                "Must NOT skip heal when hidden by Device Owner (state=$state)",
+                SystemAppsHealingManager.shouldSkipSystemDisabledStoreHeal(disabledInstalledPm, pkg, isHidden = true)
+            )
+
+            val notInstalledPm = FakeStorePackageManager(
+                pkg = pkg,
+                enabled = false,
+                installed = false,
+                hasLauncher = false,
+                enabledSetting = state
+            )
+            assertFalse(
+                "Must NOT skip heal when FLAG_INSTALLED is absent (state=$state)",
+                SystemAppsHealingManager.shouldSkipSystemDisabledStoreHeal(notInstalledPm, pkg, isHidden = false)
+            )
+        }
+
+        val defaultStatePm = FakeStorePackageManager(
+            pkg = pkg,
+            enabled = true,
+            installed = true,
+            hasLauncher = false,
+            enabledSetting = PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
+        )
+        assertFalse(
+            "Must NOT skip heal when enabledSetting is DEFAULT",
+            SystemAppsHealingManager.shouldSkipSystemDisabledStoreHeal(defaultStatePm, pkg, isHidden = false)
+        )
+
+        val enabledStatePm = FakeStorePackageManager(
+            pkg = pkg,
+            enabled = true,
+            installed = true,
+            hasLauncher = false,
+            enabledSetting = PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+        )
+        assertFalse(
+            "Must NOT skip heal when enabledSetting is ENABLED",
+            SystemAppsHealingManager.shouldSkipSystemDisabledStoreHeal(enabledStatePm, pkg, isHidden = false)
+        )
+    }
+
     @Suppress("OVERRIDE_DEPRECATION")
     private class FakeStorePackageManager(
         private val pkg: String,

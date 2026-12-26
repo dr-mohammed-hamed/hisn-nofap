@@ -282,6 +282,7 @@ object AiTelemetryReporter {
         sb.appendLine("# [SHIELD] AntiPorn Guard - Black Box Diagnostic Report")
         sb.appendLine("> Generated on: `${sanitizeMarkdownCell(formattedDate)}` | App Version: `${sanitizeMarkdownCell(env.appVersionName)} (${env.appVersionCode})`")
         sb.appendLine()
+        sb.append(TelemetryReportContextFormatter.formatArchitectureContextBlock())
 
         // 2. Active Protection & Policy State
         sb.appendLine("## 1. Active Protection & Policy State (حالة السياسة والحظر)")
@@ -339,8 +340,15 @@ object AiTelemetryReporter {
             }
             sb.appendLine("| **Zero-Trust Approvals Summary** | `$approvalsSummary` |")
             sb.appendLine("| **Zero-Trust Baseline Flags** | `$baselineFlagsSummary` |")
+            val isLocalVpnExpectedActive = runCatching {
+                CurfewBlackholeVpnService.evaluateRequiredMode(appContext) != CurfewBlackholeVpnService.VpnMode.IDLE
+            }.getOrDefault(false)
+            val annotatedVpnLiveState = TelemetryReportContextFormatter.formatLiveVpnStateCell(
+                rawLiveTunnelStateLabel = vpnStatus.liveTunnelStateLabel,
+                isLocalVpnExpectedActive = isLocalVpnExpectedActive
+            )
             sb.appendLine("| **VPN Blackhole Policy (Curfew)** | `${sanitizeMarkdownCell(vpnStatus.scheduledBlackholePolicyLabel)}` |")
-            sb.appendLine("| **Live VPN Service / Tunnel State** | `${sanitizeMarkdownCell(vpnStatus.liveTunnelStateLabel)}` |")
+            sb.appendLine("| **Live VPN Service / Tunnel State** | `${sanitizeMarkdownCell(annotatedVpnLiveState)}` |")
             sb.appendLine("| **Full System Filtering** | `${if (currentPolicy.isFullSystemFilteringEnabled) "[YES]" else "[NO]"}` |")
             sb.appendLine("| **Ad Blocking Active** | `${if (currentPolicy.isAdBlockingEnabled) "[YES]" else "[NO]"}` |")
             sb.appendLine("| **Local DNS VPN Fallback Enabled** | `${if (currentPolicy.isLocalVpnFallbackEnabled) "[YES]" else "[NO]"}` |")
@@ -498,6 +506,25 @@ object AiTelemetryReporter {
         val keepAliveFgsRunning = com.drmohammed.antiporn.DnsWatchdogService.isRunning
         val keepAliveFgsShouldRun = com.drmohammed.antiporn.watchdog.WatchdogOrchestrator.shouldRunKeepAliveWatchdogFgs(appContext)
         sb.appendLine("| **Keep-Alive Watchdog FGS** | `Running=$keepAliveFgsRunning, ShouldRun=$keepAliveFgsShouldRun` |")
+        val isAccessibilityBound = com.drmohammed.antiporn.accessibility.HisnAccessibilityService.instance != null
+        val isAccessibilityRequired = currentPolicy?.let {
+            runCatching {
+                com.drmohammed.antiporn.accessibility.control.AccessibilityPolicyCoordinator.isAccessibilityRequired(it)
+            }.getOrDefault(false)
+        } ?: false
+        val isAccessibilityStandbyHealthy = if (!isAccessibilityBound && isAccessibilityRequired) {
+            runCatching {
+                com.drmohammed.antiporn.accessibility.control.OnDemandA11yController.isStandbyHealthy(appContext)
+            }.getOrDefault(false)
+        } else {
+            false
+        }
+        val liveA11yLabel = TelemetryReportContextFormatter.formatLiveAccessibilityState(
+            isServiceBound = isAccessibilityBound,
+            isAccessibilityRequired = isAccessibilityRequired,
+            isStandbyHealthy = isAccessibilityStandbyHealthy
+        )
+        sb.appendLine("| **Accessibility Service Live State** | `${sanitizeMarkdownCell(liveA11yLabel)}` |")
         sb.appendLine("| **Notifications & Watchdog Channel** | `appEnabled=${env.areNotificationsEnabled}, postPerm=${env.isPostNotificationsGranted}, channel=${sanitizeMarkdownCell(env.watchdogFallbackChannelStatus)}` |")
         val vpnFgsActive = com.drmohammed.antiporn.curfew.CurfewVpnStateCoordinator.activeService?.get()?.isForegroundActive == true
         sb.appendLine("| **VPN FGS & Channel** | `isForegroundActive=$vpnFgsActive, channel=${sanitizeMarkdownCell(env.vpnProtectionChannelStatus)}` |")
@@ -710,25 +737,14 @@ object AiTelemetryReporter {
             title = "## 12. Performance, Jank & Resource Pressure (الأداء وتقطيع الفريمات والذاكرة)",
             emptyMessage = "[INFO] *No UI jank, slow accessibility events, or memory pressure alerts recorded.*",
             readError = perfReadError,
-            events = perfEvents.take(25)
+            events = perfEvents.take(25),
+            subtitleNote = TelemetryReportContextFormatter.formatPerformanceSectionLegend()
         )
 
         // 13. AI Prompt & Diagnosis Guidance
         sb.appendLine("---")
         sb.appendLine("## 13. AI Diagnosis Instructions (تعليمات التحليل للذكاء الاصطناعي)")
-        sb.appendLine(
-            """
-Please analyze the telemetry and black-box log above and provide an actionable diagnosis:
-1. **Curfew & Alarm Timing:** Verify if the scheduled curfew start/end matches the observed behavior and identify any alarm skips or drift.
-2. **Security Shields Audit:** Verify if any shield (DNS, VPN, Browser, Curfew, Tamper, AppSuspension) reported NEEDS ENFORCEMENT or DISABLED and check its ground truth reason.
-3. **Cloud Sync & Monotonic Guards:** Check for rejected stale policies, UID mismatches, or missing acknowledgments.
-4. **Permissions & Security:** Identify any DPM failures, SecurityExceptions, or unexpected state transitions.
-5. **Waqfa & Accessibility Interceptions:** Check for interception latency spikes, engine transitions, or abnormal debounce rejections.
-6. **Network & Time Integrity:** Inspect network connectivity transitions (`NET_UNVALIDATED`, `NET_CAPTIVE_PORTAL`, `NET_LOST`) and SNTP sync/drift events for connectivity blocks or time tampering.
-7. **Performance, Jank & Memory Pressure:** Inspect `UI_FROZEN_FRAME`, `UI_JANK_BURST`, `MEMORY_PRESSURE`, `A11Y_SLOW_EVENT`, and `A11Y_EVENT_STORM` entries to pinpoint main-thread blockers, native heap spikes, or accessibility latency affecting foreground apps.
-8. **Actionable Recommendations:** Provide a surgical diagnosis and concrete code/configuration recommendations.
-""".trimIndent()
-        )
+        sb.appendLine(TelemetryReportContextFormatter.formatAiDiagnosisInstructions())
 
         return sb.toString()
     }
@@ -770,9 +786,13 @@ Please analyze the telemetry and black-box log above and provide an actionable d
         title: String,
         emptyMessage: String,
         readError: Boolean,
-        events: List<DiagnosticEventDto>
+        events: List<DiagnosticEventDto>,
+        subtitleNote: String? = null
     ) {
         sb.appendLine(title)
+        if (!subtitleNote.isNullOrBlank()) {
+            sb.appendLine(subtitleNote)
+        }
         if (readError) {
             sb.appendLine("[WARN] *READ_ERROR querying diagnostic events from SQLite.*")
         } else if (events.isNotEmpty()) {

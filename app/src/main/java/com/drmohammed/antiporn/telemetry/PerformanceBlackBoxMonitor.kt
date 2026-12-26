@@ -38,15 +38,16 @@ class PerformanceBlackBoxMonitor(
         ?: context
 
     private var clockElapsedMs: () -> Long = { SystemClock.elapsedRealtime() }
-    private var perfSink: (action: String, executionTimeMs: Long, details: String) -> Unit = { action, durationMs, details ->
-        BlackBoxRecorder.recordPerf(
-            context = appContext,
-            action = action,
-            isSuccess = false,
-            executionTimeMs = durationMs,
-            details = details
-        )
-    }
+    private var perfSink: (action: String, isSuccess: Boolean, executionTimeMs: Long, details: String) -> Unit =
+        { action, isSuccess, durationMs, details ->
+            BlackBoxRecorder.recordPerf(
+                context = appContext,
+                action = action,
+                isSuccess = isSuccess,
+                executionTimeMs = durationMs,
+                details = details
+            )
+        }
 
     internal constructor(
         appContext: Context,
@@ -54,7 +55,19 @@ class PerformanceBlackBoxMonitor(
         perfSink: (action: String, executionTimeMs: Long, details: String) -> Unit
     ) : this(appContext) {
         this.clockElapsedMs = clockElapsedMs
-        this.perfSink = perfSink
+        this.perfSink = { action, _, durationMs, details ->
+            perfSink(action, durationMs, details)
+        }
+    }
+
+    internal constructor(
+        appContext: Context,
+        clockElapsedMs: () -> Long,
+        perfEventSink: (action: String, isSuccess: Boolean, executionTimeMs: Long, details: String) -> Unit,
+        includeStatus: Boolean
+    ) : this(appContext) {
+        this.clockElapsedMs = clockElapsedMs
+        this.perfSink = perfEventSink
     }
 
     @Volatile
@@ -67,8 +80,11 @@ class PerformanceBlackBoxMonitor(
     private var frameMetricsHandler: Handler? = null
 
     private val consecutiveJankCount = AtomicInteger(0)
+    private val maxBurstFrameMs = AtomicLong(0L)
     private val lastUiEventMs = AtomicLong(UNSET_TIMESTAMP)
+    private val lastMildJankEventMs = AtomicLong(UNSET_TIMESTAMP)
     private val lastMemoryEventMs = AtomicLong(UNSET_TIMESTAMP)
+    private val lastOsMemoryEventMs = AtomicLong(UNSET_TIMESTAMP)
     private val lastA11ySlowEventMs = AtomicLong(UNSET_TIMESTAMP)
     private val lastA11yStormEventMs = AtomicLong(UNSET_TIMESTAMP)
 
@@ -83,6 +99,7 @@ class PerformanceBlackBoxMonitor(
             currentActivityName = activityName
         }
         consecutiveJankCount.set(0)
+        maxBurstFrameMs.set(0L)
         val window = activity.window ?: return
         detachFrameMetricsListener(activity)
         val handler = getOrCreateFrameMetricsHandler() ?: return
@@ -106,6 +123,7 @@ class PerformanceBlackBoxMonitor(
     override fun onActivityPaused(activity: Activity) {
         detachFrameMetricsListener(activity)
         consecutiveJankCount.set(0)
+        maxBurstFrameMs.set(0L)
         synchronized(frameListenersLock) {
             resumedActivities.remove(activity)
             if (resumedActivities.isEmpty()) {
@@ -118,21 +136,12 @@ class PerformanceBlackBoxMonitor(
     override fun onActivityStarted(activity: Activity) = Unit
     override fun onActivityStopped(activity: Activity) = Unit
     override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
-    override fun onActivityDestroyed(activity: Activity) {
-        detachFrameMetricsListener(activity)
-    }
+    override fun onActivityDestroyed(activity: Activity) = detachFrameMetricsListener(activity)
 
     private fun detachFrameMetricsListener(activity: Activity) {
-        val listener = synchronized(frameListenersLock) {
-            frameListeners.remove(activity)
-        }
-        if (listener != null) {
-            runCatching {
-                activity.window?.removeOnFrameMetricsAvailableListener(listener)
-            }.onFailure {
-                Timber.tag(TAG).w(it, "Failed detaching FrameMetrics listener")
-            }
-        }
+        val listener = synchronized(frameListenersLock) { frameListeners.remove(activity) } ?: return
+        runCatching { activity.window?.removeOnFrameMetricsAvailableListener(listener) }
+            .onFailure { Timber.tag(TAG).w(it, "Failed detaching FrameMetrics listener") }
     }
 
     internal fun onFrameMeasured(
@@ -142,9 +151,11 @@ class PerformanceBlackBoxMonitor(
     ) {
         if (totalDurationMs >= FROZEN_FRAME_THRESHOLD_MS) {
             consecutiveJankCount.set(0)
+            maxBurstFrameMs.set(0L)
             if (tryAcquireCooldown(lastUiEventMs, clockElapsedMs(), UI_EVENT_COOLDOWN_MS)) {
                 perfSink(
                     "UI_FROZEN_FRAME",
+                    false,
                     totalDurationMs,
                     "activity=$activityName totalMs=$totalDurationMs stack=${mainThreadStackProvider()}"
                 )
@@ -153,25 +164,35 @@ class PerformanceBlackBoxMonitor(
         }
 
         if (totalDurationMs >= JANK_FRAME_THRESHOLD_MS) {
+            val peakMs = maxBurstFrameMs.accumulateAndGet(totalDurationMs, ::maxOf)
             val count = consecutiveJankCount.incrementAndGet()
             if (count >= JANK_BURST_COUNT) {
                 consecutiveJankCount.set(0)
-                if (tryAcquireCooldown(lastUiEventMs, clockElapsedMs(), UI_EVENT_COOLDOWN_MS)) {
+                maxBurstFrameMs.set(0L)
+                val isSevereJank = peakMs >= SEVERE_JANK_FRAME_THRESHOLD_MS
+                val cooldownTarget = if (isSevereJank) lastUiEventMs else lastMildJankEventMs
+                if (tryAcquireCooldown(cooldownTarget, clockElapsedMs(), UI_EVENT_COOLDOWN_MS)) {
+                    val severity = if (isSevereJank) "SEVERE" else "MILD"
                     perfSink(
                         "UI_JANK_BURST",
-                        totalDurationMs,
-                        "activity=$activityName lastFrameMs=$totalDurationMs consecutiveJank=$JANK_BURST_COUNT"
+                        !isSevereJank,
+                        peakMs,
+                        "activity=$activityName maxFrameMs=$peakMs lastFrameMs=$totalDurationMs consecutiveJank=$JANK_BURST_COUNT severity=$severity"
                     )
                 }
             }
         } else {
             consecutiveJankCount.set(0)
+            maxBurstFrameMs.set(0L)
         }
     }
 
     fun onTrimMemory(level: Int) {
         if (!isActionableTrimLevel(level)) return
-        if (!isCooldownReady(lastMemoryEventMs, clockElapsedMs(), MEMORY_EVENT_COOLDOWN_MS)) return
+        val nowMs = clockElapsedMs()
+        val appCooldownReady = isCooldownReady(lastMemoryEventMs, nowMs, MEMORY_EVENT_COOLDOWN_MS)
+        val osCooldownReady = isCooldownReady(lastOsMemoryEventMs, nowMs, OS_MEMORY_EVENT_COOLDOWN_MS)
+        if (!appCooldownReady && !osCooldownReady) return
         val runtime = Runtime.getRuntime()
         val javaUsedMb = (runtime.totalMemory() - runtime.freeMemory()) / BYTES_PER_MB
         val javaMaxMb = runtime.maxMemory() / BYTES_PER_MB
@@ -188,11 +209,17 @@ class PerformanceBlackBoxMonitor(
         thermalStatusLabel: String
     ) {
         val levelName = trimLevelName(level) ?: return
-        if (!tryAcquireCooldown(lastMemoryEventMs, clockElapsedMs(), MEMORY_EVENT_COOLDOWN_MS)) return
+        val isAppHighHeap = javaUsedMb >= APP_HIGH_JAVA_HEAP_MB || nativeHeapMb >= APP_HIGH_NATIVE_HEAP_MB
+        val cooldownTarget = if (isAppHighHeap) lastMemoryEventMs else lastOsMemoryEventMs
+        val cooldownMs = if (isAppHighHeap) MEMORY_EVENT_COOLDOWN_MS else OS_MEMORY_EVENT_COOLDOWN_MS
+        if (!tryAcquireCooldown(cooldownTarget, clockElapsedMs(), cooldownMs)) return
+        val action = if (isAppHighHeap) "MEMORY_PRESSURE" else "OS_MEMORY_PRESSURE"
+        val scope = if (isAppHighHeap) "APP_HIGH_HEAP" else "OS_WIDE_LOW_RAM"
         perfSink(
-            "MEMORY_PRESSURE",
+            action,
+            !isAppHighHeap,
             0L,
-            "level=$levelName javaHeap=${javaUsedMb}/${javaMaxMb}MB nativeHeap=${nativeHeapMb}MB screen=$currentActivityName thermal=$thermalStatusLabel"
+            "scope=$scope level=$levelName javaHeap=${javaUsedMb}/${javaMaxMb}MB nativeHeap=${nativeHeapMb}MB screen=$currentActivityName thermal=$thermalStatusLabel"
         )
     }
 
@@ -225,6 +252,7 @@ class PerformanceBlackBoxMonitor(
                 val eventHex = "0x${Integer.toHexString(eventType)}"
                 perfSink(
                     "A11Y_SLOW_EVENT",
+                    false,
                     safeDurationMs,
                     "pkg=$safePkg eventType=$eventHex durationMs=$safeDurationMs thermal=${readThermalStatusLabel()}"
                 )
@@ -237,6 +265,7 @@ class PerformanceBlackBoxMonitor(
                 val eventHex = "0x${Integer.toHexString(eventType)}"
                 perfSink(
                     "A11Y_EVENT_STORM",
+                    false,
                     safeDurationMs,
                     "pkg=$safePkg eventType=$eventHex eventsPerSec=$countInWindow lastDurationMs=$safeDurationMs"
                 )
@@ -343,13 +372,17 @@ class PerformanceBlackBoxMonitor(
 
     companion object {
         const val FROZEN_FRAME_THRESHOLD_MS = 700L
+        const val SEVERE_JANK_FRAME_THRESHOLD_MS = 100L
         const val JANK_FRAME_THRESHOLD_MS = 32L
         const val JANK_BURST_COUNT = 5
+        const val APP_HIGH_JAVA_HEAP_MB = 64L
+        const val APP_HIGH_NATIVE_HEAP_MB = 128L
         const val A11Y_SLOW_EVENT_THRESHOLD_MS = 30L
         const val A11Y_STORM_WINDOW_MS = 1_000L
         const val A11Y_STORM_THRESHOLD_COUNT = 60
         const val UI_EVENT_COOLDOWN_MS = 60_000L
         const val MEMORY_EVENT_COOLDOWN_MS = 120_000L
+        const val OS_MEMORY_EVENT_COOLDOWN_MS = 600_000L
         const val A11Y_EVENT_COOLDOWN_MS = 60_000L
         const val MAX_STACK_FRAMES = 8
 

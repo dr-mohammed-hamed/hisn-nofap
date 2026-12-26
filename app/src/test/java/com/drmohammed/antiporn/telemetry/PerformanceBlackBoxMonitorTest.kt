@@ -259,4 +259,152 @@ class PerformanceBlackBoxMonitorTest {
         )
         assertEquals("Looper.loop:100<-ActivityThread.main:200", monitor.formatStackExcerpt(nonAppFrames))
     }
+
+    private data class RecordedStatusPerf(
+        val action: String,
+        val isSuccess: Boolean,
+        val executionTimeMs: Long,
+        val details: String
+    )
+
+    @Test
+    fun memoryPressure_lowAppHeapEmitsOsMemoryPressureAsSuccess() {
+        val recorded = mutableListOf<RecordedStatusPerf>()
+        val monitor = PerformanceBlackBoxMonitor(
+            appContext = ContextWrapper(null),
+            clockElapsedMs = { 5_000L },
+            perfEventSink = { action, isSuccess, durationMs, details ->
+                recorded += RecordedStatusPerf(action, isSuccess, durationMs, details)
+            },
+            includeStatus = true
+        )
+
+        @Suppress("DEPRECATION")
+        monitor.evaluateMemoryPressure(
+            level = ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL,
+            javaUsedMb = 6L,
+            javaMaxMb = 256L,
+            nativeHeapMb = 18L,
+            thermalStatusLabel = "NONE"
+        )
+
+        assertEquals(1, recorded.size)
+        assertEquals("OS_MEMORY_PRESSURE", recorded[0].action)
+        assertTrue(recorded[0].isSuccess)
+        assertTrue(recorded[0].details.contains("scope=OS_WIDE_LOW_RAM"))
+    }
+
+    @Test
+    fun memoryPressure_highAppHeapEmitsMemoryPressureAsFailure() {
+        var nowMs = 5_000L
+        val recorded = mutableListOf<RecordedStatusPerf>()
+        val monitor = PerformanceBlackBoxMonitor(
+            appContext = ContextWrapper(null),
+            clockElapsedMs = { nowMs },
+            perfEventSink = { action, isSuccess, durationMs, details ->
+                recorded += RecordedStatusPerf(action, isSuccess, durationMs, details)
+            },
+            includeStatus = true
+        )
+
+        @Suppress("DEPRECATION")
+        monitor.evaluateMemoryPressure(
+            level = ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW,
+            javaUsedMb = 80L,
+            javaMaxMb = 256L,
+            nativeHeapMb = 40L,
+            thermalStatusLabel = "NONE"
+        )
+        assertEquals(1, recorded.size)
+        assertEquals("MEMORY_PRESSURE", recorded[0].action)
+        assertTrue(!recorded[0].isSuccess)
+        assertTrue(recorded[0].details.contains("scope=APP_HIGH_HEAP"))
+
+        nowMs += 121_000L
+        @Suppress("DEPRECATION")
+        monitor.evaluateMemoryPressure(
+            level = ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW,
+            javaUsedMb = 20L,
+            javaMaxMb = 256L,
+            nativeHeapMb = 140L,
+            thermalStatusLabel = "NONE"
+        )
+        assertEquals(2, recorded.size)
+        assertEquals("MEMORY_PRESSURE", recorded[1].action)
+        assertTrue(!recorded[1].isSuccess)
+        assertTrue(recorded[1].details.contains("scope=APP_HIGH_HEAP"))
+    }
+
+    @Test
+    fun memoryPressure_osPressureDoesNotSuppressSubsequentAppHighHeapFailure() {
+        var nowMs = 5_000L
+        val recorded = mutableListOf<RecordedStatusPerf>()
+        val monitor = PerformanceBlackBoxMonitor(
+            appContext = ContextWrapper(null),
+            clockElapsedMs = { nowMs },
+            perfEventSink = { action, isSuccess, durationMs, details ->
+                recorded += RecordedStatusPerf(action, isSuccess, durationMs, details)
+            },
+            includeStatus = true
+        )
+
+        @Suppress("DEPRECATION")
+        monitor.evaluateMemoryPressure(
+            level = ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW,
+            javaUsedMb = 8L,
+            javaMaxMb = 256L,
+            nativeHeapMb = 18L,
+            thermalStatusLabel = "NONE"
+        )
+        assertEquals(1, recorded.size)
+        assertEquals("OS_MEMORY_PRESSURE", recorded[0].action)
+        assertTrue(recorded[0].isSuccess)
+
+        // 10s later, Hisn itself spikes -> must NOT be suppressed by OS_MEMORY_PRESSURE cooldown
+        nowMs += 10_000L
+        @Suppress("DEPRECATION")
+        monitor.evaluateMemoryPressure(
+            level = ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL,
+            javaUsedMb = 96L,
+            javaMaxMb = 256L,
+            nativeHeapMb = 40L,
+            thermalStatusLabel = "LIGHT"
+        )
+        assertEquals(2, recorded.size)
+        assertEquals("MEMORY_PRESSURE", recorded[1].action)
+        assertTrue(!recorded[1].isSuccess)
+    }
+
+    @Test
+    fun jankBurst_distinguishesMildVsSeverePeakFrameAndIndependentCooldowns() {
+        var nowMs = 1_000L
+        val recorded = mutableListOf<RecordedStatusPerf>()
+        val monitor = PerformanceBlackBoxMonitor(
+            appContext = ContextWrapper(null),
+            clockElapsedMs = { nowMs },
+            perfEventSink = { action, isSuccess, durationMs, details ->
+                recorded += RecordedStatusPerf(action, isSuccess, durationMs, details)
+            },
+            includeStatus = true
+        )
+
+        // 5 consecutive mild frames -> MILD, isSuccess = true
+        repeat(5) { monitor.onFrameMeasured("HomeActivity", 45L) }
+        assertEquals(1, recorded.size)
+        assertEquals("UI_JANK_BURST", recorded[0].action)
+        assertTrue(recorded[0].isSuccess)
+        assertTrue(recorded[0].details.contains("severity=MILD"))
+
+        // 5s later: severe peak in early frame (220ms) followed by 40ms 5th frame -> SEVERE, isSuccess = false,
+        // and NOT suppressed by MILD cooldown
+        nowMs += 5_000L
+        monitor.onFrameMeasured("HomeActivity", 220L)
+        repeat(4) { monitor.onFrameMeasured("HomeActivity", 40L) }
+        assertEquals(2, recorded.size)
+        assertEquals("UI_JANK_BURST", recorded[1].action)
+        assertTrue(!recorded[1].isSuccess)
+        assertEquals(220L, recorded[1].executionTimeMs)
+        assertTrue(recorded[1].details.contains("severity=SEVERE"))
+        assertTrue(recorded[1].details.contains("maxFrameMs=220"))
+    }
 }
