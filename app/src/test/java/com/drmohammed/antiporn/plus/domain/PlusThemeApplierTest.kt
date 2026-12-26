@@ -126,4 +126,57 @@ class PlusThemeApplierTest {
             PlusThemeApplier.shouldSkipAllOverlays("com.drmohammed.antiporn.plus.ui.PlusCustomizationActivity")
         )
     }
+
+    @Test
+    fun forceReapplyOverridesExistingSignatureAfterSplash() {
+        val existing = PlusThemeApplier.AppearanceSignature(
+            themeId = PlusThemeId.DEEP_SAPPHIRE,
+            fontId = PlusFontId.IBM_PLEX_ARABIC
+        )
+        org.junit.Assert.assertTrue(
+            PlusThemeApplier.shouldApplyOverlay(existingSignature = null, forceReapply = false)
+        )
+        org.junit.Assert.assertFalse(
+            PlusThemeApplier.shouldApplyOverlay(existingSignature = existing, forceReapply = false)
+        )
+        org.junit.Assert.assertTrue(
+            PlusThemeApplier.shouldApplyOverlay(existingSignature = existing, forceReapply = true)
+        )
+    }
+
+    @Test
+    fun resumeRecreatesOnlyWhenThemeOrFontSignatureChanged() {
+        val base = PlusThemeApplier.AppearanceSignature(
+            themeId = PlusThemeId.DEFAULT_EMERALD,
+            fontId = PlusFontId.TAJAWAL
+        )
+        val themeChanged = base.copy(themeId = PlusThemeId.DEEP_SAPPHIRE)
+        val fontChanged = base.copy(fontId = PlusFontId.IBM_PLEX_ARABIC)
+
+        org.junit.Assert.assertFalse(
+            PlusThemeApplier.shouldRecreateOnResume(appliedSignature = null, currentSignature = themeChanged)
+        )
+        org.junit.Assert.assertFalse(
+            PlusThemeApplier.shouldRecreateOnResume(appliedSignature = base, currentSignature = base)
+        )
+        org.junit.Assert.assertTrue(
+            PlusThemeApplier.shouldRecreateOnResume(appliedSignature = base, currentSignature = themeChanged)
+        )
+        org.junit.Assert.assertTrue(
+            PlusThemeApplier.shouldRecreateOnResume(appliedSignature = base, currentSignature = fontChanged)
+        )
+    }
+
+    @Test
+    fun everyThemeAndFontEntryHasUniqueOverlayMapping() {
+        val themeOverlays = PlusThemeId.entries
+            .filter { it != PlusThemeId.DEFAULT_EMERALD }
+            .map { PlusThemeApplier.themeOverlayRes(it) }
+        org.junit.Assert.assertTrue(themeOverlays.all { it != null })
+        assertEquals(themeOverlays.size, themeOverlays.toSet().size)
+
+        val fontOverlays = PlusFontId.entries.map { PlusThemeApplier.fontOverlayRes(it) }
+        org.junit.Assert.assertTrue(fontOverlays.all { it != 0 })
+        assertEquals(fontOverlays.size, fontOverlays.toSet().size)
+    }
 }

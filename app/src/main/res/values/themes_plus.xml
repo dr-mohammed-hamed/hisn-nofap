@@ -5,11 +5,21 @@
     <!-- Applied dynamically via activity.theme.applyStyle(resId, true).           -->
     <!-- ========================================================================= -->
 
-    <style name="ThemeOverlay.Hisn.Palette.MidnightAmoled" parent="">
+    <!-- Standard base overlay for all Hisn Plus palettes (past and future). -->
+    <style name="Base.ThemeOverlay.Hisn.Palette" parent="">
+        <item name="colorNavItemActive">?attr/colorPrimary</item>
+        <item name="colorFeedbackActionPrimary">?attr/colorPrimary</item>
+    </style>
+
+    <style name="ThemeOverlay.Hisn.Palette.MidnightAmoled" parent="Base.ThemeOverlay.Hisn.Palette">
         <item name="colorPrimary">@color/hisn_palette_amoled_day_primary</item>
         <item name="colorOnPrimary">@color/hisn_palette_white</item>
         <item name="colorPrimaryContainer">@color/hisn_palette_amoled_day_primary_container</item>
         <item name="colorOnPrimaryContainer">@color/hisn_palette_teal_950</item>
+        <item name="colorSecondary">@color/hisn_palette_amoled_day_primary</item>
+        <item name="colorOnSecondary">@color/hisn_palette_white</item>
+        <item name="colorSecondaryContainer">@color/hisn_palette_amoled_day_primary_container</item>
+        <item name="colorOnSecondaryContainer">@color/hisn_palette_teal_950</item>
         <item name="colorSurface">@color/hisn_palette_amoled_day_surface</item>
         <item name="colorOnSurface">@color/hisn_palette_black</item>
         <item name="colorSurfaceContainerLowest">@color/hisn_palette_white</item>
@@ -19,34 +29,40 @@
         <item name="colorSurfaceContainerHighest">@color/hisn_palette_slate_200</item>
         <item name="colorOutline">@color/hisn_palette_slate_500</item>
         <item name="colorOutlineVariant">@color/hisn_palette_amoled_day_outline</item>
-        <item name="colorNavItemActive">@color/hisn_palette_amoled_day_primary</item>
         <item name="android:windowBackground">@color/hisn_palette_amoled_day_surface</item>
         <item name="android:colorBackground">@color/hisn_palette_amoled_day_surface</item>
         <item name="colorBackgroundFloating">@color/hisn_palette_white</item>
     </style>
 
-    <style name="ThemeOverlay.Hisn.Palette.DeepSapphire" parent="">
+    <style name="ThemeOverlay.Hisn.Palette.DeepSapphire" parent="Base.ThemeOverlay.Hisn.Palette">
         <item name="colorPrimary">@color/hisn_palette_sapphire_700</item>
         <item name="colorOnPrimary">@color/hisn_palette_white</item>
         <item name="colorPrimaryContainer">@color/hisn_palette_sapphire_tint_light</item>
         <item name="colorOnPrimaryContainer">@color/hisn_palette_sapphire_900</item>
+        <item name="colorSecondary">@color/hisn_palette_sapphire_700</item>
+        <item name="colorOnSecondary">@color/hisn_palette_white</item>
+        <item name="colorSecondaryContainer">@color/hisn_palette_sapphire_tint_light</item>
+        <item name="colorOnSecondaryContainer">@color/hisn_palette_sapphire_900</item>
         <item name="colorSurface">@color/hisn_palette_sapphire_day_surface</item>
         <item name="colorSurfaceContainerLowest">@color/hisn_palette_white</item>
         <item name="colorSurfaceContainerLow">@color/hisn_palette_sapphire_day_surface</item>
         <item name="colorSurfaceContainer">@color/hisn_palette_white</item>
         <item name="colorSurfaceContainerHigh">@color/hisn_palette_sapphire_day_surface_high</item>
         <item name="colorSurfaceContainerHighest">@color/hisn_palette_sapphire_tint_light</item>
-        <item name="colorNavItemActive">@color/hisn_palette_sapphire_700</item>
         <item name="android:windowBackground">@color/hisn_palette_sapphire_day_surface</item>
         <item name="android:colorBackground">@color/hisn_palette_sapphire_day_surface</item>
         <item name="colorBackgroundFloating">@color/hisn_palette_white</item>
     </style>
 
-    <style name="ThemeOverlay.Hisn.Palette.WarmParchment" parent="">
+    <style name="ThemeOverlay.Hisn.Palette.WarmParchment" parent="Base.ThemeOverlay.Hisn.Palette">
         <item name="colorPrimary">@color/hisn_palette_parchment_primary_light</item>
         <item name="colorOnPrimary">@color/hisn_palette_white</item>
         <item name="colorPrimaryContainer">@color/hisn_palette_parchment_primary_container_light</item>
         <item name="colorOnPrimaryContainer">@color/hisn_palette_parchment_on_primary_container_light</item>
+        <item name="colorSecondary">@color/hisn_palette_parchment_primary_light</item>
+        <item name="colorOnSecondary">@color/hisn_palette_white</item>
+        <item name="colorSecondaryContainer">@color/hisn_palette_parchment_primary_container_light</item>
+        <item name="colorOnSecondaryContainer">@color/hisn_palette_parchment_on_primary_container_light</item>
         <item name="colorSurface">@color/hisn_palette_parchment_surface_light</item>
         <item name="colorOnSurface">@color/hisn_palette_parchment_ink_light</item>
         <item name="colorOnSurfaceVariant">@color/hisn_palette_parchment_ink_variant_light</item>
@@ -56,18 +72,18 @@
         <item name="colorSurfaceContainerHigh">@color/hisn_palette_parchment_high_light</item>
         <item name="colorSurfaceContainerHighest">@color/hisn_palette_parchment_highest_light</item>
         <item name="colorOutlineVariant">@color/hisn_palette_parchment_outline_light</item>
-        <item name="colorNavItemActive">@color/hisn_palette_parchment_primary_light</item>
         <item name="android:windowBackground">@color/hisn_palette_parchment_surface_light</item>
         <item name="android:colorBackground">@color/hisn_palette_parchment_surface_light</item>
         <item name="colorBackgroundFloating">@color/hisn_palette_parchment_card_light</item>
     </style>
 
-    <style name="ThemeOverlay.Hisn.Palette.MinimalSlate" parent="">
+    <style name="ThemeOverlay.Hisn.Palette.MinimalSlate" parent="Base.ThemeOverlay.Hisn.Palette">
         <item name="colorPrimary">@color/hisn_palette_slate_700</item>
         <item name="colorOnPrimary">@color/hisn_palette_white</item>
         <item name="colorPrimaryContainer">@color/hisn_palette_slate_200</item>
         <item name="colorOnPrimaryContainer">@color/hisn_palette_slate_950</item>
         <item name="colorSecondary">@color/hisn_palette_slate_600</item>
+        <item name="colorOnSecondary">@color/hisn_palette_white</item>
         <item name="colorSecondaryContainer">@color/hisn_palette_slate_150</item>
         <item name="colorOnSecondaryContainer">@color/hisn_palette_slate_900</item>
         <item name="colorSurface">@color/hisn_palette_minimal_day_surface</item>
@@ -77,6 +93,7 @@
         <item name="colorSurfaceContainerHigh">@color/hisn_palette_minimal_day_high</item>
         <item name="colorSurfaceContainerHighest">@color/hisn_palette_slate_200</item>
         <item name="colorNavItemActive">@color/hisn_palette_slate_700</item>
+        <item name="colorFeedbackActionPrimary">@color/hisn_palette_slate_700</item>
         <item name="android:windowBackground">@color/hisn_palette_minimal_day_surface</item>
         <item name="android:colorBackground">@color/hisn_palette_minimal_day_surface</item>
         <item name="colorBackgroundFloating">@color/hisn_palette_white</item>

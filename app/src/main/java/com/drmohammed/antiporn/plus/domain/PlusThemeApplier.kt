@@ -22,7 +22,12 @@ class PlusThemeApplier(
     private val appearanceStore: PlusAppearanceStore,
     private val entitlementManager: PlusEntitlementManager
 ) {
-    private val appliedActivities = Collections.newSetFromMap(WeakHashMap<Activity, Boolean>())
+    data class AppearanceSignature(
+        val themeId: PlusThemeId,
+        val fontId: PlusFontId
+    )
+
+    private val appliedSignatures = Collections.synchronizedMap(WeakHashMap<Activity, AppearanceSignature>())
 
     fun resolveEffectiveTheme(overrideTheme: PlusThemeId? = null): PlusThemeId =
         resolveTheme(
@@ -38,32 +43,48 @@ class PlusThemeApplier(
             overrideFont = overrideFont
         )
 
+    fun currentSignature(
+        overrideTheme: PlusThemeId? = null,
+        overrideFont: PlusFontId? = null
+    ): AppearanceSignature = AppearanceSignature(
+        themeId = resolveEffectiveTheme(overrideTheme),
+        fontId = resolveEffectiveFont(overrideFont)
+    )
+
     fun applyOverlays(
         activity: Activity,
         overrideTheme: PlusThemeId? = null,
-        overrideFont: PlusFontId? = null
+        overrideFont: PlusFontId? = null,
+        forceReapply: Boolean = false
     ) {
         if (shouldSkipAllOverlays(activity.javaClass.name)) return
+        val signature = currentSignature(overrideTheme, overrideFont)
         if (overrideTheme == null && overrideFont == null) {
-            val alreadyApplied = synchronized(appliedActivities) {
-                !appliedActivities.add(activity)
+            val shouldApply = synchronized(appliedSignatures) {
+                shouldApplyOverlay(appliedSignatures[activity], forceReapply)
             }
-            if (alreadyApplied) return
+            if (!shouldApply) return
         }
-        val themeId = resolveEffectiveTheme(overrideTheme)
-        val fontId = resolveEffectiveFont(overrideFont)
+        val themeId = signature.themeId
+        val fontId = signature.fontId
 
         val applyThemeOverlay = shouldApplyThemeOverlay(isTranslucentActivity(activity))
         val themeOverlay = if (applyThemeOverlay) themeOverlayRes(themeId) else null
         val fontOverlay = fontOverlayRes(fontId)
 
-        runCatching {
+        val succeeded = runCatching {
             if (themeOverlay != null) {
                 activity.theme.applyStyle(themeOverlay, true)
             }
             activity.theme.applyStyle(fontOverlay, true)
         }.onFailure { throwable ->
             Timber.tag(TAG).w(throwable, "Failed applying Plus theme/font overlays on %s", activity.javaClass.simpleName)
+        }.isSuccess
+
+        if (succeeded && overrideTheme == null && overrideFont == null) {
+            synchronized(appliedSignatures) {
+                appliedSignatures[activity] = signature
+            }
         }
     }
 
@@ -79,13 +100,26 @@ class PlusThemeApplier(
             }
 
             override fun onActivityStarted(activity: Activity) = Unit
-            override fun onActivityResumed(activity: Activity) = Unit
+            override fun onActivityResumed(activity: Activity) {
+                if (shouldSkipAllOverlays(activity.javaClass.name)) return
+                if (activity.isFinishing || activity.isDestroyed) return
+                val applied = synchronized(appliedSignatures) {
+                    appliedSignatures[activity]
+                }
+                val current = currentSignature()
+                if (shouldRecreateOnResume(applied, current)) {
+                    synchronized(appliedSignatures) {
+                        appliedSignatures.remove(activity)
+                    }
+                    activity.recreate()
+                }
+            }
             override fun onActivityPaused(activity: Activity) = Unit
             override fun onActivityStopped(activity: Activity) = Unit
             override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
             override fun onActivityDestroyed(activity: Activity) {
-                synchronized(appliedActivities) {
-                    appliedActivities.remove(activity)
+                synchronized(appliedSignatures) {
+                    appliedSignatures.remove(activity)
                 }
             }
         }
@@ -110,6 +144,16 @@ class PlusThemeApplier(
                 className.contains("GalaxyStoreLauncherActivity")
 
         fun shouldApplyThemeOverlay(isTranslucent: Boolean): Boolean = !isTranslucent
+
+        fun shouldApplyOverlay(
+            existingSignature: AppearanceSignature?,
+            forceReapply: Boolean
+        ): Boolean = forceReapply || existingSignature == null
+
+        fun shouldRecreateOnResume(
+            appliedSignature: AppearanceSignature?,
+            currentSignature: AppearanceSignature
+        ): Boolean = appliedSignature != null && appliedSignature != currentSignature
 
         fun resolveTheme(
             isPlusActive: Boolean,
@@ -149,7 +193,7 @@ class PlusThemeApplier(
         fun applyAfterSplash(activity: Activity) {
             GlobalContext.getOrNull()
                 ?.getOrNull<PlusThemeApplier>()
-                ?.applyOverlays(activity)
+                ?.applyOverlays(activity, forceReapply = true)
         }
     }
 }

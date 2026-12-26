@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Outline
 import android.graphics.Paint
@@ -145,14 +146,21 @@ class HisnFloatingNavBar @JvmOverloads constructor(
         surfaceColor = resolveAttrColor(R.attr.colorNavGlassSurface, R.color.nav_glass_surface)
         strokeColor = resolveAttrColor(R.attr.colorNavGlassStroke, R.color.nav_glass_stroke)
         highlightColor = resolveAttrColor(R.attr.colorNavGlassHighlight, R.color.nav_glass_highlight)
-        pillFillColor = resolveAttrColor(R.attr.colorNavPillFill, R.color.nav_pill_fill)
-        pillStrokeColor = resolveAttrColor(R.attr.colorNavPillStroke, R.color.nav_pill_stroke)
+        val rawPillFill = resolveAttrColor(R.attr.colorNavPillFill, R.color.nav_pill_fill)
+        val rawPillStroke = resolveAttrColor(R.attr.colorNavPillStroke, R.color.nav_pill_stroke)
         activeItemColor = resolveAttrColor(R.attr.colorNavItemActive, R.color.nav_item_active)
+        pillFillColor = ColorUtils.setAlphaComponent(activeItemColor, Color.alpha(rawPillFill))
+        pillStrokeColor = ColorUtils.setAlphaComponent(activeItemColor, Color.alpha(rawPillStroke))
         inactiveItemColor = resolveAttrColor(R.attr.colorNavItemInactive, R.color.nav_item_inactive)
         shadowColor = resolveAttrColor(R.attr.colorNavShadow, R.color.nav_shadow)
 
-        mediumTypeface = if (isInEditMode) null else runCatching { ResourcesCompat.getFont(context, R.font.tajawal_medium) }.getOrNull()
-        boldTypeface = if (isInEditMode) null else runCatching { ResourcesCompat.getFont(context, R.font.tajawal_bold) }.getOrNull()
+        val (resolvedMedium, resolvedBold) = if (isInEditMode) {
+            null to null
+        } else {
+            resolveThemeTypefaces()
+        }
+        mediumTypeface = resolvedMedium
+        boldTypeface = resolvedBold
 
         surfacePaint.color = surfaceColor
         strokePaint.color = strokeColor
@@ -634,5 +642,24 @@ class HisnFloatingNavBar @JvmOverloads constructor(
     private fun resolveAttrColor(attrRes: Int, fallbackColorRes: Int): Int {
         val fallback = ContextCompat.getColor(context, fallbackColorRes)
         return MaterialColors.getColor(context, attrRes, fallback)
+    }
+
+    private fun resolveThemeTypefaces(): Pair<Typeface?, Typeface?> {
+        val tv = TypedValue()
+        val fontRes = if (context.theme.resolveAttribute(R.attr.hisnFontFamily, tv, true) && tv.resourceId != 0) {
+            tv.resourceId
+        } else {
+            R.font.hisn_font_primary
+        }
+        val (mediumRes, boldRes) = when (fontRes) {
+            R.font.hisn_font_cairo -> R.font.cairo_regular to R.font.cairo_bold
+            R.font.hisn_font_ibm_plex -> R.font.ibm_plex_arabic_regular to R.font.ibm_plex_arabic_bold
+            R.font.hisn_font_amiri -> R.font.amiri_regular to R.font.amiri_bold
+            else -> R.font.tajawal_medium to R.font.tajawal_bold
+        }
+        val medium = runCatching { ResourcesCompat.getFont(context, mediumRes) }.getOrNull()
+        val bold = runCatching { ResourcesCompat.getFont(context, boldRes) }.getOrNull()
+            ?: medium?.let { Typeface.create(it, Typeface.BOLD) }
+        return medium to bold
     }
 }
