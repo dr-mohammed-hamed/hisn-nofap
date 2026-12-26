@@ -12,6 +12,7 @@ import com.drmohammed.antiporn.plus.model.PlusEntitlementState
 import com.drmohammed.antiporn.plus.model.PlusGiftMode
 import com.drmohammed.antiporn.plus.model.PlusPlan
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -39,7 +40,8 @@ data class HisnPlusUiState(
     val account: PlusAccountSnapshot = PlusAccountSnapshot(),
     val configSnapshot: PlusConfigSnapshot = PlusConfigSnapshot(),
     val selectedPlanId: String = DEFAULT_PLAN_ID,
-    val isSubmitting: Boolean = false
+    val isSubmitting: Boolean = false,
+    val isPullRefreshing: Boolean = false
 ) {
     val selectedPlan: PlusPlan?
         get() {
@@ -63,6 +65,7 @@ class HisnPlusViewModel(
         configRepository.currentConfig().defaultPlan()?.id ?: HisnPlusUiState.DEFAULT_PLAN_ID
     )
     private val isSubmitting = MutableStateFlow(false)
+    private val isPullRefreshing = MutableStateFlow(false)
     private val submitGate = AtomicBoolean(false)
 
     private val _feedbackEvents = Channel<HisnPlusFeedbackEvent>(Channel.BUFFERED)
@@ -72,13 +75,15 @@ class HisnPlusViewModel(
         entitlementManager.snapshot,
         configRepository.snapshot,
         selectedPlanId,
-        isSubmitting
-    ) { account, configSnap, planId, submitting ->
+        isSubmitting,
+        isPullRefreshing
+    ) { account, configSnap, planId, submitting, pullRefreshing ->
         HisnPlusUiState(
             account = account,
             configSnapshot = configSnap,
             selectedPlanId = planId,
-            isSubmitting = submitting
+            isSubmitting = submitting,
+            isPullRefreshing = pullRefreshing
         )
     }.stateIn(
         scope = viewModelScope,
@@ -90,12 +95,27 @@ class HisnPlusViewModel(
         )
     )
 
-    fun refreshAll(forceConfig: Boolean = false) {
+    fun refreshAll(
+        forceConfig: Boolean = false,
+        forceEntitlement: Boolean = false,
+        fromPullToRefresh: Boolean = false
+    ) {
         viewModelScope.launch {
-            runCatching { configRepository.refresh(force = forceConfig) }
-                .onFailure { Timber.tag(TAG).w(it, "Failed refreshing Plus config") }
-            runCatching { entitlementManager.refreshFromServer(force = false) }
-                .onFailure { Timber.tag(TAG).w(it, "Failed refreshing Plus entitlement status") }
+            if (fromPullToRefresh) isPullRefreshing.value = true
+            try {
+                coroutineScope {
+                    launch {
+                        runCatching { configRepository.refresh(force = forceConfig) }
+                            .onFailure { Timber.tag(TAG).w(it, "Failed refreshing Plus config") }
+                    }
+                    launch {
+                        runCatching { entitlementManager.refreshFromServer(force = forceEntitlement) }
+                            .onFailure { Timber.tag(TAG).w(it, "Failed refreshing Plus entitlement status") }
+                    }
+                }
+            } finally {
+                if (fromPullToRefresh) isPullRefreshing.value = false
+            }
         }
     }
 

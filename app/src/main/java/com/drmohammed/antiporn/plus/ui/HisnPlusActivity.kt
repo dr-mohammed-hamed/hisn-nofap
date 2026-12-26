@@ -63,7 +63,7 @@ class HisnPlusActivity : AppCompatActivity() {
         setupListeners()
         observeState()
         lastRefreshTriggerElapsedMs = SystemClock.elapsedRealtime()
-        viewModel.refreshAll(forceConfig = false)
+        viewModel.refreshAll(forceConfig = true)
     }
 
     override fun onResume() {
@@ -105,6 +105,24 @@ class HisnPlusActivity : AppCompatActivity() {
     }
 
     private fun setupListeners() {
+        binding.swipeRefreshPlus.setColorSchemeColors(
+            MaterialColors.getColor(binding.swipeRefreshPlus, R.attr.colorPlusGold)
+        )
+        binding.swipeRefreshPlus.setProgressBackgroundColorSchemeColor(
+            MaterialColors.getColor(
+                binding.swipeRefreshPlus,
+                com.google.android.material.R.attr.colorSurfaceContainer
+            )
+        )
+        binding.swipeRefreshPlus.setOnRefreshListener {
+            lastRefreshTriggerElapsedMs = SystemClock.elapsedRealtime()
+            viewModel.refreshAll(
+                forceConfig = true,
+                forceEntitlement = true,
+                fromPullToRefresh = true
+            )
+        }
+
         binding.btnOpenCustomization.setOnClickListener {
             startActivity(PlusCustomizationActivity.createIntent(this))
         }
@@ -158,8 +176,10 @@ class HisnPlusActivity : AppCompatActivity() {
     private fun renderState(state: HisnPlusUiState) {
         val isArabic = Locale.getDefault().language.startsWith("ar")
 
-        // 0. Subtle loading bar & offline retry banner
-        binding.pbLoadingPlus.isVisible = state.configSnapshot.isRefreshing || state.account.isRefreshing
+        // 0. Subtle loading bar, pull-to-refresh & offline retry banner
+        binding.swipeRefreshPlus.isRefreshing = state.isPullRefreshing
+        binding.pbLoadingPlus.isVisible =
+            !state.isPullRefreshing && (state.configSnapshot.isRefreshing || state.account.isRefreshing)
         binding.cardOfflineRetry.isVisible =
             state.configSnapshot.source == PlusConfigSource.FALLBACK && !state.configSnapshot.isRefreshing
 
@@ -234,7 +254,9 @@ class HisnPlusActivity : AppCompatActivity() {
                 binding.layoutRequestGiftActions.isVisible = false
                 binding.btnRequestAction.isVisible = true
                 binding.btnRequestAction.setText(R.string.plus_req_refresh)
-                binding.btnRequestAction.setOnClickListener { viewModel.refreshAll(forceConfig = false) }
+                binding.btnRequestAction.setOnClickListener {
+                    viewModel.refreshAll(forceConfig = true, forceEntitlement = true)
+                }
             }
             "APPROVED" -> {
                 val code = request.giftCode?.takeIf { it.isNotBlank() }

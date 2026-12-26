@@ -560,4 +560,97 @@ describe("Hisn Plus Worker", () => {
     await postTg(env, { message: { chat: { id: Number(env.TELEGRAM_ADMIN_CHAT_ID) }, from: { id: Number(env.TELEGRAM_ADMIN_CHAT_ID) }, text: "/revoke lic_expired_001" } });
     assert.ok(tgCalls.some((c) => c.url.endsWith("/sendMessage") && String(c.body).includes("لم يتم العثور على اشتراك نشط")));
   });
+
+  test("Arabic interactive admin bot buttons: menu, active revoke confirmation, gift code, channels toggle/edit, and meter", async () => {
+    const { env } = createTestEnv();
+    const adminChat = Number(env.TELEGRAM_ADMIN_CHAT_ID);
+    const clickBtn = (data, id = "cq_btn", messageId = 77) =>
+      postTg(env, {
+        callback_query: {
+          id,
+          from: { id: adminChat },
+          message: { chat: { id: adminChat }, message_id: messageId },
+          data,
+        },
+      });
+    const sendAdminText = (text) =>
+      postTg(env, { message: { chat: { id: adminChat }, from: { id: adminChat }, text } });
+
+    // 1. /start opens Arabic button menu (no English CLI syntax)
+    tgCalls.length = 0;
+    await sendAdminText("/start");
+    const startCall = tgCalls.find((c) => c.url.endsWith("/sendMessage"));
+    assert.ok(startCall);
+    const startPayload = JSON.parse(startCall.body);
+    assert.ok(startPayload.text.includes("لوحة إدارة حصن بلس"));
+    assert.ok(!startPayload.text.includes("<installId"));
+    assert.ok(JSON.stringify(startPayload.reply_markup).includes("menu:active:0"));
+
+    // 2. Grant a subscription, open active list via button, confirm revoke via buttons
+    await sendAdminText("/grant 30 dev_btn_revoke_0001");
+    const statusBefore = await (await worker.fetch(
+      new Request("https://plus.test/v1/entitlement/status?installId=dev_btn_revoke_0001", { headers: auth(env) }), env
+    )).json();
+    assert.equal(statusBefore.active, true);
+    const licId = statusBefore.license.licenseId;
+
+    tgCalls.length = 0;
+    await clickBtn("menu:active:0", "cq_act");
+    const activeEdit = tgCalls.find((c) => c.url.endsWith("/editMessageText"));
+    assert.ok(activeEdit);
+    assert.ok(activeEdit.body.includes(`rev_ask:${licId}`));
+
+    tgCalls.length = 0;
+    await clickBtn(`rev_ask:${licId}`, "cq_ask");
+    const askEdit = tgCalls.find((c) => c.url.endsWith("/editMessageText"));
+    assert.ok(askEdit);
+    assert.ok(askEdit.body.includes("تأكيد إلغاء الاشتراك"));
+    assert.ok(askEdit.body.includes(`rev_yes:${licId}`));
+
+    tgCalls.length = 0;
+    await clickBtn(`rev_yes:${licId}`, "cq_yes");
+    const yesEdit = tgCalls.find((c) => c.url.endsWith("/editMessageText"));
+    assert.ok(yesEdit);
+    assert.ok(yesEdit.body.includes("تم إلغاء الاشتراك بنجاح"));
+
+    const statusAfter = await (await worker.fetch(
+      new Request("https://plus.test/v1/entitlement/status?installId=dev_btn_revoke_0001", { headers: auth(env) }), env
+    )).json();
+    assert.equal(statusAfter.active, false);
+
+    // 3. Issue a 30-day gift code via button
+    tgCalls.length = 0;
+    await clickBtn("gift_new:30", "cq_gift");
+    const giftEdit = tgCalls.find((c) => c.url.endsWith("/editMessageText"));
+    assert.ok(giftEdit && giftEdit.body.includes("GIFT-"));
+
+    // 4. Toggle payment channel & edit channel displayValue via plain-text reply
+    tgCalls.length = 0;
+    await clickBtn("ch_tog:wallet_eg:1", "cq_chtog");
+    let cfg = await (await worker.fetch(new Request("https://plus.test/v1/config", { headers: auth(env) }), env)).json();
+    assert.equal(cfg.channels.find((c) => c.id === "wallet_eg").enabled, true);
+
+    tgCalls.length = 0;
+    await clickBtn("ch_edit:wallet_eg", "cq_chedit");
+    await sendAdminText("01012345678");
+    cfg = await (await worker.fetch(new Request("https://plus.test/v1/config", { headers: auth(env) }), env)).json();
+    assert.equal(cfg.channels.find((c) => c.id === "wallet_eg").displayValue, "01012345678");
+
+    // 5. Update transparency meter via preset button and custom plain-text reply
+    await clickBtn("mtr_pct:75", "cq_mtr75");
+    cfg = await (await worker.fetch(new Request("https://plus.test/v1/config", { headers: auth(env) }), env)).json();
+    assert.equal(cfg.transparencyMeter.coveragePercent, 75);
+
+    await clickBtn("mtr_edit", "cq_mtredit");
+    await sendAdminText("80 55");
+    cfg = await (await worker.fetch(new Request("https://plus.test/v1/config", { headers: auth(env) }), env)).json();
+    assert.equal(cfg.transparencyMeter.coveragePercent, 80);
+    assert.equal(cfg.transparencyMeter.activeSupportersCount, 55);
+
+    // 6. Random plain-text message with no active prompt opens the main menu
+    tgCalls.length = 0;
+    await sendAdminText("مرحبا");
+    const fallbackCall = tgCalls.find((c) => c.url.endsWith("/sendMessage"));
+    assert.ok(fallbackCall && fallbackCall.body.includes("لوحة إدارة حصن بلس"));
+  });
 });

@@ -17,6 +17,8 @@ import {
 } from "./store_schema.js";
 
 const MAX_DURATION_DAYS = 3660;
+const ADMIN_PROMPT_KEY = "admin_prompt_v1";
+const ADMIN_PROMPT_TTL_MS = 10 * 60 * 1000;
 const INSTALL_ID_RE = /^[A-Za-z0-9_-]{16,64}$/;
 const USSD_ACTION_RE = /^\*[0-9*#]+#$/;
 
@@ -572,6 +574,38 @@ export class HisnPlusStoreDO {
         const vaultAvailable = Number(this.sql.exec("SELECT COUNT(*) AS cnt FROM gift_vault WHERE claimed_by_install_id IS NULL").toArray()[0]?.cnt || 0);
         const redeemedGifts = Number(this.sql.exec("SELECT COUNT(*) AS cnt FROM gift_codes WHERE redeemed_by_install_id IS NOT NULL").toArray()[0]?.cnt || 0);
         return jsonResponse({ ok: true, activeLicenses, pendingRequests, vaultAvailable, redeemedGifts });
+      }
+
+      if (request.method === "GET" && path === "/admin/prompt") {
+        const rows = this.sql
+          .exec("SELECT value_json FROM config_state WHERE key = ?", ADMIN_PROMPT_KEY)
+          .toArray();
+        if (rows.length === 0) return jsonResponse({ ok: true, prompt: null });
+        try {
+          const parsed = JSON.parse(rows[0].value_json);
+          if (!parsed || typeof parsed !== "object" || Number(parsed.expiresAtMs || 0) <= nowMs) {
+            return jsonResponse({ ok: true, prompt: null });
+          }
+          return jsonResponse({ ok: true, prompt: parsed.prompt || null });
+        } catch {
+          return jsonResponse({ ok: true, prompt: null });
+        }
+      }
+
+      if (request.method === "POST" && path === "/admin/prompt") {
+        const body = await request.json();
+        const prompt = body?.prompt && typeof body.prompt === "object" ? body.prompt : null;
+        const payload = prompt ? { prompt, expiresAtMs: nowMs + ADMIN_PROMPT_TTL_MS } : null;
+        const serialized = JSON.stringify(payload);
+        this.sql.exec(
+          "INSERT INTO config_state (key, value_json, updated_at_ms) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value_json = ?, updated_at_ms = ?",
+          ADMIN_PROMPT_KEY,
+          serialized,
+          nowMs,
+          serialized,
+          nowMs
+        );
+        return jsonResponse({ ok: true, prompt });
       }
 
       return jsonResponse({ ok: false, error: "not_found" }, 404);
