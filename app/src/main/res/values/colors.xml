@@ -16,9 +16,6 @@
     <color name="shield_hero_desc">@color/hisn_palette_slate_400</color>
 
     <!-- Launcher, Header Emblem & Atmospheric Glow Tokens -->
-    <color name="launcher_bg_start">@color/hisn_palette_forest_900</color>
-    <color name="launcher_bg_center">@color/hisn_palette_forest_950</color>
-    <color name="launcher_bg_end">@color/hisn_palette_forest_990</color>
     <color name="header_emblem_glow_bg">@color/hisn_palette_forest_950</color>
     <color name="header_emblem_glow_stroke">@color/hisn_palette_emerald_brand_glow_30</color>
     <color name="splash_glow_start">@color/hisn_palette_emerald_brand_glow_40</color>

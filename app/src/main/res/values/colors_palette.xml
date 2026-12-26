@@ -32,9 +32,7 @@
     <color name="hisn_palette_dark_highest">#FF222D40</color>
 
     <!-- Brand Forest Emerald-Black Atmosphere -->
-    <color name="hisn_palette_forest_900">#FF043331</color>
     <color name="hisn_palette_forest_950">#FF002625</color>
-    <color name="hisn_palette_forest_990">#FF001716</color>
 
     <!-- Primary Teal / Emerald Scale -->
     <color name="hisn_palette_teal_tint_light">#FFDFF6F0</color>
