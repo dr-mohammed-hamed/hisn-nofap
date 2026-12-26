@@ -2071,7 +2071,7 @@
     <string name="self_control_perm_hidden_browser_desc">Allow ward to select apps and toggle Hidden Browser Shield</string>
     <string name="word_shield_active_desc">Active blocking %d words</string>
     <string name="word_shield_master_switch">Enable Word Shield</string>
-    <string name="word_shield_master_switch_desc">Detects blocked words locally on your device with no data sent off-device.</string>
+    <string name="word_shield_master_switch_desc">Detects the words you define and runs the reaction you choose</string>
     <string name="word_shield_engine_status_active">Word Shield engine active (Accessibility running)</string>
     <string name="word_shield_engine_status_active_toast">Word Shield is active.</string>
     <string name="word_shield_engine_status_remote_active">Accessibility service is active on ward device</string>
@@ -2101,11 +2101,27 @@
     <string name="word_shield_scope_smart_auto">Smart Scope (Recommended)</string>
     <string name="word_shield_scope_smart_auto_desc">Browsers + selected apps (keeps device fast and banking apps working)</string>
     <string name="word_shield_scope_all_apps">All Apps</string>
-    <string name="word_shield_scope_all_apps_desc">Monitors all apps except banking apps and the home screen.</string>
+    <string name="word_shield_scope_all_apps_desc">Monitors all apps except excluded ones</string>
     <string name="word_shield_select_apps_btn">Select Target Apps</string>
     <string name="word_shield_scope_summary_count">%d apps selected (browsers &amp; apps)</string>
     <string name="word_shield_picker_title">Word Shield Apps</string>
     <string name="word_shield_picker_desc">Browsers, search, and social apps are selected automatically. You can add or uncheck any app.</string>
+    <string name="word_shield_words_expand_cd">Expand or collapse blocked words</string>
+    <string name="word_shield_reaction_expand_cd">Expand or collapse reaction options</string>
+    <string name="word_shield_search_words_hint">Search blocked words…</string>
+    <string name="word_shield_search_no_results">No matching words found</string>
+    <string name="word_shield_reveal_to_delete_hint">Reveal words first (eye icon) before deleting</string>
+    <string name="word_shield_word_removed_undo">Word removed</string>
+    <string name="word_shield_undo_action">Undo</string>
+    <string name="word_shield_add_result_added">Added %1$d word(s)</string>
+    <string name="word_shield_add_result_mixed">Added %1$d, skipped %2$d duplicate or invalid</string>
+    <string name="word_shield_add_result_none">No new words added (duplicate or too short)</string>
+    <string name="word_shield_reaction_summary_erase">Erase only</string>
+    <string name="word_shield_reaction_summary_exit">Close only</string>
+    <string name="word_shield_reaction_summary_freeze">Freeze %1$d min</string>
+    <string name="word_shield_reaction_summary_fortress">Fortress: %1$s</string>
+    <string name="word_shield_scope_no_apps_selected">Tap to select monitored apps</string>
+    <string name="word_shield_pending_input_unsaved_hint">Added your pending word and saved</string>
 
     <!-- Dual-Mode (Allowlist / Blocklist) for Fortresses & Night Curfew -->
     <string name="curfew_picker_title_blocklist">Blocked Apps</string>

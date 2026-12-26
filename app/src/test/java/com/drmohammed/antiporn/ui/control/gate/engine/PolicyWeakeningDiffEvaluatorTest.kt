@@ -324,6 +324,19 @@ class PolicyWeakeningDiffEvaluatorTest {
     }
 
     @Test
+    fun wordShieldCanonicalEquivalenceAndLegacyShortWordFiltering() {
+        val base = WordShieldConfig(isEnabled = true, blockedWords = listOf("إباحة", "a", "---"))
+        val equivalentDraft = base.copy(blockedWords = listOf("اباحه"))
+        assertTrue(PolicyWeakeningDiffEvaluator.evaluateWordShield(base, equivalentDraft).isEmpty())
+
+        val removedDraft = base.copy(blockedWords = listOf("كلمة"))
+        assertEquals(
+            setOf(LockTargetIds.WS_WORDS),
+            PolicyWeakeningDiffEvaluator.evaluateWordShield(base, removedDraft)
+        )
+    }
+
+    @Test
     fun waqfaCooldownDoesNotFalsePositiveOutsideExitAndFreezeMode() {
         val notifyBase = WaqfaConfig(
             isEnabled = true,

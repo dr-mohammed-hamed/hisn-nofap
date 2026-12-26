@@ -398,8 +398,14 @@ object PolicyWeakeningDiffEvaluator {
         if (initial.isEnabled && !draft.isEnabled) {
             out += LockTargetIds.WS_MASTER
         }
-        val initWords = initial.blockedWords.mapNotNull { it.trim().lowercase(Locale.ROOT).takeIf { w -> w.isNotEmpty() } }.toSet()
-        val draftWords = draft.blockedWords.mapNotNull { it.trim().lowercase(Locale.ROOT).takeIf { w -> w.isNotEmpty() } }.toSet()
+        val initWords = initial.blockedWords
+            .map { WordShieldConfig.canonicalWordKey(it) }
+            .filter { it.length >= WordShieldConfig.MIN_NORMALIZED_WORD_LENGTH }
+            .toSet()
+        val draftWords = draft.blockedWords
+            .map { WordShieldConfig.canonicalWordKey(it) }
+            .filter { it.length >= WordShieldConfig.MIN_NORMALIZED_WORD_LENGTH }
+            .toSet()
         if (!draftWords.containsAll(initWords)) {
             out += LockTargetIds.WS_WORDS
         }

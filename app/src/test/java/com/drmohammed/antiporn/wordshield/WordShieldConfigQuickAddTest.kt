@@ -41,8 +41,8 @@ class WordShieldConfigQuickAddTest {
     @Test
     fun quickAdd_mixedSeparators_splitOnAllFourDelimiters() {
         val config = WordShieldConfig(isEnabled = true, blockedWords = listOf("existing"))
-        val result = quickAdd(config, "a,b\nc\rd،e")
-        assertEquals(listOf("existing", "a", "b", "c", "d", "e"), result.blockedWords)
+        val result = quickAdd(config, "aa,bb\ncc\rdd،ee")
+        assertEquals(listOf("existing", "aa", "bb", "cc", "dd", "ee"), result.blockedWords)
     }
 
     @Test
@@ -111,5 +111,41 @@ class WordShieldConfigQuickAddTest {
         val config = WordShieldConfig(isEnabled = true, blockedWords = listOf("BadWord", "Another"))
         assertTrue(config.containsAllWordsIgnoreCase(listOf("badword", "ANOTHER")))
         assertFalse(config.containsAllWordsIgnoreCase(listOf("badword", "missing")))
+    }
+
+    @Test
+    fun normalized_arabicDiacriticsAlefAndTaMarbuta_deduplicateToSingleEntry() {
+        val config = WordShieldConfig(
+            isEnabled = true,
+            blockedWords = listOf("إباحة", "اباحه", "إِبَاحَةٌ", "ابـاحـة")
+        ).normalized()
+        assertEquals(listOf("إباحة"), config.blockedWords)
+    }
+
+    @Test
+    fun normalized_andIsEffectivelyActive_rejectPunctuationAndSingleCharTokens() {
+        val invalidOnly = WordShieldConfig(
+            isEnabled = true,
+            blockedWords = listOf("---", "!!!", "a", "و", "  ", "-x-")
+        )
+        assertFalse(invalidOnly.isEffectivelyActive())
+        assertTrue(invalidOnly.normalized().blockedWords.isEmpty())
+    }
+
+    @Test
+    fun normalized_preservesValidArabicAndEnglishWordsInOrder() {
+        val config = WordShieldConfig(
+            isEnabled = true,
+            blockedWords = listOf("  إباحة ", "a", "---", "Alpha", "اباحه", "كلمة", "و", "beta")
+        ).normalized()
+        assertTrue(config.isEffectivelyActive())
+        assertEquals(listOf("إباحة", "Alpha", "كلمة", "beta"), config.blockedWords)
+    }
+
+    @Test
+    fun containsAllWordsIgnoreCase_matchesArabicNormalizationVariants() {
+        val config = WordShieldConfig(isEnabled = true, blockedWords = listOf("  إباحة "))
+        assertTrue(config.containsAllWordsIgnoreCase(listOf("اباحه", "إِبَاحَةٌ")))
+        assertFalse(config.containsAllWordsIgnoreCase(listOf("اباحه", "مفقودة")))
     }
 }

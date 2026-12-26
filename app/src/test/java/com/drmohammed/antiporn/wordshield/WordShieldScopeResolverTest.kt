@@ -77,6 +77,21 @@ class WordShieldScopeResolverTest {
     }
 
     @Test
+    fun allApps_excludedPackages_exemptsExcludedApps() {
+        val config = WordShieldConfig(
+            isEnabled = true,
+            blockedWords = listOf("badword"),
+            scopeMode = WordShieldScopeMode.ALL_APPS,
+            excludedPackages = listOf(CALCULATOR, TELEGRAM)
+        )
+
+        assertFalse(WordShieldScopeResolver.isPackageTargeted(context, config, CALCULATOR))
+        assertFalse(WordShieldScopeResolver.isPackageTargeted(context, config, TELEGRAM))
+        assertTrue(WordShieldScopeResolver.isPackageTargeted(context, config, CHROME))
+        assertTrue(WordShieldScopeResolver.isPackageTargeted(context, config, YOUTUBE))
+    }
+
+    @Test
     fun legacyConfigWithoutScopeMode_defaultsToSmartAutoAndEmptyTargetPackages() {
         val legacyJson = JSONObject().apply {
             put("isEnabled", true)
