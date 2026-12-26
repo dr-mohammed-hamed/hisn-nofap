@@ -471,6 +471,7 @@
     <string name="error_pairing_code_incomplete">بيانات الرمز غير مكتملة</string>
     <string name="error_pairing_code_expired">انتهت صلاحية رمز الاقتران (15 دقيقة). يرجى توليد رمز جديد.</string>
     <string name="error_pairing_code_already_used">تم استخدام رمز الاقتران هذا مسبقاً.</string>
+    <string name="error_pairing_network_unavailable">تعذّر الاتصال. تحقق من الإنترنت وحاول مجددًا.</string>
     <string name="status_offline_full_title" formatted="false">الإشراف غير مفعّل</string>
     <string name="status_offline_full_desc">يعمل حِصن على جهازك. يبدأ الاتصال بخدمة الإشراف عند تفعيلها.</string>
     <string name="btn_enable_supervision_ward">تفعيل الإشراف وتوليد رمز اقتران</string>
@@ -4305,6 +4306,7 @@
         <item quantity="other">%1$d كلمة محظورة</item>
     </plurals>
     <plurals name="self_control_summary_fortresses_counts_plural">
+        <item quantity="zero">بلا حصون</item>
         <item quantity="one">حصن واحد • %2$d نشط</item>
         <item quantity="two">حصنان • %2$d نشط</item>
         <item quantity="few">%1$d حصون • %2$d نشط</item>

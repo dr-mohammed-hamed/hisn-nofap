@@ -329,8 +329,10 @@ class SelfControlHubSummariesTest {
             "self_control_summary_word_shield_active_plural",
             "self_control_summary_fortresses_counts_plural"
         )
+        val requiredArQuantities = setOf("zero", "one", "two", "few", "many", "other")
         pluralNames.forEach { name ->
             assertEquals("Default and AR mismatch for $name", defaultPlurals[name], arPlurals[name])
+            assertEquals("Incomplete AR CLDR quantities for $name", requiredArQuantities, arPlurals[name]?.keys)
             assertNotNull("Missing EN plural $name", enPlurals[name])
             assertNull("Dead quantity='zero' in EN plural $name", enPlurals[name]?.get("zero"))
         }
@@ -338,10 +340,6 @@ class SelfControlHubSummariesTest {
             "Default and AR mismatch for self_control_summary_web_active_none",
             defaultStrings["self_control_summary_web_active_none"],
             arStrings["self_control_summary_web_active_none"]
-        )
-        assertNull(
-            "Dead quantity='zero' in AR fortresses plural",
-            arPlurals["self_control_summary_fortresses_counts_plural"]?.get("zero")
         )
 
         val arHub = arabicStrings.copy(

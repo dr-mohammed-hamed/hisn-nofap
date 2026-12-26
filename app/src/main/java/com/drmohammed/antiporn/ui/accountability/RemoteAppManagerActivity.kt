@@ -699,6 +699,13 @@ class RemoteAppManagerActivity : AppCompatActivity() {
         binding.layoutEmptyState.isVisible = showEmpty
         binding.rvAppsList.visibility = if (showEmpty) View.GONE else View.VISIBLE
 
+        if (!state.isLocalMode && state.wardName.isNotBlank()) {
+            val expectedTitle = getString(R.string.remote_app_manager_toolbar_title_format, state.wardName)
+            if (binding.toolbarAppManager.title?.toString() != expectedTitle) {
+                binding.toolbarAppManager.title = expectedTitle
+            }
+        }
+
         if (showEmpty) {
             if (state.allApps.isNotEmpty()) {
                 binding.tvEmptyState.setText(R.string.app_manager_empty_search_title)
@@ -719,7 +726,8 @@ class RemoteAppManagerActivity : AppCompatActivity() {
             } else {
                 binding.tvEmptyState.setText(R.string.remote_app_manager_empty)
                 binding.tvEmptyStateFilterHint.isVisible = false
-                binding.btnEmptyStateReset.isVisible = false
+                binding.btnEmptyStateReset.setText(R.string.btn_retry)
+                binding.btnEmptyStateReset.isVisible = true
             }
         }
 

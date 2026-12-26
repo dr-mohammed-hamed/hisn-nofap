@@ -530,9 +530,9 @@ open class AccountabilityRepository(
                     if (e is kotlinx.coroutines.CancellationException) throw e
                     Timber.tag(TAG).e(e, "Failed merging guardianship into ward policy: %s", e.message)
                     val userFacingError = if (e is FirebaseFirestoreException && e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
-                        IllegalStateException(appContext.getString(R.string.error_ward_already_has_guardian), e)
+                        IllegalStateException(localized.getString(R.string.error_ward_already_has_guardian), e)
                     } else {
-                        e
+                        toUserFacingPairingException(e, localized)
                     }
                     return@withContext Result.failure(userFacingError)
                 }
@@ -549,7 +549,7 @@ open class AccountabilityRepository(
                 val isAlreadySupervised = myPolicyDoc?.getBoolean("isSupervised") ?: (!existingGuardian.isNullOrBlank())
 
                 if (isAlreadySupervised && !existingGuardian.isNullOrBlank() && existingGuardian != targetUid) {
-                    return@withContext Result.failure(IllegalStateException(appContext.getString(R.string.error_already_supervised)))
+                    return@withContext Result.failure(IllegalStateException(localized.getString(R.string.error_already_supervised)))
                 }
 
                 val currentVersion = myPolicyDoc?.getLong("version") ?: 1L
@@ -626,7 +626,7 @@ open class AccountabilityRepository(
             Result.success(partner)
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
-            Log.e(TAG, "Error during pairing (masked=${com.drmohammed.antiporn.telemetry.AiTelemetryReporter.maskIdentifier(code)})", e)
+            Timber.tag(TAG).e(e, "Error during pairing (masked=%s)", com.drmohammed.antiporn.telemetry.AiTelemetryReporter.maskIdentifier(code))
             com.drmohammed.antiporn.telemetry.BlackBoxRecorder.recordPairing(
                 appContext,
                 "PAIR_FAILED",
@@ -634,7 +634,22 @@ open class AccountabilityRepository(
                 details = "role=$role",
                 error = e.message
             )
-            Result.failure(e)
+            Result.failure(toUserFacingPairingException(e, appContext.withAppLocale()))
+        }
+    }
+
+    private fun toUserFacingPairingException(e: Exception, localized: Context): Exception {
+        val isConnectivityFailure = e is java.io.IOException ||
+            e is com.google.firebase.FirebaseNetworkException ||
+            e is TimeoutCancellationException ||
+            (e is FirebaseFirestoreException && (
+                e.code == FirebaseFirestoreException.Code.UNAVAILABLE ||
+                    e.code == FirebaseFirestoreException.Code.DEADLINE_EXCEEDED
+                ))
+        return if (isConnectivityFailure) {
+            IllegalStateException(localized.getString(R.string.error_pairing_network_unavailable), e)
+        } else {
+            IllegalStateException(localized.getString(R.string.error_unknown), e)
         }
     }
 

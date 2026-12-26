@@ -381,6 +381,7 @@
     <string name="error_pairing_code_incomplete">Pairing code data is incomplete</string>
     <string name="error_pairing_code_expired">Pairing code has expired (15 minutes limit). Please generate a new code.</string>
     <string name="error_pairing_code_already_used">This pairing code has already been used.</string>
+    <string name="error_pairing_network_unavailable">Couldn’t connect. Check your internet connection and try again.</string>
     <string name="status_offline_full_title" formatted="false">Supervision is off</string>
     <string name="status_offline_full_desc">Hisn runs locally. Supervision connects when enabled.</string>
     <string name="btn_enable_supervision_ward">Enable Supervision &amp; Generate Code</string>

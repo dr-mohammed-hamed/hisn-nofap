@@ -5,6 +5,7 @@ import android.content.res.ColorStateList
 import android.os.Bundle
 import android.provider.Settings
 import android.view.View
+import android.view.ViewGroup
 import android.widget.Toast
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AlertDialog
@@ -179,7 +180,14 @@ class ScreenTimeAnalyticsActivity : AppCompatActivity() {
         binding.cardUsagePermissionBanner.isVisible = !hasPerm
         binding.cardHeroRing.isVisible = hasPerm
         binding.cardWeeklyChart.isVisible = hasPerm
-        binding.layoutQuickActions.isVisible = hasPerm
+        binding.btnExcludedApps.isVisible = hasPerm
+        (binding.btnOpenAppGroups.layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
+            val desiredEnd = if (hasPerm) (6 * resources.displayMetrics.density).toInt() else 0
+            if (lp.marginEnd != desiredEnd) {
+                lp.marginEnd = desiredEnd
+                binding.btnOpenAppGroups.layoutParams = lp
+            }
+        }
         binding.tvTopAppsHeader.isVisible = hasPerm
         binding.rvAnalyticsApps.isVisible = hasPerm && data.topApps.isNotEmpty()
         binding.tvAnalyticsEmpty.isVisible = hasPerm && data.topApps.isEmpty()
