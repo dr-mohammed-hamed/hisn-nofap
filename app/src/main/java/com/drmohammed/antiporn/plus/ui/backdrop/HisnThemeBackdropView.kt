@@ -174,11 +174,19 @@ class HisnThemeBackdropView @JvmOverloads constructor(
         }
     }
 
-    override fun onDetachedFromWindow() {
+    /**
+     * Cancels active veil animations and releases the offscreen ambient bitmap while keeping
+     * the view configured so the next draw rebuilds it automatically.
+     */
+    fun releaseTransientResources() {
         veilAnimator?.cancel()
         veilAnimator = null
-        backdropDrawable.setVeilMultiplier(targetVeilMultiplier)
+        backdropDrawable.setVeilMultiplier(targetVeilMultiplier, invalidate = false)
         backdropDrawable.release()
+    }
+
+    override fun onDetachedFromWindow() {
+        releaseTransientResources()
         super.onDetachedFromWindow()
     }
 

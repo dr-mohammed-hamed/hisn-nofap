@@ -11,7 +11,9 @@
         android:id="@+id/appBarHome"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        app:elevation="0dp">
+        android:background="@android:color/transparent"
+        app:elevation="0dp"
+        app:liftOnScroll="false">
 
         <FrameLayout
             android:layout_width="match_parent"
@@ -123,6 +125,7 @@
                     android:paddingHorizontal="4dp"
                     android:textAppearance="@style/TextAppearance.Hisn.Overline"
                     android:textColor="?attr/colorOnError"
+                    android:textDirection="ltr"
                     android:visibility="gone"
                     tools:text="3"
                     tools:visibility="visible" />
@@ -131,9 +134,10 @@
         </FrameLayout>
 
         <View
+            android:id="@+id/dividerAppBarHome"
             android:layout_width="match_parent"
             android:layout_height="1dp"
-            android:alpha="0.2"
+            android:alpha="0"
             android:background="?attr/colorOutlineVariant" />
     </com.google.android.material.appbar.AppBarLayout>
 
@@ -216,17 +220,20 @@
                             android:text="@string/home_shield_checking"
                             android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
                             android:textColor="?attr/colorOnSurfaceVariant" />
-
-                        <TextView
-                            android:id="@+id/tvHeroShieldTapHint"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="6dp"
-                            android:gravity="center"
-                            android:text="@string/home_shield_checking_hint"
-                            android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
-                            android:textColor="?attr/colorOnSurfaceVariant" />
                     </LinearLayout>
+
+                    <ImageView
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
+                        android:layout_gravity="top|end"
+                        android:layout_marginTop="14dp"
+                        android:layout_marginEnd="14dp"
+                        android:alpha="0.7"
+                        android:autoMirrored="true"
+                        android:contentDescription="@null"
+                        android:importantForAccessibility="no"
+                        android:src="@drawable/ic_chevron_forward"
+                        app:tint="?attr/colorOnSurfaceVariant" />
                 </FrameLayout>
             </com.google.android.material.card.MaterialCardView>
 

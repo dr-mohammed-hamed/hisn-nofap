@@ -555,6 +555,7 @@
                                     android:paddingVertical="2dp"
                                     android:textAppearance="@style/TextAppearance.Hisn.Overline"
                                     android:textColor="?attr/colorOnErrorContainer"
+                                    android:textDirection="ltr"
                                     tools:text="3" />
                             </com.google.android.material.card.MaterialCardView>
                         </LinearLayout>

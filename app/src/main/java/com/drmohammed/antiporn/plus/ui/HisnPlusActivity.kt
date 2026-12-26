@@ -22,6 +22,7 @@ import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.banking.BankingCloakManager
 import com.drmohammed.antiporn.databinding.ActivityHisnPlusBinding
 import com.drmohammed.antiporn.plus.data.PlusEntitlementStore
+import com.drmohammed.antiporn.plus.domain.PlusThemeApplier
 import com.drmohammed.antiporn.plus.domain.PlusTransparencyMeterResolver
 import com.drmohammed.antiporn.plus.model.PlusConfigSource
 import com.drmohammed.antiporn.plus.model.PlusEntitlementState
@@ -35,6 +36,7 @@ import com.drmohammed.antiporn.ui.common.showSafely
 import com.drmohammed.antiporn.plus.util.PlusActionValidator
 import com.google.android.material.color.MaterialColors
 import kotlinx.coroutines.launch
+import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.viewModel
 import timber.log.Timber
 import java.util.Locale
@@ -43,6 +45,8 @@ class HisnPlusActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityHisnPlusBinding
     private val viewModel: HisnPlusViewModel by viewModel()
+    private val plusThemeApplier: PlusThemeApplier by inject()
+    private var lastSyncedBackdropActiveState: Boolean? = null
     private lateinit var channelsAdapter: PlusChannelsAdapter
     private lateinit var meterCardBinder: PlusMeterCardBinder
     private var lastChannelClickAtMs = 0L
@@ -264,6 +268,15 @@ class HisnPlusActivity : AppCompatActivity() {
 
     private fun renderState(state: HisnPlusUiState) {
         val isArabic = Locale.getDefault().language.startsWith("ar")
+
+        val isPlusActive = state.account.isPlusActive
+        if (lastSyncedBackdropActiveState != isPlusActive) {
+            val isFirstRender = lastSyncedBackdropActiveState == null
+            lastSyncedBackdropActiveState = isPlusActive
+            if (!isFirstRender) {
+                plusThemeApplier.syncActivityBackdrop(this)
+            }
+        }
 
         // 0. Subtle loading bar, pull-to-refresh & offline retry banner
         binding.swipeRefreshPlus.isRefreshing = state.isPullRefreshing

@@ -93,8 +93,8 @@
     <color name="hisn_palette_neutral_stroke_40">#6664748B</color>
 
     <!-- Floating Glass Navigation Bar Palette -->
-    <color name="hisn_palette_nav_glass_light">#F5FFFFFF</color>
-    <color name="hisn_palette_nav_glass_stroke_light">#170F172A</color>
+    <color name="hisn_palette_nav_glass_light">#EBFFFFFF</color>
+    <color name="hisn_palette_nav_glass_stroke_light">#220F172A</color>
     <color name="hisn_palette_nav_glass_highlight_light">#B3FFFFFF</color>
     <color name="hisn_palette_nav_pill_fill_light">#1A0F766E</color>
     <color name="hisn_palette_nav_pill_stroke_light">#1C0F766E</color>
@@ -102,14 +102,55 @@
     <color name="hisn_palette_nav_scrim_mid_light">#8CF3F6FA</color>
     <color name="hisn_palette_nav_shadow_light">#240F172A</color>
 
-    <color name="hisn_palette_nav_glass_dark">#E3121A27</color>
-    <color name="hisn_palette_nav_glass_stroke_dark">#26E2E8F0</color>
+    <color name="hisn_palette_nav_glass_dark">#EB121A27</color>
+    <color name="hisn_palette_nav_glass_stroke_dark">#2CE2E8F0</color>
     <color name="hisn_palette_nav_glass_highlight_dark">#24FFFFFF</color>
     <color name="hisn_palette_nav_pill_fill_dark">#292DD4BF</color>
     <color name="hisn_palette_nav_pill_stroke_dark">#332DD4BF</color>
     <color name="hisn_palette_nav_scrim_bottom_dark">#F0090D14</color>
     <color name="hisn_palette_nav_scrim_mid_dark">#94090D14</color>
     <color name="hisn_palette_nav_shadow_dark">#78000000</color>
+
+    <!-- Hisn Plus Floating Glass Navigation Bar Palettes -->
+    <!-- Warm Parchment -->
+    <color name="hisn_palette_parchment_nav_glass_light">#EBFFFDF8</color>
+    <color name="hisn_palette_parchment_nav_glass_stroke_light">#2B573808</color>
+    <color name="hisn_palette_parchment_nav_scrim_bottom_light">#EBFBF7EE</color>
+    <color name="hisn_palette_parchment_nav_scrim_mid_light">#8CFBF7EE</color>
+    <color name="hisn_palette_parchment_nav_glass_dark">#EB211C14</color>
+    <color name="hisn_palette_parchment_nav_glass_stroke_dark">#30E0B15C</color>
+    <color name="hisn_palette_parchment_nav_scrim_bottom_dark">#F014110C</color>
+    <color name="hisn_palette_parchment_nav_scrim_mid_dark">#9414110C</color>
+
+    <!-- Deep Sapphire -->
+    <color name="hisn_palette_sapphire_nav_glass_light">#EBF8FBFF</color>
+    <color name="hisn_palette_sapphire_nav_glass_stroke_light">#221E3A8A</color>
+    <color name="hisn_palette_sapphire_nav_scrim_bottom_light">#EBF3F7FC</color>
+    <color name="hisn_palette_sapphire_nav_scrim_mid_light">#8CF3F7FC</color>
+    <color name="hisn_palette_sapphire_nav_glass_dark">#EB10192D</color>
+    <color name="hisn_palette_sapphire_nav_glass_stroke_dark">#2E60A5FA</color>
+    <color name="hisn_palette_sapphire_nav_scrim_bottom_dark">#F0080E1A</color>
+    <color name="hisn_palette_sapphire_nav_scrim_mid_dark">#94080E1A</color>
+
+    <!-- Midnight AMOLED -->
+    <color name="hisn_palette_amoled_nav_glass_light">#EBFFFFFF</color>
+    <color name="hisn_palette_amoled_nav_glass_stroke_light">#240D3B38</color>
+    <color name="hisn_palette_amoled_nav_scrim_bottom_light">#EBFAFAFA</color>
+    <color name="hisn_palette_amoled_nav_scrim_mid_light">#8CFAFAFA</color>
+    <color name="hisn_palette_amoled_nav_glass_dark">#EB0D1016</color>
+    <color name="hisn_palette_amoled_nav_glass_stroke_dark">#2CE2E8F0</color>
+    <color name="hisn_palette_amoled_nav_scrim_bottom_dark">#F0000000</color>
+    <color name="hisn_palette_amoled_nav_scrim_mid_dark">#94000000</color>
+
+    <!-- Minimal Slate -->
+    <color name="hisn_palette_minimal_nav_glass_light">#EBFFFFFF</color>
+    <color name="hisn_palette_minimal_nav_glass_stroke_light">#22334155</color>
+    <color name="hisn_palette_minimal_nav_scrim_bottom_light">#EBF5F6F8</color>
+    <color name="hisn_palette_minimal_nav_scrim_mid_light">#8CF5F6F8</color>
+    <color name="hisn_palette_minimal_nav_glass_dark">#EB161B22</color>
+    <color name="hisn_palette_minimal_nav_glass_stroke_dark">#2AE2E8F0</color>
+    <color name="hisn_palette_minimal_nav_scrim_bottom_dark">#F00E1116</color>
+    <color name="hisn_palette_minimal_nav_scrim_mid_dark">#940E1116</color>
 
     <!-- Hisn Plus Warm Metallic Gold Scale -->
     <color name="hisn_palette_gold_700">#FF8F5F00</color>

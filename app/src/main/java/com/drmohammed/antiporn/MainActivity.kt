@@ -67,6 +67,7 @@ import com.drmohammed.antiporn.plus.data.PlusAppearanceStore
 import com.drmohammed.antiporn.plus.data.PlusEntitlementStore
 import com.drmohammed.antiporn.plus.domain.PlusEntitlementManager
 import com.drmohammed.antiporn.plus.domain.PlusThemeApplier
+import com.drmohammed.antiporn.plus.model.PlusBackdropStyleId
 import com.drmohammed.antiporn.plus.ui.PlusWelcomeBottomSheet
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
 import com.drmohammed.antiporn.ui.common.showSafely
@@ -235,6 +236,11 @@ class MainActivity : AppCompatActivity(),
         }
 
         navigationController?.setup(savedInstanceState)
+        val initialBackdrop = PlusThemeApplier.resolveBackdropStyle(
+            plusEntitlementManager.isPlusActiveNow(),
+            plusAppearanceStore.currentPrefs().backdropStyleId
+        )
+        applyBottomNavDockScrim(initialBackdrop)
         observeThemeBackdrop()
         handleIntentNavigation(intent)
         setupOtaTracking()
@@ -467,6 +473,7 @@ class MainActivity : AppCompatActivity(),
                             effectiveBackdrop,
                             isWaqfaMode = false
                         )
+                        applyBottomNavDockScrim(effectiveBackdrop)
                     }
                 }
                 launch {
@@ -483,6 +490,14 @@ class MainActivity : AppCompatActivity(),
                 }
             }
         }
+    }
+
+    private fun applyBottomNavDockScrim(backdropStyle: PlusBackdropStyleId) {
+        val dock = binding.bottomNavDock ?: return
+        if (dock.background == null) {
+            dock.setBackgroundResource(R.drawable.bg_bottom_nav_scrim)
+        }
+        dock.background?.alpha = if (backdropStyle != PlusBackdropStyleId.OFF) 160 else 255
     }
 
     private fun observePolicyForRecentsExclusion() {

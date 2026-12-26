@@ -33,6 +33,7 @@ import com.drmohammed.antiporn.plus.model.PlusWaqfaStyleId
 import com.drmohammed.antiporn.ui.common.HisnFeedback
 import com.google.android.material.color.MaterialColors
 import kotlinx.coroutines.launch
+import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.viewModel
 
 /**
@@ -45,6 +46,8 @@ class PlusCustomizationActivity : AppCompatActivity() {
     private lateinit var iconsAndBrandingBinder: PlusIconsAndBrandingSectionBinder
     private lateinit var homeAndWaqfaBinder: PlusHomeAndWaqfaSectionBinder
     private val viewModel: PlusCustomizationViewModel by viewModel()
+    private val plusThemeApplier: PlusThemeApplier by inject()
+    private var lastSyncedHostBackdropKey: Triple<Boolean, PlusThemeId, PlusBackdropStyleId>? = null
     private var suppressSwitchCallbacks = false
     private var suppressBackdropChipCallback = false
     private var lastRenderedState: PlusCustomizationUiState? = null
@@ -184,6 +187,19 @@ class PlusCustomizationActivity : AppCompatActivity() {
 
     private fun renderState(state: PlusCustomizationUiState) {
         lastRenderedState = state
+
+        val hostBackdropKey = Triple(
+            state.isPlusActive,
+            state.savedPrefs.themeId,
+            state.savedPrefs.backdropStyleId
+        )
+        if (lastSyncedHostBackdropKey != hostBackdropKey) {
+            val isFirstRender = lastSyncedHostBackdropKey == null
+            lastSyncedHostBackdropKey = hostBackdropKey
+            if (!isFirstRender) {
+                plusThemeApplier.syncActivityBackdrop(this)
+            }
+        }
 
         binding.tvPreviewBanner.setText(
             if (state.isPlusActive) {

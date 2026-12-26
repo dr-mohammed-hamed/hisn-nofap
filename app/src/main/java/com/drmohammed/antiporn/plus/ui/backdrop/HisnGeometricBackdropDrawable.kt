@@ -139,12 +139,14 @@ class HisnGeometricBackdropDrawable : Drawable() {
 
     fun getVeilMultiplier(): Float = veilMultiplier
 
-    fun setVeilMultiplier(multiplier: Float) {
+    fun setVeilMultiplier(multiplier: Float, invalidate: Boolean = true) {
         if (!multiplier.isFinite()) return
         val clamped = multiplier.coerceIn(0f, 1f)
         if (abs(clamped - veilMultiplier) > 0.002f) {
             veilMultiplier = clamped
-            invalidateSelf()
+            if (invalidate) {
+                invalidateSelf()
+            }
         }
     }
 

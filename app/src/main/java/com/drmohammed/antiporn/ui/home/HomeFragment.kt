@@ -25,6 +25,7 @@ import com.drmohammed.antiporn.accessibility.ui.AccessibilityActivationOutcome
 import com.drmohammed.antiporn.accessibility.ui.AccessibilityOnboardingBottomSheet
 import com.drmohammed.antiporn.core.engine.ProtectionEngine
 import com.drmohammed.antiporn.core.engine.SecondaryProfileDetector
+import com.drmohammed.antiporn.core.locale.HisnNumberFormatter
 import com.drmohammed.antiporn.core.network.AppConnectivityProbe
 import com.drmohammed.antiporn.core.network.AppNetworkHealthMonitor
 import com.drmohammed.antiporn.core.network.AppNetworkHealthMonitor.NetworkHealthIssue
@@ -85,6 +86,7 @@ class HomeFragment : Fragment() {
     private var protectionRenderer: HomeProtectionRenderer? = null
     private var networkHealthRenderer: HomeNetworkHealthRenderer? = null
     private var screenTimeViewBinder: HomeScreenTimeViewBinder? = null
+    private var headerScrollEffect: HomeHeaderScrollEffect? = null
 
     private var lastShieldClickTime = 0L
     private var lastEnforceClickTime = 0L
@@ -194,6 +196,11 @@ class HomeFragment : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         FloatingNavInsets.bindScrollClearance(this, binding.scrollHome)
+        headerScrollEffect = HomeHeaderScrollEffect.attach(
+            scrollView = binding.scrollHome,
+            appBar = binding.appBarHome,
+            divider = binding.dividerAppBarHome
+        )
         protectionRenderer = HomeProtectionRenderer(
             lifecycleOwner = viewLifecycleOwner,
             isAddedProvider = { isAdded },
@@ -372,11 +379,10 @@ class HomeFragment : Fragment() {
                     notificationRepo.importantUnreadCountFlow.collect { count ->
                         if (count > 0) {
                             binding.tvNotificationBadge.visibility = View.VISIBLE
-                            binding.tvNotificationBadge.text = if (count > 99) {
-                                getString(R.string.badge_count_overflow)
-                            } else {
-                                count.toString()
-                            }
+                            binding.tvNotificationBadge.text = HisnNumberFormatter.formatBadgeCount(
+                                binding.root.context,
+                                count
+                            )
                         } else {
                             binding.tvNotificationBadge.visibility = View.GONE
                         }
@@ -408,12 +414,16 @@ class HomeFragment : Fragment() {
         val dhikr = state.dhikrSummary
         binding.homeCards.cardHomeWaqfaDhikr.isVisible = dhikr.isVisible
         if (dhikr.isVisible) {
-            binding.homeCards.tvHomeDhikrTodayValue.text = dhikr.todayCount.toString()
-            binding.homeCards.tvHomeDhikrTotalValue.text = dhikr.totalCount.toString()
-            binding.homeCards.cardHomeWaqfaDhikr.contentDescription = getString(
-                R.string.home_dhikr_card_cd,
-                dhikr.todayCount,
-                dhikr.totalCount
+            val ctx = binding.root.context
+            binding.homeCards.tvHomeDhikrTodayValue.text = HisnNumberFormatter.formatInteger(ctx, dhikr.todayCount)
+            binding.homeCards.tvHomeDhikrTotalValue.text = HisnNumberFormatter.formatInteger(ctx, dhikr.totalCount)
+            binding.homeCards.cardHomeWaqfaDhikr.contentDescription = HisnNumberFormatter.localizeDigits(
+                ctx,
+                getString(
+                    R.string.home_dhikr_card_cd,
+                    dhikr.todayCount,
+                    dhikr.totalCount
+                )
             )
         }
         if (lastBannerProtectionState != state.protectionState) {
@@ -849,6 +859,8 @@ class HomeFragment : Fragment() {
         fortressesViewBinder?.dismiss()
         fortressesViewBinder = null
         screenTimeViewBinder = null
+        headerScrollEffect?.detach()
+        headerScrollEffect = null
         super.onDestroyView()
         _binding = null
     }

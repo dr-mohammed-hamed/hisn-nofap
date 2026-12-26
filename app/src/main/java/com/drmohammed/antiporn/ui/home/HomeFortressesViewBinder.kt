@@ -13,6 +13,7 @@ import androidx.appcompat.app.AlertDialog
 import androidx.core.view.isVisible
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.core.engine.ProtectionEngine
+import com.drmohammed.antiporn.core.locale.HisnNumberFormatter
 import com.drmohammed.antiporn.core.locale.withAppLocale
 import com.drmohammed.antiporn.databinding.FragmentHomeBinding
 import com.drmohammed.antiporn.databinding.ItemFortressHomeRowBinding
@@ -52,6 +53,7 @@ internal class HomeFortressesViewBinder(
     private val customRowMap = mutableMapOf<String, CustomRowViews>()
     private var currentState: HomeUiState = HomeUiState()
     private var appliedHeroHasCustomFortresses: Boolean? = null
+    private var curfewExtendLabelLocalized = false
 
     fun setupListeners() {
         isDismissed = false
@@ -90,6 +92,13 @@ internal class HomeFortressesViewBinder(
                     formatCountdown(ctx, state.curfewRemainingMs)
                 )
             }
+            if (!curfewExtendLabelLocalized) {
+                b.homeCards.btnNightCurfewExtend.text = HisnNumberFormatter.localizeDigits(
+                    ctx,
+                    ctx.getString(R.string.home_btn_extend_curfew_30m)
+                )
+                curfewExtendLabelLocalized = true
+            }
             b.homeCards.btnNightCurfewExtend.isEnabled = !isOperationPending
         }
 
@@ -116,9 +125,12 @@ internal class HomeFortressesViewBinder(
                 R.string.fortress_countdown_format,
                 formatCountdown(ctx, session.remainingMs)
             )
-            b.homeCards.btnEmergencyFortressExtend.text = ctx.getString(
-                R.string.home_btn_extend_fortress_minutes,
-                session.durationMinutes
+            b.homeCards.btnEmergencyFortressExtend.text = HisnNumberFormatter.localizeDigits(
+                ctx,
+                ctx.getString(
+                    R.string.home_btn_extend_fortress_minutes,
+                    session.durationMinutes
+                )
             )
             b.homeCards.btnEmergencyFortressExtend.isEnabled = !isOperationPending
         }
@@ -179,9 +191,12 @@ internal class HomeFortressesViewBinder(
                     R.string.fortress_countdown_format,
                     formatCountdown(ctx, session.remainingMs)
                 )
-                row.btnExtend.text = ctx.getString(
-                    R.string.home_btn_extend_fortress_minutes,
-                    session.durationMinutes
+                row.btnExtend.text = HisnNumberFormatter.localizeDigits(
+                    ctx,
+                    ctx.getString(
+                        R.string.home_btn_extend_fortress_minutes,
+                        session.durationMinutes
+                    )
                 )
                 row.btnExtend.isEnabled = !isOperationPending
             }
@@ -478,10 +493,13 @@ internal class HomeFortressesViewBinder(
             }
         }
 
-        fun formatCountdown(ctx: Context, remainingMs: Long): String = formatCountdown(
-            remainingMs = remainingMs,
-            formatHoursMinutes = { hours, mins -> ctx.getString(R.string.countdown_hours_minutes_format, hours, mins) },
-            formatMinutesOnly = { mins -> ctx.getString(R.string.countdown_minutes_only_format, mins) }
+        fun formatCountdown(ctx: Context, remainingMs: Long): String = HisnNumberFormatter.localizeDigits(
+            ctx,
+            formatCountdown(
+                remainingMs = remainingMs,
+                formatHoursMinutes = { hours, mins -> ctx.getString(R.string.countdown_hours_minutes_format, hours, mins) },
+                formatMinutesOnly = { mins -> ctx.getString(R.string.countdown_minutes_only_format, mins) }
+            )
         )
 
         internal fun formatCountdown(

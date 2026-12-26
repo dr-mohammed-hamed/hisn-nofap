@@ -9,6 +9,7 @@ import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.analytics.model.AppUsageItem
+import com.drmohammed.antiporn.core.locale.HisnNumberFormatter
 import com.drmohammed.antiporn.databinding.ItemAnalyticsAppUsageBinding
 import com.drmohammed.antiporn.ui.accountability.AppIconResolver
 
@@ -115,11 +116,12 @@ internal class ScreenTimeAnalyticsAdapter(
             val totalMinutes = (millis / 60_000L).toInt().coerceAtLeast(0)
             val hours = totalMinutes / 60
             val mins = totalMinutes % 60
-            return when {
+            val raw = when {
                 hours > 0 && mins > 0 -> context.getString(R.string.analytics_duration_hm, hours, mins)
                 hours > 0 -> context.getString(R.string.analytics_duration_h, hours)
                 else -> context.getString(R.string.analytics_duration_m, mins)
             }
+            return HisnNumberFormatter.localizeDigits(context, raw)
         }
     }
 }

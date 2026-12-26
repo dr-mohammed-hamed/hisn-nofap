@@ -20,6 +20,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.analytics.model.ScreenTimeDashboardData
+import com.drmohammed.antiporn.core.locale.HisnNumberFormatter
 import com.drmohammed.antiporn.databinding.ActivityScreenTimeAnalyticsBinding
 import com.drmohammed.antiporn.ui.accountability.AppIconResolver
 import com.drmohammed.antiporn.ui.accountability.RemoteAppManagerActivity
@@ -206,7 +207,10 @@ class ScreenTimeAnalyticsActivity : AppCompatActivity() {
             subtitle = subtitle
         )
 
-        binding.chipUnlocksToday.text = getString(R.string.analytics_unlocks_chip, displayUnlocks)
+        binding.chipUnlocksToday.text = HisnNumberFormatter.localizeDigits(
+            this,
+            getString(R.string.analytics_unlocks_chip, displayUnlocks)
+        )
 
         val isTodaySelected = selectedIndex == data.weeklyPoints.lastIndex
         val delta = if (isTodaySelected) data.deltaPercentVsYesterday else null
@@ -215,11 +219,12 @@ class ScreenTimeAnalyticsActivity : AppCompatActivity() {
         } else {
             binding.chipDeltaYesterday.visibility = View.VISIBLE
             val isLower = delta <= 0
-            binding.chipDeltaYesterday.text = if (isLower) {
-                getString(R.string.analytics_delta_down, kotlin.math.abs(delta))
+            val deltaText = if (isLower) {
+                getString(R.string.analytics_delta_down, kotlin.math.abs(delta.toLong()))
             } else {
                 getString(R.string.analytics_delta_up, delta)
             }
+            binding.chipDeltaYesterday.text = HisnNumberFormatter.localizeDigits(this, deltaText)
             val color = ContextCompat.getColor(this, if (isLower) R.color.status_green else R.color.status_orange)
             binding.chipDeltaYesterday.setTextColor(color)
             binding.chipDeltaYesterday.chipStrokeColor = ColorStateList.valueOf(color)
@@ -230,7 +235,10 @@ class ScreenTimeAnalyticsActivity : AppCompatActivity() {
             points = data.weeklyPoints,
             selectedIndex = selectedIndex,
             weeklyAverageMillis = data.weeklyAverageMillis,
-            avgLabel = getString(R.string.analytics_avg_label, avgFormatted)
+            avgLabel = HisnNumberFormatter.localizeDigits(
+                this,
+                getString(R.string.analytics_avg_label, avgFormatted)
+            )
         )
 
         binding.tvAnalyticsEmpty.visibility = if (data.topApps.isEmpty()) View.VISIBLE else View.GONE

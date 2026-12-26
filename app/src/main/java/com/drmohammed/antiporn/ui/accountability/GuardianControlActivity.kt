@@ -19,6 +19,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.core.locale.HisnNumberFormatter
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.data.repository.RemotePolicyHandoffCache
@@ -455,15 +456,14 @@ class GuardianControlActivity : AppCompatActivity() {
         when {
             pendingCount > 0 -> {
                 cardWardApprovalsBadge.isVisible = true
-                tvWardApprovalsBadge.text = if (pendingCount > 99) {
-                    getString(R.string.badge_count_overflow)
-                } else {
-                    pendingCount.toString()
-                }
-                tvWardApprovalsSummary.text = resources.getQuantityString(
-                    R.plurals.guardian_approvals_card_pending_count,
-                    pendingCount,
-                    pendingCount
+                tvWardApprovalsBadge.text = HisnNumberFormatter.formatBadgeCount(this, pendingCount)
+                tvWardApprovalsSummary.text = HisnNumberFormatter.localizeDigits(
+                    this,
+                    resources.getQuantityString(
+                        R.plurals.guardian_approvals_card_pending_count,
+                        pendingCount,
+                        pendingCount
+                    )
                 )
             }
             hasError -> {

@@ -62,6 +62,7 @@
                     android:gravity="center"
                     android:textAppearance="@style/TextAppearance.Hisn.Overline"
                     android:textColor="@android:color/white"
+                    android:textDirection="ltr"
                     android:background="@drawable/bg_notification_badge"
                     android:visibility="gone"
                     tools:text="3"

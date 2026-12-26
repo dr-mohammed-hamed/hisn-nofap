@@ -19,6 +19,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.cloud.auth.GoogleAuthManager
+import com.drmohammed.antiporn.core.locale.HisnNumberFormatter
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.data.local.db.entity.PartnerEntity
@@ -289,11 +290,10 @@ class AccountabilityFragment : Fragment() {
         // 5. Approvals Hub Badge
         if (state.pendingApprovalsCount > 0) {
             binding.tvApprovalsBadge.visibility = View.VISIBLE
-            binding.tvApprovalsBadge.text = if (state.pendingApprovalsCount > 99) {
-                getString(R.string.badge_count_overflow)
-            } else {
-                state.pendingApprovalsCount.toString()
-            }
+            binding.tvApprovalsBadge.text = HisnNumberFormatter.formatBadgeCount(
+                binding.root.context,
+                state.pendingApprovalsCount
+            )
         } else {
             binding.tvApprovalsBadge.visibility = View.GONE
         }

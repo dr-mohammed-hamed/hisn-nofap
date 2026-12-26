@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <item name="tag_floating_nav_base_bottom_padding" type="id" />
+    <item name="hisn_auto_theme_backdrop" type="id" />
+    <item name="tag_hisn_original_root_bg" type="id" />
 </resources>

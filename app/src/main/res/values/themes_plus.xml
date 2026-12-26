@@ -8,6 +8,7 @@
     <!-- Standard base overlay for all Hisn Plus palettes (past and future). -->
     <style name="Base.ThemeOverlay.Hisn.Palette" parent="">
         <item name="colorNavItemActive">?attr/colorPrimary</item>
+        <item name="colorNavItemInactive">?attr/colorOnSurfaceVariant</item>
         <item name="colorFeedbackActionPrimary">?attr/colorPrimary</item>
     </style>
 
@@ -29,6 +30,10 @@
         <item name="colorSurfaceContainerHighest">@color/hisn_palette_slate_200</item>
         <item name="colorOutline">@color/hisn_palette_slate_500</item>
         <item name="colorOutlineVariant">@color/hisn_palette_amoled_day_outline</item>
+        <item name="colorNavGlassSurface">@color/hisn_palette_amoled_nav_glass_light</item>
+        <item name="colorNavGlassStroke">@color/hisn_palette_amoled_nav_glass_stroke_light</item>
+        <item name="colorNavScrimBottom">@color/hisn_palette_amoled_nav_scrim_bottom_light</item>
+        <item name="colorNavScrimMid">@color/hisn_palette_amoled_nav_scrim_mid_light</item>
         <item name="android:windowBackground">@color/hisn_palette_amoled_day_surface</item>
         <item name="android:colorBackground">@color/hisn_palette_amoled_day_surface</item>
         <item name="colorBackgroundFloating">@color/hisn_palette_white</item>
@@ -49,6 +54,10 @@
         <item name="colorSurfaceContainer">@color/hisn_palette_white</item>
         <item name="colorSurfaceContainerHigh">@color/hisn_palette_sapphire_day_surface_high</item>
         <item name="colorSurfaceContainerHighest">@color/hisn_palette_sapphire_tint_light</item>
+        <item name="colorNavGlassSurface">@color/hisn_palette_sapphire_nav_glass_light</item>
+        <item name="colorNavGlassStroke">@color/hisn_palette_sapphire_nav_glass_stroke_light</item>
+        <item name="colorNavScrimBottom">@color/hisn_palette_sapphire_nav_scrim_bottom_light</item>
+        <item name="colorNavScrimMid">@color/hisn_palette_sapphire_nav_scrim_mid_light</item>
         <item name="android:windowBackground">@color/hisn_palette_sapphire_day_surface</item>
         <item name="android:colorBackground">@color/hisn_palette_sapphire_day_surface</item>
         <item name="colorBackgroundFloating">@color/hisn_palette_white</item>
@@ -72,6 +81,10 @@
         <item name="colorSurfaceContainerHigh">@color/hisn_palette_parchment_high_light</item>
         <item name="colorSurfaceContainerHighest">@color/hisn_palette_parchment_highest_light</item>
         <item name="colorOutlineVariant">@color/hisn_palette_parchment_outline_light</item>
+        <item name="colorNavGlassSurface">@color/hisn_palette_parchment_nav_glass_light</item>
+        <item name="colorNavGlassStroke">@color/hisn_palette_parchment_nav_glass_stroke_light</item>
+        <item name="colorNavScrimBottom">@color/hisn_palette_parchment_nav_scrim_bottom_light</item>
+        <item name="colorNavScrimMid">@color/hisn_palette_parchment_nav_scrim_mid_light</item>
         <item name="android:windowBackground">@color/hisn_palette_parchment_surface_light</item>
         <item name="android:colorBackground">@color/hisn_palette_parchment_surface_light</item>
         <item name="colorBackgroundFloating">@color/hisn_palette_parchment_card_light</item>
@@ -93,6 +106,10 @@
         <item name="colorSurfaceContainerHigh">@color/hisn_palette_minimal_day_high</item>
         <item name="colorSurfaceContainerHighest">@color/hisn_palette_slate_200</item>
         <item name="colorNavItemActive">@color/hisn_palette_slate_700</item>
+        <item name="colorNavGlassSurface">@color/hisn_palette_minimal_nav_glass_light</item>
+        <item name="colorNavGlassStroke">@color/hisn_palette_minimal_nav_glass_stroke_light</item>
+        <item name="colorNavScrimBottom">@color/hisn_palette_minimal_nav_scrim_bottom_light</item>
+        <item name="colorNavScrimMid">@color/hisn_palette_minimal_nav_scrim_mid_light</item>
         <item name="colorFeedbackActionPrimary">@color/hisn_palette_slate_700</item>
         <item name="android:windowBackground">@color/hisn_palette_minimal_day_surface</item>
         <item name="android:colorBackground">@color/hisn_palette_minimal_day_surface</item>

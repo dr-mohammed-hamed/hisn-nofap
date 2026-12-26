@@ -12,7 +12,7 @@
         android:id="@+id/toolbarLogViewer"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="?attr/colorSurface"
+        android:background="@android:color/transparent"
         app:navigationContentDescription="@string/btn_close"
         app:navigationIcon="@drawable/ic_close"
         app:title="@string/title_log_viewer"

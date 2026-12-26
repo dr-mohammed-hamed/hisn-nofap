@@ -9,6 +9,7 @@ import com.drmohammed.antiporn.plus.data.PlusAppearanceStore
 import com.drmohammed.antiporn.plus.model.PlusBackdropStyleId
 import com.drmohammed.antiporn.plus.model.PlusFontId
 import com.drmohammed.antiporn.plus.model.PlusThemeId
+import com.drmohammed.antiporn.plus.ui.backdrop.SubActivityBackdropHost
 import com.drmohammed.antiporn.ui.main.MainViewModel
 import org.koin.core.context.GlobalContext
 import timber.log.Timber
@@ -101,7 +102,16 @@ class PlusThemeApplier(
                 applyOverlays(activity)
             }
 
-            override fun onActivityStarted(activity: Activity) = Unit
+            override fun onActivityStarted(activity: Activity) {
+                if (shouldSkipAllOverlays(activity.javaClass.name)) return
+                if (activity.isFinishing || activity.isDestroyed) return
+                val applied = synchronized(appliedSignatures) {
+                    appliedSignatures[activity]
+                }
+                if (shouldRecreateOnResume(applied, currentSignature())) return
+                syncActivityBackdrop(activity)
+            }
+
             override fun onActivityResumed(activity: Activity) {
                 if (shouldSkipAllOverlays(activity.javaClass.name)) return
                 if (activity.isFinishing || activity.isDestroyed) return
@@ -114,10 +124,15 @@ class PlusThemeApplier(
                         appliedSignatures.remove(activity)
                     }
                     activity.recreate()
+                    return
                 }
             }
+
             override fun onActivityPaused(activity: Activity) = Unit
-            override fun onActivityStopped(activity: Activity) = Unit
+
+            override fun onActivityStopped(activity: Activity) {
+                SubActivityBackdropHost.release(activity)
+            }
             override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
             override fun onActivityDestroyed(activity: Activity) {
                 synchronized(appliedSignatures) {
@@ -126,6 +141,24 @@ class PlusThemeApplier(
             }
         }
 
+    fun syncActivityBackdrop(activity: Activity) {
+        if (shouldSkipAllOverlays(activity.javaClass.name)) return
+        if (activity.isFinishing || activity.isDestroyed) return
+        if (!SubActivityBackdropPolicy.shouldAttachBackdrop(activity.javaClass.name, isTranslucent = false)) {
+            return
+        }
+        val isPlusActive = entitlementManager.isPlusActiveNow()
+        val prefs = appearanceStore.currentPrefs()
+        val effectiveTheme = resolveTheme(isPlusActive, prefs.themeId)
+        val effectiveBackdrop = resolveBackdropStyle(isPlusActive, prefs.backdropStyleId)
+        SubActivityBackdropHost.sync(
+            activity = activity,
+            themeId = effectiveTheme,
+            styleId = effectiveBackdrop,
+            isTranslucent = isTranslucentActivity(activity)
+        )
+    }
+
     private fun isTranslucentActivity(activity: Activity): Boolean = runCatching {
         val attrs = activity.theme.obtainStyledAttributes(intArrayOf(android.R.attr.windowIsTranslucent))
         try {
@@ -133,7 +166,10 @@ class PlusThemeApplier(
         } finally {
             attrs.recycle()
         }
-    }.getOrDefault(false)
+    }.getOrElse { throwable ->
+        Timber.tag(TAG).w(throwable, "Failed reading windowIsTranslucent for %s", activity.javaClass.name)
+        true
+    }
 
     companion object {
         private const val TAG = "Hisn_PlusTheme"

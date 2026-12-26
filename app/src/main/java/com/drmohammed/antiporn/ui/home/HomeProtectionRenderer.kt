@@ -159,7 +159,11 @@ internal class HomeProtectionRenderer(
                 )
             )
             setBackgroundResourcePreservingPadding(binding.tvHeroShieldStatus, R.drawable.bg_shield_status_badge)
-            binding.tvHeroShieldTapHint.text = ctx.getString(R.string.home_shield_active_summary)
+            binding.layoutHeroShield.contentDescription = buildString {
+                append(ctx.getString(R.string.home_shield_active))
+                append(". ")
+                append(ctx.getString(R.string.home_shield_active_summary))
+            }
             binding.frameHeroShieldGlow.setBackgroundResource(R.drawable.bg_hero_shield_glow)
             binding.frameHeroShieldGlow.alpha = 1f
         } else {
@@ -421,7 +425,11 @@ internal class HomeProtectionRenderer(
             )
         )
         setBackgroundResourcePreservingPadding(binding.tvHeroShieldStatus, R.drawable.bg_shield_status_badge_neutral)
-        binding.tvHeroShieldTapHint.text = ctx.getString(R.string.home_shield_checking_hint)
+        binding.layoutHeroShield.contentDescription = buildString {
+            append(ctx.getString(R.string.home_shield_checking))
+            append(". ")
+            append(ctx.getString(R.string.home_shield_checking_hint))
+        }
         binding.frameHeroShieldGlow.setBackgroundResource(R.drawable.bg_hero_shield_glow)
         binding.frameHeroShieldGlow.alpha = 0.7f
     }
@@ -431,9 +439,15 @@ internal class HomeProtectionRenderer(
         binding: FragmentHomeBinding,
         isPartial: Boolean
     ) {
-        binding.tvHeroShieldStatus.text = ctx.getString(
+        val statusText = ctx.getString(
             if (isPartial) R.string.home_shield_partial else R.string.home_shield_inactive
         )
+        binding.tvHeroShieldStatus.text = statusText
+        binding.layoutHeroShield.contentDescription = buildString {
+            append(statusText)
+            append(". ")
+            append(ctx.getString(R.string.home_shield_tap_hint))
+        }
         binding.tvHeroShieldStatus.setTextColor(
             MaterialColors.getColor(
                 binding.tvHeroShieldStatus,
@@ -442,7 +456,6 @@ internal class HomeProtectionRenderer(
             )
         )
         setBackgroundResourcePreservingPadding(binding.tvHeroShieldStatus, R.drawable.bg_shield_status_badge_amber)
-        binding.tvHeroShieldTapHint.text = ctx.getString(R.string.home_shield_tap_hint)
         binding.frameHeroShieldGlow.setBackgroundResource(R.drawable.bg_hero_shield_inactive)
         binding.frameHeroShieldGlow.alpha = 1f
     }

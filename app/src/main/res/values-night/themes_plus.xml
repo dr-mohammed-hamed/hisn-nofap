@@ -8,6 +8,7 @@
     <!-- Standard base overlay for all Hisn Plus palettes (past and future). -->
     <style name="Base.ThemeOverlay.Hisn.Palette" parent="">
         <item name="colorNavItemActive">?attr/colorPrimary</item>
+        <item name="colorNavItemInactive">?attr/colorOnSurfaceVariant</item>
         <item name="colorFeedbackActionPrimary">?attr/colorPrimary</item>
     </style>
 
@@ -28,6 +29,10 @@
         <item name="colorSurfaceContainerHigh">@color/hisn_palette_amoled_elevated</item>
         <item name="colorSurfaceContainerHighest">@color/hisn_palette_amoled_highest</item>
         <item name="colorOutlineVariant">@color/hisn_palette_amoled_outline</item>
+        <item name="colorNavGlassSurface">@color/hisn_palette_amoled_nav_glass_dark</item>
+        <item name="colorNavGlassStroke">@color/hisn_palette_amoled_nav_glass_stroke_dark</item>
+        <item name="colorNavScrimBottom">@color/hisn_palette_amoled_nav_scrim_bottom_dark</item>
+        <item name="colorNavScrimMid">@color/hisn_palette_amoled_nav_scrim_mid_dark</item>
         <item name="android:windowBackground">@color/hisn_palette_amoled_canvas</item>
         <item name="android:colorBackground">@color/hisn_palette_amoled_canvas</item>
         <item name="colorBackgroundFloating">@color/hisn_palette_amoled_card</item>
@@ -49,6 +54,10 @@
         <item name="colorSurfaceContainerHigh">@color/hisn_palette_sapphire_elevated_dark</item>
         <item name="colorSurfaceContainerHighest">@color/hisn_palette_sapphire_highest_dark</item>
         <item name="colorOutlineVariant">@color/hisn_palette_sapphire_outline_dark</item>
+        <item name="colorNavGlassSurface">@color/hisn_palette_sapphire_nav_glass_dark</item>
+        <item name="colorNavGlassStroke">@color/hisn_palette_sapphire_nav_glass_stroke_dark</item>
+        <item name="colorNavScrimBottom">@color/hisn_palette_sapphire_nav_scrim_bottom_dark</item>
+        <item name="colorNavScrimMid">@color/hisn_palette_sapphire_nav_scrim_mid_dark</item>
         <item name="android:windowBackground">@color/hisn_palette_sapphire_canvas_dark</item>
         <item name="android:colorBackground">@color/hisn_palette_sapphire_canvas_dark</item>
         <item name="colorBackgroundFloating">@color/hisn_palette_sapphire_card_dark</item>
@@ -72,6 +81,10 @@
         <item name="colorSurfaceContainerHigh">@color/hisn_palette_parchment_elevated_dark</item>
         <item name="colorSurfaceContainerHighest">@color/hisn_palette_parchment_highest_dark</item>
         <item name="colorOutlineVariant">@color/hisn_palette_parchment_outline_dark</item>
+        <item name="colorNavGlassSurface">@color/hisn_palette_parchment_nav_glass_dark</item>
+        <item name="colorNavGlassStroke">@color/hisn_palette_parchment_nav_glass_stroke_dark</item>
+        <item name="colorNavScrimBottom">@color/hisn_palette_parchment_nav_scrim_bottom_dark</item>
+        <item name="colorNavScrimMid">@color/hisn_palette_parchment_nav_scrim_mid_dark</item>
         <item name="android:windowBackground">@color/hisn_palette_parchment_canvas_dark</item>
         <item name="android:colorBackground">@color/hisn_palette_parchment_canvas_dark</item>
         <item name="colorBackgroundFloating">@color/hisn_palette_parchment_card_dark</item>
@@ -94,6 +107,10 @@
         <item name="colorSurfaceContainerHighest">@color/hisn_palette_minimal_dark_highest</item>
         <item name="colorOutlineVariant">@color/hisn_palette_slate_700</item>
         <item name="colorNavItemActive">@color/hisn_palette_slate_200</item>
+        <item name="colorNavGlassSurface">@color/hisn_palette_minimal_nav_glass_dark</item>
+        <item name="colorNavGlassStroke">@color/hisn_palette_minimal_nav_glass_stroke_dark</item>
+        <item name="colorNavScrimBottom">@color/hisn_palette_minimal_nav_scrim_bottom_dark</item>
+        <item name="colorNavScrimMid">@color/hisn_palette_minimal_nav_scrim_mid_dark</item>
         <item name="colorFeedbackActionPrimary">@color/hisn_palette_slate_200</item>
         <item name="android:windowBackground">@color/hisn_palette_minimal_dark_canvas</item>
         <item name="android:colorBackground">@color/hisn_palette_minimal_dark_canvas</item>
