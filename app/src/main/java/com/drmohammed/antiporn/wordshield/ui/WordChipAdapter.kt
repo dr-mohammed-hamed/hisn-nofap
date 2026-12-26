@@ -97,6 +97,11 @@ class WordChipAdapter(
             binding.btnRemoveWord.isEnabled = item.isVisible
             binding.root.isClickable = !item.isVisible
             binding.root.isFocusable = !item.isVisible
+            binding.root.contentDescription = if (item.isVisible) {
+                null
+            } else {
+                binding.root.context.getString(R.string.word_shield_reveal_to_delete_hint)
+            }
         }
     }
 

@@ -45,6 +45,8 @@ sealed class WordShieldSettingsEvent {
     ) : WordShieldSettingsEvent()
 
     data object SaveFailed : WordShieldSettingsEvent()
+
+    data class LegacyWordsPruned(val count: Int) : WordShieldSettingsEvent()
 }
 
 data class WordShieldAppPreview(
@@ -77,7 +79,8 @@ data class WordShieldSettingsUiState(
     val lastReconcileResult: AccessibilityReconcileResult? = null,
     val remoteDetectedBrowsers: Set<String> = emptySet(),
     val guardianLockedTargets: Map<String, String> = emptyMap(),
-    val hasUnsavedChanges: Boolean = false
+    val hasUnsavedChanges: Boolean = false,
+    val isMissingRemoteHandoff: Boolean = false
 )
 
 class WordShieldSettingsViewModel(
@@ -107,18 +110,25 @@ class WordShieldSettingsViewModel(
         val cachedPolicy = RemotePolicyHandoffCache.get(handoffToken)
         val parsedJsonPolicy = if (cachedPolicy == null && !policyJson.isNullOrBlank()) {
             DevicePolicyBundle.fromJsonOrNull(policyJson).also {
-                if (it == null) Timber.tag(TAG).w("Failed parsing policyJson for WordShield; falling back to local")
+                if (it == null) {
+                    Timber.tag(TAG).w(
+                        if (isRemote) "Failed parsing remote policyJson for WordShield; refusing local fallback"
+                        else "Failed parsing policyJson for WordShield; falling back to local"
+                    )
+                }
             }
         } else null
         val policy = cachedPolicy ?: parsedJsonPolicy ?: if (isRemote) {
             Timber.tag(TAG).e("Missing remote policy handoff for wardId=%s; refusing local fallback", wardId)
-            _uiState.update { it.copy(isRemote = true, wardId = wardId) }
+            _uiState.update { it.copy(isRemote = true, wardId = wardId, isMissingRemoteHandoff = true) }
             _events.trySend(WordShieldSettingsEvent.SaveFailed)
             return
         } else policyRepository.getCurrentPolicy()
 
         initialPolicy = policy
-        val normalizedConfig = policy.wordShieldConfig.normalized()
+        val rawConfig = policy.wordShieldConfig
+        val normalizedConfig = rawConfig.normalized()
+        val prunedLegacyCount = rawConfig.blockedWords.count { !WordShieldConfig.isValidWord(it) }
         initialConfig = normalizedConfig
         _uiState.update {
             it.copy(
@@ -126,9 +136,11 @@ class WordShieldSettingsViewModel(
                 isRemote = isRemote, wardId = wardId,
                 wardHasAccessibilityService = policy.wardHasAccessibilityService,
                 wardCanWriteSecureSettings = policy.wardCanWriteSecureSettings,
-                guardianLockedTargets = policy.guardianLockedTargets, hasUnsavedChanges = false
+                guardianLockedTargets = policy.guardianLockedTargets,
+                hasUnsavedChanges = false, isMissingRemoteHandoff = false
             )
         }
+        if (prunedLegacyCount > 0) _events.trySend(WordShieldSettingsEvent.LegacyWordsPruned(prunedLegacyCount))
         refreshScopeAppPreviews(normalizedConfig, emptySet())
         if (isRemote && !wardId.isNullOrBlank()) loadRemoteDetectedBrowsers(wardId)
         else if (!isRemote) refreshEngineStatus()
@@ -300,6 +312,30 @@ class WordShieldSettingsViewModel(
         nextConfig?.let { refreshScopeAppPreviews(it, nextBrowsers) }
     }
 
+    fun updateExcludedApps(
+        selectedExcluded: Set<String>,
+        visiblePackages: Set<String>? = null,
+        resolvedRemoteBrowsers: Set<String>? = null
+    ) {
+        var nextConfig: WordShieldConfig? = null
+        var nextBrowsers: Set<String> = emptySet()
+        _uiState.update { current ->
+            val pool = visiblePackages ?: (selectedExcluded + current.config.excludedPackages)
+            val preservedExcluded = current.config.excludedPackages.filter { it !in pool }
+            val updatedExcluded = (preservedExcluded + (selectedExcluded intersect pool)).distinct().sorted()
+            val updatedConfig = current.config.copy(excludedPackages = updatedExcluded).normalized()
+            val browsers = if (current.isRemote && resolvedRemoteBrowsers != null) resolvedRemoteBrowsers else current.remoteDetectedBrowsers
+            nextConfig = updatedConfig
+            nextBrowsers = browsers
+            current.copy(
+                config = updatedConfig,
+                remoteDetectedBrowsers = browsers,
+                hasUnsavedChanges = computeHasUnsavedChanges(updatedConfig, current.guardianLockedTargets, current.isRemote)
+            )
+        }
+        nextConfig?.let { refreshScopeAppPreviews(it, nextBrowsers) }
+    }
+
     fun getEffectiveSelectedPackages(): Set<String> {
         val state = _uiState.value
         return if (state.isRemote) {
@@ -333,16 +369,29 @@ class WordShieldSettingsViewModel(
             try {
                 val app = getApplication<Application>()
                 if (state.isRemote) {
-                    val base = initialPolicy ?: withContext(Dispatchers.IO) { policyRepository.getCurrentPolicy() }
-                    val (pushed, effectiveUpdated) = withContext(Dispatchers.IO + NonCancellable) {
+                    val base = initialPolicy ?: run {
+                        _uiState.update { it.copy(isLoading = false, isMissingRemoteHandoff = true) }
+                        _events.send(WordShieldSettingsEvent.SaveFailed)
+                        onComplete?.invoke(false, null, null)
+                        return@launch
+                    }
+                    val (pushed, fallbackUpdated) = withContext(Dispatchers.IO + NonCancellable) {
                         WordShieldSettingsDataHelper.saveRemotePolicy(app, policyRepository, base, state.wardId, normalizedConfig, state.guardianLockedTargets)
                     }
                     val success = pushed != null
+                    val effectiveUpdated = pushed ?: fallbackUpdated
                     if (success) {
                         initialPolicy = pushed
                         initialConfig = normalizedConfig
                     }
-                    _uiState.update { it.copy(isLoading = false, isSaved = success, hasUnsavedChanges = if (success) false else it.hasUnsavedChanges) }
+                    _uiState.update {
+                        val dirty = computeHasUnsavedChanges(it.config, it.guardianLockedTargets, it.isRemote)
+                        it.copy(
+                            isLoading = false,
+                            isSaved = success,
+                            hasUnsavedChanges = if (success) dirty else it.hasUnsavedChanges
+                        )
+                    }
                     if (success) {
                         _events.send(WordShieldSettingsEvent.SaveSucceeded(effectiveUpdated, null, true, !normalizedConfig.isEnabled))
                     } else {
@@ -357,7 +406,10 @@ class WordShieldSettingsViewModel(
                         initialPolicy = updatedPolicy
                         initialConfig = normalizedConfig
                         refreshEngineStatus()
-                        _uiState.update { it.copy(isLoading = false, isSaved = true, hasUnsavedChanges = false, lastReconcileResult = reconcileResult) }
+                        _uiState.update {
+                            val dirty = computeHasUnsavedChanges(it.config, it.guardianLockedTargets, it.isRemote)
+                            it.copy(isLoading = false, isSaved = true, hasUnsavedChanges = dirty, lastReconcileResult = reconcileResult)
+                        }
                         _events.send(WordShieldSettingsEvent.SaveSucceeded(updatedPolicy, reconcileResult, false, !normalizedConfig.isEnabled))
                     } else {
                         _uiState.update { it.copy(isLoading = false, errorMessage = app.getString(R.string.word_shield_save_failed_toast)) }

@@ -33,7 +33,8 @@ internal class WordShieldLockCoordinator(
     private val selfControlGuard: SelfControlGuard,
     private val viewModel: WordShieldSettingsViewModel,
     private val policyProvider: () -> DevicePolicyBundle?,
-    private val onProceedSave: () -> Unit
+    private val onProceedSave: () -> Unit,
+    private val onSaveDenied: () -> Unit = {}
 ) {
     private lateinit var optionLockHelper: SelfControlOptionLockHelper
     private lateinit var guardianOptionLockHelper: GuardianOptionLockHelper
@@ -71,6 +72,9 @@ internal class WordShieldLockCoordinator(
             optionLockHelper.observeLockStoreUpdates()
             optionLockHelper.registerSaveChainHandler(REQ_UNLOCK_WS_SAVE, SelfControlSection.WORD_SHIELD) {
                 onProceedSave()
+            }
+            optionLockHelper.registerSaveChainDeniedHandler(REQ_UNLOCK_WS_SAVE) {
+                onSaveDenied()
             }
             optionLockHelper.registerSingleUnlockHandler(REQ_UNLOCK_WS_MASTER, LockTargetIds.WS_MASTER) {
                 authorizedInDraft += LockTargetIds.WS_MASTER
@@ -172,6 +176,9 @@ internal class WordShieldLockCoordinator(
             !lockStore.isTargetEffectivelyLocked(LockTargetIds.WS_WORDS, policyProvider())
         ) {
             return false
+        }
+        if (pendingRemoveWord != null && pendingRemoveWord != word) {
+            return true
         }
         pendingRemoveWord = word
         optionLockHelper.interceptWeakeningAction(

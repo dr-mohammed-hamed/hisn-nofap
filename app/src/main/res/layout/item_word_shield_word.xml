@@ -15,10 +15,11 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center_vertical|start"
-        android:minHeight="40dp"
+        android:minHeight="@dimen/hisn_touch_min"
         android:orientation="horizontal"
-        android:paddingHorizontal="12dp"
-        android:paddingVertical="6dp">
+        android:paddingStart="12dp"
+        android:paddingEnd="4dp"
+        android:paddingVertical="4dp">
 
         <TextView
             android:id="@+id/tvWordItem"
@@ -27,7 +28,7 @@
             android:layout_weight="1"
             android:ellipsize="end"
             android:gravity="center_vertical|start"
-            android:maxLines="1"
+            android:maxLines="2"
             android:textAlignment="viewStart"
             android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
             android:textColor="?attr/colorOnSurface"
@@ -35,12 +36,12 @@
 
         <ImageButton
             android:id="@+id/btnRemoveWord"
-            android:layout_width="32dp"
-            android:layout_height="32dp"
-            android:layout_marginStart="8dp"
+            android:layout_width="@dimen/hisn_touch_min"
+            android:layout_height="@dimen/hisn_touch_min"
+            android:layout_marginStart="4dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="@string/word_shield_remove_word_cd"
-            android:padding="6dp"
+            android:padding="12dp"
             android:scaleType="centerInside"
             android:src="@drawable/ic_close"
             app:tint="?attr/colorOnSurfaceVariant" />

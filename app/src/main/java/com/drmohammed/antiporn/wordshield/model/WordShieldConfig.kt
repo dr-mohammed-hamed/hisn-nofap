@@ -103,9 +103,14 @@ data class WordShieldConfig(
      * Returns true if every valid word in [words] is already present in [blockedWords] (canonicalized).
      */
     fun containsAllWordsIgnoreCase(words: Collection<String>): Boolean {
-        if (words.isEmpty()) return true
-        val existingKeys = blockedWords.map { canonicalWordKey(it) }.filter { it.isNotEmpty() }.toHashSet()
-        return words.all { canonicalWordKey(it) in existingKeys }
+        val validInputs = words
+            .map(::canonicalWordKey)
+            .filter { it.length >= MIN_NORMALIZED_WORD_LENGTH }
+        if (validInputs.isEmpty()) return true
+        val existingKeys = blockedWords
+            .map(::canonicalWordKey)
+            .filterTo(HashSet(blockedWords.size)) { it.length >= MIN_NORMALIZED_WORD_LENGTH }
+        return validInputs.all { it in existingKeys }
     }
 
     fun toMap(): Map<String, Any?> {

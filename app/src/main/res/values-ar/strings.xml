@@ -2361,11 +2361,6 @@
     <string name="word_shield_active_desc">نشط لحظر %d كلمة</string>
     <string name="word_shield_master_switch">تفعيل درع الكلمات</string>
     <string name="word_shield_master_switch_desc">يرصد الكلمات التي تحددها ويقوم بردة الفعل التي تختارها</string>
-    <string name="word_shield_engine_status_active">محرك درع الكلمات نشط (خدمة الوصول تعمل)</string>
-    <string name="word_shield_engine_status_active_toast">درع الكلمات نشط الآن.</string>
-    <string name="word_shield_engine_status_remote_active">خدمة الوصول نشطة على جهاز المكفول</string>
-    <string name="word_shield_engine_status_remote_auto_ready">جهاز المكفول يدعم التفعيل التلقائي عند الحفظ</string>
-    <string name="word_shield_engine_status_remote_needs_manual">سيتطلب تفعيله موافقة يدوية لخدمة الوصول على جهاز المكفول</string>
     <string name="word_shield_remote_warning_a11y_qr">بعد الحفظ، يحتاج المكفول إلى تشغيل خدمة الوصول.</string>
     <string name="word_shield_words_header">الكلمات المحظورة</string>
     <string name="word_shield_words_count">(%d)</string>
@@ -2393,10 +2388,13 @@
     <string name="word_shield_scope_smart_auto_desc">المتصفحات + التطبيقات المختارة (يحافظ على سرعة الهاتف وعمل تطبيقات البنوك تلقائياً)</string>
     <string name="word_shield_scope_all_apps">جميع التطبيقات</string>
     <string name="word_shield_scope_all_apps_desc">تعمل المراقبة على جميع التطبيقات ما عدا المستثناة</string>
-    <string name="word_shield_select_apps_btn">اختيار التطبيقات المستهدفة</string>
+    <string name="word_shield_scope_all_apps_desc_with_excluded">%1$s (%2$d)</string>
     <string name="word_shield_scope_summary_count">%d تطبيقاً محدداً (المتصفحات والتطبيقات)</string>
     <string name="word_shield_picker_title">تطبيقات درع الكلمات</string>
     <string name="word_shield_picker_desc">المتصفحات وتطبيقات البحث والتواصل محددة تلقائياً. يمكنك إضافة أو إلغاء تحديد أي تطبيق.</string>
+    <string name="word_shield_picker_exclude_title">التطبيقات المستثناة</string>
+    <string name="word_shield_picker_exclude_desc">اختر التطبيقات التي تريد استثناءها من المراقبة في وضع جميع التطبيقات.</string>
+    <string name="word_shield_legacy_words_pruned_notice">تمت إزالة %1$d كلمة قديمة غير صالحة (أقل من حرفين).</string>
     <string name="word_shield_words_expand_cd">عرض أو إخفاء قائمة الكلمات</string>
     <string name="word_shield_reaction_expand_cd">عرض أو إخفاء خيارات رد الفعل</string>
     <string name="word_shield_search_words_hint">ابحث في الكلمات المحظورة…</string>

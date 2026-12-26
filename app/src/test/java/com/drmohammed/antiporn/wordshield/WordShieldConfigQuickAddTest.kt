@@ -148,4 +148,12 @@ class WordShieldConfigQuickAddTest {
         assertTrue(config.containsAllWordsIgnoreCase(listOf("اباحه", "إِبَاحَةٌ")))
         assertFalse(config.containsAllWordsIgnoreCase(listOf("اباحه", "مفقودة")))
     }
+
+    @Test
+    fun containsAllWordsIgnoreCase_ignoresInvalidAndSingleCharTokens() {
+        val config = WordShieldConfig(isEnabled = true, blockedWords = listOf("a", "alpha"))
+        assertTrue(config.containsAllWordsIgnoreCase(listOf("alpha", "---", "  ", "x")))
+        assertFalse(config.containsAllWordsIgnoreCase(listOf("alpha", "beta")))
+        assertTrue(WordShieldConfig(isEnabled = true, blockedWords = listOf("a")).containsAllWordsIgnoreCase(listOf("a")))
+    }
 }

@@ -1,22 +1,20 @@
 package com.drmohammed.antiporn.wordshield.ui
 
-import android.content.res.ColorStateList
-import android.view.Gravity
-import android.widget.FrameLayout
+import android.view.LayoutInflater
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.TextView
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.databinding.ActivityWordShieldSettingsBinding
+import com.drmohammed.antiporn.databinding.ItemWordShieldScopeIconBinding
+import com.drmohammed.antiporn.databinding.ViewWordShieldScopeOverflowBinding
+import com.drmohammed.antiporn.databinding.ViewWordShieldScopePlaceholderBinding
 import com.drmohammed.antiporn.ui.accountability.AppIconResolver
 import com.drmohammed.antiporn.wordshield.model.WordShieldScopeMode
-import com.google.android.material.card.MaterialCardView
-import com.google.android.material.color.MaterialColors
 import java.util.Locale
 
 /**
  * ViewBinder for Word Shield's Monitoring Scope card and stacked app icon preview tile
- * (mirroring [com.drmohammed.antiporn.waqfa.ui.settings.WaqfaTargetAppsPreviewViewBinder]).
+ * using XML + ViewBinding (mirroring Waqfa's stacked icon pattern).
  */
 internal class WordShieldScopeViewBinder(
     private val binding: ActivityWordShieldSettingsBinding,
@@ -26,6 +24,7 @@ internal class WordShieldScopeViewBinder(
 ) {
     private val context get() = binding.root.context
     private val resources get() = binding.root.resources
+    private val inflater get() = LayoutInflater.from(context)
     private var lastRenderedSignature: String = ""
     private val renderedIconViews = mutableListOf<ImageView>()
 
@@ -59,11 +58,16 @@ internal class WordShieldScopeViewBinder(
             binding.tvScopeAppsTitle.text = context.getString(R.string.word_shield_scope_all_apps)
             val baseDesc = context.getString(R.string.word_shield_scope_all_apps_desc)
             binding.tvScopeAppsSummary.text = if (config.excludedPackages.isNotEmpty()) {
-                "$baseDesc (${config.excludedPackages.size})"
+                val excludedSummary = formatAppsSummary(previews, baseDesc)
+                context.getString(
+                    R.string.word_shield_scope_all_apps_desc_with_excluded,
+                    excludedSummary,
+                    config.excludedPackages.size
+                )
             } else {
                 baseDesc
             }
-            renderAllAppsBadge(state.isRemote, config.excludedPackages.size)
+            renderStackedIcons(modeKey = "ALL", isRemote = state.isRemote, previews = previews)
             return
         }
 
@@ -73,13 +77,16 @@ internal class WordShieldScopeViewBinder(
         } else {
             context.getString(R.string.word_shield_scope_summary_count, count)
         }
-        binding.tvScopeAppsSummary.text = formatSmartSummary(previews)
-        renderStackedIcons(state.isRemote, previews)
+        binding.tvScopeAppsSummary.text = formatAppsSummary(
+            previews,
+            context.getString(R.string.word_shield_scope_smart_auto_desc)
+        )
+        renderStackedIcons(modeKey = "SMART", isRemote = state.isRemote, previews = previews)
     }
 
-    private fun formatSmartSummary(previews: List<WordShieldAppPreview>): String {
+    private fun formatAppsSummary(previews: List<WordShieldAppPreview>, emptyFallback: String): String {
         val count = previews.size
-        if (count == 0) return context.getString(R.string.word_shield_scope_smart_auto_desc)
+        if (count == 0) return emptyFallback
         val locales = resources.configuration.locales
         val activeLang = if (!locales.isEmpty) locales[0].language else Locale.getDefault().language
         val separator = if (activeLang == "ar") "، " else ", "
@@ -92,20 +99,15 @@ internal class WordShieldScopeViewBinder(
         }
     }
 
-    private fun renderAllAppsBadge(isRemote: Boolean, excludedCount: Int) {
-        val signature = "ALL|$isRemote|$excludedCount"
-        if (signature == lastRenderedSignature) return
-        lastRenderedSignature = signature
-
-        cancelIconLoads()
-        binding.layoutScopeAppIcons.removeAllViews()
-        addPlaceholderBadge()
-    }
-
-    private fun renderStackedIcons(isRemote: Boolean, previews: List<WordShieldAppPreview>) {
+    private fun renderStackedIcons(
+        modeKey: String,
+        isRemote: Boolean,
+        previews: List<WordShieldAppPreview>
+    ) {
         val count = previews.size
         val signature = buildString {
-            append("SMART|")
+            append(modeKey)
+            append('|')
             append(isRemote)
             append('|')
             append(count)
@@ -128,42 +130,21 @@ internal class WordShieldScopeViewBinder(
             return
         }
 
-        val tileSize = dpToPx(30f).toInt()
         val overlapMargin = -dpToPx(8f).toInt()
-        val ringColor = MaterialColors.getColor(
-            binding.root,
-            com.google.android.material.R.attr.colorSurfaceContainerLow
-        )
-        val tileBgColor = MaterialColors.getColor(
-            binding.root,
-            com.google.android.material.R.attr.colorSurfaceContainerHigh
-        )
-
         previews.take(MAX_PREVIEW_ICONS).forEachIndexed { index, item ->
-            val lp = LinearLayout.LayoutParams(tileSize, tileSize).apply {
-                if (index > 0) marginStart = overlapMargin
+            val iconBinding = ItemWordShieldScopeIconBinding.inflate(
+                inflater,
+                binding.layoutScopeAppIcons,
+                false
+            )
+            if (index > 0) {
+                (iconBinding.root.layoutParams as? LinearLayout.LayoutParams)?.marginStart = overlapMargin
             }
-            val tile = MaterialCardView(context).apply {
-                layoutParams = lp
-                radius = dpToPx(9f)
-                cardElevation = 0f
-                setCardBackgroundColor(tileBgColor)
-                strokeColor = ringColor
-                strokeWidth = dpToPx(1.5f).toInt()
-            }
-            val iv = ImageView(context).apply {
-                layoutParams = FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.MATCH_PARENT,
-                    FrameLayout.LayoutParams.MATCH_PARENT
-                )
-                scaleType = ImageView.ScaleType.CENTER_CROP
-                contentDescription = item.appName
-            }
-            tile.addView(iv)
-            renderedIconViews.add(iv)
-            binding.layoutScopeAppIcons.addView(tile)
+            iconBinding.ivScopeAppIcon.contentDescription = item.appName
+            renderedIconViews.add(iconBinding.ivScopeAppIcon)
+            binding.layoutScopeAppIcons.addView(iconBinding.root)
             AppIconResolver.loadIcon(
-                imageView = iv,
+                imageView = iconBinding.ivScopeAppIcon,
                 packageName = item.packageName,
                 appName = item.appName,
                 isLocalMode = !isRemote
@@ -172,49 +153,25 @@ internal class WordShieldScopeViewBinder(
 
         val overflow = count - MAX_PREVIEW_ICONS
         if (overflow > 0) {
-            val lp = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                tileSize
-            ).apply {
-                marginStart = overlapMargin
-            }
-            val badge = TextView(context).apply {
-                layoutParams = lp
-                minWidth = tileSize
-                setPadding(dpToPx(6f).toInt(), 0, dpToPx(6f).toInt(), 0)
-                setBackgroundResource(R.drawable.bg_waqfa_app_icon_ring)
-                gravity = Gravity.CENTER
-                text = context.getString(R.string.waqfa_target_apps_overflow_badge, overflow)
-                setTextAppearance(R.style.TextAppearance_Hisn_LabelSmall)
-                setTextColor(
-                    MaterialColors.getColor(
-                        binding.root,
-                        com.google.android.material.R.attr.colorOnSurfaceVariant
-                    )
-                )
-                maxLines = 1
-            }
-            binding.layoutScopeAppIcons.addView(badge)
+            val overflowBinding = ViewWordShieldScopeOverflowBinding.inflate(
+                inflater,
+                binding.layoutScopeAppIcons,
+                false
+            )
+            (overflowBinding.root.layoutParams as? LinearLayout.LayoutParams)?.marginStart = overlapMargin
+            overflowBinding.tvScopeOverflowBadge.text =
+                context.getString(R.string.waqfa_target_apps_overflow_badge, overflow)
+            binding.layoutScopeAppIcons.addView(overflowBinding.root)
         }
     }
 
     private fun addPlaceholderBadge() {
-        val circleSize = dpToPx(38f).toInt()
-        val iconSize = dpToPx(20f).toInt()
-        val container = FrameLayout(context).apply {
-            layoutParams = LinearLayout.LayoutParams(circleSize, circleSize)
-            setBackgroundResource(R.drawable.bg_shield_icon_circle)
-        }
-        val iconView = ImageView(context).apply {
-            layoutParams = FrameLayout.LayoutParams(iconSize, iconSize, Gravity.CENTER)
-            setImageResource(R.drawable.ic_apps)
-            imageTintList = ColorStateList.valueOf(
-                MaterialColors.getColor(binding.root, androidx.appcompat.R.attr.colorPrimary)
-            )
-            contentDescription = null
-        }
-        container.addView(iconView)
-        binding.layoutScopeAppIcons.addView(container)
+        val placeholder = ViewWordShieldScopePlaceholderBinding.inflate(
+            inflater,
+            binding.layoutScopeAppIcons,
+            false
+        )
+        binding.layoutScopeAppIcons.addView(placeholder.root)
     }
 
     fun cancelIconLoads() {

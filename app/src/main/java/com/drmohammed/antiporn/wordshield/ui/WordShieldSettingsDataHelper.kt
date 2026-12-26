@@ -111,7 +111,8 @@ internal object WordShieldSettingsDataHelper {
                     null
                 }
             }
-            val rawApps = (doc?.get("apps") as? List<*>) ?: emptyList<Any?>()
+            if (doc == null || !doc.exists()) return null
+            val rawApps = (doc.get("apps") as? List<*>) ?: emptyList<Any?>()
             val parsedApps = rawApps.mapNotNull { raw ->
                 @Suppress("UNCHECKED_CAST")
                 (raw as? Map<String, Any?>)?.let { InstalledAppDto.fromMap(it) }

@@ -41,6 +41,7 @@ internal class WordShieldWordsViewBinder(
     private var lastExpandedState: Boolean? = null
     private var isCurrentlyRevealed = false
     private var lastWordCount = 0
+    private var isSuppressingSearchCallback = false
 
     @SuppressLint("ClickableViewAccessibility")
     fun setup() {
@@ -78,12 +79,22 @@ internal class WordShieldWordsViewBinder(
                     }
                 }
                 if (!rawText.contains('\n') && !rawText.contains('\r')) return@OnReceiveContentListener payload
-                val normalized = rawText.replace(NEWLINE_REGEX, ", ")
+                val normalized = rawText.replace(NEWLINE_REGEX, ", ").trim(' ', ',', '،')
+                if (normalized.isEmpty()) return@OnReceiveContentListener null
                 val editable = binding.etAddWord.text
                 if (editable != null) {
-                    val start = binding.etAddWord.selectionStart.coerceAtLeast(0)
-                    val end = binding.etAddWord.selectionEnd.coerceAtLeast(0)
-                    editable.replace(minOf(start, end), maxOf(start, end), normalized)
+                    val rawStart = binding.etAddWord.selectionStart.coerceIn(0, editable.length)
+                    val rawEnd = binding.etAddWord.selectionEnd.coerceIn(0, editable.length)
+                    val start = minOf(rawStart, rawEnd)
+                    val end = maxOf(rawStart, rawEnd)
+                    val needsLeadingSep = start > 0 && !isWordSeparator(editable[start - 1])
+                    val needsTrailingSep = end < editable.length && !isWordSeparator(editable[end])
+                    val replacement = buildString {
+                        if (needsLeadingSep) append(", ")
+                        append(normalized)
+                        if (needsTrailingSep) append(", ")
+                    }
+                    editable.replace(start, end, replacement)
                 } else {
                     binding.etAddWord.setText(normalized)
                 }
@@ -115,7 +126,11 @@ internal class WordShieldWordsViewBinder(
         }
 
         binding.etAddWord.doAfterTextChanged { text -> onPendingInputChanged(!text.isNullOrBlank()) }
-        binding.etSearchWords.doAfterTextChanged { text -> onSearchQueryChanged(text?.toString().orEmpty()) }
+        binding.etSearchWords.doAfterTextChanged { text ->
+            if (!isSuppressingSearchCallback) {
+                onSearchQueryChanged(text?.toString().orEmpty())
+            }
+        }
     }
 
     fun submitPendingWords(showFeedback: Boolean): WordShieldSettingsViewModel.AddWordsResult {
@@ -174,11 +189,17 @@ internal class WordShieldWordsViewBinder(
             applyExpanded(state.isWordsExpanded, animate)
         }
 
-        val showSearch = words.size > SEARCH_THRESHOLD
+        val showSearch = words.size > SEARCH_THRESHOLD && state.areWordsVisible
         binding.tilSearchWords.isVisible = showSearch
         val effectiveQuery = if (showSearch) state.wordSearchQuery.trim() else ""
         if (!showSearch && !binding.etSearchWords.text.isNullOrEmpty()) {
-            binding.etSearchWords.setText("")
+            isSuppressingSearchCallback = true
+            try {
+                binding.etSearchWords.setText("")
+            } finally {
+                isSuppressingSearchCallback = false
+            }
+            onSearchQueryChanged("")
         }
 
         val filteredWords = if (effectiveQuery.isEmpty()) {
@@ -208,7 +229,15 @@ internal class WordShieldWordsViewBinder(
         else binding.ivWordsExpandChevron.rotation = targetRotation
         val stateRes = if (expanded) R.string.waqfa_section_expanded_state else R.string.waqfa_section_collapsed_state
         ViewCompat.setStateDescription(binding.layoutWordsHeader, context.getString(stateRes))
+        ViewCompat.replaceAccessibilityAction(
+            binding.layoutWordsHeader,
+            androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_CLICK,
+            context.getString(R.string.word_shield_words_expand_cd),
+            null
+        )
     }
+
+    private fun isWordSeparator(ch: Char): Boolean = ch.isWhitespace() || ch == ',' || ch == '،'
 
     fun cancelAnimations() {
         binding.ivWordsExpandChevron.animate().cancel()

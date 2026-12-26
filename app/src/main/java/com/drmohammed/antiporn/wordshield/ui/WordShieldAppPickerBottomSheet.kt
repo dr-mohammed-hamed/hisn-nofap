@@ -93,8 +93,13 @@ class WordShieldAppPickerBottomSheet : BottomSheetDialogFragment() {
             }
         }
 
-        binding.tvPickerTitle?.setText(R.string.word_shield_picker_title)
-        binding.tvPickerDesc?.setText(R.string.word_shield_picker_desc)
+        val isExclusionMode = arguments?.getBoolean(ARG_IS_EXCLUSION_MODE, false) ?: false
+        binding.tvPickerTitle?.setText(
+            if (isExclusionMode) R.string.word_shield_picker_exclude_title else R.string.word_shield_picker_title
+        )
+        binding.tvPickerDesc?.setText(
+            if (isExclusionMode) R.string.word_shield_picker_exclude_desc else R.string.word_shield_picker_desc
+        )
 
         val isRemote = arguments?.getBoolean(ARG_IS_REMOTE) ?: false
         adapter = AppPickerAdapter(filteredApps, isLocalMode = !isRemote) { item ->
@@ -115,6 +120,7 @@ class WordShieldAppPickerBottomSheet : BottomSheetDialogFragment() {
             parentFragmentManager.setFragmentResult(
                 REQUEST_KEY,
                 Bundle().apply {
+                    putBoolean(RESULT_IS_EXCLUSION_MODE, isExclusionMode)
                     putStringArrayList(RESULT_TARGETS, ArrayList(selected))
                     putStringArrayList(RESULT_VISIBLE_PACKAGES, ArrayList(visible))
                     resolvedRemoteBrowsers?.let { browsers ->
@@ -226,9 +232,12 @@ class WordShieldAppPickerBottomSheet : BottomSheetDialogFragment() {
         }.filter { it.packageName.isNotBlank() }
 
         val detectedBrowsers = WordShieldScopeResolver.detectBrowsersFromInventory(parsedApps)
+        val isExclusionMode = arguments?.getBoolean(ARG_IS_EXCLUSION_MODE, false) ?: false
         val hasScopeConfigArgs = arguments?.containsKey(ARG_TARGET_PACKAGES) == true &&
             arguments?.containsKey(ARG_EXCLUDED_PACKAGES) == true
-        val effectiveSelected = currentSavedSelections ?: if (hasScopeConfigArgs) {
+        val effectiveSelected = currentSavedSelections ?: if (isExclusionMode) {
+            arguments?.getStringArrayList(ARG_EXCLUDED_PACKAGES)?.toSet().orEmpty()
+        } else if (hasScopeConfigArgs) {
             val targets = arguments?.getStringArrayList(ARG_TARGET_PACKAGES)?.toSet().orEmpty()
             val excluded = arguments?.getStringArrayList(ARG_EXCLUDED_PACKAGES)?.toSet().orEmpty()
             val remoteDefaults = WordShieldScopeResolver.getRemoteDefaultSmartPackages(detectedBrowsers)
@@ -336,6 +345,7 @@ class WordShieldAppPickerBottomSheet : BottomSheetDialogFragment() {
         const val TAG = "WordShieldAppPicker"
         const val REQUEST_KEY = "word_shield_app_picker_request"
         const val RESULT_TARGETS = "result_word_shield_targets"
+        const val RESULT_IS_EXCLUSION_MODE = "result_word_shield_is_exclusion_mode"
         const val RESULT_VISIBLE_PACKAGES = "result_word_shield_visible_packages"
         const val RESULT_RESOLVED_BROWSERS = "result_word_shield_resolved_browsers"
 
@@ -344,6 +354,7 @@ class WordShieldAppPickerBottomSheet : BottomSheetDialogFragment() {
         private const val ARG_INITIAL_SELECTED = "arg_initial_selected"
         private const val ARG_TARGET_PACKAGES = "arg_target_packages"
         private const val ARG_EXCLUDED_PACKAGES = "arg_excluded_packages"
+        private const val ARG_IS_EXCLUSION_MODE = "arg_is_exclusion_mode"
         private const val KEY_CURRENT_SELECTIONS = "key_current_selections"
         private const val PAYLOAD_CHECKBOX = "payload_checkbox"
 
@@ -352,7 +363,8 @@ class WordShieldAppPickerBottomSheet : BottomSheetDialogFragment() {
             wardId: String,
             initialSelectedPackages: Set<String>,
             targetPackages: Set<String> = emptySet(),
-            excludedPackages: Set<String> = emptySet()
+            excludedPackages: Set<String> = emptySet(),
+            isExclusionMode: Boolean = false
         ): WordShieldAppPickerBottomSheet = WordShieldAppPickerBottomSheet().apply {
             arguments = Bundle().apply {
                 putBoolean(ARG_IS_REMOTE, isRemote)
@@ -360,6 +372,7 @@ class WordShieldAppPickerBottomSheet : BottomSheetDialogFragment() {
                 putStringArrayList(ARG_INITIAL_SELECTED, ArrayList(initialSelectedPackages))
                 putStringArrayList(ARG_TARGET_PACKAGES, ArrayList(targetPackages))
                 putStringArrayList(ARG_EXCLUDED_PACKAGES, ArrayList(excludedPackages))
+                putBoolean(ARG_IS_EXCLUSION_MODE, isExclusionMode)
             }
         }
     }

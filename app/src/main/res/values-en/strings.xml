@@ -2072,11 +2072,6 @@
     <string name="word_shield_active_desc">Active blocking %d words</string>
     <string name="word_shield_master_switch">Enable Word Shield</string>
     <string name="word_shield_master_switch_desc">Detects the words you define and runs the reaction you choose</string>
-    <string name="word_shield_engine_status_active">Word Shield engine active (Accessibility running)</string>
-    <string name="word_shield_engine_status_active_toast">Word Shield is active.</string>
-    <string name="word_shield_engine_status_remote_active">Accessibility service is active on ward device</string>
-    <string name="word_shield_engine_status_remote_auto_ready">Ward device supports automatic activation on save</string>
-    <string name="word_shield_engine_status_remote_needs_manual">Enabling this will require manual Accessibility approval on ward device</string>
     <string name="word_shield_remote_warning_a11y_qr">After saving, the supervised user must enable accessibility.</string>
     <string name="word_shield_words_header">Blocked Words</string>
     <string name="word_shield_words_count">(%d)</string>
@@ -2102,10 +2097,13 @@
     <string name="word_shield_scope_smart_auto_desc">Browsers + selected apps (keeps device fast and banking apps working)</string>
     <string name="word_shield_scope_all_apps">All Apps</string>
     <string name="word_shield_scope_all_apps_desc">Monitors all apps except excluded ones</string>
-    <string name="word_shield_select_apps_btn">Select Target Apps</string>
+    <string name="word_shield_scope_all_apps_desc_with_excluded">%1$s (%2$d)</string>
     <string name="word_shield_scope_summary_count">%d apps selected (browsers &amp; apps)</string>
     <string name="word_shield_picker_title">Word Shield Apps</string>
     <string name="word_shield_picker_desc">Browsers, search, and social apps are selected automatically. You can add or uncheck any app.</string>
+    <string name="word_shield_picker_exclude_title">Excluded Apps</string>
+    <string name="word_shield_picker_exclude_desc">Select apps to exclude from monitoring in All Apps mode.</string>
+    <string name="word_shield_legacy_words_pruned_notice">Removed %1$d legacy invalid word(s) (under 2 characters).</string>
     <string name="word_shield_words_expand_cd">Expand or collapse blocked words</string>
     <string name="word_shield_reaction_expand_cd">Expand or collapse reaction options</string>
     <string name="word_shield_search_words_hint">Search blocked words…</string>

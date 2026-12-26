@@ -85,6 +85,11 @@ object ShieldSaveActivationGuard {
         Toast.makeText(appContext, msg, Toast.LENGTH_LONG).show()
     }
 
+    /**
+     * Shows a short application-scoped Toast. Use **only** when the hosting Activity is finishing
+     * immediately (where [HisnFeedback] Snackbars would be torn down); prefer [HisnFeedback]
+     * whenever the Activity stays open.
+     */
     fun showShortToast(context: Context, @StringRes messageRes: Int) {
         val appContext = context.applicationContext
         Toast.makeText(appContext, appContext.withAppLocale().getString(messageRes), Toast.LENGTH_SHORT).show()

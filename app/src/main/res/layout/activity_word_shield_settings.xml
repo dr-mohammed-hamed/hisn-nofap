@@ -178,7 +178,7 @@
                             android:id="@+id/rbScopeSmart"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:minHeight="44dp"
+                            android:minHeight="@dimen/hisn_touch_min"
                             android:text="@string/word_shield_scope_smart_auto"
                             android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
                             android:textColor="?attr/colorOnSurface"
@@ -188,7 +188,7 @@
                             android:id="@+id/rbScopeAll"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:minHeight="44dp"
+                            android:minHeight="@dimen/hisn_touch_min"
                             android:text="@string/word_shield_scope_all_apps"
                             android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
                             android:textColor="?attr/colorOnSurface"
@@ -513,29 +513,36 @@
                         android:paddingHorizontal="@dimen/hisn_card_padding"
                         android:paddingVertical="12dp">
 
-                        <TextView
-                            android:id="@+id/tvReactionTitle"
+                        <LinearLayout
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_marginEnd="8dp"
                             android:layout_weight="1"
-                            android:ellipsize="end"
-                            android:maxLines="1"
-                            android:text="@string/word_shield_reaction_header"
-                            android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
-                            android:textColor="?attr/colorOnSurface" />
+                            android:orientation="vertical">
 
-                        <TextView
-                            android:id="@+id/tvReactionSummary"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginEnd="4dp"
-                            android:ellipsize="end"
-                            android:maxWidth="140dp"
-                            android:maxLines="1"
-                            android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
-                            android:textColor="?attr/colorOnSurfaceVariant"
-                            tools:text="تجميد 5 د" />
+                            <TextView
+                                android:id="@+id/tvReactionTitle"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:ellipsize="end"
+                                android:maxLines="1"
+                                android:text="@string/word_shield_reaction_header"
+                                android:textAlignment="viewStart"
+                                android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
+                                android:textColor="?attr/colorOnSurface" />
+
+                            <TextView
+                                android:id="@+id/tvReactionSummary"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:ellipsize="end"
+                                android:maxLines="1"
+                                android:textAlignment="viewStart"
+                                android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+                                android:textColor="?attr/colorOnSurfaceVariant"
+                                tools:text="تجميد 5 د" />
+                        </LinearLayout>
 
                         <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
                             android:id="@+id/pillLockWsReaction"

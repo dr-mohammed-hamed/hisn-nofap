@@ -216,6 +216,12 @@ internal class WordShieldReactionViewBinder(
         }
         val stateRes = if (expanded) R.string.waqfa_section_expanded_state else R.string.waqfa_section_collapsed_state
         ViewCompat.setStateDescription(binding.layoutReactionHeader, context.getString(stateRes))
+        ViewCompat.replaceAccessibilityAction(
+            binding.layoutReactionHeader,
+            androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_CLICK,
+            context.getString(R.string.word_shield_reaction_expand_cd),
+            null
+        )
     }
 
     fun cancelAnimations() {

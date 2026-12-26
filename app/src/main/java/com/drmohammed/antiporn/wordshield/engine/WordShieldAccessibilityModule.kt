@@ -313,6 +313,7 @@ class WordShieldAccessibilityModule internal constructor(
                 trailingSlot.cancel()
                 postWakeSlot.cancel()
                 postSubmitSlot.cancel()
+                cancelNavigationSafetyScans()
                 lastNonEditableEraseSignature = null
             }
             currentForegroundPackage = pkg
@@ -335,6 +336,7 @@ class WordShieldAccessibilityModule internal constructor(
             trailingSlot.cancel()
             postWakeSlot.cancel()
             postSubmitSlot.cancel()
+            cancelNavigationSafetyScans()
             lastNonEditableEraseSignature = null
         }
         currentForegroundPackage = pkg
@@ -429,10 +431,15 @@ class WordShieldAccessibilityModule internal constructor(
             if (!shouldAbort()) {
                 trailingSlot.schedule(service, pkg, TRAILING_CHECK_DELAY_MS)
             }
-        } else if (checkSemanticOrUrlBarMatch(service, pkg, snapshot, shouldAbort)) {
-            if (shouldAbort()) return ModuleDispatchResult.IGNORED
-            completeTrigger(service, event, pkg, snapshot, requireForegroundForTrigger)
-            return ModuleDispatchResult.ACTION_TAKEN
+        } else {
+            if (!throttleUrlBar) {
+                urlBarThrottle.markAction("urlbar:$pkg")
+            }
+            if (checkSemanticOrUrlBarMatch(service, pkg, snapshot, shouldAbort)) {
+                if (shouldAbort()) return ModuleDispatchResult.IGNORED
+                completeTrigger(service, event, pkg, snapshot, requireForegroundForTrigger)
+                return ModuleDispatchResult.ACTION_TAKEN
+            }
         }
         if (!shouldAbort() && synchronized(sessionLock) { sessionTracker.isInPostSubmitWindow(pkg, clockMs()) }) {
             postSubmitSlot.schedule(service, pkg, POST_SUBMIT_DELAY_MS)
