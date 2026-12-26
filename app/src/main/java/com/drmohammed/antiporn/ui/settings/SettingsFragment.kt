@@ -205,8 +205,12 @@ class SettingsFragment : Fragment() {
         val languageLabel = AppLocaleManager.getSelectedLanguage(ctx).getDisplayLabel(ctx)
         val themeLabel = AppThemeManager.getSelectedTheme(ctx).getDisplayLabel(ctx)
         val plusState = plusEntitlementManager.snapshot.value.state
-        val isPlusActive = plusState is PlusEntitlementState.Active
-        val plusDaysRemaining = (plusState as? PlusEntitlementState.Active)?.daysRemaining ?: 0
+        val activePlus = plusState as? PlusEntitlementState.Active
+        val isPlusActive = activePlus != null
+        val plusDaysRemaining = activePlus?.daysRemaining ?: 0
+        val isPartner = activePlus?.payload?.planId?.startsWith(
+            com.drmohammed.antiporn.plus.model.PlusPlan.PARTNER_PLAN_PREFIX
+        ) == true
         val items = SettingsHubListBuilder.build(
             state = state,
             strings = strings,
@@ -214,7 +218,8 @@ class SettingsFragment : Fragment() {
             currentThemeLabel = themeLabel,
             searchQuery = currentSearchQuery,
             isPlusActive = isPlusActive,
-            plusDaysRemaining = plusDaysRemaining
+            plusDaysRemaining = plusDaysRemaining,
+            isPartner = isPartner
         )
         hubAdapter?.submitList(items)
     }

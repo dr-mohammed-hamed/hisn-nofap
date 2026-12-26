@@ -40,8 +40,65 @@ export function normalizeWalletNumber(raw) {
   return WALLET_NUMBER_RE.test(candidate) ? candidate : "";
 }
 
+export const DEFAULT_INSTAPAY_HANDLE = "mh22887565@instapay";
+export const QUARTERLY_SUBTITLE_AR = "150 ج.م كل 3 شهور • تفتح جميع مزايا حِصْن بلس";
+export const QUARTERLY_SUBTITLE_EN = "150 EGP every 3 months • Unlocks all Hisn Plus features";
+
+export function buildPartnerPlans() {
+  return [
+    {
+      id: "partner_500",
+      durationDays: 90,
+      priceEgp: 500,
+      monthlyEquivalentEgp: 167,
+      isDefault: false,
+      enabled: true,
+      allowCustomAmount: false,
+      titleAr: "شريك الحِصْن (500 ج.م)",
+      titleEn: "Hisn Partner (500 EGP)",
+      subtitleAr: "مساهمة تقديرية اختيارية لمدة 3 شهور • تفتح جميع مزايا حِصْن بلس",
+      subtitleEn: "Optional appreciation contribution for 3 months • Unlocks all Hisn Plus features",
+      badgeAr: "شريك الحِصْن",
+      badgeEn: "Hisn Partner",
+    },
+    {
+      id: "partner_1000",
+      durationDays: 90,
+      priceEgp: 1000,
+      monthlyEquivalentEgp: 334,
+      isDefault: false,
+      enabled: true,
+      allowCustomAmount: false,
+      titleAr: "شريك الحِصْن (1000 ج.م)",
+      titleEn: "Hisn Partner (1000 EGP)",
+      subtitleAr: "مساهمة تقديرية اختيارية لمدة 3 شهور • تفتح جميع مزايا حِصْن بلس",
+      subtitleEn: "Optional appreciation contribution for 3 months • Unlocks all Hisn Plus features",
+      badgeAr: "شريك الحِصْن",
+      badgeEn: "Hisn Partner",
+    },
+    {
+      id: "partner_custom",
+      durationDays: 90,
+      priceEgp: 500,
+      monthlyEquivalentEgp: 167,
+      isDefault: false,
+      enabled: true,
+      allowCustomAmount: true,
+      titleAr: "شريك الحِصْن (مبلغ تقديري حر)",
+      titleEn: "Hisn Partner (Custom Amount)",
+      subtitleAr: "اختر أي مبلغ تقديري يناسبك • تفتح جميع مزايا حِصْن بلس لمدة 3 شهور",
+      subtitleEn: "Choose any optional amount • Unlocks all Hisn Plus features for 3 months",
+      badgeAr: "شريك الحِصْن",
+      badgeEn: "Hisn Partner",
+    },
+  ];
+}
+
 export function buildDefaultPlusConfig(env = {}) {
-  const instapayHandle = env?.DEFAULT_INSTAPAY_HANDLE || "mh22887565";
+  const rawInstapay = (env?.DEFAULT_INSTAPAY_HANDLE || DEFAULT_INSTAPAY_HANDLE).trim();
+  const instapayHandle = rawInstapay && !rawInstapay.includes("@")
+    ? `${rawInstapay}@instapay`
+    : (rawInstapay || DEFAULT_INSTAPAY_HANDLE);
   const instapayUrl =
     env?.DEFAULT_INSTAPAY_URL || "https://ipn.eg/S/mh22887565/instapay/4zd31u";
   const supportTelegramUrl =
@@ -52,7 +109,7 @@ export function buildDefaultPlusConfig(env = {}) {
     String(env?.GIFT_VAULT_ENABLED ?? "true").toLowerCase() !== "false";
 
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     updatedAtMs: 0,
     plans: [
       {
@@ -62,10 +119,11 @@ export function buildDefaultPlusConfig(env = {}) {
         monthlyEquivalentEgp: 50,
         isDefault: true,
         enabled: true,
+        allowCustomAmount: false,
         titleAr: "باقة 3 شهور (الأساسية)",
         titleEn: "3-Month Plan (Primary)",
-        subtitleAr: "150 ج.م كل 3 شهور • أقل من 2 جنيه في اليوم (وفّر 30 ج.م)",
-        subtitleEn: "150 EGP every 3 months • Less than 2 EGP/day (Save 30 EGP)",
+        subtitleAr: QUARTERLY_SUBTITLE_AR,
+        subtitleEn: QUARTERLY_SUBTITLE_EN,
         badgeAr: "أقل من 2 جنيه في اليوم",
         badgeEn: "Less than 2 EGP/day",
       },
@@ -76,6 +134,7 @@ export function buildDefaultPlusConfig(env = {}) {
         monthlyEquivalentEgp: 60,
         isDefault: false,
         enabled: true,
+        allowCustomAmount: false,
         titleAr: "باقة شهر واحد",
         titleEn: "1-Month Plan",
         subtitleAr: "60 ج.م لمدة 30 يوماً",
@@ -83,6 +142,7 @@ export function buildDefaultPlusConfig(env = {}) {
         badgeAr: null,
         badgeEn: null,
       },
+      ...buildPartnerPlans(),
     ],
     transparencyMeter: {
       enabled: true,
@@ -251,6 +311,86 @@ export function migrateConfigToV2(merged, env = {}) {
       supportTelegramUrl: nextSupportUrl,
     },
     migrated: changed,
+  };
+}
+
+export function migrateConfigToV3(merged, env = {}) {
+  const v2 = migrateConfigToV2(merged, env);
+  const base = v2.config;
+  const currentVersion = Number(base?.schemaVersion || 0);
+  if (currentVersion >= 3 && !v2.migrated) {
+    return { config: base, migrated: false };
+  }
+  let changed = v2.migrated || currentVersion < 3;
+
+  const plans = Array.isArray(base?.plans) ? [...base.plans] : [];
+  const nextPlans = plans.map((p) => {
+    if (p?.id === "quarterly_150") {
+      const subAr = String(p.subtitleAr || "");
+      const subEn = String(p.subtitleEn || "");
+      if (subAr.includes("وفّر 30") || subEn.includes("Save 30")) {
+        changed = true;
+        return {
+          ...p,
+          subtitleAr: QUARTERLY_SUBTITLE_AR,
+          subtitleEn: QUARTERLY_SUBTITLE_EN,
+        };
+      }
+    }
+    return p;
+  });
+
+  const existingPlanIds = new Set(nextPlans.map((p) => p?.id));
+  for (const partnerPlan of buildPartnerPlans()) {
+    if (!existingPlanIds.has(partnerPlan.id)) {
+      nextPlans.push(partnerPlan);
+      changed = true;
+    }
+  }
+
+  const channels = Array.isArray(base?.channels) ? base.channels : [];
+  const nextChannels = channels.map((c) => {
+    if (!c) return c;
+    if (c.id === "instapay_eg") {
+      const val = String(c.displayValue || "").trim();
+      if (val && !val.includes("@") && !/^\+?\d{10,15}$/.test(val)) {
+        changed = true;
+        return { ...c, displayValue: `${val}@instapay` };
+      }
+    }
+    if (
+      c.id === "wallet_eg" &&
+      c.enabled === true &&
+      String(c.displayValue || "").trim().length > 0
+    ) {
+      let next = c;
+      const ar = String(c.instructionsAr || "");
+      const en = String(c.instructionsEn || "");
+      if (!ar.trim() || ar.includes("قريباً")) {
+        changed = true;
+        next = { ...next, instructionsAr: WALLET_ENABLED_INSTRUCTIONS_AR };
+      }
+      if (!en.trim() || en.includes("Coming soon")) {
+        changed = true;
+        next = { ...next, instructionsEn: WALLET_ENABLED_INSTRUCTIONS_EN };
+      }
+      return next;
+    }
+    return c;
+  });
+
+  if (!changed) {
+    return { config: base, migrated: false };
+  }
+
+  return {
+    config: {
+      ...base,
+      schemaVersion: 3,
+      plans: nextPlans,
+      channels: nextChannels,
+    },
+    migrated: true,
   };
 }
 

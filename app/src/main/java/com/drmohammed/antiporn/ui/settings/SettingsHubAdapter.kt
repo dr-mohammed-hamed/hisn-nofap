@@ -173,8 +173,40 @@ class SettingsHubAdapter(
     ) : RecyclerView.ViewHolder(binding.root) {
 
         fun bind(item: SettingsHubItem.SupportBanner) {
+            val root = binding.root
             binding.tvSupportTitle.text = item.title
             binding.tvSupportSubtitle.text = item.subtitle
+
+            val badge = item.badgeText?.takeIf { it.isNotBlank() }
+            binding.tvSupportBadge.visibility = if (badge != null) View.VISIBLE else View.GONE
+            if (badge != null) binding.tvSupportBadge.text = badge
+
+            val cta = item.ctaText?.takeIf { it.isNotBlank() }
+            binding.tvSupportCta.visibility = if (cta != null) View.VISIBLE else View.GONE
+            if (cta != null) binding.tvSupportCta.text = cta
+
+            val dp = root.resources.displayMetrics.density
+            if (item.isPlusActive && !item.isPartner) {
+                binding.cardPlusSupport.setCardBackgroundColor(
+                    MaterialColors.getColor(root, com.google.android.material.R.attr.colorSurfaceContainer)
+                )
+                binding.cardPlusSupport.strokeColor = MaterialColors.getColor(root, R.attr.colorPlusGold)
+                binding.cardPlusSupport.strokeWidth = (1 * dp).toInt()
+                val onSurface = MaterialColors.getColor(root, com.google.android.material.R.attr.colorOnSurface)
+                val onVariant = MaterialColors.getColor(root, com.google.android.material.R.attr.colorOnSurfaceVariant)
+                binding.tvSupportTitle.setTextColor(onSurface)
+                binding.tvSupportSubtitle.setTextColor(onVariant)
+            } else {
+                binding.cardPlusSupport.setCardBackgroundColor(
+                    MaterialColors.getColor(root, R.attr.colorPlusGoldContainer)
+                )
+                binding.cardPlusSupport.strokeColor = MaterialColors.getColor(root, R.attr.colorPlusGold)
+                binding.cardPlusSupport.strokeWidth = (1.5f * dp).toInt()
+                val onGold = MaterialColors.getColor(root, R.attr.colorOnPlusGoldContainer)
+                binding.tvSupportTitle.setTextColor(onGold)
+                binding.tvSupportSubtitle.setTextColor(onGold)
+            }
+
             binding.cardPlusSupport.setOnClickListener { runDebounced(onSupportClick) }
         }
     }

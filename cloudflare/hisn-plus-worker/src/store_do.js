@@ -6,7 +6,7 @@ import {
   WALLET_ENABLED_INSTRUCTIONS_AR,
   WALLET_ENABLED_INSTRUCTIONS_EN,
   mergeConfigWithDefaults,
-  migrateConfigToV2,
+  migrateConfigToV3,
   normalizeSupportTelegramUrl,
 } from "./defaults.js";
 import {
@@ -84,20 +84,20 @@ export class HisnPlusStoreDO {
       return mergeConfigWithDefaults(null, this.env);
     }
     const merged = mergeConfigWithDefaults(parsed, this.env);
-    const { config, migrated } = migrateConfigToV2(merged, this.env);
+    const { config, migrated } = migrateConfigToV3(merged, this.env);
     if (migrated) {
       try {
         return this.writeConfig(config, Date.now());
       } catch (err) {
-        console.error(JSON.stringify({ event: "config_v2_migration_write_failed", errorName: err?.name || "Error" }));
-        return config;
+        console.error(JSON.stringify({ event: "config_v3_migration_write_failed", errorName: err?.name || "Error" }));
+        return merged;
       }
     }
     return config;
   }
 
   writeConfig(config, nowMs = Date.now()) {
-    const next = { ...config, schemaVersion: 2, updatedAtMs: nowMs };
+    const next = { ...config, schemaVersion: 3, updatedAtMs: nowMs };
     const serialized = JSON.stringify(next);
     this.sql.exec(
       "INSERT INTO config_state (key, value_json, updated_at_ms) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value_json = ?, updated_at_ms = ?",
@@ -330,7 +330,19 @@ export class HisnPlusStoreDO {
         if (Number(countRows[0]?.cnt || 0) >= maxPer24h) {
           return jsonResponse({ ok: false, error: "daily_request_limit" }, 429);
         }
-        const amountEgp = plan.priceEgp;
+        let amountEgp = plan.priceEgp;
+        if (plan.allowCustomAmount === true) {
+          const rawCustom = Number(body?.amountEgp);
+          if (!Number.isFinite(rawCustom) || !Number.isInteger(rawCustom) || rawCustom < 10 || rawCustom > 100000) {
+            return jsonResponse({
+              ok: false,
+              error: "invalid_custom_amount",
+              messageAr: "أدخل مبلغاً صحيحاً بين 10 و100000 ج.م",
+              messageEn: "Enter a valid amount between 10 and 100,000 EGP",
+            }, 400);
+          }
+          amountEgp = rawCustom;
+        }
         const requestId = generateId("req");
         this.sql.exec(
           "INSERT INTO payment_requests (request_id, install_id, plan_id, channel_id, amount_egp, sender_ref, note, gift_mode, status, created_at_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?)",

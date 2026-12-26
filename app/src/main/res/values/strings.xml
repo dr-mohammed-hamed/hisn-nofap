@@ -4023,7 +4023,7 @@
     <string name="plus_studio_section_waqfa_desc">اختر أجواء بصرية هادئة ومتناسقة لبوابة «وقفة» (بصرية فقط دون صوت).</string>
 
     <string name="plus_req_pending_title">طلبك قيد المراجعة</string>
-    <string name="plus_req_pending_desc">استلمنا تأكيد التحويل الخاص بك. تتم المراجعة والتفعيل عادةً خلال 15 إلى 60 دقيقة.</string>
+    <string name="plus_req_pending_desc">استلمنا تأكيد التحويل الخاص بك. تتم المراجعة والتفعيل عادةً خلال 15 دقيقة وحتى بضع ساعات.</string>
     <string name="plus_req_refresh">تحديث الحالة</string>
     <string name="plus_req_approved_gift_title">كود الهدية جاهز!</string>
     <string name="plus_req_approved_gift_desc">انسخ الكود أو شاركه مع من تحب أو مشرفك لتفعيل «حِصْن بلس».</string>
@@ -4090,7 +4090,7 @@
     <string name="plus_highlight_updates_desc">تحديثات مستمرة ودعم سريع لإغلاق أي ثغرة جديدة</string>
     <string name="plus_try_studio_free_cta">جرّب الثيمات والأيقونات مجاناً الآن</string>
     <string name="plus_comparison_toggle_label">عرض المقارنة الكاملة (19 ميزة)</string>
-    <string name="plus_transfer_eta_hint">تتم المراجعة والتفعيل عادةً خلال 15 إلى 60 دقيقة.</string>
+    <string name="plus_transfer_eta_hint">تتم المراجعة والتفعيل عادةً خلال 15 دقيقة وحتى بضع ساعات.</string>
 
     <string name="assistant_quota_plus_hint">في حِصْن بلس: 60 رسالة و15 صورة يومياً • استكشف</string>
 
@@ -4112,8 +4112,18 @@
 
     <string name="plus_gift_card_title">الإهداء وأكواد الهدايا</string>
     <string name="plus_gift_card_desc">يمكنك إهداء باقة «حِصْن بلس» لصديق أو لمشرفك، أو تفعيل كود هدية وصلك.</string>
-    <string name="plus_gift_btn_send">أهدِ حِصْن بلس لصديق أو لمشرفك</string>
+    <string name="plus_gift_btn_send">إهداء لصديق</string>
     <string name="plus_gift_btn_redeem">لديّ كود هدية</string>
+
+    <string name="plus_partner_card_title">شريك الحِصْن</string>
+    <string name="plus_partner_card_badge">تقدير اختياري</string>
+    <string name="plus_partner_card_desc">لمن وسّع الله عليه وأراد شكر المطوّر بمساهمة تقديرية أكبر تُعينه على التفرّغ وتطوير المنظومة وتغطية خوادم الذكاء الاصطناعي — تفتح جميع مزايا حِصْن بلس لمدة 3 شهور.</string>
+    <string name="plus_partner_chip_500">500 ج.م</string>
+    <string name="plus_partner_chip_1000">1000 ج.م</string>
+    <string name="plus_partner_chip_custom">مبلغ آخر</string>
+    <string name="plus_partner_custom_amount_hint">اكتب المبلغ التقديري (ج.م)</string>
+    <string name="plus_partner_custom_amount_error">أدخل مبلغاً صحيحاً بين 10 و100000 ج.م</string>
+    <string name="plus_partner_active_badge">شريك الحِصْن ★</string>
 
     <string name="plus_vault_card_title">توجد هدية متاحة في خزينة الهدايا</string>
     <string name="plus_vault_card_desc">أحد داعمي «حِصْن» أهدى باقة «حِصْن بلس» لمستخدم مؤهل. يمكنك استلامها الآن مجاناً.</string>
@@ -4150,7 +4160,10 @@
 
     <string name="settings_section_plus">حِصْن بلس والتخصيص</string>
     <string name="settings_plus_banner_active_title">حِصْن بلس مفعّل</string>
-    <string name="settings_plus_banner_active_subtitle">متبقٍ %1$d يوم — اضغط لإدارة الباقة أو الإهداء</string>
+    <string name="settings_plus_banner_active_subtitle">متبقٍ %1$d يوم — اضغط للتخصيص أو زيادة الدعم</string>
+    <string name="settings_plus_banner_inactive_subtitle">ساهم في بقاء حِصْن مجانياً للجميع وادعم استمرار تطويره</string>
+    <string name="settings_plus_banner_price_badge">أقل من 2 ج.م/يوم</string>
+    <string name="settings_plus_banner_cta">ادعم حِصْن</string>
     <string name="settings_plus_themes_title">استوديو الثيمات والمظهر</string>
     <string name="settings_plus_themes_subtitle">ثيمات نهارية وليلية ووضع AMOLED</string>
     <string name="settings_plus_icons_title">الأيقونة واسم التطبيق</string>

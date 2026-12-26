@@ -54,7 +54,11 @@ sealed class SettingsHubItem(val stableId: String) {
     data class SupportBanner(
         val title: String,
         val subtitle: String,
-        val searchKeywords: String
+        val searchKeywords: String,
+        val isPlusActive: Boolean = false,
+        val isPartner: Boolean = false,
+        val badgeText: String? = null,
+        val ctaText: String? = null
     ) : SettingsHubItem("support_banner")
 
     data class Footer(

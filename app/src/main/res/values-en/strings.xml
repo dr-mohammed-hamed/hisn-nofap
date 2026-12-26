@@ -3697,7 +3697,7 @@
     <string name="plus_studio_section_waqfa_desc">Pick calm, coordinated visual themes for the Waqfa gate (visual-only, no audio).</string>
 
     <string name="plus_req_pending_title">Request Under Review</string>
-    <string name="plus_req_pending_desc">We received your transfer confirmation. Review and activation usually take 15 to 60 minutes.</string>
+    <string name="plus_req_pending_desc">We received your transfer confirmation. Review and activation usually take 15 minutes to a few hours.</string>
     <string name="plus_req_refresh">Refresh Status</string>
     <string name="plus_req_approved_gift_title">Your Gift Code Is Ready!</string>
     <string name="plus_req_approved_gift_desc">Copy or share this code with someone you love or your supervisor to activate Hisn Plus.</string>
@@ -3764,7 +3764,7 @@
     <string name="plus_highlight_updates_desc">Ongoing updates &amp; rapid closure of any new loophole</string>
     <string name="plus_try_studio_free_cta">Try Themes &amp; Icons Free Now</string>
     <string name="plus_comparison_toggle_label">View Full Comparison (19 Features)</string>
-    <string name="plus_transfer_eta_hint">Review and activation usually take 15 to 60 minutes.</string>
+    <string name="plus_transfer_eta_hint">Review and activation usually take 15 minutes to a few hours.</string>
 
     <string name="assistant_quota_plus_hint">Hisn Plus: 60 messages &amp; 15 images daily • Explore</string>
 
@@ -3786,8 +3786,18 @@
 
     <string name="plus_gift_card_title">Gifting &amp; Gift Codes</string>
     <string name="plus_gift_card_desc">Gift Hisn Plus to a friend or supervisor, or redeem a gift code you received.</string>
-    <string name="plus_gift_btn_send">Gift Hisn Plus to a Friend or Supervisor</string>
+    <string name="plus_gift_btn_send">Gift a Friend</string>
     <string name="plus_gift_btn_redeem">I Have a Gift Code</string>
+
+    <string name="plus_partner_card_title">Hisn Partner</string>
+    <string name="plus_partner_card_badge">Optional Appreciation</string>
+    <string name="plus_partner_card_desc">For those who wish to thank the developer with a larger optional contribution that helps cover AI servers and continued development — unlocks all Hisn Plus features for 3 months.</string>
+    <string name="plus_partner_chip_500">500 EGP</string>
+    <string name="plus_partner_chip_1000">1000 EGP</string>
+    <string name="plus_partner_chip_custom">Other Amount</string>
+    <string name="plus_partner_custom_amount_hint">Enter optional amount (EGP)</string>
+    <string name="plus_partner_custom_amount_error">Enter a valid amount between 10 and 100,000 EGP</string>
+    <string name="plus_partner_active_badge">Hisn Partner ★</string>
 
     <string name="plus_vault_card_title">A Gift Pass Is Available in the Vault</string>
     <string name="plus_vault_card_desc">A supporter gifted a Hisn Plus pass for an eligible user. Claim it now for free.</string>
@@ -3824,7 +3834,10 @@
 
     <string name="settings_section_plus">Hisn Plus &amp; Customization</string>
     <string name="settings_plus_banner_active_title">Hisn Plus Active</string>
-    <string name="settings_plus_banner_active_subtitle">%1$d day(s) remaining — tap to manage or gift</string>
+    <string name="settings_plus_banner_active_subtitle">%1$d day(s) remaining — tap to customize or support more</string>
+    <string name="settings_plus_banner_inactive_subtitle">Help keep Hisn free for everyone and support ongoing development</string>
+    <string name="settings_plus_banner_price_badge">Under 2 EGP/day</string>
+    <string name="settings_plus_banner_cta">Support Hisn</string>
     <string name="settings_plus_themes_title">Theme Studio</string>
     <string name="settings_plus_themes_subtitle">Light, Dark &amp; AMOLED themes</string>
     <string name="settings_plus_icons_title">App Icon &amp; Name</string>

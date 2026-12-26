@@ -196,6 +196,7 @@ async function parsePaymentRequestPayload(request, env) {
         senderRef: String(form.get("senderRef") || "").trim(),
         note: form.get("note") ? String(form.get("note")).trim() : null,
         giftMode: String(form.get("giftMode") || "SELF").trim(),
+        amountEgp: parseOptionalStrictInt(form.get("amountEgp")),
       },
       receiptImage,
     };
@@ -213,9 +214,20 @@ async function parsePaymentRequestPayload(request, env) {
       senderRef: String(body?.senderRef || "").trim(),
       note: body?.note ? String(body.note).trim() : null,
       giftMode: String(body?.giftMode || "SELF").trim(),
+      amountEgp: parseOptionalStrictInt(body?.amountEgp),
     },
     receiptImage: null,
   };
+}
+
+function parseOptionalStrictInt(raw) {
+  if (raw == null) return undefined;
+  if (typeof raw === "number") return Number.isSafeInteger(raw) ? raw : NaN;
+  if (typeof raw === "string" && /^\d+$/.test(raw.trim())) {
+    const n = Number(raw.trim());
+    return Number.isSafeInteger(n) ? n : NaN;
+  }
+  return NaN;
 }
 
 export default {

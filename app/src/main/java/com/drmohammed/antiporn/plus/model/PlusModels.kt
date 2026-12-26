@@ -41,8 +41,21 @@ data class PlusPlan(
     val subtitleAr: String,
     val subtitleEn: String,
     val badgeAr: String? = null,
-    val badgeEn: String? = null
-)
+    val badgeEn: String? = null,
+    val allowCustomAmount: Boolean = false
+) {
+    val isPartnerPlan: Boolean
+        get() = id.startsWith(PARTNER_PLAN_PREFIX)
+
+    companion object {
+        const val PARTNER_PLAN_PREFIX = "partner_"
+        const val PARTNER_500_ID = "partner_500"
+        const val PARTNER_1000_ID = "partner_1000"
+        const val PARTNER_CUSTOM_ID = "partner_custom"
+        const val MIN_CUSTOM_AMOUNT_EGP = 10
+        const val MAX_CUSTOM_AMOUNT_EGP = 100_000
+    }
+}
 
 data class PlusPaymentChannel(
     val id: String,
@@ -83,13 +96,13 @@ data class PlusConfig(
     fun enabledChannels(): List<PlusPaymentChannel> = channels.filter { it.enabled }
 
     companion object {
-        const val DEFAULT_INSTAPAY_HANDLE = "mh22887565"
+        const val DEFAULT_INSTAPAY_HANDLE = "mh22887565@instapay"
         const val DEFAULT_INSTAPAY_URL = "https://ipn.eg/S/mh22887565/instapay/4zd31u"
         const val INSTAPAY_PACKAGE = "com.egyptianbanks.instapay"
         const val DEFAULT_SUPPORT_TELEGRAM_URL = "https://t.me/hisn_org"
 
         fun defaultFallbackConfig(): PlusConfig = PlusConfig(
-            schemaVersion = 2,
+            schemaVersion = 3,
             updatedAtMs = 0L,
             plans = listOf(
                 PlusPlan(
@@ -101,8 +114,8 @@ data class PlusConfig(
                     enabled = true,
                     titleAr = "باقة 3 شهور (الأساسية)",
                     titleEn = "3-Month Plan (Primary)",
-                    subtitleAr = "150 ج.م كل 3 شهور • أقل من 2 جنيه في اليوم (وفّر 30 ج.م)",
-                    subtitleEn = "150 EGP every 3 months • Less than 2 EGP/day (Save 30 EGP)",
+                    subtitleAr = "150 ج.م كل 3 شهور • تفتح جميع مزايا حِصْن بلس",
+                    subtitleEn = "150 EGP every 3 months • Unlocks all Hisn Plus features",
                     badgeAr = "أقل من 2 جنيه في اليوم",
                     badgeEn = "Less than 2 EGP/day"
                 ),
@@ -117,6 +130,49 @@ data class PlusConfig(
                     titleEn = "1-Month Plan",
                     subtitleAr = "60 ج.م لمدة 30 يوماً",
                     subtitleEn = "60 EGP for 30 days"
+                ),
+                PlusPlan(
+                    id = PlusPlan.PARTNER_500_ID,
+                    durationDays = 90,
+                    priceEgp = 500,
+                    monthlyEquivalentEgp = 167,
+                    isDefault = false,
+                    enabled = true,
+                    titleAr = "شريك الحِصْن (500 ج.م)",
+                    titleEn = "Hisn Partner (500 EGP)",
+                    subtitleAr = "مساهمة تقديرية اختيارية لمدة 3 شهور • تفتح جميع مزايا حِصْن بلس",
+                    subtitleEn = "Optional appreciation contribution for 3 months • Unlocks all Hisn Plus features",
+                    badgeAr = "شريك الحِصْن",
+                    badgeEn = "Hisn Partner"
+                ),
+                PlusPlan(
+                    id = PlusPlan.PARTNER_1000_ID,
+                    durationDays = 90,
+                    priceEgp = 1000,
+                    monthlyEquivalentEgp = 334,
+                    isDefault = false,
+                    enabled = true,
+                    titleAr = "شريك الحِصْن (1000 ج.م)",
+                    titleEn = "Hisn Partner (1000 EGP)",
+                    subtitleAr = "مساهمة تقديرية اختيارية لمدة 3 شهور • تفتح جميع مزايا حِصْن بلس",
+                    subtitleEn = "Optional appreciation contribution for 3 months • Unlocks all Hisn Plus features",
+                    badgeAr = "شريك الحِصْن",
+                    badgeEn = "Hisn Partner"
+                ),
+                PlusPlan(
+                    id = PlusPlan.PARTNER_CUSTOM_ID,
+                    durationDays = 90,
+                    priceEgp = 500,
+                    monthlyEquivalentEgp = 167,
+                    isDefault = false,
+                    enabled = true,
+                    titleAr = "شريك الحِصْن (مبلغ تقديري حر)",
+                    titleEn = "Hisn Partner (Custom Amount)",
+                    subtitleAr = "اختر أي مبلغ تقديري يناسبك • تفتح جميع مزايا حِصْن بلس لمدة 3 شهور",
+                    subtitleEn = "Choose any optional amount • Unlocks all Hisn Plus features for 3 months",
+                    badgeAr = "شريك الحِصْن",
+                    badgeEn = "Hisn Partner",
+                    allowCustomAmount = true
                 )
             ),
             transparencyMeter = PlusTransparencyMeter(
@@ -196,7 +252,8 @@ data class PlusConfig(
                         subtitleAr = obj.optString("subtitleAr", ""),
                         subtitleEn = obj.optString("subtitleEn", ""),
                         badgeAr = obj.optNullableString("badgeAr"),
-                        badgeEn = obj.optNullableString("badgeEn")
+                        badgeEn = obj.optNullableString("badgeEn"),
+                        allowCustomAmount = obj.optBoolean("allowCustomAmount", false)
                     )
                 )
             }

@@ -52,6 +52,9 @@ function giftModeLabelAr(giftMode) {
 function planLabelAr(planId) {
   if (planId === "quarterly_150") return "باقة 3 شهور";
   if (planId === "monthly_60" || planId === "monthly_50") return "باقة شهر";
+  if (planId === "partner_500") return "شريك الحِصْن (500 ج.م)";
+  if (planId === "partner_1000") return "شريك الحِصْن (1000 ج.م)";
+  if (planId === "partner_custom") return "شريك الحِصْن (مبلغ تقديري حر)";
   return planId || "حصن بلس";
 }
 
@@ -615,7 +618,7 @@ async function processCallbackQuery(env, storeStub, cq) {
       text: [
         `✏️ تعديل بيانات قناة الدفع (${channelId})`,
         "",
-        "أرسل الآن الرقم أو العنوان الجديد في رسالة عادية (مثلاً: 01012345678 أو mh22887565).",
+        "أرسل الآن الرقم أو العنوان الجديد في رسالة عادية (مثلاً: 01012345678 أو mh22887565@instapay).",
         "وإذا كان هناك رابط، يمكنك كتابته بعد مسافة.",
       ].join("\n"),
       replyMarkup: {

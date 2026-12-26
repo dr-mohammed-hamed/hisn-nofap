@@ -48,6 +48,10 @@ data class SettingsHubStrings(
     val plusBadgeShort: String = "PLUS",
     val plusBannerActiveTitle: String = "",
     val plusBannerActiveSubtitleFormat: (Int) -> String = { "" },
+    val plusBannerInactiveSubtitle: String = "",
+    val plusBannerPriceBadge: String = "",
+    val plusBannerCta: String = "",
+    val plusPartnerActiveBadge: String = "",
     val plusThemesTitle: String = "",
     val plusThemesSubtitle: String = "",
     val plusIconsTitle: String = "",
@@ -103,6 +107,10 @@ data class SettingsHubStrings(
             plusBadgeShort = context.getString(R.string.plus_badge_short),
             plusBannerActiveTitle = context.getString(R.string.settings_plus_banner_active_title),
             plusBannerActiveSubtitleFormat = { days -> context.getString(R.string.settings_plus_banner_active_subtitle, days) },
+            plusBannerInactiveSubtitle = context.getString(R.string.settings_plus_banner_inactive_subtitle),
+            plusBannerPriceBadge = context.getString(R.string.settings_plus_banner_price_badge),
+            plusBannerCta = context.getString(R.string.settings_plus_banner_cta),
+            plusPartnerActiveBadge = context.getString(R.string.plus_partner_active_badge),
             plusThemesTitle = context.getString(R.string.settings_plus_themes_title),
             plusThemesSubtitle = context.getString(R.string.settings_plus_themes_subtitle),
             plusIconsTitle = context.getString(R.string.settings_plus_icons_title),
@@ -131,7 +139,8 @@ object SettingsHubListBuilder {
         currentThemeLabel: String,
         searchQuery: String,
         isPlusActive: Boolean = false,
-        plusDaysRemaining: Int = 0
+        plusDaysRemaining: Int = 0,
+        isPartner: Boolean = false
     ): List<SettingsHubItem> {
         val displayName = state.myDisplayName.ifBlank { strings.deviceNameNotSet }
         val isLinked = state.isGoogleLinked && !state.googleAccountEmail.isNullOrBlank()
@@ -310,9 +319,17 @@ object SettingsHubListBuilder {
             subtitle = if (isPlusActive && strings.plusBannerActiveTitle.isNotBlank()) {
                 strings.plusBannerActiveSubtitleFormat(plusDaysRemaining)
             } else {
-                strings.supportSubtitle
+                strings.plusBannerInactiveSubtitle.ifBlank { strings.supportSubtitle }
             },
-            searchKeywords = "plus subscription gift support developer حصن بلس اشتراك هدية دعم المطور"
+            searchKeywords = "plus subscription gift partner support developer حصن بلس شريك اشتراك هدية دعم المطور",
+            isPlusActive = isPlusActive,
+            isPartner = isPartner,
+            badgeText = when {
+                isPlusActive && isPartner -> strings.plusPartnerActiveBadge.ifBlank { null }
+                !isPlusActive -> strings.plusBannerPriceBadge.ifBlank { null }
+                else -> null
+            },
+            ctaText = if (!isPlusActive) strings.plusBannerCta.ifBlank { null } else null
         )
 
         val footerLabel = strings.footerFormat(state.appVersionName, state.appVersionCode)

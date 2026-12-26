@@ -140,12 +140,17 @@ describe("Hisn Plus Worker", () => {
     assert.equal(await verifyEd25519Bytes(bodyText, base64Decode(sigB64), rawPubB64), true);
 
     const cfg = JSON.parse(bodyText);
-    assert.equal(cfg.schemaVersion, 2);
+    assert.equal(cfg.schemaVersion, 3);
     assert.equal(cfg.plans[0].id, "quarterly_150");
+    assert.ok(!cfg.plans[0].subtitleAr.includes("وفّر 30"));
     assert.equal(cfg.plans[1].id, "monthly_60");
     assert.equal(cfg.plans[1].priceEgp, 60);
+    assert.ok(cfg.plans.some((p) => p.id === "partner_500" && p.priceEgp === 500));
+    assert.ok(cfg.plans.some((p) => p.id === "partner_1000" && p.priceEgp === 1000));
+    assert.ok(cfg.plans.some((p) => p.id === "partner_custom" && p.allowCustomAmount === true));
     assert.equal(cfg.supportTelegramUrl, "https://t.me/hisn_org");
     assert.equal(cfg.channels[0].id, "instapay_eg");
+    assert.equal(cfg.channels[0].displayValue, "mh22887565@instapay");
   });
 
   test("POST /v1/requests handles JSON, duplicate rejection, multipart receipt, and bad magic bytes", async () => {
@@ -738,22 +743,22 @@ describe("Hisn Plus Worker", () => {
     );
 
     const cfg = await (await worker.fetch(new Request("https://plus.test/v1/config", { headers: auth(env) }), env)).json();
-    assert.equal(cfg.schemaVersion, 2);
+    assert.equal(cfg.schemaVersion, 3);
     assert.equal(cfg.supportTelegramUrl, "https://t.me/hisn_org");
     assert.equal(cfg.giftVaultEnabled, false);
 
-    // Preserved admin meter & channels
+    // Preserved admin meter & channels (instapay handle gets @instapay tag)
     assert.equal(cfg.transparencyMeter.coveragePercent, 72);
     assert.equal(cfg.transparencyMeter.activeSupportersCount, 33);
-    assert.equal(cfg.channels.find((c) => c.id === "instapay_eg").displayValue, "custom_handle");
+    assert.equal(cfg.channels.find((c) => c.id === "instapay_eg").displayValue, "custom_handle@instapay");
     assert.equal(cfg.channels.find((c) => c.id === "wallet_eg").displayValue, "01099887766");
 
     // Migrated plans
     const quarterly = cfg.plans.find((p) => p.id === "quarterly_150");
     assert.equal(quarterly.badgeAr, "أقل من 2 جنيه في اليوم");
     assert.equal(quarterly.badgeEn, "Less than 2 EGP/day");
-    assert.ok(quarterly.subtitleAr.includes("أقل من 2 جنيه في اليوم"));
-    assert.ok(quarterly.subtitleEn.includes("Less than 2 EGP/day"));
+    assert.ok(!quarterly.subtitleAr.includes("وفّر 30"));
+    assert.ok(!quarterly.subtitleEn.includes("Save 30"));
 
     assert.equal(cfg.plans.find((p) => p.id === "monthly_50"), undefined);
     const monthly = cfg.plans.find((p) => p.id === "monthly_60");
@@ -762,11 +767,11 @@ describe("Hisn Plus Worker", () => {
     assert.equal(monthly.monthlyEquivalentEgp, 60);
     assert.equal(monthly.enabled, false); // preserved disabled state
 
-    // Persisted in DO storage as schemaVersion 2
+    // Persisted in DO storage as schemaVersion 3
     const persisted = JSON.parse(
       sql.exec("SELECT value_json FROM config_state WHERE key = ?", "plus_config_v1").toArray()[0].value_json
     );
-    assert.equal(persisted.schemaVersion, 2);
+    assert.equal(persisted.schemaVersion, 3);
   });
 
   test("V2 compatibility: legacy APK monthly_50 aliases to monthly_60 (60 EGP)", async () => {
@@ -930,7 +935,7 @@ describe("Hisn Plus Worker", () => {
     assert.equal(cfg.channels.find((c) => c.id === "wallet_eg").enabled, false);
     assert.equal(cfg.channels.find((c) => c.id === "wallet_eg").displayValue, "");
     assert.equal(cfg.plans.find((p) => p.id === "quarterly_150").subtitleAr, "سعر مخصص 180");
-    assert.equal(cfg.updatedAtMs, 1234);
+    assert.equal(cfg.schemaVersion, 3);
   });
 
   test("Regression: support URL rejects userinfo/non-telegram hosts/long URLs and prompt consume is atomic", async () => {
@@ -980,5 +985,143 @@ describe("Hisn Plus Worker", () => {
     const cfg = await (await worker.fetch(new Request("https://plus.test/v1/config", { headers: auth(env) }), env)).json();
     assert.equal(cfg.plans.filter((p) => p.id === "monthly_60").length, 1);
     assert.equal(cfg.plans.filter((p) => p.id === "monthly_50").length, 0);
+  });
+
+  test("V3 migration: fixes stale wallet coming-soon copy, appends @instapay, removes save-30, adds partner plans", async () => {
+    const { env, sql } = createTestEnv();
+    const staleV2 = {
+      schemaVersion: 2,
+      updatedAtMs: 5000,
+      plans: [
+        {
+          id: "quarterly_150",
+          durationDays: 90,
+          priceEgp: 150,
+          monthlyEquivalentEgp: 50,
+          isDefault: true,
+          enabled: true,
+          titleAr: "باقة 3 شهور (الأساسية)",
+          titleEn: "3-Month Plan (Primary)",
+          subtitleAr: "150 ج.م كل 3 شهور • أقل من 2 جنيه في اليوم (وفّر 30 ج.م)",
+          subtitleEn: "150 EGP every 3 months • Less than 2 EGP/day (Save 30 EGP)",
+          badgeAr: "أقل من 2 جنيه في اليوم",
+          badgeEn: "Less than 2 EGP/day",
+        },
+      ],
+      channels: [
+        {
+          id: "instapay_eg",
+          type: "INSTAPAY",
+          enabled: true,
+          displayValue: "mh22887565",
+        },
+        {
+          id: "wallet_eg",
+          type: "MOBILE_WALLET",
+          enabled: true,
+          displayValue: "01022887565",
+          instructionsAr: "قريباً — يمكنك الدفع عبر إنستاباي حالياً.",
+          instructionsEn: "Coming soon — use InstaPay for now.",
+        },
+      ],
+    };
+    sql.exec(
+      "INSERT INTO config_state (key, value_json, updated_at_ms) VALUES (?, ?, ?)",
+      "plus_config_v1",
+      JSON.stringify(staleV2),
+      5000
+    );
+    const cfg = await (await worker.fetch(new Request("https://plus.test/v1/config", { headers: auth(env) }), env)).json();
+    assert.equal(cfg.schemaVersion, 3);
+    assert.equal(cfg.channels.find((c) => c.id === "instapay_eg").displayValue, "mh22887565@instapay");
+    const wallet = cfg.channels.find((c) => c.id === "wallet_eg");
+    assert.ok(!wallet.instructionsAr.includes("قريباً"));
+    assert.ok(wallet.instructionsAr.includes("فودافون كاش"));
+    assert.ok(!wallet.instructionsEn.includes("Coming soon"));
+    const quarterly = cfg.plans.find((p) => p.id === "quarterly_150");
+    assert.ok(!quarterly.subtitleAr.includes("وفّر 30"));
+    assert.ok(cfg.plans.some((p) => p.id === "partner_500"));
+    assert.ok(cfg.plans.some((p) => p.id === "partner_1000"));
+    assert.ok(cfg.plans.some((p) => p.id === "partner_custom" && p.allowCustomAmount === true));
+  });
+
+  test("V3 partner_custom accepts valid custom amounts and rejects invalid ones", async () => {
+    const { env } = createTestEnv();
+    const okRes = await postJson(env, "/v1/requests", {
+      installId: "dev_partner_0000001",
+      planId: "partner_custom",
+      channelId: "instapay_eg",
+      amountEgp: 250,
+      senderRef: "partner@instapay",
+    }, "12.0.0.1");
+    assert.equal(okRes.status, 201);
+    const okBody = await okRes.json();
+    assert.equal(okBody.request.planId, "partner_custom");
+    assert.equal(okBody.request.amountEgp, 250);
+
+    for (const badAmount of [0, -50, 5, 200000, 12.5]) {
+      const badRes = await postJson(env, "/v1/requests", {
+        installId: "dev_partner_bad_001",
+        planId: "partner_custom",
+        channelId: "instapay_eg",
+        amountEgp: badAmount,
+        senderRef: "bad@instapay",
+      }, "12.0.0.2");
+      assert.equal(badRes.status, 400, `expected 400 for amount ${badAmount}`);
+      const badBody = await badRes.json();
+      assert.equal(badBody.error, "invalid_custom_amount");
+      assert.ok(badBody.messageAr && badBody.messageEn);
+    }
+
+    // Strict base-10 check rejects non-decimal strings like "0xfa"
+    const hexRes = await postJson(env, "/v1/requests", {
+      installId: "dev_partner_hex_001",
+      planId: "partner_custom",
+      channelId: "instapay_eg",
+      amountEgp: "0xfa",
+      senderRef: "hex@instapay",
+    }, "12.0.0.3");
+    assert.equal(hexRes.status, 400);
+  });
+
+  test("V3 migration skips already-v3 configs and preserves phone-only instapay handles", async () => {
+    const { env, sql } = createTestEnv();
+    const alreadyV3 = {
+      schemaVersion: 3,
+      updatedAtMs: 9999,
+      plans: [
+        {
+          id: "quarterly_150",
+          durationDays: 90,
+          priceEgp: 150,
+          monthlyEquivalentEgp: 50,
+          isDefault: true,
+          enabled: true,
+          titleAr: "مخصص",
+          titleEn: "Custom",
+          subtitleAr: "وفّر 30 مخصصة",
+          subtitleEn: "Save 30 custom",
+        },
+      ],
+      channels: [
+        {
+          id: "instapay_eg",
+          type: "INSTAPAY",
+          enabled: true,
+          displayValue: "01022887565",
+        },
+      ],
+    };
+    sql.exec(
+      "INSERT INTO config_state (key, value_json, updated_at_ms) VALUES (?, ?, ?)",
+      "plus_config_v1",
+      JSON.stringify(alreadyV3),
+      9999
+    );
+    const cfg = await (await worker.fetch(new Request("https://plus.test/v1/config", { headers: auth(env) }), env)).json();
+    assert.equal(cfg.schemaVersion, 3);
+    assert.equal(cfg.updatedAtMs, 9999);
+    assert.equal(cfg.channels.find((c) => c.id === "instapay_eg").displayValue, "01022887565");
+    assert.equal(cfg.plans.find((p) => p.id === "quarterly_150").subtitleAr, "وفّر 30 مخصصة");
   });
 });

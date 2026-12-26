@@ -13,9 +13,9 @@ import org.junit.Test
 class PlusModelsTest {
 
     @Test
-    fun `defaultFallbackConfig has schema v2 quarterly_150 default monthly_60 and telegram url`() {
+    fun `defaultFallbackConfig has schema v3 quarterly_150 default monthly_60 partner plans and telegram url`() {
         val cfg = PlusConfig.defaultFallbackConfig()
-        assertEquals(2, cfg.schemaVersion)
+        assertEquals(3, cfg.schemaVersion)
         assertEquals("https://t.me/hisn_org", cfg.supportTelegramUrl)
         val defaultPlan = cfg.defaultPlan()
         assertNotNull(defaultPlan)
@@ -24,16 +24,20 @@ class PlusModelsTest {
         assertEquals(90, defaultPlan?.durationDays)
         assertEquals("أقل من 2 جنيه في اليوم", defaultPlan?.badgeAr)
         assertEquals("Less than 2 EGP/day", defaultPlan?.badgeEn)
-        assertTrue(defaultPlan?.subtitleAr?.contains("وفّر 30 ج.م") == true)
-        assertTrue(defaultPlan?.subtitleEn?.contains("Save 30 EGP") == true)
+        assertTrue(defaultPlan?.subtitleAr?.contains("وفّر 30") == false)
+        assertTrue(defaultPlan?.subtitleEn?.contains("Save 30") == false)
         val monthly = cfg.enabledPlans().firstOrNull { it.id == "monthly_60" }
         assertNotNull(monthly)
         assertEquals(60, monthly?.priceEgp)
         assertEquals(60, monthly?.monthlyEquivalentEgp)
         assertEquals(30, monthly?.durationDays)
         assertNull(cfg.enabledPlans().firstOrNull { it.id == "monthly_50" })
+        assertNotNull(cfg.enabledPlans().firstOrNull { it.id == "partner_500" && it.priceEgp == 500 })
+        assertNotNull(cfg.enabledPlans().firstOrNull { it.id == "partner_1000" && it.priceEgp == 1000 })
+        assertNotNull(cfg.enabledPlans().firstOrNull { it.id == "partner_custom" && it.allowCustomAmount })
         val instapay = cfg.enabledChannels().firstOrNull { it.id == "instapay_eg" }
         assertNotNull(instapay)
+        assertEquals("mh22887565@instapay", instapay?.displayValue)
         assertEquals(PlusChannelType.INSTAPAY, instapay?.type)
         assertTrue(instapay?.requiresBankingCloak == true)
     }
@@ -116,5 +120,38 @@ class PlusModelsTest {
 
         val explicitNull = PlusConfig.fromJson("""{"schemaVersion":2,"plans":[],"channels":[],"supportTelegramUrl":null}""")
         assertNull(explicitNull?.supportTelegramUrl)
+    }
+
+    @Test
+    fun `HisnPlusUiState redirects active subscribers to partner plan and does not fallback null custom amount`() {
+        val activeState = com.drmohammed.antiporn.plus.ui.HisnPlusUiState(
+            account = com.drmohammed.antiporn.plus.model.PlusAccountSnapshot(
+                state = com.drmohammed.antiporn.plus.model.PlusEntitlementState.Active(
+                    token = "tok_test",
+                    payload = com.drmohammed.antiporn.plus.model.PlusEntitlementTokenPayload(
+                        version = 1,
+                        licenseId = "lic_1",
+                        installId = "dev_1",
+                        planId = "quarterly_150",
+                        tier = "PLUS",
+                        issuedAtMs = 1_000L,
+                        expiresAtMs = Long.MAX_VALUE,
+                        epoch = 1
+                    ),
+                    inGracePeriod = false,
+                    daysRemaining = 90
+                )
+            ),
+            selectedPlanId = "quarterly_150"
+        )
+        assertEquals("partner_500", activeState.selectedPlan?.id)
+        assertEquals(500, activeState.effectiveSelectedAmountEgp)
+
+        val customNullState = activeState.copy(selectedPlanId = "partner_custom", customPartnerAmountEgp = null)
+        assertEquals("partner_custom", customNullState.selectedPlan?.id)
+        assertNull(customNullState.effectiveSelectedAmountEgp)
+
+        val customValidState = activeState.copy(selectedPlanId = "partner_custom", customPartnerAmountEgp = 750)
+        assertEquals(750, customValidState.effectiveSelectedAmountEgp)
     }
 }

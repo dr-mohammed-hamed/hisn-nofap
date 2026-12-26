@@ -41,6 +41,7 @@ data class HisnPlusUiState(
     val account: PlusAccountSnapshot = PlusAccountSnapshot(),
     val configSnapshot: PlusConfigSnapshot = PlusConfigSnapshot(),
     val selectedPlanId: String = DEFAULT_PLAN_ID,
+    val customPartnerAmountEgp: Int? = null,
     val isSubmitting: Boolean = false,
     val isPullRefreshing: Boolean = false,
     val meterBaseline: PlusMeterBaseline = PlusMeterBaseline()
@@ -48,9 +49,20 @@ data class HisnPlusUiState(
     val selectedPlan: PlusPlan?
         get() {
             val enabled = configSnapshot.config.enabledPlans()
-            return enabled.firstOrNull { it.id == selectedPlanId }
+            val candidate = enabled.firstOrNull { it.id == selectedPlanId }
                 ?: configSnapshot.config.defaultPlan()
                 ?: enabled.firstOrNull()
+            // Active subscribers have standard plans hidden, so default them to a partner plan if available
+            if (account.isPlusActive && candidate != null && !candidate.isPartnerPlan) {
+                return enabled.firstOrNull { it.isPartnerPlan } ?: candidate
+            }
+            return candidate
+        }
+
+    val effectiveSelectedAmountEgp: Int?
+        get() {
+            val plan = selectedPlan ?: return null
+            return if (plan.allowCustomAmount) customPartnerAmountEgp else plan.priceEgp
         }
 
     companion object {
@@ -66,6 +78,7 @@ class HisnPlusViewModel(
     private val selectedPlanId = MutableStateFlow(
         configRepository.currentConfig().defaultPlan()?.id ?: HisnPlusUiState.DEFAULT_PLAN_ID
     )
+    private val customPartnerAmountEgp = MutableStateFlow<Int?>(null)
     private val isSubmitting = MutableStateFlow(false)
     private val isPullRefreshing = MutableStateFlow(false)
     private val activePullRefreshCount = java.util.concurrent.atomic.AtomicInteger(0)
@@ -74,17 +87,22 @@ class HisnPlusViewModel(
     private val _feedbackEvents = Channel<HisnPlusFeedbackEvent>(Channel.BUFFERED)
     val feedbackEvents: Flow<HisnPlusFeedbackEvent> = _feedbackEvents.receiveAsFlow()
 
+    private val selectionFlow = combine(selectedPlanId, customPartnerAmountEgp) { planId, customAmt ->
+        planId to customAmt
+    }
+
     val uiState: StateFlow<HisnPlusUiState> = combine(
         entitlementManager.snapshot,
         configRepository.snapshot,
-        selectedPlanId,
+        selectionFlow,
         isSubmitting,
         isPullRefreshing
-    ) { account, configSnap, planId, submitting, pullRefreshing ->
+    ) { account, configSnap, (planId, customAmt), submitting, pullRefreshing ->
         HisnPlusUiState(
             account = account,
             configSnapshot = configSnap,
             selectedPlanId = planId,
+            customPartnerAmountEgp = customAmt,
             isSubmitting = submitting,
             isPullRefreshing = pullRefreshing,
             meterBaseline = entitlementManager.getMeterBaseline()
@@ -152,6 +170,10 @@ class HisnPlusViewModel(
 
     fun selectPlan(planId: String) {
         selectedPlanId.value = planId
+    }
+
+    fun setCustomPartnerAmount(amountEgp: Int?) {
+        customPartnerAmountEgp.value = amountEgp
     }
 
     fun submitPaymentRequest(
@@ -246,10 +268,17 @@ class HisnPlusViewModel(
         } else {
             apiErr?.messageEn?.takeIf { it.isNotBlank() }
         }
+        val mappedFallbackRes = when (apiErr?.errorCode) {
+            "invalid_custom_amount" -> R.string.plus_partner_custom_amount_error
+            else -> fallbackRes
+        }
+        val rawCode = apiErr?.errorCode?.takeIf {
+            it.isNotBlank() && !it.startsWith("http_") && it != "invalid_custom_amount"
+        }
         return HisnPlusFeedbackEvent.ShowMessage(
-            messageRes = fallbackRes,
+            messageRes = mappedFallbackRes,
             isError = true,
-            messageText = serverMsg ?: apiErr?.errorCode?.takeIf { it.isNotBlank() && !it.startsWith("http_") }
+            messageText = serverMsg ?: rawCode
         )
     }
 

@@ -1,64 +1,113 @@
 <?xml version="1.0" encoding="utf-8"?>
 <com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/cardPlusSupport"
     style="@style/Widget.Hisn.Card.InteractiveTile"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:layout_marginTop="@dimen/hisn_space_xs"
     android:layout_marginBottom="@dimen/hisn_space_md"
-    app:cardCornerRadius="@dimen/hisn_card_radius">
+    app:cardBackgroundColor="?attr/colorPlusGoldContainer"
+    app:cardCornerRadius="@dimen/hisn_card_radius"
+    app:strokeColor="?attr/colorPlusGold"
+    app:strokeWidth="1.5dp">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="@drawable/bg_plus_support_card"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:padding="@dimen/hisn_space_md">
 
         <FrameLayout
+            android:id="@+id/frameSupportIcon"
             android:layout_width="42dp"
             android:layout_height="42dp"
-            android:background="@drawable/bg_shield_icon_circle">
+            android:background="@drawable/bg_plus_gold_badge">
 
             <ImageView
+                android:id="@+id/ivSupportIcon"
                 android:layout_width="@dimen/hisn_icon_md"
                 android:layout_height="@dimen/hisn_icon_md"
                 android:layout_gravity="center"
                 android:contentDescription="@null"
-                android:src="@drawable/ic_plus_heart" />
+                android:src="@drawable/ic_plus_star"
+                app:tint="?attr/colorPlusGold" />
         </FrameLayout>
 
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginStart="@dimen/hisn_space_md"
+            android:layout_marginStart="@dimen/hisn_space_sm"
             android:layout_marginEnd="@dimen/hisn_space_sm"
             android:layout_weight="1"
             android:orientation="vertical">
 
-            <TextView
-                android:id="@+id/tvSupportTitle"
-                android:layout_width="wrap_content"
+            <LinearLayout
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
-                android:textColor="?attr/colorOnSurface" />
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/tvSupportTitle"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:textAlignment="viewStart"
+                    android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                    android:textColor="?attr/colorOnPlusGoldContainer"
+                    tools:text="حِصْن بلس" />
+
+                <TextView
+                    android:id="@+id/tvSupportBadge"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="@dimen/hisn_space_xs"
+                    android:background="@drawable/bg_plus_gold_badge"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:paddingHorizontal="@dimen/hisn_space_xs"
+                    android:paddingVertical="2dp"
+                    android:textAppearance="@style/TextAppearance.Hisn.Overline"
+                    android:textColor="?attr/colorOnPlusGoldContainer"
+                    tools:text="أقل من 2 ج.م/يوم" />
+            </LinearLayout>
 
             <TextView
                 android:id="@+id/tvSupportSubtitle"
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
+                android:ellipsize="end"
+                android:maxLines="2"
+                android:textAlignment="viewStart"
                 android:textAppearance="@style/TextAppearance.Hisn.Caption"
-                android:textColor="?attr/colorOnSurfaceVariant" />
+                android:textColor="?attr/colorOnPlusGoldContainer"
+                tools:text="ساهم في بقاء حِصْن مجانياً للجميع وادعم استمرار تطويره" />
+
+            <TextView
+                android:id="@+id/tvSupportCta"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/hisn_space_xs"
+                android:background="@drawable/bg_plus_gold_badge"
+                android:paddingHorizontal="@dimen/hisn_space_sm"
+                android:paddingVertical="@dimen/hisn_space_xxs"
+                android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
+                android:textColor="?attr/colorOnPlusGoldContainer"
+                tools:text="ادعم حِصْن" />
         </LinearLayout>
 
         <ImageView
+            android:id="@+id/ivSupportChevron"
             android:layout_width="18dp"
             android:layout_height="18dp"
             android:contentDescription="@null"
             android:src="@drawable/ic_chevron_forward"
-            app:tint="?attr/colorOutline" />
+            app:tint="?attr/colorPlusGold" />
     </LinearLayout>
 </com.google.android.material.card.MaterialCardView>

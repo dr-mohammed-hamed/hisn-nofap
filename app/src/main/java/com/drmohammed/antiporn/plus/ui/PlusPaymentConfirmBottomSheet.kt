@@ -16,6 +16,7 @@ import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.databinding.BottomSheetPlusPaymentConfirmBinding
 import com.drmohammed.antiporn.plus.model.PlusGiftMode
 import com.drmohammed.antiporn.plus.model.PlusPaymentChannel
+import com.drmohammed.antiporn.plus.model.PlusPlan
 import com.drmohammed.antiporn.ui.common.HisnFeedback
 import com.drmohammed.antiporn.ui.common.applyBottomSheetInsets
 import com.drmohammed.antiporn.ui.common.configureLandscapeFriendlySheet
@@ -99,10 +100,13 @@ class PlusPaymentConfirmBottomSheet : BottomSheetDialogFragment() {
 
     private fun renderConfigDrivenUi(state: HisnPlusUiState) {
         val isArabic = Locale.getDefault().language.startsWith("ar")
-        val plan = state.selectedPlan
+        val plan = resolveSnapshottedPlan(state)
         if (plan != null) {
             val title = if (isArabic) plan.titleAr else plan.titleEn
-            binding.tvConfirmSummary.text = getString(R.string.plus_sheet_confirm_summary, title, plan.priceEgp)
+            val amount = resolveSnapshottedAmount(state, plan)
+            if (amount != null) {
+                binding.tvConfirmSummary.text = getString(R.string.plus_sheet_confirm_summary, title, amount)
+            }
         }
 
         val channels = state.configSnapshot.config.enabledChannels()
@@ -111,6 +115,22 @@ class PlusPaymentConfirmBottomSheet : BottomSheetDialogFragment() {
             renderedChannelSignature = signature
             populateMethodChips(channels, isArabic)
         }
+    }
+
+    private fun resolveSnapshottedPlan(state: HisnPlusUiState): PlusPlan? {
+        val lockedPlanId = arguments?.getString(ARG_PLAN_ID)
+        if (!lockedPlanId.isNullOrBlank()) {
+            state.configSnapshot.config.enabledPlans().firstOrNull { it.id == lockedPlanId }?.let { return it }
+        }
+        return state.selectedPlan
+    }
+
+    private fun resolveSnapshottedAmount(state: HisnPlusUiState, plan: PlusPlan): Int? {
+        val args = arguments
+        if (args != null && args.containsKey(ARG_AMOUNT_EGP)) {
+            return args.getInt(ARG_AMOUNT_EGP)
+        }
+        return state.effectiveSelectedAmountEgp ?: if (plan.allowCustomAmount) null else plan.priceEgp
     }
 
     private fun populateMethodChips(channels: List<PlusPaymentChannel>, isArabic: Boolean) {
@@ -167,9 +187,15 @@ class PlusPaymentConfirmBottomSheet : BottomSheetDialogFragment() {
             }
             binding.tilSenderRef.error = null
 
-            val plan = viewModel.uiState.value.selectedPlan ?: return@setOnClickListener
+            val currentState = viewModel.uiState.value
+            val plan = resolveSnapshottedPlan(currentState) ?: return@setOnClickListener
+            val amountEgp = resolveSnapshottedAmount(currentState, plan)
+            if (amountEgp == null || (plan.allowCustomAmount && amountEgp !in PlusPlan.MIN_CUSTOM_AMOUNT_EGP..PlusPlan.MAX_CUSTOM_AMOUNT_EGP)) {
+                HisnFeedback.show(binding.root, R.string.plus_partner_custom_amount_error, HisnFeedback.Severity.ERROR)
+                return@setOnClickListener
+            }
             val channelId = selectedChannelId
-                ?: viewModel.uiState.value.configSnapshot.config.enabledChannels().firstOrNull()?.id
+                ?: currentState.configSnapshot.config.enabledChannels().firstOrNull()?.id
                 ?: "instapay_eg"
             val giftMode = when (binding.chipGroupGiftMode.checkedChipId) {
                 R.id.chipGiftDirect -> PlusGiftMode.DIRECT_CODE
@@ -181,7 +207,7 @@ class PlusPaymentConfirmBottomSheet : BottomSheetDialogFragment() {
             viewModel.submitPaymentRequest(
                 planId = plan.id,
                 channelId = channelId,
-                amountEgp = plan.priceEgp,
+                amountEgp = amountEgp,
                 senderRef = senderRef,
                 note = note,
                 giftMode = giftMode,
@@ -232,12 +258,20 @@ class PlusPaymentConfirmBottomSheet : BottomSheetDialogFragment() {
     companion object {
         const val TAG = "PlusPaymentConfirmBottomSheet"
         private const val ARG_GIFT_MODE = "arg_gift_mode"
+        private const val ARG_PLAN_ID = "arg_plan_id"
+        private const val ARG_AMOUNT_EGP = "arg_amount_egp"
         private const val KEY_SELECTED_CHANNEL_ID = "key_selected_channel_id"
 
-        fun newInstance(initialGiftMode: PlusGiftMode = PlusGiftMode.SELF): PlusPaymentConfirmBottomSheet {
+        fun newInstance(
+            initialGiftMode: PlusGiftMode = PlusGiftMode.SELF,
+            planId: String? = null,
+            amountEgp: Int? = null
+        ): PlusPaymentConfirmBottomSheet {
             return PlusPaymentConfirmBottomSheet().apply {
                 arguments = Bundle().apply {
                     putString(ARG_GIFT_MODE, initialGiftMode.wireName)
+                    if (!planId.isNullOrBlank()) putString(ARG_PLAN_ID, planId)
+                    if (amountEgp != null) putInt(ARG_AMOUNT_EGP, amountEgp)
                 }
             }
         }

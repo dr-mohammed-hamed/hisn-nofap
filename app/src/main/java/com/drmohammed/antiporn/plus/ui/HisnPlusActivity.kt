@@ -8,6 +8,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
+import android.view.View
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
@@ -27,6 +28,8 @@ import com.drmohammed.antiporn.plus.model.PlusEntitlementState
 import com.drmohammed.antiporn.plus.model.PlusGiftMode
 import com.drmohammed.antiporn.plus.model.PlusPaymentChannel
 import com.drmohammed.antiporn.plus.model.PlusPendingRequestSummary
+import com.drmohammed.antiporn.plus.model.PlusPlan
+import androidx.core.widget.doAfterTextChanged
 import com.drmohammed.antiporn.ui.common.HisnFeedback
 import com.drmohammed.antiporn.ui.common.showSafely
 import com.drmohammed.antiporn.plus.util.PlusActionValidator
@@ -45,6 +48,7 @@ class HisnPlusActivity : AppCompatActivity() {
     private var lastChannelClickAtMs = 0L
     private var lastRefreshTriggerElapsedMs = 0L
     private var lastShownWelcomeKey: String? = null
+    private var isUpdatingPartnerChips = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -141,14 +145,90 @@ class HisnPlusActivity : AppCompatActivity() {
         }
 
         binding.btnConfirmTransfer.setOnClickListener {
+            if (!validateSelectedCustomAmount()) return@setOnClickListener
+            val currentState = viewModel.uiState.value
+            val plan = currentState.selectedPlan ?: return@setOnClickListener
+            val amountEgp = currentState.effectiveSelectedAmountEgp ?: return@setOnClickListener
             supportFragmentManager.showSafely(PlusPaymentConfirmBottomSheet.TAG) {
-                PlusPaymentConfirmBottomSheet.newInstance(PlusGiftMode.SELF)
+                PlusPaymentConfirmBottomSheet.newInstance(
+                    initialGiftMode = PlusGiftMode.SELF,
+                    planId = plan.id,
+                    amountEgp = amountEgp
+                )
+            }
+        }
+
+        binding.chipGroupPartnerAmounts.setOnCheckedStateChangeListener { _, checkedIds ->
+            if (isUpdatingPartnerChips) return@setOnCheckedStateChangeListener
+            when (checkedIds.firstOrNull()) {
+                R.id.chipPartner500 -> {
+                    binding.tilPartnerCustomAmount.error = null
+                    viewModel.selectPlan(PlusPlan.PARTNER_500_ID)
+                }
+                R.id.chipPartner1000 -> {
+                    binding.tilPartnerCustomAmount.error = null
+                    viewModel.selectPlan(PlusPlan.PARTNER_1000_ID)
+                }
+                R.id.chipPartnerCustom -> {
+                    viewModel.selectPlan(PlusPlan.PARTNER_CUSTOM_ID)
+                }
+                null -> {
+                    val currentState = viewModel.uiState.value
+                    val defaultStandardId = currentState.configSnapshot.config.defaultPlan()?.id
+                    if (!currentState.account.isPlusActive && defaultStandardId != null) {
+                        viewModel.selectPlan(defaultStandardId)
+                    } else {
+                        val restoreId = when (currentState.selectedPlan?.id) {
+                            PlusPlan.PARTNER_500_ID -> R.id.chipPartner500
+                            PlusPlan.PARTNER_1000_ID -> R.id.chipPartner1000
+                            PlusPlan.PARTNER_CUSTOM_ID -> R.id.chipPartnerCustom
+                            else -> View.NO_ID
+                        }
+                        if (restoreId != View.NO_ID) {
+                            isUpdatingPartnerChips = true
+                            try {
+                                binding.chipGroupPartnerAmounts.check(restoreId)
+                            } finally {
+                                isUpdatingPartnerChips = false
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        binding.etPartnerCustomAmount.doAfterTextChanged { editable ->
+            val parsed = editable?.toString()?.trim()?.toIntOrNull()
+            viewModel.setCustomPartnerAmount(parsed)
+            if (parsed != null && parsed in PlusPlan.MIN_CUSTOM_AMOUNT_EGP..PlusPlan.MAX_CUSTOM_AMOUNT_EGP) {
+                binding.tilPartnerCustomAmount.error = null
             }
         }
 
         binding.btnGiftPlus.setOnClickListener {
+            val currentState = viewModel.uiState.value
+            val enabled = currentState.configSnapshot.config.enabledPlans()
+            val explicitPartnerSelected = enabled.any { it.id == currentState.selectedPlanId && it.isPartnerPlan }
+            val useStandardForActiveGift = currentState.account.isPlusActive && !explicitPartnerSelected
+            val plan = if (useStandardForActiveGift) {
+                currentState.configSnapshot.config.defaultPlan()
+                    ?: enabled.firstOrNull { !it.isPartnerPlan }
+                    ?: currentState.selectedPlan
+            } else {
+                if (!validateSelectedCustomAmount()) return@setOnClickListener
+                currentState.selectedPlan
+            } ?: return@setOnClickListener
+            val amountEgp = if (plan.allowCustomAmount) {
+                currentState.customPartnerAmountEgp ?: return@setOnClickListener
+            } else {
+                plan.priceEgp
+            }
             supportFragmentManager.showSafely(PlusPaymentConfirmBottomSheet.TAG) {
-                PlusPaymentConfirmBottomSheet.newInstance(PlusGiftMode.DIRECT_CODE)
+                PlusPaymentConfirmBottomSheet.newInstance(
+                    initialGiftMode = PlusGiftMode.DIRECT_CODE,
+                    planId = plan.id,
+                    amountEgp = amountEgp
+                )
             }
         }
 
@@ -196,6 +276,8 @@ class HisnPlusActivity : AppCompatActivity() {
         val entitlement = state.account.state
         binding.cardPlusActiveStatus.isVisible = entitlement is PlusEntitlementState.Active
         if (entitlement is PlusEntitlementState.Active) {
+            val isPartner = entitlement.payload.planId.startsWith(PlusPlan.PARTNER_PLAN_PREFIX)
+            binding.tvActivePartnerBadge.isVisible = isPartner && !entitlement.inGracePeriod
             if (entitlement.inGracePeriod) {
                 binding.tvActiveStatusTitle.setText(R.string.plus_status_grace_title)
                 binding.tvActiveStatusDesc.setText(R.string.plus_status_grace_desc)
@@ -293,8 +375,16 @@ class HisnPlusActivity : AppCompatActivity() {
                 binding.btnRequestAction.isVisible = true
                 binding.btnRequestAction.setText(R.string.plus_req_try_again)
                 binding.btnRequestAction.setOnClickListener {
+                    if (!validateSelectedCustomAmount()) return@setOnClickListener
+                    val currentState = viewModel.uiState.value
+                    val plan = currentState.selectedPlan ?: return@setOnClickListener
+                    val amountEgp = currentState.effectiveSelectedAmountEgp ?: return@setOnClickListener
                     supportFragmentManager.showSafely(PlusPaymentConfirmBottomSheet.TAG) {
-                        PlusPaymentConfirmBottomSheet.newInstance(request.giftMode)
+                        PlusPaymentConfirmBottomSheet.newInstance(
+                            initialGiftMode = request.giftMode,
+                            planId = plan.id,
+                            amountEgp = amountEgp
+                        )
                     }
                 }
             }
@@ -304,17 +394,22 @@ class HisnPlusActivity : AppCompatActivity() {
 
     private fun renderPlans(state: HisnPlusUiState, isArabic: Boolean) {
         val enabled = state.configSnapshot.config.enabledPlans()
-        val primaryPlan = state.configSnapshot.config.defaultPlan() ?: enabled.firstOrNull()
-        val secondaryPlan = enabled.firstOrNull { it.id != primaryPlan?.id }
+        val standardPlans = enabled.filterNot { it.isPartnerPlan }
+        val primaryPlan = standardPlans.firstOrNull { it.isDefault } ?: standardPlans.firstOrNull()
+        val secondaryPlan = standardPlans.firstOrNull { it.id != primaryPlan?.id }
 
         val goldStroke = MaterialColors.getColor(binding.root, R.attr.colorPlusGold)
         val goldBg = MaterialColors.getColor(binding.root, R.attr.colorPlusGoldContainer)
         val outlineStroke = MaterialColors.getColor(binding.root, com.google.android.material.R.attr.colorOutlineVariant)
         val surfaceBg = MaterialColors.getColor(binding.root, com.google.android.material.R.attr.colorSurfaceContainer)
-
         val dp = resources.displayMetrics.density
-        if (primaryPlan != null) {
-            val isSelected = state.selectedPlan?.id == primaryPlan.id
+
+        // Hide standard plans for active subscribers — keep Partner card & payment channels visible
+        binding.layoutStandardPlans.isVisible = !state.account.isPlusActive && standardPlans.isNotEmpty()
+
+        val selected = state.selectedPlan
+        if (!state.account.isPlusActive && primaryPlan != null) {
+            val isSelected = selected?.id == primaryPlan.id
             binding.cardPrimaryPlan.isVisible = true
             binding.tvPrimaryPlanTitle.text = if (isArabic) primaryPlan.titleAr else primaryPlan.titleEn
             binding.tvPrimaryPlanPrice.text = getString(R.string.plus_plan_price_egp, primaryPlan.priceEgp)
@@ -332,8 +427,8 @@ class HisnPlusActivity : AppCompatActivity() {
             binding.cardPrimaryPlan.isVisible = false
         }
 
-        if (secondaryPlan != null) {
-            val isSelected = state.selectedPlan?.id == secondaryPlan.id
+        if (!state.account.isPlusActive && secondaryPlan != null) {
+            val isSelected = selected?.id == secondaryPlan.id
             binding.cardSecondaryPlan.isVisible = true
             binding.tvSecondaryPlanLabel.text = getString(R.string.plus_plan_secondary_prompt, secondaryPlan.priceEgp)
             binding.tvSecondaryPlanPrice.text = getString(R.string.plus_plan_price_egp, secondaryPlan.priceEgp)
@@ -344,6 +439,57 @@ class HisnPlusActivity : AppCompatActivity() {
         } else {
             binding.cardSecondaryPlan.isVisible = false
         }
+
+        // Hisn Partner Appreciation Card (500 / 1000 / Custom EGP)
+        val hasPartner500 = enabled.any { it.id == PlusPlan.PARTNER_500_ID }
+        val hasPartner1000 = enabled.any { it.id == PlusPlan.PARTNER_1000_ID }
+        val hasPartnerCustom = enabled.any { it.id == PlusPlan.PARTNER_CUSTOM_ID }
+        val hasAnyPartner = hasPartner500 || hasPartner1000 || hasPartnerCustom
+        binding.cardPartnerPlan.isVisible = hasAnyPartner
+        if (hasAnyPartner) {
+            binding.chipPartner500.isVisible = hasPartner500
+            binding.chipPartner1000.isVisible = hasPartner1000
+            binding.chipPartnerCustom.isVisible = hasPartnerCustom
+
+            val isPartnerSelected = selected?.isPartnerPlan == true
+            binding.cardPartnerPlan.setCardBackgroundColor(if (isPartnerSelected) goldBg else surfaceBg)
+            binding.cardPartnerPlan.strokeColor = if (isPartnerSelected) goldStroke else outlineStroke
+            binding.cardPartnerPlan.strokeWidth = ((if (isPartnerSelected) 2 else 1) * dp).toInt()
+
+            val targetChipId = when (selected?.id) {
+                PlusPlan.PARTNER_500_ID -> R.id.chipPartner500
+                PlusPlan.PARTNER_1000_ID -> R.id.chipPartner1000
+                PlusPlan.PARTNER_CUSTOM_ID -> R.id.chipPartnerCustom
+                else -> View.NO_ID
+            }
+            isUpdatingPartnerChips = true
+            try {
+                if (targetChipId == View.NO_ID) {
+                    binding.chipGroupPartnerAmounts.clearCheck()
+                } else if (binding.chipGroupPartnerAmounts.checkedChipId != targetChipId) {
+                    binding.chipGroupPartnerAmounts.check(targetChipId)
+                }
+            } finally {
+                isUpdatingPartnerChips = false
+            }
+            val showCustomInput = selected?.id == PlusPlan.PARTNER_CUSTOM_ID
+            binding.tilPartnerCustomAmount.isVisible = showCustomInput
+            if (!showCustomInput) binding.tilPartnerCustomAmount.error = null
+        }
+    }
+
+    private fun validateSelectedCustomAmount(): Boolean {
+        val currentState = viewModel.uiState.value
+        val selected = currentState.selectedPlan ?: return true
+        if (!selected.allowCustomAmount) return true
+        val amount = currentState.customPartnerAmountEgp
+        if (amount == null || amount !in PlusPlan.MIN_CUSTOM_AMOUNT_EGP..PlusPlan.MAX_CUSTOM_AMOUNT_EGP) {
+            binding.tilPartnerCustomAmount.error = getString(R.string.plus_partner_custom_amount_error)
+            binding.etPartnerCustomAmount.requestFocus()
+            return false
+        }
+        binding.tilPartnerCustomAmount.error = null
+        return true
     }
 
     private fun handleFeedback(event: HisnPlusFeedbackEvent) {

@@ -184,14 +184,39 @@
                         android:orientation="vertical"
                         android:padding="@dimen/hisn_space_md">
 
-                        <TextView
-                            android:id="@+id/tvActiveStatusTitle"
+                        <LinearLayout
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="@string/plus_status_active_title"
-                            android:textAlignment="viewStart"
-                            android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
-                            android:textColor="?attr/colorOnPlusGoldContainer" />
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:id="@+id/tvActiveStatusTitle"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginEnd="@dimen/hisn_space_xs"
+                                android:layout_weight="1"
+                                android:ellipsize="end"
+                                android:maxLines="1"
+                                android:text="@string/plus_status_active_title"
+                                android:textAlignment="viewStart"
+                                android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
+                                android:textColor="?attr/colorOnPlusGoldContainer" />
+
+                            <TextView
+                                android:id="@+id/tvActivePartnerBadge"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:background="@drawable/bg_plus_gold_badge"
+                                android:ellipsize="end"
+                                android:maxLines="1"
+                                android:paddingHorizontal="@dimen/hisn_space_xs"
+                                android:paddingVertical="2dp"
+                                android:text="@string/plus_partner_active_badge"
+                                android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
+                                android:textColor="?attr/colorOnPlusGoldContainer"
+                                android:visibility="gone" />
+                        </LinearLayout>
 
                         <TextView
                             android:id="@+id/tvActiveStatusDesc"
@@ -633,23 +658,134 @@
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
 
-                <!-- 8. Plan Selector (Primary 3-Month Card + Calm Monthly Toggle) -->
-                <TextView
-                    style="@style/Widget.Hisn.SectionHeader"
+                <!-- 8. Standard Plan Selector (Hidden for Active Subscribers) -->
+                <LinearLayout
+                    android:id="@+id/layoutStandardPlans"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginBottom="@dimen/hisn_space_xs"
-                    android:text="@string/plus_plans_title" />
+                    android:orientation="vertical">
 
+                    <TextView
+                        style="@style/Widget.Hisn.SectionHeader"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="@dimen/hisn_space_xs"
+                        android:text="@string/plus_plans_title" />
+
+                    <com.google.android.material.card.MaterialCardView
+                        android:id="@+id/cardPrimaryPlan"
+                        style="@style/Widget.Hisn.Card.InteractiveTile"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="@dimen/hisn_space_xs"
+                        app:cardBackgroundColor="?attr/colorPlusGoldContainer"
+                        app:strokeColor="?attr/colorPlusGold"
+                        app:strokeWidth="2dp">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical"
+                            android:padding="@dimen/hisn_space_md">
+
+                            <TextView
+                                android:id="@+id/tvPrimaryPlanTitle"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:ellipsize="end"
+                                android:maxLines="2"
+                                android:textAlignment="viewStart"
+                                android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
+                                android:textColor="?attr/colorOnSurface" />
+
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="@dimen/hisn_space_xs"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal">
+
+                                <TextView
+                                    android:id="@+id/tvPrimaryPlanPrice"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginEnd="@dimen/hisn_space_sm"
+                                    android:textAlignment="viewStart"
+                                    android:textAppearance="@style/TextAppearance.Hisn.NumericStat"
+                                    android:textColor="?attr/colorPlusGold" />
+
+                                <TextView
+                                    android:id="@+id/tvPrimaryPlanBadge"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:background="@drawable/bg_plus_gold_badge"
+                                    android:ellipsize="end"
+                                    android:maxLines="1"
+                                    android:paddingHorizontal="@dimen/hisn_space_sm"
+                                    android:paddingVertical="@dimen/hisn_space_xxs"
+                                    android:text="@string/plus_plan_primary_badge"
+                                    android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
+                                    android:textColor="?attr/colorOnPlusGoldContainer" />
+                            </LinearLayout>
+
+                            <TextView
+                                android:id="@+id/tvPrimaryPlanSubtitle"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="@dimen/hisn_space_xs"
+                                android:textAlignment="viewStart"
+                                android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                                android:textColor="?attr/colorOnSurfaceVariant" />
+                        </LinearLayout>
+                    </com.google.android.material.card.MaterialCardView>
+
+                    <com.google.android.material.card.MaterialCardView
+                        android:id="@+id/cardSecondaryPlan"
+                        style="@style/Widget.Hisn.Card.InteractiveTile"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="@dimen/hisn_space_md"
+                        app:strokeWidth="1dp">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal"
+                            android:paddingHorizontal="@dimen/hisn_space_md"
+                            android:paddingVertical="@dimen/hisn_space_sm">
+
+                            <TextView
+                                android:id="@+id/tvSecondaryPlanLabel"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginEnd="@dimen/hisn_space_xs"
+                                android:layout_weight="1"
+                                android:ellipsize="end"
+                                android:maxLines="2"
+                                android:textAlignment="viewStart"
+                                android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
+                                android:textColor="?attr/colorOnSurfaceVariant" />
+
+                            <TextView
+                                android:id="@+id/tvSecondaryPlanPrice"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
+                                android:textColor="?attr/colorOnSurface" />
+                        </LinearLayout>
+                    </com.google.android.material.card.MaterialCardView>
+                </LinearLayout>
+
+                <!-- 8b. Hisn Partner Appreciation Card (500 / 1000 / Custom EGP) -->
                 <com.google.android.material.card.MaterialCardView
-                    android:id="@+id/cardPrimaryPlan"
-                    style="@style/Widget.Hisn.Card.InteractiveTile"
+                    android:id="@+id/cardPartnerPlan"
+                    style="@style/Widget.Hisn.Card.Surface"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginBottom="@dimen/hisn_space_xs"
-                    app:cardBackgroundColor="?attr/colorPlusGoldContainer"
-                    app:strokeColor="?attr/colorPlusGold"
-                    app:strokeWidth="2dp">
+                    android:layout_marginBottom="@dimen/hisn_space_md"
+                    app:strokeColor="?attr/colorOutlineVariant"
+                    app:strokeWidth="1dp">
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -663,86 +799,94 @@
                             android:gravity="center_vertical"
                             android:orientation="horizontal">
 
+                            <ImageView
+                                android:layout_width="@dimen/hisn_icon_sm"
+                                android:layout_height="@dimen/hisn_icon_sm"
+                                android:layout_marginEnd="@dimen/hisn_space_xs"
+                                android:contentDescription="@null"
+                                android:src="@drawable/ic_plus_star"
+                                app:tint="?attr/colorPlusGold" />
+
                             <TextView
-                                android:id="@+id/tvPrimaryPlanTitle"
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:layout_marginEnd="@dimen/hisn_space_xs"
                                 android:layout_weight="1"
                                 android:ellipsize="end"
-                                android:maxLines="2"
+                                android:maxLines="1"
+                                android:text="@string/plus_partner_card_title"
                                 android:textAlignment="viewStart"
                                 android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
                                 android:textColor="?attr/colorOnSurface" />
 
                             <TextView
-                                android:id="@+id/tvPrimaryPlanBadge"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:background="@drawable/bg_plus_gold_badge"
                                 android:ellipsize="end"
                                 android:maxLines="1"
                                 android:paddingHorizontal="@dimen/hisn_space_xs"
-                                android:paddingVertical="@dimen/hisn_space_xxs"
-                                android:text="@string/plus_plan_primary_badge"
-                                android:textAppearance="@style/TextAppearance.Hisn.Overline"
+                                android:paddingVertical="2dp"
+                                android:text="@string/plus_partner_card_badge"
+                                android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
                                 android:textColor="?attr/colorOnPlusGoldContainer" />
                         </LinearLayout>
 
                         <TextView
-                            android:id="@+id/tvPrimaryPlanPrice"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="@dimen/hisn_space_xxs"
+                            android:layout_marginTop="@dimen/hisn_space_xs"
+                            android:text="@string/plus_partner_card_desc"
                             android:textAlignment="viewStart"
-                            android:textAppearance="@style/TextAppearance.Hisn.NumericStat"
-                            android:textColor="?attr/colorPlusGold" />
+                            android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+                            android:textColor="?attr/colorOnSurfaceVariant" />
 
-                        <TextView
-                            android:id="@+id/tvPrimaryPlanSubtitle"
+                        <com.google.android.material.chip.ChipGroup
+                            android:id="@+id/chipGroupPartnerAmounts"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="@dimen/hisn_space_xxs"
-                            android:textAlignment="viewStart"
-                            android:textAppearance="@style/TextAppearance.Hisn.Caption"
-                            android:textColor="?attr/colorOnSurfaceVariant" />
-                    </LinearLayout>
-                </com.google.android.material.card.MaterialCardView>
+                            android:layout_marginTop="@dimen/hisn_space_sm"
+                            app:selectionRequired="false"
+                            app:singleSelection="true">
 
-                <com.google.android.material.card.MaterialCardView
-                    android:id="@+id/cardSecondaryPlan"
-                    style="@style/Widget.Hisn.Card.InteractiveTile"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginBottom="@dimen/hisn_space_md"
-                    app:strokeWidth="1dp">
+                            <com.google.android.material.chip.Chip
+                                android:id="@+id/chipPartner500"
+                                style="@style/Widget.Hisn.Chip.Filter"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/plus_partner_chip_500" />
 
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal"
-                        android:paddingHorizontal="@dimen/hisn_space_md"
-                        android:paddingVertical="@dimen/hisn_space_sm">
+                            <com.google.android.material.chip.Chip
+                                android:id="@+id/chipPartner1000"
+                                style="@style/Widget.Hisn.Chip.Filter"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/plus_partner_chip_1000" />
 
-                        <TextView
-                            android:id="@+id/tvSecondaryPlanLabel"
-                            android:layout_width="0dp"
+                            <com.google.android.material.chip.Chip
+                                android:id="@+id/chipPartnerCustom"
+                                style="@style/Widget.Hisn.Chip.Filter"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/plus_partner_chip_custom" />
+                        </com.google.android.material.chip.ChipGroup>
+
+                        <com.google.android.material.textfield.TextInputLayout
+                            android:id="@+id/tilPartnerCustomAmount"
+                            android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginEnd="@dimen/hisn_space_xs"
-                            android:layout_weight="1"
-                            android:ellipsize="end"
-                            android:maxLines="2"
-                            android:textAlignment="viewStart"
-                            android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
-                            android:textColor="?attr/colorOnSurfaceVariant" />
+                            android:layout_marginTop="@dimen/hisn_space_xs"
+                            android:hint="@string/plus_partner_custom_amount_hint"
+                            android:visibility="gone">
 
-                        <TextView
-                            android:id="@+id/tvSecondaryPlanPrice"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
-                            android:textColor="?attr/colorOnSurface" />
+                            <com.google.android.material.textfield.TextInputEditText
+                                android:id="@+id/etPartnerCustomAmount"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:inputType="number"
+                                android:maxLength="6"
+                                android:textDirection="ltr" />
+                        </com.google.android.material.textfield.TextInputLayout>
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
 
@@ -877,65 +1021,42 @@
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
 
-                <!-- 11. Gifting Card -->
+                <!-- 11. Compact Gifting Bar (Always calm & minimal) -->
                 <com.google.android.material.card.MaterialCardView
-                    style="@style/Widget.Hisn.Card.Surface"
+                    android:id="@+id/cardGiftingCompact"
+                    style="@style/Widget.Hisn.Card.Subtle"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content">
 
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:orientation="vertical"
-                        android:padding="@dimen/hisn_space_md">
-
-                        <LinearLayout
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:gravity="center_vertical"
-                            android:orientation="horizontal">
-
-                            <ImageView
-                                android:layout_width="@dimen/hisn_icon_md"
-                                android:layout_height="@dimen/hisn_icon_md"
-                                android:layout_marginEnd="@dimen/hisn_space_xs"
-                                android:contentDescription="@null"
-                                android:src="@drawable/ic_plus_gift"
-                                app:tint="?attr/colorPlusGold" />
-
-                            <TextView
-                                android:layout_width="0dp"
-                                android:layout_height="wrap_content"
-                                android:layout_weight="1"
-                                android:text="@string/plus_gift_card_title"
-                                android:textAlignment="viewStart"
-                                android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
-                                android:textColor="?attr/colorOnSurface" />
-                        </LinearLayout>
-
-                        <TextView
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="@dimen/hisn_space_xs"
-                            android:text="@string/plus_gift_card_desc"
-                            android:textAlignment="viewStart"
-                            android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
-                            android:textColor="?attr/colorOnSurfaceVariant" />
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="@dimen/hisn_space_sm"
+                        android:paddingVertical="@dimen/hisn_space_xs">
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnGiftPlus"
                             style="@style/Widget.Hisn.Button.Tonal"
-                            android:layout_width="match_parent"
+                            android:layout_width="0dp"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="@dimen/hisn_space_sm"
-                            android:text="@string/plus_gift_btn_send" />
+                            android:layout_marginEnd="@dimen/hisn_space_xs"
+                            android:layout_weight="1"
+                            android:ellipsize="end"
+                            android:maxLines="1"
+                            android:text="@string/plus_gift_btn_send"
+                            app:icon="@drawable/ic_plus_gift"
+                            app:iconGravity="textStart" />
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnRedeemGift"
                             style="@style/Widget.Hisn.Button.Outlined"
-                            android:layout_width="match_parent"
+                            android:layout_width="0dp"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="@dimen/hisn_space_xs"
+                            android:layout_weight="1"
+                            android:ellipsize="end"
+                            android:maxLines="1"
                             android:text="@string/plus_gift_btn_redeem" />
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
