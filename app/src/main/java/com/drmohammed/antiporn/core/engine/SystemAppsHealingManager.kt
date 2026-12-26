@@ -44,9 +44,15 @@ object SystemAppsHealingManager {
     private val healSyncLock = Any()
 
     @VisibleForTesting
-    internal fun isAppAlreadyEnabled(context: Context, pm: PackageManager, pkg: String): Boolean {
+    internal fun isAppAlreadyEnabled(
+        context: Context,
+        pm: PackageManager,
+        pkg: String,
+        precheckedHidden: Boolean? = null
+    ): Boolean {
         return try {
-            val isHidden = SafeDpmGateway.isApplicationHiddenBlocking(context, pkg).getOrNull() == true
+            val isHidden = precheckedHidden
+                ?: (SafeDpmGateway.isApplicationHiddenBlocking(context, pkg).getOrNull() == true)
             if (isHidden) return false
             val setting = pm.getApplicationEnabledSetting(pkg)
             val settingEnabled = setting == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT ||
@@ -158,18 +164,22 @@ object SystemAppsHealingManager {
             // 2. Direct package enablement for known OEM stores
             for (pkg in PREINSTALLED_OEM_STORES) {
                 if (!isPackagePresent(pm, pkg)) continue
+                val isHidden = SafeDpmGateway.isApplicationHiddenBlocking(context, pkg).getOrNull() == true
                 if (pkg == com.drmohammed.antiporn.shields.SamsungGalaxyStoreHelper.GALAXY_STORE_PACKAGE &&
                     com.drmohammed.antiporn.shields.SamsungGalaxyStoreHelper.isDeviceAffectedByKnoxGalaxyStoreLock(context)
                 ) {
-                    val isHidden = SafeDpmGateway.isApplicationHiddenBlocking(context, pkg).getOrNull() == true
                     if (shouldSkipKnoxLockedGalaxyStoreHeal(pm, pkg, isHidden)) {
                         continue
                     }
                 }
-                if (!force && isAppAlreadyEnabled(context, pm, pkg)) continue
+                if (shouldSkipSystemDisabledStoreHeal(pm, pkg, isHidden)) {
+                    Timber.tag(TAG).d("Skipping OEM store heal for $pkg: disabled by ROM or user while installed and unhidden.")
+                    continue
+                }
+                if (!force && isAppAlreadyEnabled(context, pm, pkg, precheckedHidden = isHidden)) continue
                 try {
                     SafeDpmGateway.enableSystemAppBlocking(context, pkg)
-                    if (SafeDpmGateway.isApplicationHiddenBlocking(context, pkg).getOrNull() == true) {
+                    if (isHidden || SafeDpmGateway.isApplicationHiddenBlocking(context, pkg).getOrNull() == true) {
                         SafeDpmGateway.setApplicationHiddenBlocking(context, pkg, false)
                     }
                     if (pm.getLaunchIntentForPackage(pkg) == null) {
@@ -247,6 +257,43 @@ object SystemAppsHealingManager {
         if (enabledState != PackageManager.COMPONENT_ENABLED_STATE_DEFAULT &&
             enabledState != PackageManager.COMPONENT_ENABLED_STATE_ENABLED
         ) return false
+        val isInstalledForUser0 = try {
+            val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getApplicationInfo(pkg, PackageManager.ApplicationInfoFlags.of(0))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getApplicationInfo(pkg, 0)
+            }
+            info != null && (info.flags and ApplicationInfo.FLAG_INSTALLED) != 0
+        } catch (_: PackageManager.NameNotFoundException) {
+            false
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Failed checking FLAG_INSTALLED for $pkg")
+            false
+        }
+        return isInstalledForUser0
+    }
+
+    /**
+     * Returns true when an OEM store is already installed for user 0 and NOT hidden by Device Owner,
+     * yet explicitly disabled by the OEM ROM or user (`DISABLED`, `DISABLED_USER`, `DISABLED_UNTIL_USED`).
+     * `DevicePolicyManager.enableSystemApp()` only restores uninstalled-for-user packages and cannot
+     * flip component disabled states, so retrying produces futile DPM calls and repeated `[FAIL]` logs.
+     */
+    @VisibleForTesting
+    internal fun shouldSkipSystemDisabledStoreHeal(
+        pm: PackageManager,
+        pkg: String,
+        isHidden: Boolean
+    ): Boolean {
+        if (isHidden) return false
+        val enabledState = runCatching { pm.getApplicationEnabledSetting(pkg) }
+            .onFailure { Timber.tag(TAG).w(it, "Failed checking enabled state for $pkg") }
+            .getOrNull()
+        val isExplicitlyDisabled = enabledState == PackageManager.COMPONENT_ENABLED_STATE_DISABLED ||
+            enabledState == PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER ||
+            enabledState == PackageManager.COMPONENT_ENABLED_STATE_DISABLED_UNTIL_USED
+        if (!isExplicitlyDisabled) return false
         val isInstalledForUser0 = try {
             val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 pm.getApplicationInfo(pkg, PackageManager.ApplicationInfoFlags.of(0))
