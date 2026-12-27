@@ -119,4 +119,35 @@ class CompositeSelfControlAccessGateTest {
         assertFalse(gate.canAccessSection(context, com.drmohammed.antiporn.ui.control.gate.SelfControlSection.CURFEW))
         assertFalse(gate.canAccessSection(context, com.drmohammed.antiporn.ui.control.gate.SelfControlSection.APP_MANAGER))
     }
+
+    @Test
+    fun canAccessAppGroupsAllowsEntryWhenOnlyWebDnsLockedAndDeniesWhenPageAppGroupsLocked() {
+        val prefs = GateTestSharedPreferences()
+        val legacyRaw = GateTestSharedPreferences()
+        val legacy = SelfControlLockPrefs(
+            prefs = legacyRaw,
+            qrLockEnabledProvider = { false },
+            elapsedRealtimeProvider = { 10_000L },
+            defaultPhraseProvider = { "default phrase long enough for test" },
+            trustedTimeProvider = { 1000L }
+        )
+        val store = SelfControlLockStore(
+            prefs = prefs,
+            qrManagerProvider = { null },
+            legacyPrefs = legacy,
+            legacyRawPrefsProvider = { legacyRaw },
+            trustedTimeProvider = { 1000L },
+            isTrustedTimeProvider = { true },
+            elapsedRealtimeProvider = { 10_000L }
+        )
+        val gate = CompositeSelfControlAccessGate(store)
+        val context = ContextWrapper(null)
+
+        val chargerRule = TargetLockRule(activeLocks = setOf(SelfControlLockType.CHARGER))
+        store.setRuleFor(LockTargetIds.WEB_DNS, chargerRule)
+        assertTrue(gate.canAccessSection(context, com.drmohammed.antiporn.ui.control.gate.SelfControlSection.APP_GROUPS))
+
+        store.setRuleFor(LockTargetIds.PAGE_APP_GROUPS, chargerRule)
+        assertFalse(gate.canAccessSection(context, com.drmohammed.antiporn.ui.control.gate.SelfControlSection.APP_GROUPS))
+    }
 }

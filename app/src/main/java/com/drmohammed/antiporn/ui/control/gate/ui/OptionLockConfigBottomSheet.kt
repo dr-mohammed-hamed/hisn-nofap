@@ -91,10 +91,12 @@ class OptionLockConfigBottomSheet : BottomSheetDialogFragment() {
 
         override fun onTimeLockHoursSelected(hours: Int) {
             selectedTimeLockHours = hours
+            refreshHoldButtonLabel()
         }
 
         override fun onDelayHoursSelected(hours: Int) {
             selectedDelayHours = hours
+            refreshHoldButtonLabel()
         }
 
         override fun onCustomizeWillpowerClicked() {
@@ -241,44 +243,7 @@ class OptionLockConfigBottomSheet : BottomSheetDialogFragment() {
         return true
     }
 
-    private fun applyPreset(block: () -> Unit) {
-        if (isSubmitting) return
-        val existingRule = lockStore.getRuleFor(targetId)
-        val policy = currentPolicy()
-        if (isTimeLockCurrentlyActive(existingRule) || isGuardianControlled(existingRule, policy)) return
-        block()
-        renderConfigureMode()
-    }
-
     private fun setupStaticListeners() {
-        binding.cardPresetGentle.setOnClickListener {
-            if (isSubmitting) return@setOnClickListener
-            HisnHaptics.toggle(it)
-            applyPreset {
-                selectedLocks.clear()
-                selectedLocks.add(SelfControlLockType.MOTIVATIONAL_PARAGRAPH)
-            }
-        }
-        binding.cardPresetBalanced.setOnClickListener {
-            if (isSubmitting) return@setOnClickListener
-            HisnHaptics.toggle(it)
-            applyPreset {
-                selectedLocks.clear()
-                selectedLocks.add(SelfControlLockType.DELAYED_UNLOCK)
-                selectedDelayHours = 24
-            }
-        }
-        binding.cardPresetStrict.setOnClickListener {
-            if (isSubmitting) return@setOnClickListener
-            HisnHaptics.toggle(it)
-            applyPreset {
-                selectedLocks.clear()
-                selectedLocks.add(SelfControlLockType.TIME_LOCK_VAULT)
-                selectedTimeLockHours = 168
-                combinationMode = LockCombinationMode.ALL_REQUIRED
-            }
-        }
-
         binding.toggleSheetCombination.addOnButtonCheckedListener { _, checkedId, isChecked ->
             if (isSyncingToggle || !isChecked) return@addOnButtonCheckedListener
             HisnHaptics.toggle(binding.toggleSheetCombination)
@@ -290,7 +255,7 @@ class OptionLockConfigBottomSheet : BottomSheetDialogFragment() {
             updateCombinationUi()
         }
 
-        binding.btnSheetSave.setOnClickListener { handleSaveClicked(applyToAdvisoryToo = false) }
+        binding.btnSheetSave.onConfirmed = { handleSaveClicked(applyToAdvisoryToo = false) }
         binding.btnSheetRemove.setOnClickListener { handleRemoveClicked() }
         binding.btnSmartAdvisoryApply.setOnClickListener {
             HisnHaptics.confirm(it)
@@ -554,11 +519,13 @@ class OptionLockConfigBottomSheet : BottomSheetDialogFragment() {
     }
 
     private fun currentPolicy(): DevicePolicyBundle? = context?.let { ctx ->
-        runCatching { PolicyRepository.getInstance(ctx.applicationContext ?: ctx).getCurrentPolicy() }.getOrNull()
+        runCatching { PolicyRepository.getInstance(ctx.applicationContext ?: ctx).getCurrentPolicy() }
+            .onFailure { timber.log.Timber.tag(TAG).w(it, "Failed loading current policy") }
+            .getOrNull()
     }
 
     private fun isGuardianControlled(existingRule: TargetLockRule, policy: DevicePolicyBundle?): Boolean =
-        policy?.isSupervised == true &&
+        policy?.isEffectivelySupervised == true &&
             (SelfControlLockType.GUARDIAN_APPROVAL in existingRule.activeLocks ||
                 policy.guardianLockModeFor(targetId) != null)
 
@@ -571,6 +538,7 @@ class OptionLockConfigBottomSheet : BottomSheetDialogFragment() {
         val guardianControlled = isGuardianControlled(existingRule, policy)
         if (!isEditUnlocked && existingRule.isLocked) {
             wasLockedInInspect = true
+            binding.tvSheetSubtitle.setText(R.string.lock_sheet_inspect_title)
             binding.ivSheetHeaderIcon.setImageResource(
                 if (hasActiveTimeLock) R.drawable.ic_lock_hourglass else R.drawable.ic_lock_closed_rounded
             )
@@ -590,6 +558,7 @@ class OptionLockConfigBottomSheet : BottomSheetDialogFragment() {
         } else {
             wasLockedInInspect = false
             inspectPendingEmergencyType = null
+            binding.tvSheetSubtitle.setText(LockTargetSemantics.resolveBehavior(targetId).configurePromptRes)
             binding.ivSheetHeaderIcon.setImageResource(R.drawable.ic_lock_open_rounded)
             binding.layoutInspectMode.isVisible = false
             binding.layoutConfigureMode.isVisible = true
@@ -616,7 +585,7 @@ class OptionLockConfigBottomSheet : BottomSheetDialogFragment() {
             customWillpowerConfig = customWillpowerConfig,
             hasExistingLock = existingRule.isLocked,
             hasActiveTimeLock = hasActiveTimeLock,
-            isSupervised = policy?.isSupervised == true,
+            isSupervised = policy?.isEffectivelySupervised == true,
             isGuardianApprovalLockedByPolicyOrExisting = guardianControlled,
             existingActiveLocks = if (hasActiveTimeLock) existingRule.activeLocks else emptySet(),
             minAllowedDelayHours = if (hasActiveTimeLock && SelfControlLockType.DELAYED_UNLOCK in existingRule.activeLocks) {
@@ -629,6 +598,33 @@ class OptionLockConfigBottomSheet : BottomSheetDialogFragment() {
         updateCombinationUi()
     }
 
+    private fun refreshHoldButtonLabel() {
+        val ctx = context ?: return
+        if (_binding == null) return
+        val existingRule = lockStore.getRuleFor(targetId)
+        val policy = currentPolicy()
+        val hasActiveTimeLock = isTimeLockCurrentlyActive(existingRule)
+        val guardianControlled = isGuardianControlled(existingRule, policy)
+        val draft = OptionLockConfigureViewBinder.DraftState(
+            targetId = targetId,
+            selectedLocks = selectedLocks.toSet(),
+            selectedTimeLockHours = selectedTimeLockHours,
+            selectedDelayHours = selectedDelayHours,
+            customWillpowerConfig = customWillpowerConfig,
+            hasExistingLock = existingRule.isLocked,
+            hasActiveTimeLock = hasActiveTimeLock,
+            isSupervised = policy?.isEffectivelySupervised == true,
+            isGuardianApprovalLockedByPolicyOrExisting = guardianControlled,
+            existingActiveLocks = if (hasActiveTimeLock) existingRule.activeLocks else emptySet(),
+            minAllowedDelayHours = if (hasActiveTimeLock && SelfControlLockType.DELAYED_UNLOCK in existingRule.activeLocks) {
+                existingRule.delayedUnlockConfig?.delayHours ?: 0
+            } else {
+                0
+            }
+        )
+        configureBinder.updateHoldButton(ctx, binding, draft)
+    }
+
     private fun toggleLockType(type: SelfControlLockType, isCredentialReady: Boolean) {
         if (_binding == null || isSubmitting) return
         val existingRule = lockStore.getRuleFor(targetId)
@@ -638,7 +634,7 @@ class OptionLockConfigBottomSheet : BottomSheetDialogFragment() {
         }
         if (type == SelfControlLockType.GUARDIAN_APPROVAL) {
             val policy = currentPolicy()
-            if (policy?.isSupervised != true) return
+            if (policy?.isEffectivelySupervised != true) return
             if (isGuardianControlled(existingRule, policy)) return
         }
         HisnHaptics.toggle(binding.root)
@@ -857,7 +853,13 @@ class OptionLockConfigBottomSheet : BottomSheetDialogFragment() {
 
     private fun setMutationsEnabled(enabled: Boolean) {
         val b = _binding ?: return
-        b.btnSheetSave.isEnabled = enabled
+        if (!enabled) {
+            b.btnSheetSave.cancelActiveHold()
+        }
+        b.btnSheetSave.setHoldEnabled(
+            enabled = enabled && selectedLocks.isNotEmpty(),
+            disabledLabel = if (selectedLocks.isEmpty()) getString(R.string.lock_hold_cta_select_condition) else null
+        )
         b.btnSheetRemove.isEnabled = enabled
         b.btnSmartAdvisoryApply.isEnabled = enabled
         b.btnInspectStartDelay.isEnabled = enabled
@@ -865,9 +867,6 @@ class OptionLockConfigBottomSheet : BottomSheetDialogFragment() {
         b.btnInspectCancelEmergency.isEnabled = enabled
         b.btnInspectRevokeGuardianGrant.isEnabled = enabled
         b.btnInspectExtendTimeLock.isEnabled = enabled
-        b.cardPresetGentle.isEnabled = enabled
-        b.cardPresetBalanced.isEnabled = enabled
-        b.cardPresetStrict.isEnabled = enabled
     }
 
     private fun buildRuleFromDraft(): TargetLockRule {

@@ -79,7 +79,7 @@ class SelfControlSessionTracker(
                 } else {
                     null
                 }
-            is AppGroupsActivity -> SelfControlSection.APP_MANAGER
+            is AppGroupsActivity -> SelfControlSection.APP_GROUPS
             is SystemAppsManagerActivity ->
                 if (intent?.getBooleanExtra(SystemAppsManagerActivity.EXTRA_FROM_APP_MANAGER, false) == true) {
                     SelfControlSection.APP_MANAGER

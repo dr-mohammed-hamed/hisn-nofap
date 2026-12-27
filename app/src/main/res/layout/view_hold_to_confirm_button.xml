@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<merge xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <View
+        android:id="@+id/viewHoldProgressFill"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:alpha="0.22"
+        android:background="?attr/colorOnPrimary"
+        android:importantForAccessibility="no"
+        android:scaleX="0" />
+
+    <TextView
+        android:id="@+id/tvHoldLabel"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:ellipsize="end"
+        android:gravity="center"
+        android:importantForAccessibility="no"
+        android:maxLines="1"
+        android:minHeight="@dimen/hisn_touch_min"
+        android:paddingHorizontal="@dimen/hisn_space_md"
+        android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
+        android:textColor="?attr/colorOnPrimary"
+        tools:text="اضغط مطولاً لتفعيل القفل" />
+</merge>

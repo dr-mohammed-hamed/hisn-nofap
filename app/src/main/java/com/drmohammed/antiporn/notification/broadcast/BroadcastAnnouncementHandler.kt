@@ -214,7 +214,7 @@ object BroadcastAnnouncementHandler {
             actionType = routeActionType,
             actionPayload = routeActionPayload,
             systemNotificationId = NotificationRegistry.EVENT_BROADCAST_ANNOUNCEMENT_BASE_ID +
-                (payload.announcementId.hashCode() and 0x0FFF),
+                ((payload.announcementId.hashCode() and 0x7FFFFFFF) % 100),
             channelId = NotificationRegistry.CHANNEL_ID_ANNOUNCEMENTS,
             postSystemNotification = true
         )

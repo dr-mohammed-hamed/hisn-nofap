@@ -486,4 +486,36 @@ class SelfControlQrManagerTest {
         assertFalse(manager.verifyToken(activeToken))
         assertTrue(manager.verifyToken(confirmedNewToken))
     }
+
+    @Test
+    fun getEmergencyDelayRemainingMs_reanchorsOfflineTimerToTrustedTime_whenTrustBecomesAvailable() {
+        var trusted = false
+        var elapsedMs = 10_000L
+        var wallMs = 1_700_000_000_000L
+        val reanchorManager = SelfControlQrManager(
+            fakePrefs,
+            timeProvider = { wallMs },
+            trustProvider = { trusted },
+            monotonicTimeProvider = { elapsedMs }
+        )
+        val hours = 24
+        val twoHoursMs = 2L * 3_600L * 1_000L
+        val fullDurationMs = hours.toLong() * 3_600L * 1_000L
+        reanchorManager.setEmergencyDelayEnabled(true, hours)
+        assertTrue(reanchorManager.requestEmergencyDelay())
+
+        // Advance 2 hours while offline, then trust becomes available
+        elapsedMs += twoHoursMs
+        wallMs += twoHoursMs
+        trusted = true
+
+        val remaining = reanchorManager.getEmergencyDelayRemainingMs()
+        assertEquals(fullDurationMs - twoHoursMs, remaining)
+        assertFalse(fakePrefs.getBoolean(SelfControlQrManager.KEY_EMERGENCY_DELAY_IS_OFFLINE_MONOTONIC, true))
+
+        // Even if monotonic clock resets afterward, trusted wall time governs remaining duration
+        elapsedMs = 1_000L
+        wallMs += twoHoursMs
+        assertEquals(fullDurationMs - (twoHoursMs * 2L), reanchorManager.getEmergencyDelayRemainingMs())
+    }
 }

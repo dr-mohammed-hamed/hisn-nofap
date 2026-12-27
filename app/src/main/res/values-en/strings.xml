@@ -4203,16 +4203,6 @@
     <string name="lock_banner_timelock_active">Time-Lock Vault is active until %1$s (%2$s left) — this setting cannot be weakened before the timer ends.</string>
     <string name="gate_delayed_unlock_pending_eta_body">Countdown is running.\nReady: %1$s (%2$s remaining)\n\nThe countdown will continue in the background even if you leave this screen.</string>
     <string name="gate_delayed_unlock_understood_exit">Got it, go back</string>
-    <string name="lock_quick_presets_title">Choose a quick protection level</string>
-    <string name="lock_preset_gentle_title">Quick cool-down</string>
-    <string name="lock_preset_gentle_desc">Mindful typing challenge (prevents impulsive clicks)</string>
-    <string name="lock_preset_balanced_title">Reflection delay (Most popular)</string>
-    <string name="lock_preset_balanced_desc">24-hour delayed unlock (protects during weak moments)</string>
-    <string name="lock_preset_strict_title">Strict commitment</string>
-    <string name="lock_preset_strict_desc">7-day Time-Lock Vault (fully locked until timer ends)</string>
-    <string name="lock_category_time_and_delay">Time &amp; Delay Locks</string>
-    <string name="lock_category_external_keys">External Keys</string>
-    <string name="lock_category_extra_conditions">Additional Conditions</string>
     <string name="lock_inspect_strengthen_only">Add another lock (strengthen)</string>
     <string name="lock_sheet_inspect_timelock_eta">Unlocks %1$s (%2$s left)</string>
     <string name="lock_sheet_inspect_delay_pending_eta">Ready %1$s (%2$s left)</string>
@@ -4256,4 +4246,33 @@
     <string name="lock_timelock_eta_preview_label">Expected unlock time</string>
     <string name="lock_timelock_eta_preview_formatted">Expected unlock time: %1$s</string>
     <string name="lock_list_separator">, </string>
+
+    <!-- Lock UX V4: Context-aware prompts -->
+    <string name="lock_sheet_prompt_page_entry">This page can only be opened:</string>
+    <string name="lock_sheet_prompt_policy_weakening">Strengthening is always allowed; weakening is only allowed:</string>
+    <string name="lock_sheet_prompt_early_unlock">Early unlock is only allowed:</string>
+    <string name="lock_sheet_prompt_new_installs">Approving new apps or weakening this rule is only allowed:</string>
+
+    <!-- Lock UX V4: Outcome-first lock labels -->
+    <string name="lock_outcome_qr">By scanning the QR code</string>
+    <string name="lock_outcome_guardian">After Guardian approval</string>
+    <string name="lock_outcome_nfc">By tapping the registered NFC tag</string>
+    <string name="lock_outcome_secret_code">By entering the secret code</string>
+    <string name="lock_outcome_delayed">After a waiting period when requested</string>
+    <string name="lock_outcome_willpower">During a specific time of day</string>
+    <string name="lock_outcome_paragraph">After typing a mindful paragraph</string>
+    <string name="lock_outcome_charger">Only while plugged into a charger</string>
+    <string name="lock_outcome_timelock_title">Strict lock until a set time</string>
+    <string name="lock_outcome_timelock_desc">No changes or unlock will be accepted until the time ends.</string>
+    <string name="lock_sheet_action_setup_short">Set up</string>
+    <string name="lock_sheet_action_change_short">Change</string>
+
+    <!-- Lock UX V4: Hold-to-Confirm CTA -->
+    <string name="lock_hold_cta_select_condition">Choose a lock condition</string>
+    <string name="lock_hold_cta_activate">Hold to activate lock</string>
+    <string name="lock_hold_cta_activate_with_summary">Hold to activate · %1$s</string>
+    <string name="lock_hold_cta_save_changes">Hold to save lock</string>
+    <string name="lock_hold_cta_holding">Keep holding to confirm…</string>
+    <string name="lock_hold_cta_a11y_hint">Press and hold for 1.2 seconds to activate the lock, or double-tap with a screen reader</string>
+    <string name="lock_hold_cta_multi_summary">%1$d conditions</string>
 </resources>

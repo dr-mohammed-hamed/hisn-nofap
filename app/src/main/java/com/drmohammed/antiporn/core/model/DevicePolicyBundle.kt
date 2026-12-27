@@ -127,8 +127,12 @@ data class DevicePolicyBundle(
     val guardianLockedTargets: Map<String, String> = emptyMap()
 ) {
 
+    /** Canonical supervision check used consistently across access gates and lock evaluators. */
+    val isEffectivelySupervised: Boolean
+        get() = isSupervised || !guardianUid.isNullOrBlank()
+
     fun guardianLockModeFor(targetId: String): com.drmohammed.antiporn.ui.control.gate.model.GuardianTargetLockMode? =
-        if (!isSupervised) null
+        if (!isEffectivelySupervised) null
         else com.drmohammed.antiporn.ui.control.gate.model.GuardianTargetLockMode.fromWireValue(guardianLockedTargets[targetId])
 
     fun hasAllSelfControlPermissionsEnabled(): Boolean =

@@ -204,4 +204,24 @@ class CompositeLockEvaluatorGuardianApprovalTest {
             evaluator().evaluateForTarget(LockTargetIds.WEB_INCOGNITO)
         )
     }
+
+    @Test
+    fun evaluateRule_treatsNonBlankGuardianUidAsSupervised_evenWhenIsSupervisedFlagFalse() {
+        policy = DevicePolicyBundle(
+            isSupervised = false,
+            guardianUid = "guardian_123"
+        )
+        store.setRuleFor(
+            LockTargetIds.WEB_DNS,
+            TargetLockRule(activeLocks = setOf(SelfControlLockType.GUARDIAN_APPROVAL))
+        )
+
+        val plan = evaluator().evaluateForTarget(LockTargetIds.WEB_DNS)
+        assertTrue(plan is CompositeLockEvaluator.EvaluationPlan.BlockedByConditions)
+        val failures = (plan as CompositeLockEvaluator.EvaluationPlan.BlockedByConditions).failures
+        assertTrue(failures.any {
+            it is CompositeLockEvaluator.ConditionFailure.GuardianApprovalRequired &&
+                it.status == GuardianApprovalEvaluator.GuardianApprovalStatus.Idle
+        })
+    }
 }

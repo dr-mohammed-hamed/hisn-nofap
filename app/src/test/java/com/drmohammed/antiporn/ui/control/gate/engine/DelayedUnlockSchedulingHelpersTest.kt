@@ -2,6 +2,12 @@ package com.drmohammed.antiporn.ui.control.gate.engine
 
 import androidx.work.ExistingWorkPolicy
 import com.drmohammed.antiporn.notification.registry.NotificationRegistry
+import com.drmohammed.antiporn.ui.control.gate.GateTestSharedPreferences
+import com.drmohammed.antiporn.ui.control.gate.SelfControlLockPrefs
+import com.drmohammed.antiporn.ui.control.gate.model.DelayedUnlockConfig
+import com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds
+import com.drmohammed.antiporn.ui.control.gate.model.SelfControlLockType
+import com.drmohammed.antiporn.ui.control.gate.model.TargetLockRule
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
@@ -82,5 +88,45 @@ class DelayedUnlockSchedulingHelpersTest {
                 DelayedUnlockEvaluator.DelayedUnlockStatus.Disabled
             )
         )
+    }
+
+    @Test
+    fun offlineDelayedUnlockRequests_withSameDelayHours_produceDistinctTokens() {
+        var elapsedMs = 10_000L
+        val legacyRaw = GateTestSharedPreferences()
+        val legacy = SelfControlLockPrefs(
+            prefs = legacyRaw,
+            qrLockEnabledProvider = { false },
+            elapsedRealtimeProvider = { elapsedMs },
+            defaultPhraseProvider = { "default phrase long enough for tests" },
+            trustedTimeProvider = { 0L }
+        )
+        val store = SelfControlLockStore(
+            prefs = GateTestSharedPreferences(),
+            qrManagerProvider = { null },
+            legacyPrefs = legacy,
+            legacyRawPrefsProvider = { legacyRaw },
+            trustedTimeProvider = { 0L },
+            isTrustedTimeProvider = { false },
+            elapsedRealtimeProvider = { elapsedMs }
+        )
+        val target = LockTargetIds.WEB_DNS
+        store.setRuleFor(
+            target,
+            TargetLockRule(
+                activeLocks = setOf(SelfControlLockType.DELAYED_UNLOCK),
+                delayedUnlockConfig = DelayedUnlockConfig(delayHours = 24)
+            )
+        )
+
+        assertTrue(store.requestDelayedUnlock(target))
+        val token1 = store.getDelayedUnlockRequestToken(target)
+        store.cancelDelayedUnlock(target)
+
+        elapsedMs = 50_000L
+        assertTrue(store.requestDelayedUnlock(target))
+        val token2 = store.getDelayedUnlockRequestToken(target)
+
+        assertNotEquals(token1, token2)
     }
 }

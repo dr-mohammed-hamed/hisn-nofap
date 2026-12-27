@@ -320,3 +320,10 @@ rg -n '(^|[^\p{Arabic}])(الوصي|الرقيب)([^\p{Arabic}]|$)|Strict Zero-T
   * **Emergency Recovery Ready** (`EmergencyRecoveryNotificationScheduler`).
 * **Explicit Exclusion**: Do **NOT** add automatic expiry notifications or WorkManager reminders for `TIME_LOCK_VAULT`.
 * Disabling an emergency-recoverable lock (`QR_CODE`, `NFC_TAG`, `RANDOM_SECRET_CODE`) via `SelfControlLockStore.trySetLockEnabled(type, false)` clears any pending emergency recovery state and invokes `onEmergencyRecoveryCancelled(type)` so no stale notification or scheduled task remains.
+
+### 7.5 Outcome-First Lock Config Sheet & Hold-to-Confirm Standard
+
+* **4 Behavioral Contexts (`LockTargetSemantics`)**: Every `LockTargetIds` entry resolves to one of 4 user-facing prompt contexts — `PAGE_ENTRY`, `POLICY_WEAKENING`, `EARLY_UNLOCK_ACTION`, or `APPROVAL_ACTION` — without altering any persisted wire/storage target ID.
+* **Exact Standard Lock Order**: Inside a single grouped Material 3 surface card (`cardStandardLocksGroup`), standard unlock-condition rows render in this exact order: `QR_CODE → GUARDIAN_APPROVAL (supervised only) → NFC_TAG (hardware supported only) → RANDOM_SECRET_CODE → DELAYED_UNLOCK → WILLPOWER_WINDOW → MOTIVATIONAL_PARAGRAPH → CHARGER`, followed below by an isolated caution-bordered `TIME_LOCK_VAULT` card (`layoutStrictTimeLockContainer`).
+* **No Quick Presets**: Quick Preset cards (`Gentle`/`Balanced`/`Strict`) and "Most Popular" badges are removed permanently from `OptionLockConfigBottomSheet` to prevent decision fatigue.
+* **Hold-to-Confirm Activation**: All lock activations in `OptionLockConfigBottomSheet` use the reusable 1.2-second `HoldToConfirmButton` (`view_hold_to_confirm_button.xml`) with RTL-aware fill animation, subtle haptics, and a TalkBack `performClick()` accessibility fallback. Multi-lock combination controls (`AND/OR`) stay hidden until `>= 2` locks are selected.

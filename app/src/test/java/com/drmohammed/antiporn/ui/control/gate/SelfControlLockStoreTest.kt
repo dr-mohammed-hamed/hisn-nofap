@@ -891,4 +891,93 @@ class SelfControlLockStoreTest {
         assertTrue(store.isEmergencyRecoveryRequested(SelfControlLockType.RANDOM_SECRET_CODE))
         assertTrue(cancelled.isEmpty())
     }
+
+    @Test
+    fun completeEmergencyRecovery_preservesLockOnActiveTimeLockedTarget_andStripsNonTimeLockedTarget() = runBlocking {
+        val store = createStore()
+        val timeLockedTarget = LockTargetIds.PAGE_WEB_FILTER
+        val standardTarget = LockTargetIds.WEB_DNS
+        val code = "Ab3#Cd5%Ef7@Gh9"
+
+        store.setEmergencyDelayHours(EmergencyDelayBounds.MIN_HOURS)
+        store.saveSecretCode(code)
+        store.setLockEnabled(SelfControlLockType.RANDOM_SECRET_CODE, true)
+        assertTrue(
+            store.setRuleFor(
+                timeLockedTarget,
+                TargetLockRule(
+                    activeLocks = setOf(SelfControlLockType.RANDOM_SECRET_CODE, SelfControlLockType.TIME_LOCK_VAULT),
+                    timeLockConfig = com.drmohammed.antiporn.ui.control.gate.model.TimeLockVaultConfig(
+                        unlockAtTrustedMs = trustedTimeMs + 48L * 3_600_000L,
+                        startedAtElapsedMs = elapsedMs,
+                        durationMs = 48L * 3_600_000L
+                    )
+                )
+            )
+        )
+        assertTrue(
+            store.setRuleFor(
+                standardTarget,
+                TargetLockRule(activeLocks = setOf(SelfControlLockType.RANDOM_SECRET_CODE))
+            )
+        )
+
+        assertTrue(store.requestEmergencyRecovery(SelfControlLockType.RANDOM_SECRET_CODE))
+        val delayMs = EmergencyDelayBounds.MIN_HOURS * 3_600_000L + 1_000L
+        trustedTimeMs += delayMs
+        elapsedMs += delayMs
+
+        assertTrue(store.completeEmergencyRecovery(SelfControlLockType.RANDOM_SECRET_CODE))
+        assertFalse(store.getRuleFor(standardTarget).isLocked)
+        val preservedRule = store.getRuleFor(timeLockedTarget)
+        assertTrue(SelfControlLockType.TIME_LOCK_VAULT in preservedRule.activeLocks)
+        assertTrue(SelfControlLockType.RANDOM_SECRET_CODE in preservedRule.activeLocks)
+        assertTrue(store.verifySecretCode(code))
+        assertFalse(store.isEmergencyRecoveryRequested(SelfControlLockType.RANDOM_SECRET_CODE))
+    }
+
+    @Test
+    fun removeRuleFor_andSetRuleForWithoutDelayed_dispatchCancelledCallback() {
+        val cancelledTargets = mutableListOf<String>()
+        val store = SelfControlLockStore(
+            prefs = storePrefs,
+            qrManagerProvider = { qrManager },
+            legacyPrefs = legacyPrefs,
+            legacyRawPrefsProvider = { legacyRawPrefs },
+            trustedTimeProvider = { trustedTimeMs },
+            isTrustedTimeProvider = { isTrusted },
+            elapsedRealtimeProvider = { elapsedMs },
+            onDelayedUnlockCancelled = { cancelledTargets.add(it) }
+        )
+
+        val targetA = LockTargetIds.WEB_DNS
+        val targetB = LockTargetIds.WEB_INCOGNITO
+        assertTrue(
+            store.setRuleFor(
+                targetA,
+                TargetLockRule(
+                    activeLocks = setOf(SelfControlLockType.DELAYED_UNLOCK),
+                    delayedUnlockConfig = com.drmohammed.antiporn.ui.control.gate.model.DelayedUnlockConfig(delayHours = 24)
+                )
+            )
+        )
+        assertTrue(
+            store.setRuleFor(
+                targetB,
+                TargetLockRule(
+                    activeLocks = setOf(SelfControlLockType.DELAYED_UNLOCK),
+                    delayedUnlockConfig = com.drmohammed.antiporn.ui.control.gate.model.DelayedUnlockConfig(delayHours = 24)
+                )
+            )
+        )
+
+        assertTrue(
+            store.setRuleFor(
+                targetA,
+                TargetLockRule(activeLocks = setOf(SelfControlLockType.CHARGER))
+            )
+        )
+        assertTrue(store.removeRuleFor(targetB))
+        assertEquals(listOf(targetA, targetB), cancelledTargets)
+    }
 }

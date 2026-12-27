@@ -2,12 +2,14 @@ package com.drmohammed.antiporn.ui.control.gate.ui
 
 import android.content.Context
 import android.content.res.ColorStateList
+import android.graphics.Typeface
 import android.os.SystemClock
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -15,10 +17,11 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.isVisible
 import androidx.core.widget.ImageViewCompat
 import androidx.core.widget.TextViewCompat
+import androidx.transition.TransitionManager
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
+import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.databinding.BottomSheetOptionLockConfigBinding
-import com.drmohammed.antiporn.databinding.ItemLockCategoryHeaderBinding
 import com.drmohammed.antiporn.databinding.ItemLockEtaPreviewBinding
 import com.drmohammed.antiporn.ui.common.HisnHaptics
 import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore
@@ -37,7 +40,8 @@ import com.google.android.material.color.MaterialColors
 import java.util.concurrent.TimeUnit
 
 /**
- * Renders the editable lock-configuration cards and inline presets inside [OptionLockConfigBottomSheet].
+ * Renders the outcome-first grouped lock list, isolated strict Time-Lock card,
+ * and dynamic [HoldToConfirmButton] copy inside [OptionLockConfigBottomSheet].
  */
 internal class OptionLockConfigureViewBinder(
     private val lockStore: SelfControlLockStore
@@ -65,99 +69,70 @@ internal class OptionLockConfigureViewBinder(
         val minAllowedDelayHours: Int = 0
     )
 
-    private val lockCategoryGroups: List<Pair<Int, List<SelfControlLockType>>> = listOf(
-        R.string.lock_category_time_and_delay to listOf(
-            SelfControlLockType.DELAYED_UNLOCK,
-            SelfControlLockType.TIME_LOCK_VAULT,
-            SelfControlLockType.WILLPOWER_WINDOW
-        ),
-        R.string.lock_category_external_keys to listOf(
-            SelfControlLockType.QR_CODE,
-            SelfControlLockType.NFC_TAG,
-            SelfControlLockType.RANDOM_SECRET_CODE
-        ),
-        R.string.lock_category_extra_conditions to listOf(
-            SelfControlLockType.MOTIVATIONAL_PARAGRAPH,
-            SelfControlLockType.CHARGER,
-            SelfControlLockType.GUARDIAN_APPROVAL
-        )
-    )
-
     fun render(
         context: Context,
         binding: BottomSheetOptionLockConfigBinding,
         draft: DraftState,
         callbacks: Callbacks
     ) {
+        if (binding.layoutConfigureMode.isLaidOut) {
+            TransitionManager.endTransitions(binding.layoutConfigureMode)
+            TransitionManager.beginDelayedTransition(binding.layoutConfigureMode)
+        }
         val hasNfcHardware = NfcHardwareHelper.isNfcSupported(context)
-        binding.layoutQuickPresets.isVisible =
-            !draft.hasActiveTimeLock && !draft.isGuardianApprovalLockedByPolicyOrExisting
-        stylePresetCard(
-            binding.cardPresetGentle,
-            isSelected = draft.selectedLocks == setOf(SelfControlLockType.MOTIVATIONAL_PARAGRAPH)
-        )
-        stylePresetCard(
-            binding.cardPresetBalanced,
-            isSelected = draft.selectedLocks == setOf(SelfControlLockType.DELAYED_UNLOCK) &&
-                draft.selectedDelayHours == 24
-        )
-        stylePresetCard(
-            binding.cardPresetStrict,
-            isSelected = draft.selectedLocks == setOf(SelfControlLockType.TIME_LOCK_VAULT) &&
-                draft.selectedTimeLockHours == 168
-        )
-
-        val inflater = LayoutInflater.from(context)
-        binding.layoutLockTypeRows.removeAllViews()
-        lockCategoryGroups.forEachIndexed { index, (headerRes, types) ->
-            val visibleTypes = types.filter { type ->
-                when (type) {
-                    SelfControlLockType.NFC_TAG -> hasNfcHardware
-                    SelfControlLockType.GUARDIAN_APPROVAL -> draft.isSupervised
-                    else -> true
-                }
-            }
-            if (visibleTypes.isEmpty()) return@forEachIndexed
-            val headerBinding = ItemLockCategoryHeaderBinding.inflate(
-                inflater,
-                binding.layoutLockTypeRows,
-                false
-            )
-            headerBinding.root.text = context.getString(headerRes)
-            if (index == 0) {
-                (headerBinding.root.layoutParams as? ViewGroup.MarginLayoutParams)?.topMargin = 0
-            }
-            binding.layoutLockTypeRows.addView(headerBinding.root)
-            visibleTypes.forEach { type ->
-                binding.layoutLockTypeRows.addView(buildLockOptionCard(context, type, draft, callbacks))
+        val visibleStandardTypes = LockTargetSemantics.STANDARD_LOCK_ORDER.filter { type ->
+            when (type) {
+                SelfControlLockType.NFC_TAG -> hasNfcHardware
+                SelfControlLockType.GUARDIAN_APPROVAL -> draft.isSupervised
+                else -> true
             }
         }
+
+        binding.layoutStandardLockRows.removeAllViews()
+        visibleStandardTypes.forEachIndexed { index, type ->
+            if (index > 0) {
+                binding.layoutStandardLockRows.addView(buildHairlineDivider(context))
+            }
+            binding.layoutStandardLockRows.addView(buildStandardRow(context, type, draft, callbacks))
+        }
+
+        binding.layoutStrictTimeLockContainer.removeAllViews()
+        binding.layoutStrictTimeLockContainer.addView(buildStrictTimeLockCard(context, draft, callbacks))
 
         updateSmartAdvisoryCard(context, binding, draft)
 
         val showOnlyRemove = draft.selectedLocks.isEmpty() && draft.hasExistingLock &&
             !draft.hasActiveTimeLock && !draft.isGuardianApprovalLockedByPolicyOrExisting
         binding.btnSheetSave.isVisible = !showOnlyRemove
-        binding.btnSheetSave.setText(R.string.lock_sheet_btn_save)
+        updateHoldButton(context, binding, draft)
         binding.btnSheetRemove.isVisible =
             draft.hasExistingLock &&
                 !draft.hasActiveTimeLock &&
                 !draft.isGuardianApprovalLockedByPolicyOrExisting
     }
 
-    private fun stylePresetCard(card: MaterialCardView, isSelected: Boolean) {
-        val dp = card.resources.displayMetrics.density
-        card.strokeColor = MaterialColors.getColor(
-            card,
-            if (isSelected) androidx.appcompat.R.attr.colorPrimary else com.google.android.material.R.attr.colorOutlineVariant
-        )
-        card.strokeWidth = ((if (isSelected) 1.5f else 1f) * dp).toInt()
-        card.setCardBackgroundColor(
-            MaterialColors.getColor(
-                card,
-                if (isSelected) com.google.android.material.R.attr.colorPrimaryContainer else com.google.android.material.R.attr.colorSurfaceContainerLow
+    fun updateHoldButton(
+        context: Context,
+        binding: BottomSheetOptionLockConfigBinding,
+        draft: DraftState
+    ) {
+        if (draft.selectedLocks.isEmpty()) {
+            binding.btnSheetSave.setHoldEnabled(
+                enabled = false,
+                disabledLabel = context.getString(R.string.lock_hold_cta_select_condition)
             )
-        )
+            return
+        }
+        val label = if (draft.hasExistingLock) {
+            context.getString(R.string.lock_hold_cta_save_changes)
+        } else {
+            context.getString(
+                R.string.lock_hold_cta_activate_with_summary,
+                buildHoldCtaSummary(context, draft)
+            )
+        }
+        binding.btnSheetSave.setIdleLabel(label)
+        binding.btnSheetSave.setHoldEnabled(enabled = true)
     }
 
     fun isCredentialReady(type: SelfControlLockType): Boolean = when (type) {
@@ -167,7 +142,7 @@ internal class OptionLockConfigureViewBinder(
         else -> true
     }
 
-    private fun buildLockOptionCard(
+    private fun buildStandardRow(
         context: Context,
         type: SelfControlLockType,
         draft: DraftState,
@@ -181,355 +156,346 @@ internal class OptionLockConfigureViewBinder(
         val isSelected = isImmutable || type in draft.selectedLocks
         val isCredentialReady = isCredentialReady(type)
 
+        val rowRoot = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            val padH = (14 * dp).toInt()
+            val padV = (8 * dp).toInt()
+            setPadding(padH, padV, padH, padV)
+        }
+
+        val touchMinPx = context.resources.getDimensionPixelSize(R.dimen.hisn_touch_min)
+        val headerRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = touchMinPx
+        }
+
+        val iconCircle = buildIconCircle(context, type, isSelected, dp)
+        val textCol = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = (12 * dp).toInt()
+                marginEnd = (8 * dp).toInt()
+            }
+        }
+        textCol.addView(TextView(context).apply {
+            setText(LockTargetSemantics.outcomeLabelRes(type))
+            TextViewCompat.setTextAppearance(this, R.style.TextAppearance_Hisn_BodyMedium)
+            if (isSelected) setTypeface(typeface, Typeface.BOLD)
+            setTextColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurface))
+            textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+        })
+
+        val showWillpowerInline = isSelected &&
+            type == SelfControlLockType.WILLPOWER_WINDOW &&
+            !isTimeLockImmutable
+        val caption = resolveQuietCaption(
+            context,
+            type,
+            isGuardianImmutable,
+            isCredentialReady,
+            if (showWillpowerInline) null else draft.customWillpowerConfig
+        )
+        if (!caption.isNullOrBlank()) {
+            textCol.addView(TextView(context).apply {
+                text = caption
+                TextViewCompat.setTextAppearance(this, R.style.TextAppearance_Hisn_Caption)
+                setTextColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurfaceVariant))
+                textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+            })
+        }
+
+        val trailing: View = if (type in CREDENTIAL_LOCK_TYPES && !isCredentialReady) {
+            MaterialButton(context, null, com.google.android.material.R.attr.materialButtonTonalStyle).apply {
+                setText(R.string.lock_sheet_action_setup_short)
+                minHeight = touchMinPx
+                minimumHeight = touchMinPx
+                cornerRadius = (18 * dp).toInt()
+                setOnClickListener { callbacks.onOpenCredentialSetup(type) }
+            }
+        } else {
+            MaterialCheckBox(context).apply {
+                isChecked = isSelected
+                isEnabled = !isImmutable
+                isClickable = false
+                isFocusable = false
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }
+        }
+
+        headerRow.addView(iconCircle)
+        headerRow.addView(textCol)
+        headerRow.addView(trailing)
+        if (!isImmutable) {
+            headerRow.setOnClickListener { callbacks.onToggleLockType(type, isCredentialReady) }
+        }
+        rowRoot.addView(headerRow)
+
+        if (isSelected) {
+            when (type) {
+                SelfControlLockType.DELAYED_UNLOCK -> rowRoot.addView(buildDelayChips(context, draft, dp, callbacks))
+                SelfControlLockType.WILLPOWER_WINDOW -> if (!(draft.hasActiveTimeLock && type in draft.existingActiveLocks)) {
+                    rowRoot.addView(buildWillpowerInlineAction(context, draft.customWillpowerConfig, dp, callbacks))
+                }
+                else -> Unit
+            }
+        }
+        return rowRoot
+    }
+
+    private fun buildStrictTimeLockCard(
+        context: Context,
+        draft: DraftState,
+        callbacks: Callbacks
+    ): View {
+        val dp = context.resources.displayMetrics.density
+        val type = SelfControlLockType.TIME_LOCK_VAULT
+        val isImmutable = draft.hasActiveTimeLock && type in draft.existingActiveLocks
+        val isSelected = isImmutable || type in draft.selectedLocks
+        val cautionColor = MaterialColors.getColor(
+            context,
+            R.attr.colorCaution,
+            MaterialColors.getColor(context, com.google.android.material.R.attr.colorTertiary, 0)
+        )
+
         val card = MaterialCardView(context).apply {
-            radius = 14 * dp
+            radius = resources.getDimension(R.dimen.hisn_radius_lg)
             cardElevation = 0f
-            strokeColor = MaterialColors.getColor(
-                this,
-                if (isSelected) androidx.appcompat.R.attr.colorPrimary else com.google.android.material.R.attr.colorOutlineVariant
-            )
-            strokeWidth = ((if (isSelected) 1.5f else 1f) * dp).toInt()
+            strokeColor = cautionColor
+            strokeWidth = (1.25f * dp).toInt()
             setCardBackgroundColor(
                 MaterialColors.getColor(
                     this,
                     if (isSelected) com.google.android.material.R.attr.colorSurfaceContainer else com.google.android.material.R.attr.colorSurfaceContainerLow
                 )
             )
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = (8 * dp).toInt()
-            }
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
 
-        val rootCol = LinearLayout(context).apply {
+        val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            val pad = (12 * dp).toInt()
+            val pad = (14 * dp).toInt()
             setPadding(pad, pad, pad, pad)
         }
-
-        val headerRow = LinearLayout(context).apply {
+        val touchMinPx = context.resources.getDimensionPixelSize(R.dimen.hisn_touch_min)
+        val header = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            minimumHeight = (44 * dp).toInt()
+            minimumHeight = touchMinPx
         }
-
-        val iconCircle = FrameLayout(context).apply {
-            layoutParams = LinearLayout.LayoutParams((36 * dp).toInt(), (36 * dp).toInt())
-            background = ContextCompat.getDrawable(context, R.drawable.bg_circle_soft)?.mutate()
-            val circleColorAttr = if (isSelected) com.google.android.material.R.attr.colorPrimaryContainer else com.google.android.material.R.attr.colorSurfaceContainerHigh
-            backgroundTintList = ColorStateList.valueOf(MaterialColors.getColor(this, circleColorAttr))
-        }
-        val icon = ImageView(context).apply {
-            layoutParams = FrameLayout.LayoutParams((18 * dp).toInt(), (18 * dp).toInt(), Gravity.CENTER)
-            setImageResource(LockTargetLabelResolver.resolveLockTypeIconRes(type))
-            val tintAttr = if (isSelected) androidx.appcompat.R.attr.colorPrimary else com.google.android.material.R.attr.colorOnSurfaceVariant
-            ImageViewCompat.setImageTintList(this, ColorStateList.valueOf(MaterialColors.getColor(this, tintAttr)))
-        }
-        iconCircle.addView(icon)
-
+        val iconCircle = buildIconCircle(context, type, isSelected, dp, overrideTint = cautionColor)
         val textCol = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginStart = (10 * dp).toInt()
-                marginEnd = (6 * dp).toInt()
+                marginStart = (12 * dp).toInt()
+                marginEnd = (8 * dp).toInt()
             }
         }
-        val tvTitle = TextView(context).apply {
-            text = LockTargetLabelResolver.resolveLockTypeName(context, type)
+        textCol.addView(TextView(context).apply {
+            setText(R.string.lock_outcome_timelock_title)
             TextViewCompat.setTextAppearance(this, R.style.TextAppearance_Hisn_TitleSmall)
             setTextColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurface))
             textAlignment = View.TEXT_ALIGNMENT_VIEW_START
-        }
-        val tvDesc = TextView(context).apply {
-            text = if (isGuardianImmutable) {
-                context.getString(R.string.lock_guardian_controlled_hint)
-            } else {
-                resolveOptionSubtitle(context, type, isCredentialReady, draft.customWillpowerConfig)
-            }
+        })
+        textCol.addView(TextView(context).apply {
+            setText(R.string.lock_outcome_timelock_desc)
             TextViewCompat.setTextAppearance(this, R.style.TextAppearance_Hisn_Caption)
-            val descColor = if (isCredentialReady && type in CREDENTIAL_LOCK_TYPES) {
-                ContextCompat.getColor(context, R.color.status_green)
-            } else {
-                MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurfaceVariant)
-            }
-            setTextColor(descColor)
+            setTextColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurfaceVariant))
             textAlignment = View.TEXT_ALIGNMENT_VIEW_START
-        }
-        textCol.addView(tvTitle)
-        textCol.addView(tvDesc)
-
+        })
         val checkBox = MaterialCheckBox(context).apply {
             isChecked = isSelected
             isEnabled = !isImmutable
-            minWidth = 0
-            minHeight = 0
-            if (isImmutable) {
-                setOnClickListener(null)
-            } else {
-                setOnClickListener {
-                    callbacks.onToggleLockType(type, isCredentialReady)
+            isClickable = false
+            isFocusable = false
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        header.addView(iconCircle)
+        header.addView(textCol)
+        header.addView(checkBox)
+        if (!isImmutable) {
+            header.setOnClickListener { callbacks.onToggleLockType(type, true) }
+        }
+        root.addView(header)
+
+        if (isSelected) {
+            val tvEta = ItemLockEtaPreviewBinding.inflate(
+                LayoutInflater.from(context),
+                root,
+                false
+            ).root.apply {
+                setTextColor(cautionColor)
+            }
+            fun updateEta(hours: Int) {
+                val reqMs = TimeUnit.HOURS.toMillis(hours.toLong().coerceAtLeast(1L))
+                val remMs = resolveEffectiveTimeLockRemainingMs(context, draft.targetId, draft.hasActiveTimeLock, reqMs)
+                tvEta.text = context.getString(R.string.lock_timelock_eta_preview_formatted, LockTargetLabelResolver.formatUnlockEta(context, remMs))
+            }
+            val scroll = HorizontalScrollView(context).apply {
+                isHorizontalScrollBarEnabled = false
+                isHorizontalFadingEdgeEnabled = true
+                setFadingEdgeLength((24 * dp).toInt())
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = (8 * dp).toInt()
                 }
             }
-        }
-
-        headerRow.addView(iconCircle)
-        headerRow.addView(textCol)
-        headerRow.addView(checkBox)
-        if (isImmutable) {
-            headerRow.isClickable = false
-            headerRow.setOnClickListener(null)
-        } else {
-            headerRow.setOnClickListener {
-                callbacks.onToggleLockType(type, isCredentialReady)
+            val group = ChipGroup(context).apply { isSingleLine = true; isSingleSelection = true; isSelectionRequired = true }
+            TIMELOCK_PRESETS.forEach { (hours, labelRes) ->
+                group.addView(Chip(context).apply {
+                    setText(labelRes)
+                    isCheckable = true
+                    isChecked = draft.selectedTimeLockHours == hours
+                    setOnClickListener {
+                        HisnHaptics.toggle(this)
+                        callbacks.onTimeLockHoursSelected(hours)
+                        updateEta(hours)
+                    }
+                })
             }
+            scroll.addView(group)
+            root.addView(scroll)
+            updateEta(draft.selectedTimeLockHours)
+            root.addView(tvEta)
         }
-        rootCol.addView(headerRow)
-
-        appendInlineSubControls(context, rootCol, type, isSelected, isCredentialReady, draft, dp, callbacks)
-        card.addView(rootCol)
+        card.addView(root)
         return card
     }
 
-    private fun appendInlineSubControls(
-        context: Context,
-        parent: LinearLayout,
-        type: SelfControlLockType,
-        isSelected: Boolean,
-        isCredentialReady: Boolean,
-        draft: DraftState,
-        dp: Float,
-        callbacks: Callbacks
-    ) {
-        when (type) {
-            SelfControlLockType.TIME_LOCK_VAULT -> if (isSelected) {
-                val tvEtaPreview = ItemLockEtaPreviewBinding.inflate(
-                    LayoutInflater.from(context),
-                    parent,
-                    false
-                ).root
-                fun updateEtaPreview(selectedHours: Int) {
-                    val requestedMs = TimeUnit.HOURS.toMillis(selectedHours.toLong().coerceAtLeast(1L))
-                    val effectiveRemainingMs = resolveEffectiveTimeLockRemainingMs(
-                        context = context,
-                        targetId = draft.targetId,
-                        hasActiveTimeLock = draft.hasActiveTimeLock,
-                        requestedDurationMs = requestedMs
-                    )
-                    val etaText = LockTargetLabelResolver.formatUnlockEta(context, effectiveRemainingMs)
-                    tvEtaPreview.text = context.getString(R.string.lock_timelock_eta_preview_formatted, etaText)
-                }
-
-                val chipGroup = ChipGroup(context).apply {
-                    isSingleSelection = true
-                    isSelectionRequired = true
-                    layoutParams = LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT
-                    ).apply { topMargin = (8 * dp).toInt() }
-                }
-                TIMELOCK_PRESETS.forEach { (hours, labelRes) ->
-                    val chip = Chip(context).apply {
-                        text = context.getString(labelRes)
-                        isCheckable = true
-                        isChecked = draft.selectedTimeLockHours == hours
-                        setOnClickListener {
-                            HisnHaptics.toggle(this)
-                            callbacks.onTimeLockHoursSelected(hours)
-                            updateEtaPreview(hours)
-                        }
-                    }
-                    chipGroup.addView(chip)
-                }
-                parent.addView(chipGroup)
-                updateEtaPreview(draft.selectedTimeLockHours)
-                parent.addView(tvEtaPreview)
-            }
-
-            SelfControlLockType.DELAYED_UNLOCK -> if (isSelected) {
-                val chipGroup = ChipGroup(context).apply {
-                    isSingleSelection = true
-                    isSelectionRequired = true
-                    layoutParams = LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT
-                    ).apply { topMargin = (8 * dp).toInt() }
-                }
-                DelayedUnlockBounds.PRESET_HOURS.forEach { hours ->
-                    val chip = Chip(context).apply {
-                        text = SelfControlLockSettingsRenderer.formatHoursLabel(context.resources, hours)
-                        isCheckable = true
-                        isChecked = draft.selectedDelayHours == hours
-                        isEnabled = !draft.hasActiveTimeLock || hours >= draft.minAllowedDelayHours
-                        setOnClickListener {
-                            if (!isEnabled) return@setOnClickListener
-                            HisnHaptics.toggle(this)
-                            callbacks.onDelayHoursSelected(hours)
-                        }
-                    }
-                    chipGroup.addView(chip)
-                }
-                parent.addView(chipGroup)
-            }
-
-            SelfControlLockType.WILLPOWER_WINDOW -> if (isSelected &&
-                !(draft.hasActiveTimeLock && SelfControlLockType.WILLPOWER_WINDOW in draft.existingActiveLocks)
-            ) {
-                val btn = MaterialButton(context, null, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
-                    text = context.getString(R.string.lock_sheet_customize_window)
-                    minHeight = (44 * dp).toInt()
-                    layoutParams = LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT
-                    ).apply {
-                        topMargin = (4 * dp).toInt()
-                        gravity = Gravity.END
-                    }
-                    setOnClickListener { callbacks.onCustomizeWillpowerClicked() }
-                }
-                parent.addView(btn)
-            }
-
-            SelfControlLockType.RANDOM_SECRET_CODE,
-            SelfControlLockType.QR_CODE -> if (!isCredentialReady) {
-                parent.addView(buildInlineActionButton(context, R.string.lock_sheet_action_setup_now, dp) {
-                    callbacks.onOpenCredentialSetup(type)
-                })
-            }
-
-            SelfControlLockType.NFC_TAG -> if (!isCredentialReady) {
-                parent.addView(buildInlineActionButton(context, R.string.lock_sheet_action_register_now, dp) {
-                    callbacks.onOpenCredentialSetup(type)
-                })
-            }
-
-            else -> Unit
-        }
-    }
-
-    private fun buildInlineActionButton(
-        context: Context,
-        labelRes: Int,
-        dp: Float,
-        onClick: () -> Unit
-    ): MaterialButton {
-        return MaterialButton(context, null, com.google.android.material.R.attr.materialButtonTonalStyle).apply {
-            text = context.getString(labelRes)
-            minHeight = (42 * dp).toInt()
-            cornerRadius = (10 * dp).toInt()
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply {
+    private fun buildDelayChips(context: Context, draft: DraftState, dp: Float, callbacks: Callbacks): View {
+        val scroll = HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            isHorizontalFadingEdgeEnabled = true
+            setFadingEdgeLength((24 * dp).toInt())
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 topMargin = (6 * dp).toInt()
-                gravity = Gravity.END
+                marginStart = (48 * dp).toInt()
             }
-            setOnClickListener { onClick() }
         }
-    }
-
-    private fun resolveOptionSubtitle(
-        context: Context,
-        type: SelfControlLockType,
-        isCredentialReady: Boolean,
-        customWillpowerConfig: WillpowerWindowConfig?
-    ): String {
-        return when (type) {
-            SelfControlLockType.TIME_LOCK_VAULT -> context.getString(R.string.lock_sheet_desc_timelock)
-            SelfControlLockType.DELAYED_UNLOCK -> context.getString(R.string.lock_sheet_desc_delayed)
-            SelfControlLockType.WILLPOWER_WINDOW -> {
-                if (customWillpowerConfig != null) {
-                    context.getString(
-                        R.string.lock_sheet_desc_willpower_custom,
-                        OptionLockInspectViewBinder.formatWillpowerSummary(context, customWillpowerConfig)
-                    )
-                } else {
-                    context.getString(
-                        R.string.lock_sheet_desc_willpower_default,
-                        OptionLockInspectViewBinder.formatWillpowerSummary(context, lockStore.getWillpowerWindowConfig())
-                    )
+        val group = ChipGroup(context).apply { isSingleLine = true; isSingleSelection = true; isSelectionRequired = true }
+        DelayedUnlockBounds.PRESET_HOURS.forEach { hours ->
+            group.addView(Chip(context).apply {
+                text = SelfControlLockSettingsRenderer.formatHoursLabel(context.resources, hours)
+                isCheckable = true
+                isChecked = draft.selectedDelayHours == hours
+                isEnabled = !draft.hasActiveTimeLock || hours >= draft.minAllowedDelayHours
+                setOnClickListener {
+                    if (!isEnabled) return@setOnClickListener
+                    HisnHaptics.toggle(this)
+                    callbacks.onDelayHoursSelected(hours)
                 }
+            })
+        }
+        scroll.addView(group)
+        return scroll
+    }
+
+    private fun buildWillpowerInlineAction(context: Context, custom: WillpowerWindowConfig?, dp: Float, callbacks: Callbacks): View {
+        val cfg = custom ?: lockStore.getWillpowerWindowConfig()
+        return LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = (4 * dp).toInt()
+                marginStart = (48 * dp).toInt()
             }
-            SelfControlLockType.CHARGER -> context.getString(R.string.lock_sheet_desc_charger)
-            SelfControlLockType.MOTIVATIONAL_PARAGRAPH -> context.getString(R.string.lock_sheet_desc_paragraph)
-            SelfControlLockType.RANDOM_SECRET_CODE -> context.getString(
-                if (isCredentialReady) R.string.lock_sheet_status_ready else R.string.lock_secret_not_configured
-            )
-            SelfControlLockType.NFC_TAG -> if (isCredentialReady) {
-                val label = lockStore.getNfcTagLabel().orEmpty()
-                if (label.isNotBlank()) context.getString(R.string.lock_nfc_configured, label)
-                else context.getString(R.string.lock_sheet_status_ready)
-            } else {
-                context.getString(R.string.lock_nfc_not_configured)
-            }
-            SelfControlLockType.QR_CODE -> context.getString(
-                if (isCredentialReady) R.string.lock_sheet_status_ready else R.string.lock_vault_qr_not_configured
-            )
-            SelfControlLockType.GUARDIAN_APPROVAL -> context.getString(R.string.lock_sheet_desc_guardian_approval)
+            addView(TextView(context).apply {
+                text = OptionLockInspectViewBinder.formatWillpowerSummary(context, cfg)
+                TextViewCompat.setTextAppearance(this, R.style.TextAppearance_Hisn_Caption)
+                setTextColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurfaceVariant))
+                textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = (8 * dp).toInt()
+                }
+            })
+            val touchMinPx = context.resources.getDimensionPixelSize(R.dimen.hisn_touch_min)
+            addView(MaterialButton(context, null, com.google.android.material.R.attr.materialButtonTonalStyle).apply {
+                setText(R.string.lock_sheet_action_change_short)
+                minHeight = touchMinPx
+                minimumHeight = touchMinPx
+                setOnClickListener { callbacks.onCustomizeWillpowerClicked() }
+            })
         }
     }
 
-    private fun resolveEffectiveTimeLockRemainingMs(
-        context: Context,
-        targetId: String,
-        hasActiveTimeLock: Boolean,
-        requestedDurationMs: Long
-    ): Long {
+    private fun buildIconCircle(context: Context, type: SelfControlLockType, isSelected: Boolean, dp: Float, overrideTint: Int? = null): View {
+        val circle = FrameLayout(context).apply {
+            layoutParams = LinearLayout.LayoutParams((36 * dp).toInt(), (36 * dp).toInt())
+            background = ContextCompat.getDrawable(context, R.drawable.bg_circle_soft)?.mutate()
+            val bgAttr = if (isSelected) com.google.android.material.R.attr.colorPrimaryContainer else com.google.android.material.R.attr.colorSurfaceContainerHigh
+            backgroundTintList = ColorStateList.valueOf(MaterialColors.getColor(this, bgAttr))
+        }
+        circle.addView(ImageView(context).apply {
+            layoutParams = FrameLayout.LayoutParams((18 * dp).toInt(), (18 * dp).toInt(), Gravity.CENTER)
+            setImageResource(LockTargetLabelResolver.resolveLockTypeIconRes(type))
+            val tint = overrideTint ?: MaterialColors.getColor(this, if (isSelected) androidx.appcompat.R.attr.colorPrimary else com.google.android.material.R.attr.colorOnSurfaceVariant)
+            ImageViewCompat.setImageTintList(this, ColorStateList.valueOf(tint))
+        })
+        return circle
+    }
+
+    private fun buildHairlineDivider(context: Context): View {
+        val dp = context.resources.displayMetrics.density
+        return View(context).apply {
+            alpha = 0.45f
+            setBackgroundColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorOutlineVariant))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (1 * dp).toInt().coerceAtLeast(1)).apply {
+                marginStart = (16 * dp).toInt()
+                marginEnd = (16 * dp).toInt()
+            }
+        }
+    }
+
+    private fun resolveQuietCaption(context: Context, type: SelfControlLockType, isGuardianImmutable: Boolean, isReady: Boolean, customWp: WillpowerWindowConfig?): String? = when {
+        isGuardianImmutable -> context.getString(R.string.lock_guardian_controlled_hint)
+        type == SelfControlLockType.NFC_TAG && isReady -> lockStore.getNfcTagLabel()?.takeIf { it.isNotBlank() }
+        type == SelfControlLockType.WILLPOWER_WINDOW && customWp != null -> OptionLockInspectViewBinder.formatWillpowerSummary(context, customWp)
+        else -> null
+    }
+
+    private fun buildHoldCtaSummary(context: Context, draft: DraftState): String {
+        if (draft.selectedLocks.size >= 2) {
+            return context.getString(R.string.lock_hold_cta_multi_summary, draft.selectedLocks.size)
+        }
+        val only = draft.selectedLocks.firstOrNull()
+            ?: return context.getString(R.string.lock_hold_cta_select_condition)
+        return when (only) {
+            SelfControlLockType.DELAYED_UNLOCK -> SelfControlLockSettingsRenderer.formatHoursLabel(context.resources, draft.selectedDelayHours)
+            SelfControlLockType.TIME_LOCK_VAULT -> SelfControlLockSettingsRenderer.formatHoursLabel(context.resources, draft.selectedTimeLockHours)
+            else -> LockTargetLabelResolver.resolveLockTypeName(context, only)
+        }
+    }
+
+    private fun resolveEffectiveTimeLockRemainingMs(context: Context, targetId: String, hasActiveTimeLock: Boolean, requestedDurationMs: Long): Long {
         if (!hasActiveTimeLock) return requestedDurationMs
         val existingCfg = lockStore.getRuleFor(targetId).timeLockConfig ?: return requestedDurationMs
-        val appCtx = context.applicationContext ?: context
-        val nowTrusted = TrustedTimeProvider.currentTimeMillis(appCtx)
-        val isTrusted = TrustedTimeProvider.isTrusted() && nowTrusted > 0L
-        val status = TimeLockVaultEvaluator().evaluate(
-            existingCfg,
-            nowTrusted,
-            isTrusted,
-            SystemClock.elapsedRealtime()
-        )
-        return if (status.isLocked && status.remainingMs > requestedDurationMs) {
-            status.remainingMs
-        } else {
-            requestedDurationMs
-        }
+        val nowTrusted = TrustedTimeProvider.currentTimeMillis(context.applicationContext ?: context)
+        val status = TimeLockVaultEvaluator().evaluate(existingCfg, nowTrusted, TrustedTimeProvider.isTrusted() && nowTrusted > 0L, SystemClock.elapsedRealtime())
+        return if (status.isLocked && status.remainingMs > requestedDurationMs) status.remainingMs else requestedDurationMs
     }
 
-    private fun updateSmartAdvisoryCard(
-        context: Context,
-        binding: BottomSheetOptionLockConfigBinding,
-        draft: DraftState
-    ) {
+    private fun updateSmartAdvisoryCard(context: Context, binding: BottomSheetOptionLockConfigBinding, draft: DraftState) {
         if (draft.selectedLocks.isEmpty()) {
             binding.cardSmartAdvisory.isVisible = false
             return
         }
-        val currentPolicy = runCatching {
-            com.drmohammed.antiporn.data.repository.PolicyRepository.getInstance(context.applicationContext ?: context).getCurrentPolicy()
+        val policy = runCatching {
+            PolicyRepository.getInstance(context.applicationContext ?: context).getCurrentPolicy()
+        }.onFailure {
+            timber.log.Timber.tag("OptionLockConfigure").w(it, "Failed loading current policy for smart advisory")
         }.getOrNull()
-        val unlockedCompanions = LockTargetIds.advisoryLoopholeTargetsFor(draft.targetId)
-            .filter { !lockStore.isTargetEffectivelyLocked(it, currentPolicy) }
-        if (unlockedCompanions.isEmpty()) {
-            binding.cardSmartAdvisory.isVisible = false
-            return
+        val unlocked = LockTargetIds.advisoryLoopholeTargetsFor(draft.targetId).filter { !lockStore.isTargetEffectivelyLocked(it, policy) }
+        binding.cardSmartAdvisory.isVisible = unlocked.isNotEmpty()
+        if (unlocked.isNotEmpty()) {
+            val names = unlocked.joinToString(" • ") { LockTargetLabelResolver.resolveTargetLabel(context, it) }
+            binding.tvSmartAdvisoryBody.text = context.getString(R.string.lock_sheet_advisory_body, names)
         }
-        val names = unlockedCompanions.joinToString(" • ") {
-            LockTargetLabelResolver.resolveTargetLabel(context, it)
-        }
-        binding.cardSmartAdvisory.isVisible = true
-        binding.tvSmartAdvisoryBody.text = context.getString(R.string.lock_sheet_advisory_body, names)
     }
 
     companion object {
-        private val CREDENTIAL_LOCK_TYPES = setOf(
-            SelfControlLockType.RANDOM_SECRET_CODE,
-            SelfControlLockType.NFC_TAG,
-            SelfControlLockType.QR_CODE
-        )
+        private val CREDENTIAL_LOCK_TYPES = setOf(SelfControlLockType.RANDOM_SECRET_CODE, SelfControlLockType.NFC_TAG, SelfControlLockType.QR_CODE)
         private val TIMELOCK_PRESETS = listOf(
-            6 to R.string.lock_preset_6h,
-            12 to R.string.lock_preset_12h,
-            24 to R.string.lock_preset_24h,
-            72 to R.string.lock_preset_3d,
-            168 to R.string.lock_preset_7d,
-            336 to R.string.lock_preset_14d,
-            720 to R.string.lock_preset_30d
+            6 to R.string.lock_preset_6h, 12 to R.string.lock_preset_12h, 24 to R.string.lock_preset_24h,
+            72 to R.string.lock_preset_3d, 168 to R.string.lock_preset_7d, 336 to R.string.lock_preset_14d, 720 to R.string.lock_preset_30d
         )
     }
 }

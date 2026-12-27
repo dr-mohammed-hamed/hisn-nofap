@@ -134,7 +134,7 @@ class HisnLockPillView @JvmOverloads constructor(
             guardianMode = effectivePolicy?.guardianLockModeFor(targetId),
             hasLocalGuardianApprovalLock = SelfControlLockType.GUARDIAN_APPROVAL in rule.activeLocks,
             state = lockStore.guardianApprovalGrantStore?.getState(targetId),
-            isSupervised = effectivePolicy?.isSupervised == true,
+            isSupervised = effectivePolicy?.isEffectivelySupervised == true,
             nowTrustedMs = nowTrusted,
             isTrusted = isTrusted,
             nowElapsedMs = nowElapsed

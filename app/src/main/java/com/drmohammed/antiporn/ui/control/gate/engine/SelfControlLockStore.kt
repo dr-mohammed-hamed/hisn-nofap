@@ -930,31 +930,41 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
 
     fun completeEmergencyRecovery(type: SelfControlLockType): Boolean {
         if (!type.supportsEmergencyDelay) return false
-        synchronized(lockSetGuard) {
+        val completed = synchronized(lockSetGuard) {
+            ensureMigrated()
             if (!emergencyHelper.isElapsed(type)) return false
             credentialsEpoch.incrementAndGet()
             val updated = getV2ActiveLocksLocked().toMutableSet().apply { remove(type) }
             val editor = prefs.edit().putStringSet(KEY_ACTIVE_LOCKS, updated.map { it.storageKey }.toSet())
+            optionLockRegistry.stripLockTypeFromAllTargets(type, preserveTimeLocked = true)
+            val stillUsedOnTimeLockedTarget = optionLockRegistry.isLockTypeUsed(type)
             when (type) {
                 SelfControlLockType.RANDOM_SECRET_CODE -> {
-                    secretStore.clearKeys(editor)
+                    if (!stillUsedOnTimeLockedTarget) secretStore.clearKeys(editor)
                     emergencyHelper.clearKeysInEditor(editor, type)
                 }
                 SelfControlLockType.NFC_TAG -> {
-                    nfcStore.clearKeys(editor)
+                    if (!stillUsedOnTimeLockedTarget) nfcStore.clearKeys(editor)
                     emergencyHelper.clearKeysInEditor(editor, type)
                 }
                 else -> Unit
             }
-            editor.commit()
-            optionLockRegistry.stripLockTypeFromAllTargets(type)
+            val committed = editor.commit()
+            if (!committed) return false
             if (type == SelfControlLockType.QR_CODE) {
-                qrManagerProvider()?.completeEmergencyUnlock()
+                if (!stillUsedOnTimeLockedTarget) {
+                    qrManagerProvider()?.completeEmergencyUnlock()
+                } else {
+                    emergencyHelper.clearKeys(type)
+                }
             }
+            true
         }
-        dispatchEmergencyRecoveryCancelled(type)
-        notifyStateMutated()
-        return true
+        if (completed) {
+            dispatchEmergencyRecoveryCancelled(type)
+            notifyStateMutated()
+        }
+        return completed
     }
 
     /**

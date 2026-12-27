@@ -195,6 +195,7 @@ class OtherSettingsActivity : AppCompatActivity() {
                     val latestLocal = PolicyRepository.getInstance(applicationContext).getCurrentPolicy()
                     if (latestLocal != draft.initialPolicy) {
                         draft.initialPolicy = latestLocal
+                        lockDelegate.clearAllDraftAuthorizations()
                         draft.bindInitialPolicy()
                         draft.updateSaveButtonState()
                     }

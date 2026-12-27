@@ -200,7 +200,7 @@ class CompositeLockEvaluator(
     ): EvaluationPlan {
         val activeLocks = rule.activeLocks
         val policy = policyProvider()
-        val isSupervised = policy?.isSupervised == true
+        val isSupervised = policy?.isEffectivelySupervised == true
         val guardianMode = if (targetId.isNotBlank()) policy?.guardianLockModeFor(targetId) else null
         val hasLocalGuardian = SelfControlLockType.GUARDIAN_APPROVAL in activeLocks
         val grantStore = guardianApprovalGrantStore ?: lockStore.guardianApprovalGrantStore

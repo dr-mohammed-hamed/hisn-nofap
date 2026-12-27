@@ -48,7 +48,6 @@ class SelfControlLockSettingsActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivitySelfControlLockSettingsBinding
     private val viewModel: SelfControlLockSettingsViewModel by viewModel()
-    private var isRendering = false
     private val chipIdsByHours = mutableMapOf<Int, Int>()
     private val lockStore: SelfControlLockStore by inject()
     private val qrManager: SelfControlQrManager by lazy {
@@ -72,7 +71,7 @@ class SelfControlLockSettingsActivity : AppCompatActivity() {
             com.drmohammed.antiporn.data.repository.PolicyRepository
                 .getInstance(applicationContext)
                 .getCurrentPolicy()
-                .isSupervised
+                .isEffectivelySupervised
         }
         pendingKeyAction = savedInstanceState?.getString(KEY_PENDING_KEY_ACTION)
         selectedTabIndex = savedInstanceState?.getInt(KEY_SELECTED_TAB_INDEX, TAB_UNSET) ?: TAB_UNSET
@@ -662,36 +661,31 @@ class SelfControlLockSettingsActivity : AppCompatActivity() {
     }
 
     private fun render(state: LockSettingsUiState) {
-        isRendering = true
-        try {
-            if (selectedTabIndex == TAB_UNSET) {
-                selectedTabIndex = if (state.lockedTargetIds.isNotEmpty()) TAB_ACTIVE else TAB_KEYS
-            }
-            applyTabVisibility(selectedTabIndex)
-            SelfControlLockSettingsRenderer.render(
-                context = this,
-                binding = binding,
-                resources = resources,
-                state = state,
-                lockStore = lockStore,
-                chipIdsByHours = chipIdsByHours,
-                onActiveTargetClicked = { targetId, title ->
-                    if (!com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.requireDeviceOwnerOrPrompt(this)) {
-                        return@render
-                    }
-                    supportFragmentManager.showSafely("${OptionLockConfigBottomSheet.TAG}_$targetId") {
-                        OptionLockConfigBottomSheet.newInstance(
-                            targetId = targetId,
-                            title = title,
-                            requestKey = REQ_LOCK_TARGET_CHANGED
-                        )
-                    }
-                },
-                onEmergencyRecoveryClicked = ::openEmergencyRecoverySheet
-            )
-        } finally {
-            isRendering = false
+        if (selectedTabIndex == TAB_UNSET) {
+            selectedTabIndex = if (state.lockedTargetIds.isNotEmpty()) TAB_ACTIVE else TAB_KEYS
         }
+        applyTabVisibility(selectedTabIndex)
+        SelfControlLockSettingsRenderer.render(
+            context = this,
+            binding = binding,
+            resources = resources,
+            state = state,
+            lockStore = lockStore,
+            chipIdsByHours = chipIdsByHours,
+            onActiveTargetClicked = { targetId, title ->
+                if (!com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.requireDeviceOwnerOrPrompt(this)) {
+                    return@render
+                }
+                supportFragmentManager.showSafely("${OptionLockConfigBottomSheet.TAG}_$targetId") {
+                    OptionLockConfigBottomSheet.newInstance(
+                        targetId = targetId,
+                        title = title,
+                        requestKey = REQ_LOCK_TARGET_CHANGED
+                    )
+                }
+            },
+            onEmergencyRecoveryClicked = ::openEmergencyRecoverySheet
+        )
     }
 
     private fun formatHoursLabel(hours: Int): String =

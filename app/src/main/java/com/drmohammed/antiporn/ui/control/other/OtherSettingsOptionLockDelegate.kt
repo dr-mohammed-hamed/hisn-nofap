@@ -98,11 +98,26 @@ internal class OtherSettingsOptionLockDelegate(
             onSaveChainExitRequested
         )
         optionLockHelper.reattachPendingUnlocks(savedInstanceState)
+        restoreDraftAuthState(savedInstanceState)
+    }
+
+    fun saveDraftAuthState(outState: Bundle) {
+        if (!isRemote && authorizedInDraft.isNotEmpty()) {
+            outState.putStringArrayList(KEY_AUTHORIZED_IN_DRAFT, ArrayList(authorizedInDraft))
+        }
+    }
+
+    fun restoreDraftAuthState(savedInstanceState: Bundle?) {
+        if (isRemote || savedInstanceState == null) return
+        savedInstanceState.getStringArrayList(KEY_AUTHORIZED_IN_DRAFT)?.let { saved ->
+            authorizedInDraft.addAll(saved)
+        }
     }
 
     fun exportPendingUnlocks(outState: Bundle) {
         if (!isRemote) {
             optionLockHelper.exportPendingUnlocks(outState)
+            saveDraftAuthState(outState)
         }
     }
 
@@ -261,6 +276,7 @@ internal class OtherSettingsOptionLockDelegate(
         const val REQ_STRENGTHEN_OTHER_KEEP_ALIVE = "req_other_strengthen_keep_alive"
         const val REQ_STRENGTHEN_OTHER_RECENTS_GUARD = "req_other_strengthen_recents_guard"
         const val REQ_UNLOCK_OTHER_SAVE = "req_other_unlock_save"
+        private const val KEY_AUTHORIZED_IN_DRAFT = "key_other_authorized_in_draft"
 
         private val SINGLE_UNLOCK_ROUTES: List<Pair<String, String>> = listOf(
             REQ_UNLOCK_OTHER_DATETIME to LockTargetIds.OTHER_DATETIME,

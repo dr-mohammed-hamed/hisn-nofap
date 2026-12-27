@@ -311,8 +311,9 @@ class GuardianUnlockRequestObserver(
     companion object {
         private const val TAG = "GuardianUnlockObserver"
 
-        private const val LOCK_UNLOCK_NOTIF_BASE_ID = 100_000
-        private const val LOCK_UNLOCK_NOTIF_RANGE = 100_000
+        private const val LOCK_UNLOCK_NOTIF_BASE_ID =
+            com.drmohammed.antiporn.notification.registry.NotificationRegistry.EVENT_GUARDIAN_LOCK_UNLOCK_REQ_ID
+        private const val LOCK_UNLOCK_NOTIF_RANGE = 500
 
         fun computeSystemNotificationId(wardUid: String, docId: String): Int {
             val offset = ((wardUid + "_" + docId).hashCode() and 0x7FFFFFFF) % LOCK_UNLOCK_NOTIF_RANGE

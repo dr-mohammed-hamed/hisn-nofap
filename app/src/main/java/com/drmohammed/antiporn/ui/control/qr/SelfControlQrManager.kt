@@ -463,6 +463,26 @@ class SelfControlQrManager internal constructor(
         val accumulatedElapsed = prefs.getLong(KEY_EMERGENCY_DELAY_ACCUMULATED_ELAPSED_MS, 0L).coerceAtLeast(0L)
         val requestedElapsed = prefs.getLong(KEY_EMERGENCY_DELAY_REQUESTED_ELAPSED_RT, 0L)
         val currentElapsed = getMonotonicElapsedRealtimeOrNull()
+
+        if (isOfflineMonotonic && trustProvider()) {
+            val now = getCurrentTimeMsOrNull()
+            if (now != null && currentElapsed != null) {
+                val totalElapsed = if (requestedElapsed > 0L && currentElapsed >= requestedElapsed) {
+                    accumulatedElapsed + (currentElapsed - requestedElapsed)
+                } else {
+                    accumulatedElapsed
+                }
+                val anchoredRequestedAt = (now - totalElapsed).coerceAtLeast(1L)
+                prefs.edit()
+                    .putLong(KEY_EMERGENCY_DELAY_REQUESTED_AT, anchoredRequestedAt)
+                    .putBoolean(KEY_EMERGENCY_DELAY_IS_OFFLINE_MONOTONIC, false)
+                    .putLong(KEY_EMERGENCY_DELAY_ACCUMULATED_ELAPSED_MS, 0L)
+                    .putLong(KEY_EMERGENCY_DELAY_REQUESTED_ELAPSED_RT, currentElapsed)
+                    .commit()
+                return@synchronized (anchoredRequestedAt + durationMs - now).coerceAtLeast(0L)
+            }
+        }
+
         if (requestedElapsed > 0L && currentElapsed != null) {
             if (currentElapsed >= requestedElapsed) {
                 val totalElapsed = accumulatedElapsed + (currentElapsed - requestedElapsed)
@@ -472,7 +492,7 @@ class SelfControlQrManager internal constructor(
                 // Unclean reboot without shutdown broadcast: re-anchor requestedElapsed
                 prefs.edit()
                     .putLong(KEY_EMERGENCY_DELAY_REQUESTED_ELAPSED_RT, currentElapsed)
-                    .apply()
+                    .commit()
                 val remaining = durationMs - accumulatedElapsed
                 return@synchronized if (remaining > 0L) remaining else 0L
             }

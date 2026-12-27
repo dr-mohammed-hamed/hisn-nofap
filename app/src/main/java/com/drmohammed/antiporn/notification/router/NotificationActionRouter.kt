@@ -110,15 +110,27 @@ object NotificationActionRouter {
             }
 
             NotificationActionType.OPEN_APP_MANAGER -> {
-                val v2Locked = org.koin.core.context.GlobalContext.getOrNull()
+                val pageTarget = com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds.pageTargetForSection(SelfControlSection.APP_MANAGER)
+                val policy = runCatching {
+                    com.drmohammed.antiporn.data.repository.PolicyRepository
+                        .getInstance(context.applicationContext ?: context)
+                        .getCurrentPolicy()
+                }.onFailure {
+                    timber.log.Timber.tag(TAG).w(it, "Failed loading current policy for OPEN_APP_MANAGER")
+                }.getOrNull()
+                val isLocked = org.koin.core.context.GlobalContext.getOrNull()
                     ?.getOrNull<com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore>()
                     ?.let { store ->
                         store.clearExpiredTimeLockIfElapsed()
-                        store.hasAnyActiveLock()
+                        if (pageTarget != null && store.isV3Authoritative()) {
+                            store.isTargetEffectivelyLocked(pageTarget, policy)
+                        } else {
+                            store.hasAnyActiveLock() ||
+                                (pageTarget != null && store.getEffectiveGuardianMode(pageTarget, policy) != null)
+                        }
                     } ?: true
                 val canOpenDirect = SelfControlAccessGateRegistry.isSectionPermitted(context, SelfControlSection.APP_MANAGER) &&
-                    SelfControlAccessGateRegistry.getActiveGate().canAccess(context) &&
-                    !v2Locked
+                    !isLocked
                 val intent = if (canOpenDirect) {
                     Intent(context, RemoteAppManagerActivity::class.java).apply {
                         flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP

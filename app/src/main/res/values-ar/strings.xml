@@ -4638,16 +4638,6 @@
     <string name="lock_banner_timelock_active">خزنة الوقت نشطة حتى %1$s (متبقي %2$s) — لا يمكن تخفيف هذا الإعداد قبل انتهاء الوقت.</string>
     <string name="gate_delayed_unlock_pending_eta_body">العد التنازلي قيد التنفيذ.\nيجهز: %1$s (متبقي: %2$s)\n\nسيستمر العد التنازلي في الخلفية حتى لو خرجت من هذه الشاشة.</string>
     <string name="gate_delayed_unlock_understood_exit">فهمت، العودة للخلف</string>
-    <string name="lock_quick_presets_title">اختر مستوى حماية سريع</string>
-    <string name="lock_preset_gentle_title">تهدئة سريعة</string>
-    <string name="lock_preset_gentle_desc">تحدي كتابة واعية (يمنع الاندفاع اللحظي)</string>
-    <string name="lock_preset_balanced_title">مهلة تفكير (الأكثر شيوعاً)</string>
-    <string name="lock_preset_balanced_desc">تأخير زمني 24 ساعة (يحمي في لحظات الضعف)</string>
-    <string name="lock_preset_strict_title">عهد صارم</string>
-    <string name="lock_preset_strict_desc">خزنة وقت 7 أيام (مغلق تماماً حتى ينتهي الوقت)</string>
-    <string name="lock_category_time_and_delay">أقفال الوقت والانتظار</string>
-    <string name="lock_category_external_keys">المفاتيح الخارجية</string>
-    <string name="lock_category_extra_conditions">شروط إضافية</string>
     <string name="lock_inspect_strengthen_only">إضافة قفل إضافي (تقوية)</string>
     <string name="lock_sheet_inspect_timelock_eta">يفتح %1$s (متبقي: %2$s)</string>
     <string name="lock_sheet_inspect_delay_pending_eta">يجهز %1$s (متبقي: %2$s)</string>
@@ -4695,4 +4685,33 @@
     <string name="lock_timelock_eta_preview_label">موعد الفتح المتوقع</string>
     <string name="lock_timelock_eta_preview_formatted">موعد الفتح المتوقع: %1$s</string>
     <string name="lock_list_separator">، </string>
+
+    <!-- Lock UX V4: Context-aware prompts -->
+    <string name="lock_sheet_prompt_page_entry">لن تُفتح هذه الصفحة إلا:</string>
+    <string name="lock_sheet_prompt_policy_weakening">التشديد متاح دائماً، ولن يُسمح بتقليل الحماية إلا:</string>
+    <string name="lock_sheet_prompt_early_unlock">لن يُسمح بالفك المبكر إلا:</string>
+    <string name="lock_sheet_prompt_new_installs">لن يُسمح بفتح التطبيقات الجديدة أو تخفيف القاعدة إلا:</string>
+
+    <!-- Lock UX V4: Outcome-first lock labels -->
+    <string name="lock_outcome_qr">بمسح رمز QR</string>
+    <string name="lock_outcome_guardian">بموافقة المشرف</string>
+    <string name="lock_outcome_nfc">بتقريب بطاقة NFC</string>
+    <string name="lock_outcome_secret_code">بإدخال الرمز السري</string>
+    <string name="lock_outcome_delayed">بعد مهلة انتظار عند طلب الفتح</string>
+    <string name="lock_outcome_willpower">في وقت محدد من اليوم</string>
+    <string name="lock_outcome_paragraph">بعد كتابة فقرة واعية بالكامل</string>
+    <string name="lock_outcome_charger">عند توصيل الشاحن فقط</string>
+    <string name="lock_outcome_timelock_title">إغلاق تام حتى وقت محدد</string>
+    <string name="lock_outcome_timelock_desc">لن يقبل أي تعديل أو فتح قبل انتهاء المدة.</string>
+    <string name="lock_sheet_action_setup_short">إعداد</string>
+    <string name="lock_sheet_action_change_short">تغيير</string>
+
+    <!-- Lock UX V4: Hold-to-Confirm CTA -->
+    <string name="lock_hold_cta_select_condition">اختر شرطاً للقفل</string>
+    <string name="lock_hold_cta_activate">اضغط مطولاً لتفعيل القفل</string>
+    <string name="lock_hold_cta_activate_with_summary">اضغط مطولاً لتفعيل القفل · %1$s</string>
+    <string name="lock_hold_cta_save_changes">اضغط مطولاً لحفظ التعديل</string>
+    <string name="lock_hold_cta_holding">استمر بالضغط للتأكيد…</string>
+    <string name="lock_hold_cta_a11y_hint">اضغط مطولاً لأكثر من ثانية بقليل لتفعيل القفل، أو انقر مرتين عند استخدام قارئ الشاشة</string>
+    <string name="lock_hold_cta_multi_summary">%1$d شروط</string>
 </resources>

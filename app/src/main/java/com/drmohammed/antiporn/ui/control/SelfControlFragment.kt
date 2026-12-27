@@ -819,7 +819,6 @@ class SelfControlFragment : Fragment() {
     }
 
     companion object {
-        private const val OFF_STATUS_ALPHA = 0.72f
         private const val KEY_PENDING_GUARD_PREFIX = "pending_guard_"
         private const val TAG_NAV_FORTRESSES = "qr_nav_fortresses"
         private const val TAG_NAV_CURFEW = "qr_nav_curfew"

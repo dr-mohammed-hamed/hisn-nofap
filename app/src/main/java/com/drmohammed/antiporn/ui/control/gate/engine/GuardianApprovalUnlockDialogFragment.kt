@@ -122,7 +122,7 @@ class GuardianApprovalUnlockDialogFragment : BottomSheetDialogFragment() {
 
         var lastObservedVersion = grantStore?.stateVersion?.value
         var lastPolicySnapshot = policyRepo?.getCurrentPolicy()?.let { p ->
-            p.isSupervised to p.guardianLockModeFor(targetId)
+            p.isEffectivelySupervised to p.guardianLockModeFor(targetId)
         }
 
         viewLifecycleOwner.lifecycleScope.launch {
@@ -149,7 +149,7 @@ class GuardianApprovalUnlockDialogFragment : BottomSheetDialogFragment() {
                 if (policyRepo != null) {
                     launch {
                         policyRepo.currentPolicyFlow
-                            .map { p -> p.isSupervised to p.guardianLockModeFor(targetId) }
+                            .map { p -> p.isEffectivelySupervised to p.guardianLockModeFor(targetId) }
                             .distinctUntilChanged()
                             .collect { snapshot ->
                                 if (snapshot == lastPolicySnapshot) return@collect
@@ -184,7 +184,7 @@ class GuardianApprovalUnlockDialogFragment : BottomSheetDialogFragment() {
             guardianMode = policy?.guardianLockModeFor(targetId),
             hasLocalGuardianApprovalLock = hasLocal,
             state = resolveGrantStore()?.getState(targetId),
-            isSupervised = policy?.isSupervised == true,
+            isSupervised = policy?.isEffectivelySupervised == true,
             nowTrustedMs = nowTrusted,
             isTrusted = TrustedTimeProvider.isTrusted() && nowTrusted > 0L,
             nowElapsedMs = SystemClock.elapsedRealtime()

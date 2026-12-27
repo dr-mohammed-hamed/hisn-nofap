@@ -100,7 +100,7 @@ internal class OptionLockInterceptionRunner(
 
     fun isGuardianApprovalTarget(targetId: String): Boolean {
         val policy = policyProvider()
-        val guardianMode = if (policy?.isSupervised == true) policy.guardianLockModeFor(targetId) else null
+        val guardianMode = if (policy?.isEffectivelySupervised == true) policy.guardianLockModeFor(targetId) else null
         val hasLocalGuardian = SelfControlLockType.GUARDIAN_APPROVAL in lockStore.getRuleFor(targetId).activeLocks
         return guardianMode == GuardianTargetLockMode.APPROVAL_REQUIRED ||
             (guardianMode == null && hasLocalGuardian)

@@ -128,7 +128,7 @@ internal class OptionLockInspectViewBinder(
         }
 
         val isGuardianLocked = isGuardianControlled ||
-            (effectivePolicy?.isSupervised == true &&
+            (effectivePolicy?.isEffectivelySupervised == true &&
                 (SelfControlLockType.GUARDIAN_APPROVAL in rule.activeLocks ||
                     effectivePolicy.guardianLockModeFor(targetId) != null))
 
@@ -138,13 +138,13 @@ internal class OptionLockInspectViewBinder(
 
         val hasReadyGuardianGrant = if (
             SelfControlLockType.GUARDIAN_APPROVAL in rule.activeLocks ||
-            (effectivePolicy?.isSupervised == true && effectivePolicy.guardianLockModeFor(targetId) != null)
+            (effectivePolicy?.isEffectivelySupervised == true && effectivePolicy.guardianLockModeFor(targetId) != null)
         ) {
             guardianApprovalEvaluator.evaluate(
                 guardianMode = effectivePolicy?.guardianLockModeFor(targetId),
                 hasLocalGuardianApprovalLock = SelfControlLockType.GUARDIAN_APPROVAL in rule.activeLocks,
                 state = lockStore.guardianApprovalGrantStore?.getState(targetId),
-                isSupervised = effectivePolicy?.isSupervised == true,
+                isSupervised = effectivePolicy?.isEffectivelySupervised == true,
                 nowTrustedMs = nowTrusted,
                 isTrusted = isTrusted,
                 nowElapsedMs = nowElapsed
@@ -238,7 +238,7 @@ internal class OptionLockInspectViewBinder(
                     guardianMode = policy?.guardianLockModeFor(targetId),
                     hasLocalGuardianApprovalLock = true,
                     state = lockStore.guardianApprovalGrantStore?.getState(targetId),
-                    isSupervised = policy?.isSupervised == true,
+                    isSupervised = policy?.isEffectivelySupervised == true,
                     nowTrustedMs = nowTrusted,
                     isTrusted = isTrusted,
                     nowElapsedMs = nowElapsed

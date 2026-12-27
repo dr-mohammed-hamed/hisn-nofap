@@ -132,15 +132,27 @@ object AiActionRegistry {
     }
 
     private fun canOpenSelfControlSection(context: Context, section: SelfControlSection): Boolean {
-        val v2Locked = org.koin.core.context.GlobalContext.getOrNull()
+        val pageTarget = com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds.pageTargetForSection(section)
+        val policy = runCatching {
+            com.drmohammed.antiporn.data.repository.PolicyRepository
+                .getInstance(context.applicationContext ?: context)
+                .getCurrentPolicy()
+        }.onFailure {
+            timber.log.Timber.tag("AiActionRegistry").w(it, "Failed loading current policy for section %s", section.name)
+        }.getOrNull()
+        val isLocked = org.koin.core.context.GlobalContext.getOrNull()
             ?.getOrNull<com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore>()
             ?.let { store ->
                 store.clearExpiredTimeLockIfElapsed()
-                store.hasAnyActiveLock()
+                if (pageTarget != null && store.isV3Authoritative()) {
+                    store.isTargetEffectivelyLocked(pageTarget, policy)
+                } else {
+                    store.hasAnyActiveLock() ||
+                        (pageTarget != null && store.getEffectiveGuardianMode(pageTarget, policy) != null)
+                }
             } ?: true
         return SelfControlAccessGateRegistry.isSectionPermitted(context, section) &&
-            SelfControlAccessGateRegistry.getActiveGate().canAccess(context) &&
-            !v2Locked
+            !isLocked
     }
 
     private fun selfControlTabIntent(context: Context): Intent =

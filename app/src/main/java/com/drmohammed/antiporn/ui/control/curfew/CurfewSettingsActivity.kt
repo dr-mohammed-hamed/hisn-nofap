@@ -242,6 +242,17 @@ class CurfewSettingsActivity : AppCompatActivity() {
         )
 
         pendingRevertCurfewDisable = savedInstanceState?.getBoolean(KEY_PENDING_REVERT_CURFEW_DISABLE, false) == true
+        authorizedWeekendDisable = savedInstanceState?.getBoolean(KEY_AUTHORIZED_WEEKEND_DISABLE, false) == true
+        savedInstanceState?.getStringArrayList(KEY_AUTHORIZED_IN_DRAFT)?.let { authorizedInDraft.addAll(it) }
+        authorizedScheduleWindow = savedInstanceState?.getIntArray(KEY_AUTHORIZED_SCHEDULE_WINDOW)?.toList()
+        authorizedWeekendWindow = savedInstanceState?.getIntArray(KEY_AUTHORIZED_WEEKEND_WINDOW)?.toList()
+        if (savedInstanceState?.getBoolean(KEY_HAS_AUTHORIZED_CURFEW_APPS, false) == true) {
+            authorizedCurfewAppsSnapshot = Triple(
+                savedInstanceState.getStringArrayList(KEY_AUTHORIZED_CURFEW_ALLOW).orEmpty().toSet(),
+                savedInstanceState.getStringArrayList(KEY_AUTHORIZED_CURFEW_BLOCK).orEmpty().toSet(),
+                savedInstanceState.getStringArrayList(KEY_AUTHORIZED_CURFEW_GLOBAL_BLACKLIST).orEmpty().toSet()
+            )
+        }
         val wasStateCapturedAfterLoad = savedInstanceState?.getBoolean(KEY_STATE_CAPTURED_AFTER_LOAD, false) == true
         if (isRemote && savedInstanceState != null) {
             savedInstanceState.getString(KEY_DRAFT_GUARDIAN_LOCKS_JSON)
@@ -464,6 +475,18 @@ class CurfewSettingsActivity : AppCompatActivity() {
         }
         outState.putBoolean(KEY_STATE_CAPTURED_AFTER_LOAD, isStateCapturedAfterLoad && !isLoadingInitialPolicy)
         outState.putBoolean(KEY_PENDING_REVERT_CURFEW_DISABLE, pendingRevertCurfewDisable)
+        outState.putBoolean(KEY_AUTHORIZED_WEEKEND_DISABLE, authorizedWeekendDisable)
+        if (authorizedInDraft.isNotEmpty()) {
+            outState.putStringArrayList(KEY_AUTHORIZED_IN_DRAFT, ArrayList(authorizedInDraft))
+        }
+        authorizedScheduleWindow?.let { outState.putIntArray(KEY_AUTHORIZED_SCHEDULE_WINDOW, it.toIntArray()) }
+        authorizedWeekendWindow?.let { outState.putIntArray(KEY_AUTHORIZED_WEEKEND_WINDOW, it.toIntArray()) }
+        authorizedCurfewAppsSnapshot?.let { (allow, block, blacklist) ->
+            outState.putBoolean(KEY_HAS_AUTHORIZED_CURFEW_APPS, true)
+            outState.putStringArrayList(KEY_AUTHORIZED_CURFEW_ALLOW, ArrayList(allow))
+            outState.putStringArrayList(KEY_AUTHORIZED_CURFEW_BLOCK, ArrayList(block))
+            outState.putStringArrayList(KEY_AUTHORIZED_CURFEW_GLOBAL_BLACKLIST, ArrayList(blacklist))
+        }
         if (::viewBinder.isInitialized) {
             viewBinder.saveInstanceState(outState)
         }
@@ -835,6 +858,14 @@ class CurfewSettingsActivity : AppCompatActivity() {
         private const val REQ_UNLOCK_CURFEW_SAVE = "req_curfew_unlock_save"
         private const val KEY_STATE_CAPTURED_AFTER_LOAD = "key_state_captured_after_load"
         private const val KEY_PENDING_REVERT_CURFEW_DISABLE = "key_pending_revert_curfew_disable"
+        private const val KEY_AUTHORIZED_WEEKEND_DISABLE = "key_curfew_authorized_weekend_disable"
+        private const val KEY_AUTHORIZED_IN_DRAFT = "key_curfew_authorized_in_draft"
+        private const val KEY_AUTHORIZED_SCHEDULE_WINDOW = "key_curfew_authorized_schedule_window"
+        private const val KEY_AUTHORIZED_WEEKEND_WINDOW = "key_curfew_authorized_weekend_window"
+        private const val KEY_HAS_AUTHORIZED_CURFEW_APPS = "key_curfew_has_authorized_apps"
+        private const val KEY_AUTHORIZED_CURFEW_ALLOW = "key_curfew_authorized_allow"
+        private const val KEY_AUTHORIZED_CURFEW_BLOCK = "key_curfew_authorized_block"
+        private const val KEY_AUTHORIZED_CURFEW_GLOBAL_BLACKLIST = "key_curfew_authorized_global_blacklist"
         private const val KEY_DRAFT_GUARDIAN_LOCKS_JSON = "key_draft_guardian_locks_json"
         const val EXTRA_IS_REMOTE = "extra_is_remote"
         const val EXTRA_WARD_ID = "extra_ward_id"

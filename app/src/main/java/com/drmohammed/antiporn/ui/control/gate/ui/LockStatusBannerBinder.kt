@@ -157,7 +157,7 @@ class LockStatusBannerBinder(
         val policy = policyProvider?.invoke() ?: runCatching {
             PolicyRepository.getInstance(appCtx).getCurrentPolicy()
         }.getOrNull()
-        val isSupervised = policy?.isSupervised == true
+        val isSupervised = policy?.isEffectivelySupervised == true
         val nowTrusted = TrustedTimeProvider.currentTimeMillis(appCtx)
         val isTrusted = TrustedTimeProvider.isTrusted() && nowTrusted > 0L
         val nowElapsed = SystemClock.elapsedRealtime()

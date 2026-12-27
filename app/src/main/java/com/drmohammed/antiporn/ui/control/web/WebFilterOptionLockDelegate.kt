@@ -75,6 +75,7 @@ internal class WebFilterOptionLockDelegate(
             onSaveExitRequested
         )
         optionLockHelper.reattachPendingUnlocks(savedInstanceState)
+        restoreDraftAuthState(savedInstanceState)
         val savedOpenHbBundle = savedInstanceState?.getBundle(KEY_PENDING_OPEN_HB_FLOW)
         selfControlGuard.reattachPendingUnlock(
             activity = activity,
@@ -89,9 +90,38 @@ internal class WebFilterOptionLockDelegate(
         }
     }
 
+    fun saveDraftAuthState(outState: Bundle) {
+        if (isRemote) return
+        if (authorizedInDraft.isNotEmpty()) {
+            outState.putStringArrayList(KEY_AUTHORIZED_IN_DRAFT, ArrayList(authorizedInDraft))
+        }
+        authorizedDnsHost?.let { outState.putString(KEY_AUTHORIZED_DNS_HOST, it) }
+        outState.putBoolean(KEY_DNS_PICKER_UNLOCKED_ONCE, dnsPickerUnlockedOnce)
+        authorizedSiteRulesSnapshot?.let { (blocked, allowed) ->
+            outState.putBoolean(KEY_HAS_AUTHORIZED_SITE_RULES, true)
+            outState.putStringArrayList(KEY_AUTHORIZED_SITE_BLOCKED, ArrayList(blocked))
+            outState.putStringArrayList(KEY_AUTHORIZED_SITE_ALLOWED, ArrayList(allowed))
+        }
+    }
+
+    fun restoreDraftAuthState(savedInstanceState: Bundle?) {
+        if (isRemote || savedInstanceState == null) return
+        savedInstanceState.getStringArrayList(KEY_AUTHORIZED_IN_DRAFT)?.let { saved ->
+            authorizedInDraft.addAll(saved)
+        }
+        authorizedDnsHost = savedInstanceState.getString(KEY_AUTHORIZED_DNS_HOST)
+        dnsPickerUnlockedOnce = savedInstanceState.getBoolean(KEY_DNS_PICKER_UNLOCKED_ONCE, false)
+        if (savedInstanceState.getBoolean(KEY_HAS_AUTHORIZED_SITE_RULES, false)) {
+            authorizedSiteRulesSnapshot =
+                savedInstanceState.getStringArrayList(KEY_AUTHORIZED_SITE_BLOCKED).orEmpty().toSet() to
+                savedInstanceState.getStringArrayList(KEY_AUTHORIZED_SITE_ALLOWED).orEmpty().toSet()
+        }
+    }
+
     fun exportPendingUnlocks(outState: Bundle) {
         if (!isRemote) {
             optionLockHelper.exportPendingUnlocks(outState)
+            saveDraftAuthState(outState)
             selfControlGuard.exportPendingFlow(REQ_UNLOCK_OPEN_HIDDEN_BROWSER)?.let {
                 outState.putBundle(KEY_PENDING_OPEN_HB_FLOW, it)
             }
@@ -349,5 +379,11 @@ internal class WebFilterOptionLockDelegate(
         const val REQ_UNLOCK_WEB_SAVE = "req_wf_unlock_save"
         const val REQ_UNLOCK_OPEN_HIDDEN_BROWSER = "req_wf_open_hidden_browser"
         private const val KEY_PENDING_OPEN_HB_FLOW = "key_wf_pending_open_hb_flow"
+        private const val KEY_AUTHORIZED_IN_DRAFT = "key_wf_authorized_in_draft"
+        private const val KEY_AUTHORIZED_DNS_HOST = "key_wf_authorized_dns_host"
+        private const val KEY_DNS_PICKER_UNLOCKED_ONCE = "key_wf_dns_picker_unlocked_once"
+        private const val KEY_HAS_AUTHORIZED_SITE_RULES = "key_wf_has_authorized_site_rules"
+        private const val KEY_AUTHORIZED_SITE_BLOCKED = "key_wf_authorized_site_blocked"
+        private const val KEY_AUTHORIZED_SITE_ALLOWED = "key_wf_authorized_site_allowed"
     }
 }

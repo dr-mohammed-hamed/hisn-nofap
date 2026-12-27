@@ -77,7 +77,7 @@ object OpenAccessGate : SelfControlAccessGate {
                 Timber.tag(TAG).w(e, "[SelfControlDiag] Failed to retrieve local policy in requestAccess")
                 null
             }
-            val msgRes = if (policy?.isSupervised == true && !policy.isSelfControlAllowed) {
+            val msgRes = if (policy?.isEffectivelySupervised == true && !policy.isSelfControlAllowed) {
                 R.string.gate_access_denied_by_guardian
             } else {
                 R.string.gate_access_denied
@@ -114,7 +114,7 @@ object SelfControlAccessGateRegistry {
             null
         }
 
-        val isSupervised = policy?.isSupervised == true || !policy?.guardianUid.isNullOrBlank()
+        val isSupervised = policy?.isEffectivelySupervised == true
         val isAllowed = policy?.isSelfControlAllowed ?: true
         val permitted = if (isSupervised) isAllowed else true
 
@@ -140,7 +140,7 @@ object SelfControlAccessGateRegistry {
     }
 
     fun isSectionPermitted(policy: com.drmohammed.antiporn.core.model.DevicePolicyBundle?, section: SelfControlSection): Boolean {
-        val isSupervised = policy?.isSupervised == true || !policy?.guardianUid.isNullOrBlank()
+        val isSupervised = policy?.isEffectivelySupervised == true
         if (!isSupervised) return true
         if (policy?.isSelfControlAllowed != true) return false
 
@@ -187,7 +187,7 @@ object SelfControlAccessGateRegistry {
                         Timber.tag(TAG).w(e, "[SelfControlDiag] Failed to retrieve local policy in requestAccess")
                         null
                     }
-                    val msgRes = if (policy?.isSupervised == true && !policy.isSelfControlAllowed) {
+                    val msgRes = if (policy?.isEffectivelySupervised == true && !policy.isSelfControlAllowed) {
                         R.string.gate_access_denied_by_guardian
                     } else {
                         R.string.gate_access_denied

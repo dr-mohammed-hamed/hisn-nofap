@@ -124,7 +124,7 @@ class SelfControlGuard(
             }.onFailure {
                 Timber.tag(TAG).e(it, "Failed loading policy for page guardian lock check")
             }.getOrNull()
-            policy?.isSupervised == true && lockStore.getEffectiveGuardianMode(pageTarget, policy) != null
+            policy?.isEffectivelySupervised == true && lockStore.getEffectiveGuardianMode(pageTarget, policy) != null
         } else {
             false
         }

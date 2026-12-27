@@ -163,7 +163,7 @@ internal class OptionLockPillAttachmentBinder(
             return
         }
         val policy = policyProvider()
-        val isSupervised = policy?.isSupervised == true
+        val isSupervised = policy?.isEffectivelySupervised == true
         val guardianMode = if (isSupervised) policy.guardianLockModeFor(targetId) else null
         val hasLocalGuardian = isSupervised &&
             SelfControlLockType.GUARDIAN_APPROVAL in lockStore.getRuleFor(targetId).activeLocks
