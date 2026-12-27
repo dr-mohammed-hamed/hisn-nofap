@@ -102,7 +102,7 @@ class EmergencyRecoveryReadyWorker(
             applicationContext,
             NotificationRegistry.CHANNEL_ID_PROTECTION_EVENTS
         )
-            .setSmallIcon(R.drawable.ic_lock_open_rounded)
+            .setSmallIcon(R.drawable.ic_stat_hisn)
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))

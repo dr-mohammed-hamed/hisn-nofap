@@ -104,7 +104,7 @@ class DelayedUnlockReadyWorker(
             applicationContext,
             NotificationRegistry.CHANNEL_ID_PROTECTION_EVENTS
         )
-            .setSmallIcon(R.drawable.ic_lock_open_rounded)
+            .setSmallIcon(R.drawable.ic_stat_hisn)
             .setContentTitle(applicationContext.getString(R.string.notif_delayed_unlock_ready_title))
             .setContentText(
                 applicationContext.getString(R.string.notif_delayed_unlock_ready_body, targetLabel)
