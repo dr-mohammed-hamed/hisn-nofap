@@ -1,5 +1,6 @@
 package com.drmohammed.antiporn.ui.control.gate.engine
 
+import androidx.work.ExistingWorkPolicy
 import com.drmohammed.antiporn.notification.registry.NotificationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -38,6 +39,48 @@ class DelayedUnlockSchedulingHelpersTest {
         assertNotEquals(
             DelayedUnlockNotificationScheduler.workNameFor("Aa"),
             DelayedUnlockNotificationScheduler.workNameFor("BB")
+        )
+    }
+
+    @Test
+    fun reconcileActionPreservesReadyAndCancelsOnlyIdleOrDisabled() {
+        assertEquals(
+            DelayedUnlockNotificationScheduler.ReconcileAction.Schedule(
+                delayMs = 45_000L,
+                policy = ExistingWorkPolicy.REPLACE
+            ),
+            DelayedUnlockNotificationScheduler.resolveReconcileAction(
+                DelayedUnlockEvaluator.DelayedUnlockStatus.Pending(remainingMs = 45_000L, delayHours = 12)
+            )
+        )
+        assertEquals(
+            DelayedUnlockNotificationScheduler.ReconcileAction.Schedule(
+                delayMs = 1_000L,
+                policy = ExistingWorkPolicy.KEEP
+            ),
+            DelayedUnlockNotificationScheduler.resolveReconcileAction(
+                DelayedUnlockEvaluator.DelayedUnlockStatus.Ready(),
+                alreadyNotified = false
+            )
+        )
+        assertEquals(
+            DelayedUnlockNotificationScheduler.ReconcileAction.NoOp,
+            DelayedUnlockNotificationScheduler.resolveReconcileAction(
+                DelayedUnlockEvaluator.DelayedUnlockStatus.Ready(),
+                alreadyNotified = true
+            )
+        )
+        assertEquals(
+            DelayedUnlockNotificationScheduler.ReconcileAction.Cancel,
+            DelayedUnlockNotificationScheduler.resolveReconcileAction(
+                DelayedUnlockEvaluator.DelayedUnlockStatus.Idle(delayHours = 12)
+            )
+        )
+        assertEquals(
+            DelayedUnlockNotificationScheduler.ReconcileAction.Cancel,
+            DelayedUnlockNotificationScheduler.resolveReconcileAction(
+                DelayedUnlockEvaluator.DelayedUnlockStatus.Disabled
+            )
         )
     }
 }

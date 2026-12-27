@@ -68,6 +68,12 @@ class SelfControlLockSettingsActivity : AppCompatActivity() {
             return
         }
         TrustedTimeProvider.initialize(applicationContext)
+        viewModel.setIsSupervisedProvider {
+            com.drmohammed.antiporn.data.repository.PolicyRepository
+                .getInstance(applicationContext)
+                .getCurrentPolicy()
+                .isSupervised
+        }
         pendingKeyAction = savedInstanceState?.getString(KEY_PENDING_KEY_ACTION)
         selectedTabIndex = savedInstanceState?.getInt(KEY_SELECTED_TAB_INDEX, TAB_UNSET) ?: TAB_UNSET
 
@@ -127,8 +133,93 @@ class SelfControlLockSettingsActivity : AppCompatActivity() {
 
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                viewModel.uiState.collect { render(it) }
+                launch {
+                    viewModel.uiState.collect { render(it) }
+                }
+                launch {
+                    while (true) {
+                        kotlinx.coroutines.delay(LIVE_REFRESH_TICK_MS)
+                        viewModel.refresh()
+                    }
+                }
             }
+        }
+        handleFocusIntent(intent)
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleFocusIntent(intent)
+    }
+
+    private fun handleFocusIntent(incoming: android.content.Intent?) {
+        val src = incoming ?: return
+        val focusTargetId = src.getStringExtra(EXTRA_FOCUS_TARGET_ID)?.takeIf { it.isNotBlank() }
+        val focusEmergencyRaw = src.getStringExtra(EXTRA_FOCUS_EMERGENCY_TYPE)?.takeIf { it.isNotBlank() }
+        if (focusTargetId == null && focusEmergencyRaw == null) return
+
+        // Clear extras immediately so configuration changes do not re-trigger sheets
+        src.removeExtra(EXTRA_FOCUS_TARGET_ID)
+        src.removeExtra(EXTRA_FOCUS_EMERGENCY_TYPE)
+
+        selectedTabIndex = TAB_ACTIVE
+        applyTabVisibility(TAB_ACTIVE)
+
+        if (focusEmergencyRaw != null) {
+            val lockType = SelfControlLockType.fromKey(focusEmergencyRaw)
+            if (lockType != null &&
+                SelfControlAccessGateRegistry.isSectionPermitted(this, SelfControlSection.LOCK_SETTINGS) &&
+                lockType.supportsEmergencyDelay &&
+                lockStore.isEmergencyRecoveryRequested(lockType)
+            ) {
+                openEmergencyRecoverySheet(lockType)
+                return
+            }
+        }
+        if (focusTargetId != null) {
+            if (!com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.requireDeviceOwnerOrPrompt(this)) {
+                return
+            }
+            val title = LockTargetLabelResolver.resolveTargetLabel(this, focusTargetId)
+            supportFragmentManager.showSafely("${OptionLockConfigBottomSheet.TAG}_$focusTargetId") {
+                OptionLockConfigBottomSheet.newInstance(
+                    targetId = focusTargetId,
+                    title = title,
+                    requestKey = REQ_LOCK_TARGET_CHANGED
+                )
+            }
+        }
+    }
+
+    private fun openEmergencyRecoverySheet(lockType: SelfControlLockType) {
+        when (lockType) {
+            SelfControlLockType.QR_CODE -> {
+                supportFragmentManager.showSafely(QrScannerBottomSheet.TAG) {
+                    QrScannerBottomSheet.newInstance(
+                        requestKey = REQ_EMERGENCY_RECOVERY_QR,
+                        deferEmergencyCompletion = false
+                    )
+                }
+            }
+            SelfControlLockType.NFC_TAG -> {
+                supportFragmentManager.showSafely(NfcTagScanBottomSheet.TAG) {
+                    NfcTagScanBottomSheet.newInstance(
+                        mode = NfcTagScanBottomSheet.MODE_VERIFY,
+                        requestKey = REQ_EMERGENCY_RECOVERY_NFC,
+                        deferEmergencyCompletion = false
+                    )
+                }
+            }
+            SelfControlLockType.RANDOM_SECRET_CODE -> {
+                supportFragmentManager.showSafely(SecretCodeUnlockDialog.TAG) {
+                    SecretCodeUnlockDialog.newInstance(
+                        requestKey = REQ_EMERGENCY_RECOVERY_SECRET,
+                        deferEmergencyCompletion = false
+                    )
+                }
+            }
+            else -> Unit
         }
     }
 
@@ -343,10 +434,11 @@ class SelfControlLockSettingsActivity : AppCompatActivity() {
                 if (status.isOpenNow) {
                     action()
                 } else {
+                    val eta = LockTargetLabelResolver.formatUnlockEta(this, status.nextOpenInMs)
                     val remaining = LockTargetLabelResolver.formatReadableDuration(this, status.nextOpenInMs)
                     com.drmohammed.antiporn.ui.common.HisnFeedback.show(
                         binding.root,
-                        getString(R.string.gate_condition_willpower_closed, remaining),
+                        getString(R.string.gate_condition_willpower_closed_eta, eta, remaining),
                         com.drmohammed.antiporn.ui.common.HisnFeedback.Severity.WARNING
                     )
                 }
@@ -420,6 +512,30 @@ class SelfControlLockSettingsActivity : AppCompatActivity() {
     private fun registerFragmentResults() {
         supportFragmentManager.setFragmentResultListener(REQ_LOCK_TARGET_CHANGED, this) { _, bundle ->
             if (bundle.getBoolean(OptionLockConfigBottomSheet.RESULT_KEY_CHANGED, false)) {
+                viewModel.refresh()
+            }
+        }
+
+        supportFragmentManager.setFragmentResultListener(REQ_EMERGENCY_RECOVERY_QR, this) { _, bundle ->
+            val verified = bundle.getBoolean(QrScannerBottomSheet.RESULT_KEY_VERIFIED, false)
+            val emergency = bundle.getBoolean(QrScannerBottomSheet.RESULT_KEY_EMERGENCY_BYPASS, false)
+            if (verified || emergency) {
+                viewModel.refresh()
+            }
+        }
+
+        supportFragmentManager.setFragmentResultListener(REQ_EMERGENCY_RECOVERY_NFC, this) { _, bundle ->
+            val verified = bundle.getBoolean(NfcTagScanBottomSheet.RESULT_KEY_VERIFIED, false)
+            val emergency = bundle.getBoolean(NfcTagScanBottomSheet.RESULT_KEY_EMERGENCY_BYPASS, false)
+            if (verified || emergency) {
+                viewModel.refresh()
+            }
+        }
+
+        supportFragmentManager.setFragmentResultListener(REQ_EMERGENCY_RECOVERY_SECRET, this) { _, bundle ->
+            val verified = bundle.getBoolean(SecretCodeUnlockDialog.RESULT_KEY_VERIFIED, false)
+            val emergency = bundle.getBoolean(SecretCodeUnlockDialog.RESULT_KEY_EMERGENCY_BYPASS, false)
+            if (verified || emergency) {
                 viewModel.refresh()
             }
         }
@@ -554,19 +670,21 @@ class SelfControlLockSettingsActivity : AppCompatActivity() {
                 resources = resources,
                 state = state,
                 lockStore = lockStore,
-                chipIdsByHours = chipIdsByHours
-            ) { targetId, title ->
-                if (!com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.requireDeviceOwnerOrPrompt(this)) {
-                    return@render
-                }
-                supportFragmentManager.showSafely("${OptionLockConfigBottomSheet.TAG}_$targetId") {
-                    OptionLockConfigBottomSheet.newInstance(
-                        targetId = targetId,
-                        title = title,
-                        requestKey = REQ_LOCK_TARGET_CHANGED
-                    )
-                }
-            }
+                chipIdsByHours = chipIdsByHours,
+                onActiveTargetClicked = { targetId, title ->
+                    if (!com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.requireDeviceOwnerOrPrompt(this)) {
+                        return@render
+                    }
+                    supportFragmentManager.showSafely("${OptionLockConfigBottomSheet.TAG}_$targetId") {
+                        OptionLockConfigBottomSheet.newInstance(
+                            targetId = targetId,
+                            title = title,
+                            requestKey = REQ_LOCK_TARGET_CHANGED
+                        )
+                    }
+                },
+                onEmergencyRecoveryClicked = ::openEmergencyRecoverySheet
+            )
         } finally {
             isRendering = false
         }
@@ -576,6 +694,10 @@ class SelfControlLockSettingsActivity : AppCompatActivity() {
         SelfControlLockSettingsRenderer.formatHoursLabel(resources, hours)
 
     companion object {
+        const val EXTRA_FOCUS_TARGET_ID = "extra_focus_target_id"
+        const val EXTRA_FOCUS_EMERGENCY_TYPE = "extra_focus_emergency_type"
+        private const val LIVE_REFRESH_TICK_MS = 60_000L
+
         private const val KEY_PENDING_KEY_ACTION = "state_pending_key_action"
         private const val KEY_SELECTED_TAB_INDEX = "state_selected_vault_tab_index"
 
@@ -598,6 +720,9 @@ class SelfControlLockSettingsActivity : AppCompatActivity() {
         private const val REQ_VERIFY_KEY_QR = "req_vault_verify_qr"
         private const val REQ_VERIFY_KEY_NFC = "req_vault_verify_nfc"
         private const val REQ_VERIFY_KEY_SECRET = "req_vault_verify_secret"
+        private const val REQ_EMERGENCY_RECOVERY_QR = "req_vault_emergency_qr"
+        private const val REQ_EMERGENCY_RECOVERY_NFC = "req_vault_emergency_nfc"
+        private const val REQ_EMERGENCY_RECOVERY_SECRET = "req_vault_emergency_secret"
         private const val TAG_CONFIRM_QR_REGENERATE = "ConfirmQrRegenerateDialog"
     }
 }

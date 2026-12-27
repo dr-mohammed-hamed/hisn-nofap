@@ -253,4 +253,7 @@ object NotificationRegistry {
     /** Base ID for local alerts when a self-control Delayed Unlock countdown becomes Ready (11000..11499). */
     const val EVENT_DELAYED_UNLOCK_READY_BASE_ID = 11000
 
+    /** Base ID for local alerts when an Emergency Recovery countdown completes (11500..11549). */
+    const val EVENT_EMERGENCY_RECOVERY_READY_BASE_ID = 11500
+
 }

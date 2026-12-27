@@ -60,6 +60,7 @@ class FortressesListActivity : AppCompatActivity() {
     private var wardActiveFortressId: String? = null
     private var wardActiveFortressEndsAtWall: Long = 0L
     private var cachedLocalActiveFortressId: String? = null
+    @Volatile
     private lateinit var currentPolicy: DevicePolicyBundle
     private var isMutating = false
 
@@ -144,6 +145,22 @@ class FortressesListActivity : AppCompatActivity() {
         if (!isRemote) {
             optionLockHelper.observeLockStoreUpdates()
             optionLockHelper.reattachPendingUnlocks(savedInstanceState)
+            com.drmohammed.antiporn.ui.control.gate.ui.LockStatusBannerBinder(
+                context = this,
+                binding = binding.bannerLockStatus,
+                lockStore = lockStore,
+                lifecycleOwner = this
+            ).bindProvider {
+                listOf(
+                    LockTargetIds.PAGE_FORTRESSES,
+                    LockTargetIds.FORTRESS_EMERGENCY,
+                    LockTargetIds.FORTRESS_EARLY_UNLOCK
+                ) + if (::currentPolicy.isInitialized) {
+                    currentPolicy.fortressesConfig.getCustomFortresses().map { LockTargetIds.fortress(it.id) }
+                } else {
+                    emptyList()
+                }
+            }
         }
         observeLocalActiveSession()
         renderList()

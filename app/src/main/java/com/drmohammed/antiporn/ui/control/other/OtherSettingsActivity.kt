@@ -157,6 +157,27 @@ class OtherSettingsActivity : AppCompatActivity() {
             }
         )
         if (!lockDelegate.ensureLocalAccessPermitted()) return
+        if (!isRemote) {
+            com.drmohammed.antiporn.ui.control.gate.ui.LockStatusBannerBinder(
+                context = this,
+                binding = com.drmohammed.antiporn.databinding.ViewHisnLockStatusBannerBinding.bind(
+                    findViewById(R.id.bannerLockStatus)
+                ),
+                lockStore = lockStore,
+                lifecycleOwner = this
+            ).bind(
+                listOf(
+                    LockTargetIds.PAGE_OTHER_SETTINGS,
+                    LockTargetIds.OTHER_DATETIME,
+                    LockTargetIds.OTHER_TIMEZONE,
+                    LockTargetIds.OTHER_CLEAR_DATA,
+                    LockTargetIds.OTHER_DUAL_APPS,
+                    LockTargetIds.OTHER_TETHERING,
+                    LockTargetIds.OTHER_KEEP_ALIVE,
+                    LockTargetIds.OTHER_RECENTS_GUARD
+                )
+            )
+        }
 
         if (isRemote) {
             val parsed = if (wardId.isNotBlank()) RemotePolicyHandoffCache.resolveFromIntent(intent, EXTRA_POLICY_JSON) else null
@@ -210,7 +231,13 @@ class OtherSettingsActivity : AppCompatActivity() {
         lockDelegate.startObservingAndReattach(
             savedInstanceState = savedInstanceState,
             onSingleTargetAllowed = ::applyUnlockedSingleTarget,
-            onSaveChainAllowed = ::executeSaveChanges
+            onSaveChainAllowed = ::executeSaveChanges,
+            onSaveChainExitRequested = {
+                backPressedCallback.isEnabled = false
+                finish()
+            },
+            onSingleStrengthenAllowed = ::applyStrengthenedSingleTarget,
+            onSingleStrengthenDenied = ::revertStrengthenedSingleTarget
         )
         updateSaveButtonState()
     }
@@ -226,11 +253,16 @@ class OtherSettingsActivity : AppCompatActivity() {
         supportFragmentManager.setFragmentResultListener(REQ_RECENTS_LOCK_GUARD_GUIDE, this) { _, bundle ->
             when (bundle.getString(FeatureGuideBottomSheet.RESULT_ACTION)) {
                 FeatureGuideBottomSheet.ACTION_CONFIRM -> {
-                    lockDelegate.markStrengthened(LockTargetIds.OTHER_RECENTS_GUARD)
-                    setSwitchSilently(switchRecentsLockGuard, true)
-                    isRecentsLockGuardEnabled = true
-                    updateBackgroundKeepAliveOemHint()
-                    commitLocalOrDraftChange()
+                    lockDelegate.interceptSingleStrengthening(
+                        targetId = LockTargetIds.OTHER_RECENTS_GUARD,
+                        reqKey = OtherSettingsOptionLockDelegate.REQ_STRENGTHEN_OTHER_RECENTS_GUARD,
+                        onRevertUi = { revertRecentsLockGuardSwitch() }
+                    ) {
+                        setSwitchSilently(switchRecentsLockGuard, true)
+                        isRecentsLockGuardEnabled = true
+                        updateBackgroundKeepAliveOemHint()
+                        commitLocalOrDraftChange()
+                    }
                 }
                 FeatureGuideBottomSheet.ACTION_CANCEL -> {
                     revertRecentsLockGuardSwitch()
@@ -549,9 +581,15 @@ class OtherSettingsActivity : AppCompatActivity() {
                 }
                 return@setOnCheckedChangeListener
             }
-            lockDelegate.markStrengthened(LockTargetIds.OTHER_DATETIME)
-            isDateTimeLocked = true
-            commitLocalOrDraftChange()
+            lockDelegate.interceptSingleStrengthening(
+                targetId = LockTargetIds.OTHER_DATETIME,
+                reqKey = OtherSettingsOptionLockDelegate.REQ_STRENGTHEN_OTHER_DATETIME,
+                onRevertUi = { setSwitchSilently(switchLockDateTime, false) }
+            ) {
+                setSwitchSilently(switchLockDateTime, true)
+                isDateTimeLocked = true
+                commitLocalOrDraftChange()
+            }
         }
 
         // UI-only polarity inversion: UI ON ("Prevent") == stored allow=false; UI OFF == stored allow=true (weakening).
@@ -577,9 +615,15 @@ class OtherSettingsActivity : AppCompatActivity() {
                 }
                 return@setOnCheckedChangeListener
             }
-            lockDelegate.markStrengthened(LockTargetIds.OTHER_CLEAR_DATA)
-            isClearAppDataAllowed = false
-            commitLocalOrDraftChange()
+            lockDelegate.interceptSingleStrengthening(
+                targetId = LockTargetIds.OTHER_CLEAR_DATA,
+                reqKey = OtherSettingsOptionLockDelegate.REQ_STRENGTHEN_OTHER_CLEAR_DATA,
+                onRevertUi = { setSwitchSilently(switchAllowAppsDataClearing, false) }
+            ) {
+                setSwitchSilently(switchAllowAppsDataClearing, true)
+                isClearAppDataAllowed = false
+                commitLocalOrDraftChange()
+            }
         }
 
         switchBlockTethering.setOnCheckedChangeListener { _, isChecked ->
@@ -632,9 +676,15 @@ class OtherSettingsActivity : AppCompatActivity() {
                 }
                 return@setOnCheckedChangeListener
             }
-            lockDelegate.markStrengthened(LockTargetIds.OTHER_DUAL_APPS)
-            isDualAppsAllowed = false
-            commitLocalOrDraftChange()
+            lockDelegate.interceptSingleStrengthening(
+                targetId = LockTargetIds.OTHER_DUAL_APPS,
+                reqKey = OtherSettingsOptionLockDelegate.REQ_STRENGTHEN_OTHER_DUAL_APPS,
+                onRevertUi = { setSwitchSilently(switchAllowDualApps, false) }
+            ) {
+                setSwitchSilently(switchAllowDualApps, true)
+                isDualAppsAllowed = false
+                commitLocalOrDraftChange()
+            }
         }
 
         switchBackgroundKeepAlive.setOnCheckedChangeListener { _, isChecked ->
@@ -660,10 +710,16 @@ class OtherSettingsActivity : AppCompatActivity() {
                 }
                 return@setOnCheckedChangeListener
             }
-            lockDelegate.markStrengthened(LockTargetIds.OTHER_KEEP_ALIVE)
-            isBackgroundKeepAliveEnabled = true
-            updateBackgroundKeepAliveOemHint()
-            commitLocalOrDraftChange()
+            lockDelegate.interceptSingleStrengthening(
+                targetId = LockTargetIds.OTHER_KEEP_ALIVE,
+                reqKey = OtherSettingsOptionLockDelegate.REQ_STRENGTHEN_OTHER_KEEP_ALIVE,
+                onRevertUi = { setSwitchSilently(switchBackgroundKeepAlive, false) }
+            ) {
+                setSwitchSilently(switchBackgroundKeepAlive, true)
+                isBackgroundKeepAliveEnabled = true
+                updateBackgroundKeepAliveOemHint()
+                commitLocalOrDraftChange()
+            }
         }
 
         switchRecentsLockGuard.setOnCheckedChangeListener { _, isChecked ->
@@ -747,13 +803,70 @@ class OtherSettingsActivity : AppCompatActivity() {
             existingDialog = tetheringConfirmDialog,
             isAlreadyBlocked = isTetheringBlocked,
             onConfirm = {
-                lockDelegate.markStrengthened(LockTargetIds.OTHER_TETHERING)
-                setSwitchSilently(switchBlockTethering, true)
-                isTetheringBlocked = true
-                commitLocalOrDraftChange()
+                lockDelegate.interceptSingleStrengthening(
+                    targetId = LockTargetIds.OTHER_TETHERING,
+                    reqKey = OtherSettingsOptionLockDelegate.REQ_STRENGTHEN_OTHER_TETHERING,
+                    onRevertUi = revertSwitch
+                ) {
+                    setSwitchSilently(switchBlockTethering, true)
+                    isTetheringBlocked = true
+                    commitLocalOrDraftChange()
+                }
             },
             onRevert = revertSwitch
         )
+    }
+
+    private fun applyStrengthenedSingleTarget(targetId: String) {
+        when (targetId) {
+            LockTargetIds.OTHER_DATETIME -> {
+                setSwitchSilently(switchLockDateTime, true)
+                isDateTimeLocked = true
+                commitLocalOrDraftChange()
+            }
+            LockTargetIds.OTHER_CLEAR_DATA -> {
+                setSwitchSilently(switchAllowAppsDataClearing, true)
+                isClearAppDataAllowed = false
+                commitLocalOrDraftChange()
+            }
+            LockTargetIds.OTHER_DUAL_APPS -> {
+                setSwitchSilently(switchAllowDualApps, true)
+                isDualAppsAllowed = false
+                commitLocalOrDraftChange()
+            }
+            LockTargetIds.OTHER_TETHERING -> {
+                setSwitchSilently(switchBlockTethering, true)
+                isTetheringBlocked = true
+                commitLocalOrDraftChange()
+            }
+            LockTargetIds.OTHER_KEEP_ALIVE -> {
+                setSwitchSilently(switchBackgroundKeepAlive, true)
+                isBackgroundKeepAliveEnabled = true
+                updateBackgroundKeepAliveOemHint()
+                commitLocalOrDraftChange()
+            }
+            LockTargetIds.OTHER_RECENTS_GUARD -> {
+                setSwitchSilently(switchRecentsLockGuard, true)
+                isRecentsLockGuardEnabled = true
+                updateBackgroundKeepAliveOemHint()
+                commitLocalOrDraftChange()
+            }
+        }
+    }
+
+    private fun revertStrengthenedSingleTarget(targetId: String) {
+        when (targetId) {
+            LockTargetIds.OTHER_DATETIME -> setSwitchSilently(switchLockDateTime, false)
+            LockTargetIds.OTHER_CLEAR_DATA -> setSwitchSilently(switchAllowAppsDataClearing, false)
+            LockTargetIds.OTHER_DUAL_APPS -> setSwitchSilently(switchAllowDualApps, false)
+            LockTargetIds.OTHER_TETHERING -> {
+                setSwitchSilently(switchBlockTethering, false)
+                isTetheringBlocked = false
+                updateSaveButtonState()
+            }
+            LockTargetIds.OTHER_KEEP_ALIVE -> setSwitchSilently(switchBackgroundKeepAlive, false)
+            LockTargetIds.OTHER_RECENTS_GUARD -> revertRecentsLockGuardSwitch()
+        }
     }
 
     private fun revertRecentsLockGuardSwitch() {

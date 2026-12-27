@@ -26,6 +26,7 @@ import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.databinding.BottomSheetDelayedUnlockBinding
 import com.drmohammed.antiporn.databinding.BottomSheetGateBlockedBinding
 import com.drmohammed.antiporn.databinding.BottomSheetGateChooseLockBinding
+import com.drmohammed.antiporn.ui.common.HisnFeedback
 import com.drmohammed.antiporn.ui.common.applyBottomSheetInsets
 import com.drmohammed.antiporn.ui.common.configureLandscapeFriendlySheet
 import com.drmohammed.antiporn.ui.control.gate.ui.LockTargetLabelResolver
@@ -39,6 +40,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koin.core.context.GlobalContext
 import timber.log.Timber
+import java.lang.ref.WeakReference
 import java.util.concurrent.TimeUnit
 
 internal fun createGateStepBadgeView(ctx: Context, stepBadgeText: String?): View? {
@@ -297,6 +299,7 @@ class GateBlockedConditionsDialogFragment : BottomSheetDialogFragment() {
         val ctx = requireContext()
         val message = arguments?.getString(EXTRA_MESSAGE).orEmpty()
         val showSyncTime = arguments?.getBoolean(EXTRA_SHOW_SYNC_TIME, false) == true
+        val allowExitDiscard = arguments?.getBoolean(EXTRA_ALLOW_EXIT_DISCARD, false) == true
         val delayedTargetId = arguments?.getString(EXTRA_DELAYED_TARGET_ID).orEmpty()
         val requestKey = arguments?.getString(EXTRA_REQUEST_KEY).orEmpty()
         val stepBadgeText = arguments?.getString(EXTRA_STEP_BADGE_TEXT)?.takeIf { it.isNotBlank() }
@@ -311,8 +314,11 @@ class GateBlockedConditionsDialogFragment : BottomSheetDialogFragment() {
         binding.tvBlockedTitle.setText(R.string.gate_blocked_conditions_title)
         binding.tvBlockedMessage.text = message
 
+        binding.btnBlockedPrimary.setText(
+            if (allowExitDiscard) R.string.gate_delayed_unlock_understood_exit else android.R.string.ok
+        )
         binding.btnBlockedPrimary.setOnClickListener {
-            emitDismissed(requestKey, openDelayed = false)
+            emitDismissed(requestKey, openDelayed = false, exitDiscard = allowExitDiscard)
             dismissAllowingStateLoss()
         }
 
@@ -320,7 +326,7 @@ class GateBlockedConditionsDialogFragment : BottomSheetDialogFragment() {
             binding.btnBlockedSecondary.isVisible = true
             binding.btnBlockedSecondary.setText(R.string.gate_delayed_unlock_title)
             binding.btnBlockedSecondary.setOnClickListener {
-                emitDismissed(requestKey, openDelayed = true)
+                emitDismissed(requestKey, openDelayed = true, exitDiscard = false)
                 dismissAllowingStateLoss()
             }
         } else if (showSyncTime) {
@@ -328,11 +334,29 @@ class GateBlockedConditionsDialogFragment : BottomSheetDialogFragment() {
             binding.btnBlockedSecondary.setText(R.string.gate_sync_time_now)
             binding.btnBlockedSecondary.setOnClickListener {
                 val appCtx = ctx.applicationContext ?: ctx
+                val hostRef = WeakReference(activity)
                 TrustedTimeProvider.syncNowAsync(appCtx) { ok ->
                     val toastRes = if (ok) R.string.gate_sync_time_success else R.string.gate_sync_time_failed
-                    Toast.makeText(appCtx, toastRes, Toast.LENGTH_SHORT).show()
+                    val severity = if (ok) HisnFeedback.Severity.SUCCESS else HisnFeedback.Severity.WARNING
+                    val host = hostRef.get()
+                    if (host != null && !host.isFinishing && !host.isDestroyed) {
+                        host.runOnUiThread {
+                            if (!host.isFinishing && !host.isDestroyed) {
+                                val shown = HisnFeedback.show(
+                                    host.findViewById<View>(android.R.id.content),
+                                    toastRes,
+                                    severity
+                                )
+                                if (!shown) {
+                                    Toast.makeText(appCtx, toastRes, Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        }
+                    } else {
+                        Toast.makeText(appCtx, toastRes, Toast.LENGTH_SHORT).show()
+                    }
                 }
-                emitDismissed(requestKey, openDelayed = false)
+                emitDismissed(requestKey, openDelayed = false, exitDiscard = false)
                 dismissAllowingStateLoss()
             }
         } else {
@@ -347,30 +371,35 @@ class GateBlockedConditionsDialogFragment : BottomSheetDialogFragment() {
 
     override fun onCancel(dialog: DialogInterface) {
         super.onCancel(dialog)
-        emitDismissed(arguments?.getString(EXTRA_REQUEST_KEY).orEmpty(), openDelayed = false)
+        emitDismissed(arguments?.getString(EXTRA_REQUEST_KEY).orEmpty(), openDelayed = false, exitDiscard = false)
     }
 
     override fun onDismiss(dialog: DialogInterface) {
         if (activity?.isChangingConfigurations != true && !isStateSaved) {
-            emitDismissed(arguments?.getString(EXTRA_REQUEST_KEY).orEmpty(), openDelayed = false)
+            emitDismissed(arguments?.getString(EXTRA_REQUEST_KEY).orEmpty(), openDelayed = false, exitDiscard = false)
         }
         super.onDismiss(dialog)
     }
 
-    private fun emitDismissed(requestKey: String, openDelayed: Boolean) {
+    private fun emitDismissed(requestKey: String, openDelayed: Boolean, exitDiscard: Boolean = false) {
         if (actionEmitted || requestKey.isBlank() || !isAdded) return
         actionEmitted = true
         parentFragmentManager.setFragmentResult(
             requestKey,
-            bundleOf(RESULT_KEY_OPEN_DELAYED to openDelayed)
+            bundleOf(
+                RESULT_KEY_OPEN_DELAYED to openDelayed,
+                RESULT_KEY_EXIT_DISCARD to exitDiscard
+            )
         )
     }
 
     companion object {
         const val TAG = "GateBlockedConditionsDialog"
         const val RESULT_KEY_OPEN_DELAYED = "open_delayed"
+        const val RESULT_KEY_EXIT_DISCARD = "exit_discard"
         private const val EXTRA_MESSAGE = "message"
         private const val EXTRA_SHOW_SYNC_TIME = "show_sync_time"
+        private const val EXTRA_ALLOW_EXIT_DISCARD = "allow_exit_discard"
         private const val EXTRA_DELAYED_TARGET_ID = "delayed_target_id"
         private const val EXTRA_REQUEST_KEY = "request_key"
         private const val EXTRA_STEP_BADGE_TEXT = "step_badge_text"
@@ -380,7 +409,8 @@ class GateBlockedConditionsDialogFragment : BottomSheetDialogFragment() {
             showSyncTimeButton: Boolean = false,
             delayedTargetId: String? = null,
             requestKey: String? = null,
-            stepBadgeText: String? = null
+            stepBadgeText: String? = null,
+            allowExitDiscard: Boolean = false
         ): GateBlockedConditionsDialogFragment =
             GateBlockedConditionsDialogFragment().apply {
                 arguments = bundleOf(
@@ -388,7 +418,8 @@ class GateBlockedConditionsDialogFragment : BottomSheetDialogFragment() {
                     EXTRA_SHOW_SYNC_TIME to showSyncTimeButton,
                     EXTRA_DELAYED_TARGET_ID to delayedTargetId,
                     EXTRA_REQUEST_KEY to requestKey,
-                    EXTRA_STEP_BADGE_TEXT to stepBadgeText
+                    EXTRA_STEP_BADGE_TEXT to stepBadgeText,
+                    EXTRA_ALLOW_EXIT_DISCARD to allowExitDiscard
                 )
             }
     }
@@ -435,6 +466,17 @@ class DelayedUnlockDialogFragment : BottomSheetDialogFragment() {
             binding.containerDelayedStepBadge.addView(it)
         }
 
+        bindStatusAndActions(ctx, requestKey, targetId, store, status)
+    }
+
+    private fun bindStatusAndActions(
+        ctx: Context,
+        requestKey: String,
+        targetId: String,
+        store: SelfControlLockStore?,
+        status: DelayedUnlockEvaluator.DelayedUnlockStatus
+    ) {
+        if (_binding == null) return
         renderStatus(ctx, status)
 
         when (status) {
@@ -446,11 +488,39 @@ class DelayedUnlockDialogFragment : BottomSheetDialogFragment() {
                     binding.btnDelayedPositive.isEnabled = false
                     binding.btnDelayedNegative.isEnabled = false
                     viewLifecycleOwner.lifecycleScope.launch {
-                        val started = withContext(Dispatchers.IO + NonCancellable) {
-                            store?.requestDelayedUnlock(targetId) == true
+                        try {
+                            val (started, updatedStatus) = withContext(Dispatchers.IO + NonCancellable) {
+                                val ok = store?.requestDelayedUnlock(targetId) == true
+                                ok to (store?.getDelayedUnlockStatus(targetId)
+                                    ?: DelayedUnlockEvaluator.DelayedUnlockStatus.Disabled)
+                            }
+                            if (!isAdded || _binding == null) return@launch
+                            if (started) {
+                                wasInitiallyReady = updatedStatus is DelayedUnlockEvaluator.DelayedUnlockStatus.Ready
+                                bindStatusAndActions(requireContext(), requestKey, targetId, store, updatedStatus)
+                                if (updatedStatus is DelayedUnlockEvaluator.DelayedUnlockStatus.Pending) {
+                                    startTickLoop(targetId, requestKey)
+                                }
+                            } else if (
+                                updatedStatus is DelayedUnlockEvaluator.DelayedUnlockStatus.Pending ||
+                                updatedStatus is DelayedUnlockEvaluator.DelayedUnlockStatus.Ready
+                            ) {
+                                wasInitiallyReady = updatedStatus is DelayedUnlockEvaluator.DelayedUnlockStatus.Ready
+                                bindStatusAndActions(requireContext(), requestKey, targetId, store, updatedStatus)
+                                if (updatedStatus is DelayedUnlockEvaluator.DelayedUnlockStatus.Pending) {
+                                    startTickLoop(targetId, requestKey)
+                                }
+                            } else {
+                                emitResult(requestKey, started = false, readyToContinue = false, cancelled = true)
+                                dismissAllowingStateLoss()
+                            }
+                        } finally {
+                            isSubmitting = false
+                            if (isAdded && _binding != null) {
+                                binding.btnDelayedPositive.isEnabled = true
+                                binding.btnDelayedNegative.isEnabled = true
+                            }
                         }
-                        emitResult(requestKey, started = started, readyToContinue = false, cancelled = false)
-                        if (isAdded) dismissAllowingStateLoss()
                     }
                 }
                 binding.btnDelayedNegative.isVisible = true
@@ -476,11 +546,19 @@ class DelayedUnlockDialogFragment : BottomSheetDialogFragment() {
                     binding.btnDelayedPositive.isEnabled = false
                     binding.btnDelayedNegative.isEnabled = false
                     viewLifecycleOwner.lifecycleScope.launch {
-                        withContext(Dispatchers.IO + NonCancellable) {
-                            store?.cancelDelayedUnlock(targetId)
+                        try {
+                            withContext(Dispatchers.IO + NonCancellable) {
+                                store?.cancelDelayedUnlock(targetId)
+                            }
+                            emitResult(requestKey, started = false, readyToContinue = false, cancelled = true, exitDiscard = false)
+                            if (isAdded) dismissAllowingStateLoss()
+                        } finally {
+                            isSubmitting = false
+                            if (isAdded && _binding != null) {
+                                binding.btnDelayedPositive.isEnabled = true
+                                binding.btnDelayedNegative.isEnabled = true
+                            }
                         }
-                        emitResult(requestKey, started = false, readyToContinue = false, cancelled = true, exitDiscard = false)
-                        if (isAdded) dismissAllowingStateLoss()
                     }
                 }
             }
@@ -499,11 +577,19 @@ class DelayedUnlockDialogFragment : BottomSheetDialogFragment() {
                     binding.btnDelayedPositive.isEnabled = false
                     binding.btnDelayedNegative.isEnabled = false
                     viewLifecycleOwner.lifecycleScope.launch {
-                        withContext(Dispatchers.IO + NonCancellable) {
-                            store?.cancelDelayedUnlock(targetId)
+                        try {
+                            withContext(Dispatchers.IO + NonCancellable) {
+                                store?.cancelDelayedUnlock(targetId)
+                            }
+                            emitResult(requestKey, started = false, readyToContinue = false, cancelled = true)
+                            if (isAdded) dismissAllowingStateLoss()
+                        } finally {
+                            isSubmitting = false
+                            if (isAdded && _binding != null) {
+                                binding.btnDelayedPositive.isEnabled = true
+                                binding.btnDelayedNegative.isEnabled = true
+                            }
                         }
-                        emitResult(requestKey, started = false, readyToContinue = false, cancelled = true)
-                        if (isAdded) dismissAllowingStateLoss()
                     }
                 }
             }
@@ -518,10 +604,8 @@ class DelayedUnlockDialogFragment : BottomSheetDialogFragment() {
         }
     }
 
-    override fun onStart() {
-        super.onStart()
-        val targetId = arguments?.getString(EXTRA_TARGET_ID).orEmpty()
-        val requestKey = arguments?.getString(EXTRA_REQUEST_KEY) ?: DEFAULT_REQUEST_KEY
+    private fun startTickLoop(targetId: String, requestKey: String) {
+        tickRunnable?.let { handler.removeCallbacks(it) }
         val runnable = object : Runnable {
             override fun run() {
                 if (!isAdded || _binding == null) return
@@ -537,13 +621,20 @@ class DelayedUnlockDialogFragment : BottomSheetDialogFragment() {
                 }
             }
         }
+        tickRunnable = runnable
+        handler.postDelayed(runnable, 1_000L)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        val targetId = arguments?.getString(EXTRA_TARGET_ID).orEmpty()
+        val requestKey = arguments?.getString(EXTRA_REQUEST_KEY) ?: DEFAULT_REQUEST_KEY
         val initial = resolveStore()?.getDelayedUnlockStatus(targetId)
             ?: DelayedUnlockEvaluator.DelayedUnlockStatus.Disabled
         context?.let { renderStatus(it, initial) }
         when (initial) {
             is DelayedUnlockEvaluator.DelayedUnlockStatus.Pending -> {
-                tickRunnable = runnable
-                handler.postDelayed(runnable, 1_000L)
+                startTickLoop(targetId, requestKey)
             }
             is DelayedUnlockEvaluator.DelayedUnlockStatus.Ready -> {
                 if (!wasInitiallyReady) {

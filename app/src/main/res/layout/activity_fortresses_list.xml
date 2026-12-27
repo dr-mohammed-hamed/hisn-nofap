@@ -25,6 +25,14 @@
         android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
         android:textColor="?attr/colorOnSurfaceVariant" />
 
+    <include
+        android:id="@+id/bannerLockStatus"
+        layout="@layout/view_hisn_lock_status_banner"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginHorizontal="16dp"
+        android:layout_marginTop="8dp" />
+
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/rvFortresses"
         android:layout_width="match_parent"

@@ -306,4 +306,20 @@ val appModule = module {
     worker { (workerParams: WorkerParameters) ->
         PlusEntitlementSyncWorker(androidContext(), workerParams, get(), get())
     }
+    worker { (workerParams: WorkerParameters) ->
+        com.drmohammed.antiporn.ui.control.gate.engine.DelayedUnlockReadyWorker(
+            androidContext(),
+            workerParams,
+            get(),
+            get()
+        )
+    }
+    worker { (workerParams: WorkerParameters) ->
+        com.drmohammed.antiporn.ui.control.gate.engine.EmergencyRecoveryReadyWorker(
+            androidContext(),
+            workerParams,
+            get(),
+            get()
+        )
+    }
 }

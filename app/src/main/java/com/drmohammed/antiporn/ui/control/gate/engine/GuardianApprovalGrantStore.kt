@@ -107,6 +107,19 @@ class GuardianApprovalGrantStore @VisibleForTesting internal constructor(
         loadPayloadLocked(tamperMessages).targets[cleanTarget]
     }
 
+    /**
+     * Returns a defensive copy of all target states whose status is actively
+     * `PENDING` or `APPROVED` (persistent Ready grants).
+     */
+    fun getAllActiveStates(): Map<String, TargetApprovalState> = withLockedPayload { tamperMessages ->
+        loadPayloadLocked(tamperMessages).targets
+            .filterValues {
+                it.requestStatus == UnlockRequestStatus.PENDING ||
+                    it.requestStatus == UnlockRequestStatus.APPROVED
+            }
+            .toMap()
+    }
+
     fun isNonceConsumed(nonce: String): Boolean = withLockedPayload { tamperMessages ->
         val clean = nonce.trim()
         clean.isNotEmpty() && clean in loadPayloadLocked(tamperMessages).consumedNonces
@@ -247,6 +260,67 @@ class GuardianApprovalGrantStore @VisibleForTesting internal constructor(
         )
         appendConsumedNonce(payload.consumedNonces, nonce)
         return@withLockedPayload if (persistPayloadLocked(payload)) nonce else null
+    }
+
+    /**
+     * Atomically consumes an `APPROVED` grant matching [expectedNonce] (if present) and clears
+     * or marks cancelled in a single lock acquisition and single HMAC-signed commit.
+     * Returns `false` if persistence fails or if a newer unrelated state replaced it.
+     */
+    fun consumeAndClearIfMatches(
+        targetId: String,
+        expectedNonce: String? = null
+    ): Boolean = withLockedPayload { tamperMessages ->
+        val cleanTarget = targetId.trim()
+        if (cleanTarget.isEmpty()) return@withLockedPayload false
+        val payload = loadPayloadLocked(tamperMessages).deepCopy()
+        val existing = payload.targets[cleanTarget] ?: return@withLockedPayload false
+        if (existing.requestStatus == UnlockRequestStatus.APPROVED) {
+            val existingNonce = existing.grantNonce?.trim()?.takeIf { it.isNotEmpty() }
+            if (expectedNonce != null && existingNonce != null && existingNonce != expectedNonce.trim()) {
+                return@withLockedPayload false
+            }
+            if (existingNonce != null) {
+                appendConsumedNonce(payload.consumedNonces, existingNonce)
+            }
+        } else if (existing.requestStatus != UnlockRequestStatus.PENDING) {
+            return@withLockedPayload false
+        }
+        payload.targets.remove(cleanTarget)
+        persistPayloadLocked(payload)
+    }
+
+    /**
+     * Atomically consumes an `APPROVED` grant matching [expectedNonce] (if present) and transitions
+     * the target state to `CANCELLED` in a single lock acquisition and single HMAC-signed commit.
+     * Returns `false` if persistence fails or if a newer unrelated state replaced it.
+     */
+    fun consumeAndCancelIfMatches(
+        targetId: String,
+        expectedNonce: String? = null
+    ): Boolean = withLockedPayload { tamperMessages ->
+        val cleanTarget = targetId.trim()
+        if (cleanTarget.isEmpty()) return@withLockedPayload false
+        val payload = loadPayloadLocked(tamperMessages).deepCopy()
+        val existing = payload.targets[cleanTarget] ?: return@withLockedPayload false
+        if (existing.requestStatus == UnlockRequestStatus.APPROVED) {
+            val existingNonce = existing.grantNonce?.trim()?.takeIf { it.isNotEmpty() }
+            if (expectedNonce != null && existingNonce != null && existingNonce != expectedNonce.trim()) {
+                return@withLockedPayload false
+            }
+            if (existingNonce != null) {
+                appendConsumedNonce(payload.consumedNonces, existingNonce)
+            }
+        } else if (existing.requestStatus != UnlockRequestStatus.PENDING) {
+            return@withLockedPayload false
+        }
+        payload.targets[cleanTarget] = TargetApprovalState(
+            requestStatus = UnlockRequestStatus.CANCELLED,
+            requestedAtMs = existing.requestedAtMs,
+            decidedAtMs = existing.decidedAtMs,
+            resolutionType = existing.resolutionType
+        )
+        persistPayloadLocked(payload)
     }
 
     fun clearTargetState(targetId: String): Boolean = withLockedPayload { tamperMessages ->

@@ -11,23 +11,28 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
-import android.widget.Toast
 import androidx.core.os.bundleOf
 import androidx.core.view.isVisible
 import androidx.lifecycle.lifecycleScope
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.databinding.BottomSheetNfcTagScanBinding
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
+import com.drmohammed.antiporn.ui.common.HisnFeedback
+import com.drmohammed.antiporn.ui.common.applyBottomSheetInsets
+import com.drmohammed.antiporn.ui.common.configureLandscapeFriendlySheet
 import com.drmohammed.antiporn.ui.common.showSafely
 import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore
 import com.drmohammed.antiporn.ui.control.gate.model.SelfControlLockType
+import com.drmohammed.antiporn.ui.control.gate.ui.LockTargetLabelResolver
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.koin.android.ext.android.inject
 import timber.log.Timber
 import java.util.concurrent.TimeUnit
@@ -46,6 +51,7 @@ class NfcTagScanBottomSheet : BottomSheetDialogFragment() {
     private var completed = false
     private var cancelEmitted = false
     private val isTagProcessing = AtomicBoolean(false)
+    private var isEmergencyActionInFlight = false
     private val scanGeneration = AtomicInteger(0)
     private var countdownJob: Job? = null
 
@@ -70,6 +76,8 @@ class NfcTagScanBottomSheet : BottomSheetDialogFragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        configureLandscapeFriendlySheet(enableImeResize = true)
+        applyBottomSheetInsets(view, includeIme = true)
         nfcAdapter = NfcAdapter.getDefaultAdapter(requireContext().applicationContext)
 
         val stepBadge = arguments?.getString(EXTRA_STEP_BADGE_TEXT)?.takeIf { it.isNotBlank() }
@@ -101,22 +109,58 @@ class NfcTagScanBottomSheet : BottomSheetDialogFragment() {
             binding.layoutNfcEmergency.isVisible = true
             childFragmentManager.setFragmentResultListener(REQ_CONFIRM_EMERGENCY, viewLifecycleOwner) { _, bundle ->
                 if (bundle.getString(ConfirmActionDialogFragment.RESULT_BUTTON) == ConfirmActionDialogFragment.BUTTON_POSITIVE) {
-                    val started = lockStore.requestEmergencyRecovery(SelfControlLockType.NFC_TAG)
-                    refreshEmergencyUi()
-                    val ctx = context ?: return@setFragmentResultListener
-                    val msg = if (started) {
-                        getString(R.string.gate_emergency_started_hours, lockStore.getEmergencyDelayHours())
-                    } else {
-                        getString(R.string.gate_emergency_unavailable)
+                    if (isEmergencyActionInFlight) return@setFragmentResultListener
+                    isEmergencyActionInFlight = true
+                    binding.btnNfcEmergency.isEnabled = false
+                    viewLifecycleOwner.lifecycleScope.launch {
+                        try {
+                            val started = withContext(Dispatchers.IO + NonCancellable) {
+                                lockStore.requestEmergencyRecovery(SelfControlLockType.NFC_TAG)
+                            }
+                            if (!isAdded || _binding == null) return@launch
+                            refreshEmergencyUi()
+                            val b = _binding ?: return@launch
+                            val msg = if (started) {
+                                getString(R.string.gate_emergency_started_hours, lockStore.getEmergencyDelayHours())
+                            } else {
+                                getString(R.string.gate_emergency_unavailable)
+                            }
+                            HisnFeedback.show(
+                                b.root,
+                                msg,
+                                if (started) HisnFeedback.Severity.INFO else HisnFeedback.Severity.WARNING
+                            )
+                        } finally {
+                            isEmergencyActionInFlight = false
+                            if (isAdded && _binding != null && !completed) {
+                                binding.btnNfcEmergency.isEnabled = true
+                            }
+                        }
                     }
-                    Toast.makeText(ctx.applicationContext, msg, Toast.LENGTH_LONG).show()
                 }
             }
             refreshEmergencyUi()
             binding.btnNfcEmergency.setOnClickListener { handleEmergencyClick() }
             binding.btnNfcCancelEmergency.setOnClickListener {
-                lockStore.cancelEmergencyRecovery(SelfControlLockType.NFC_TAG)
-                refreshEmergencyUi()
+                if (isEmergencyActionInFlight) return@setOnClickListener
+                isEmergencyActionInFlight = true
+                binding.btnNfcCancelEmergency.isEnabled = false
+                binding.btnNfcEmergency.isEnabled = false
+                viewLifecycleOwner.lifecycleScope.launch {
+                    try {
+                        withContext(Dispatchers.IO + NonCancellable) {
+                            lockStore.cancelEmergencyRecovery(SelfControlLockType.NFC_TAG)
+                        }
+                        if (!isAdded || _binding == null) return@launch
+                        refreshEmergencyUi()
+                    } finally {
+                        isEmergencyActionInFlight = false
+                        if (isAdded && _binding != null && !completed) {
+                            binding.btnNfcCancelEmergency.isEnabled = true
+                            binding.btnNfcEmergency.isEnabled = true
+                        }
+                    }
+                }
             }
             countdownJob?.cancel()
             countdownJob = viewLifecycleOwner.lifecycleScope.launch {
@@ -299,36 +343,58 @@ class NfcTagScanBottomSheet : BottomSheetDialogFragment() {
     }
 
     private fun handleEmergencyClick() {
-        if (!isAdded || _binding == null || completed) return
+        if (!isAdded || _binding == null || completed || isEmergencyActionInFlight) return
         val type = SelfControlLockType.NFC_TAG
-        if (lockStore.isEmergencyRecoveryElapsed(type)) {
-            if (!deferEmergencyCompletion && !lockStore.completeEmergencyRecovery(type)) return
-            completed = true
-            binding.btnNfcEmergency.isEnabled = false
-            parentFragmentManager.setFragmentResult(
-                requestKey,
-                bundleOf(
-                    RESULT_KEY_VERIFIED to true,
-                    RESULT_KEY_EMERGENCY_BYPASS to true
-                )
-            )
-            dismissAllowingStateLoss()
-        } else if (!lockStore.isEmergencyRecoveryRequested(type)) {
-            childFragmentManager.showSafely(TAG_CONFIRM_EMERGENCY) {
-                ConfirmActionDialogFragment.newInstance(
-                    requestKey = REQ_CONFIRM_EMERGENCY,
-                    titleRes = R.string.gate_emergency_confirm_title,
-                    messageText = getString(
-                        R.string.gate_emergency_confirm_message,
-                        lockStore.getEmergencyDelayHours()
-                    ),
-                    positiveRes = R.string.gate_emergency_confirm_action,
-                    negativeRes = android.R.string.cancel,
-                    positiveDanger = true
-                )
+        isEmergencyActionInFlight = true
+        binding.btnNfcEmergency.isEnabled = false
+        viewLifecycleOwner.lifecycleScope.launch {
+            var completedAndDismissed = false
+            try {
+                val isElapsed = withContext(Dispatchers.IO) { lockStore.isEmergencyRecoveryElapsed(type) }
+                if (isElapsed) {
+                    val ok = if (deferEmergencyCompletion) {
+                        true
+                    } else {
+                        withContext(Dispatchers.IO + NonCancellable) { lockStore.completeEmergencyRecovery(type) }
+                    }
+                    if (!ok || !isAdded || _binding == null) return@launch
+                    completed = true
+                    completedAndDismissed = true
+                    parentFragmentManager.setFragmentResult(
+                        requestKey,
+                        bundleOf(
+                            RESULT_KEY_VERIFIED to true,
+                            RESULT_KEY_EMERGENCY_BYPASS to true
+                        )
+                    )
+                    dismissAllowingStateLoss()
+                    return@launch
+                }
+                val isRequested = withContext(Dispatchers.IO) { lockStore.isEmergencyRecoveryRequested(type) }
+                if (!isAdded || _binding == null) return@launch
+                if (!isRequested) {
+                    childFragmentManager.showSafely(TAG_CONFIRM_EMERGENCY) {
+                        ConfirmActionDialogFragment.newInstance(
+                            requestKey = REQ_CONFIRM_EMERGENCY,
+                            titleRes = R.string.gate_emergency_confirm_title,
+                            messageText = getString(
+                                R.string.gate_emergency_confirm_message,
+                                lockStore.getEmergencyDelayHours()
+                            ),
+                            positiveRes = R.string.gate_emergency_confirm_action,
+                            negativeRes = android.R.string.cancel,
+                            positiveDanger = true
+                        )
+                    }
+                } else {
+                    refreshEmergencyUi()
+                }
+            } finally {
+                isEmergencyActionInFlight = false
+                if (!completedAndDismissed && isAdded && _binding != null && !completed) {
+                    binding.btnNfcEmergency.isEnabled = true
+                }
             }
-        } else {
-            refreshEmergencyUi()
         }
     }
 
@@ -348,9 +414,14 @@ class NfcTagScanBottomSheet : BottomSheetDialogFragment() {
             b.tvNfcEmergencyStatus.setText(R.string.gate_emergency_ready_message)
             b.btnNfcEmergency.setText(R.string.gate_emergency_complete_now)
         } else {
-            val hours = TimeUnit.MILLISECONDS.toHours(remainingMs)
-            val mins = TimeUnit.MILLISECONDS.toMinutes(remainingMs) % 60
-            b.tvNfcEmergencyStatus.text = getString(R.string.gate_emergency_countdown_status, hours, mins)
+            val ctx = context ?: return
+            val eta = LockTargetLabelResolver.formatUnlockEta(ctx, remainingMs)
+            val remaining = LockTargetLabelResolver.formatReadableDuration(ctx, remainingMs)
+            b.tvNfcEmergencyStatus.text = getString(
+                R.string.gate_emergency_eta_countdown_status,
+                eta,
+                remaining
+            )
             b.btnNfcEmergency.setText(R.string.gate_nfc_lost_emergency)
         }
     }

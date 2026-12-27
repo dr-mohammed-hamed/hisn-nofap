@@ -6,7 +6,9 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.core.os.bundleOf
 import androidx.core.view.isVisible
+import androidx.lifecycle.lifecycleScope
 import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.databinding.BottomSheetLockTargetPickerBinding
 import com.drmohammed.antiporn.databinding.ItemLockTargetPickerHeaderBinding
@@ -18,11 +20,14 @@ import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore
 import com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import com.google.android.material.color.MaterialColors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.koin.core.context.GlobalContext
 
 /**
- * Allows picking any lockable page or high-value option directly from the Key Vault.
- * Explicitly excludes AI Shield targets per product scope.
+ * Allows picking any lockable page, high-value option, custom fortress, or app group
+ * directly from the Key Vault. Explicitly excludes AI Shield targets per product scope.
  */
 class LockTargetPickerBottomSheet : BottomSheetDialogFragment() {
 
@@ -32,6 +37,11 @@ class LockTargetPickerBottomSheet : BottomSheetDialogFragment() {
 
     private val lockStore: SelfControlLockStore?
         get() = GlobalContext.getOrNull()?.getOrNull()
+
+    private data class PickerData(
+        val policy: DevicePolicyBundle?,
+        val groups: List<Pair<Int, List<Pair<String, String>>>>
+    )
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -46,26 +56,52 @@ class LockTargetPickerBottomSheet : BottomSheetDialogFragment() {
         super.onViewCreated(view, savedInstanceState)
         configureLandscapeFriendlySheet(enableImeResize = false)
         applyBottomSheetInsets(view, includeIme = false)
-        renderTargets()
+        loadAndRenderTargets()
     }
 
-    private fun renderTargets() {
+    private fun loadAndRenderTargets() {
+        val appCtx = context?.applicationContext ?: return
+        viewLifecycleOwner.lifecycleScope.launch {
+            val data = withContext(Dispatchers.IO) {
+                val policy = runCatching {
+                    PolicyRepository.getInstance(appCtx).getCurrentPolicy()
+                }.getOrNull()
+                val groups = mutableListOf<Pair<Int, List<Pair<String, String>>>>()
+                groups += R.string.lock_picker_group_pages to LockTargetIds.ALL_PAGES.map { id ->
+                    id to LockTargetLabelResolver.resolveTargetLabel(appCtx, id, policy)
+                }
+                groups += R.string.lock_picker_group_options to KEY_OPTIONS.map { id ->
+                    id to LockTargetLabelResolver.resolveTargetLabel(appCtx, id, policy)
+                }
+                val customItems = buildList {
+                    policy?.fortressesConfig?.getCustomFortresses().orEmpty().forEach { profile ->
+                        val targetId = LockTargetIds.fortress(profile.id)
+                        add(targetId to LockTargetLabelResolver.resolveTargetLabel(appCtx, targetId, policy))
+                    }
+                    policy?.appTimerConfig?.appGroups.orEmpty().forEach { group ->
+                        val targetId = LockTargetIds.appGroup(group.id)
+                        add(targetId to LockTargetLabelResolver.resolveTargetLabel(appCtx, targetId, policy))
+                    }
+                }
+                if (customItems.isNotEmpty()) {
+                    groups += R.string.lock_picker_group_custom to customItems
+                }
+                PickerData(policy = policy, groups = groups)
+            }
+            if (!isAdded || _binding == null) return@launch
+            renderTargets(data)
+        }
+    }
+
+    private fun renderTargets(data: PickerData) {
         val ctx = context ?: return
         val inflater = LayoutInflater.from(ctx)
         val store = lockStore
-        val policy = runCatching {
-            PolicyRepository.getInstance(ctx.applicationContext ?: ctx).getCurrentPolicy()
-        }.getOrNull()
         val requestKey = arguments?.getString(EXTRA_REQUEST_KEY) ?: DEFAULT_REQUEST_KEY
         val dp = resources.displayMetrics.density
         binding.layoutTargetPickerList.removeAllViews()
 
-        val groups: List<Pair<Int, List<String>>> = listOf(
-            R.string.lock_picker_group_pages to LockTargetIds.ALL_PAGES.toList(),
-            R.string.lock_picker_group_options to KEY_OPTIONS
-        )
-
-        groups.forEachIndexed { groupIndex, (headerRes, ids) ->
+        data.groups.forEachIndexed { groupIndex, (headerRes, items) ->
             val headerBinding = ItemLockTargetPickerHeaderBinding.inflate(
                 inflater,
                 binding.layoutTargetPickerList,
@@ -78,8 +114,7 @@ class LockTargetPickerBottomSheet : BottomSheetDialogFragment() {
             }
             binding.layoutTargetPickerList.addView(headerBinding.root)
 
-            ids.forEachIndexed { idx, targetId ->
-                val title = LockTargetLabelResolver.resolveTargetLabel(ctx, targetId, policy)
+            items.forEachIndexed { idx, (targetId, title) ->
                 val rowBinding = ItemLockTargetPickerRowBinding.inflate(
                     inflater,
                     binding.layoutTargetPickerList,
@@ -91,7 +126,7 @@ class LockTargetPickerBottomSheet : BottomSheetDialogFragment() {
                     rowBinding.pillPickerTargetStatus.bindForTarget(
                         targetId = targetId,
                         lockStore = store,
-                        policy = policy
+                        policy = data.policy
                     )
                 } else {
                     rowBinding.pillPickerTargetStatus.isVisible = false
@@ -111,7 +146,7 @@ class LockTargetPickerBottomSheet : BottomSheetDialogFragment() {
                 }
                 binding.layoutTargetPickerList.addView(rowBinding.root)
 
-                if (idx < ids.lastIndex) {
+                if (idx < items.lastIndex) {
                     binding.layoutTargetPickerList.addView(
                         View(ctx).apply {
                             layoutParams = ViewGroup.LayoutParams(
@@ -148,7 +183,11 @@ class LockTargetPickerBottomSheet : BottomSheetDialogFragment() {
             LockTargetIds.WEB_SITE_RULES,
             LockTargetIds.CURFEW_MASTER,
             LockTargetIds.CURFEW_SCHEDULE,
+            LockTargetIds.CURFEW_EARLY_UNLOCK,
             LockTargetIds.FORTRESS_EMERGENCY,
+            LockTargetIds.FORTRESS_EARLY_UNLOCK,
+            LockTargetIds.APP_NEW_INSTALLS,
+            LockTargetIds.APP_SESSION_COOLDOWN,
             LockTargetIds.WAQFA_MASTER,
             LockTargetIds.HB_MASTER,
             LockTargetIds.WS_MASTER,

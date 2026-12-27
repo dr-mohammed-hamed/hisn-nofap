@@ -219,8 +219,9 @@ class UnlockRequestSyncBridge(
             return
         }
         if (isRemoved) {
-            if (grantStore.getState(req.targetId)?.requestStatus == UnlockRequestStatus.PENDING) {
-                grantStore.clearTargetState(req.targetId)
+            val removed = grantStore.consumeAndClearIfMatches(req.targetId, req.grantNonce)
+            if (!removed && grantStore.getState(req.targetId)?.requestStatus == UnlockRequestStatus.APPROVED) {
+                Timber.tag(TAG).w("Failed atomically consuming/clearing removed grant for target=%s", req.targetId)
             }
             return
         }
@@ -235,13 +236,15 @@ class UnlockRequestSyncBridge(
                 }
             }
             UnlockRequestStatus.CANCELLED -> {
-                if (grantStore.getState(req.targetId)?.requestStatus == UnlockRequestStatus.PENDING) {
-                    grantStore.recordCancelled(req.targetId)
+                val cancelled = grantStore.consumeAndCancelIfMatches(req.targetId, req.grantNonce)
+                if (!cancelled && grantStore.getState(req.targetId)?.requestStatus == UnlockRequestStatus.APPROVED) {
+                    Timber.tag(TAG).w("Failed atomically consuming/cancelling grant for target=%s", req.targetId)
                 }
             }
             UnlockRequestStatus.CONSUMED -> {
-                if (grantStore.getState(req.targetId)?.requestStatus == UnlockRequestStatus.PENDING) {
-                    grantStore.clearTargetState(req.targetId)
+                val cleared = grantStore.consumeAndClearIfMatches(req.targetId, req.grantNonce)
+                if (!cleared && grantStore.getState(req.targetId)?.requestStatus == UnlockRequestStatus.APPROVED) {
+                    Timber.tag(TAG).w("Failed atomically consuming/clearing grant for target=%s", req.targetId)
                 }
             }
         }

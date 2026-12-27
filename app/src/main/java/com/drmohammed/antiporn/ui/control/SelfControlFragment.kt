@@ -372,24 +372,94 @@ class SelfControlFragment : Fragment() {
         tv.setTextColor(MaterialColors.getColor(tv, colorAttr))
     }
 
+    private var lockCardBadgeJob: kotlinx.coroutines.Job? = null
+
     private fun syncLockCardUi(refreshPills: Boolean = true) {
-        val b = _binding ?: return
-        val allLockedIds = lockStore.getAllLockedTargetIds()
-        val pagesCount = allLockedIds.count { LockTargetIds.scopeOf(it) == LockScope.PAGE }
-        val optionsCount = allLockedIds.count { LockTargetIds.scopeOf(it) == LockScope.CONTROL }
-        val totalLocks = pagesCount + optionsCount
-        b.tvSelfControlLockTitle.text = if (totalLocks > 0) {
-            getString(R.string.self_control_vault_compact_title, totalLocks)
-        } else {
-            getString(R.string.lock_vault_title)
-        }
-        b.tvSelfControlLockDesc.text = SelfControlLockSettingsRenderer.formatCountsSummary(
-            resources,
-            pagesCount,
-            optionsCount
-        )
+        if (_binding == null) return
         if (refreshPills) {
             optionLockHelper?.refreshAllAttachedPills()
+        }
+        lockCardBadgeJob?.cancel()
+        val vLifecycle = viewLifecycleOwnerLiveData.value ?: return
+        lockCardBadgeJob = vLifecycle.lifecycleScope.launch {
+            val appCtx = context?.applicationContext ?: return@launch
+            val summary = withContext(Dispatchers.IO) {
+                val isSupervised = runCatching {
+                    com.drmohammed.antiporn.data.repository.PolicyRepository.getInstance(appCtx)
+                        .getCurrentPolicy().isSupervised
+                }.getOrDefault(false)
+                val allLockedIds = lockStore.getAllLockedTargetIds()
+                val pagesCount = allLockedIds.count { LockTargetIds.scopeOf(it) == LockScope.PAGE }
+                val optionsCount = allLockedIds.count { LockTargetIds.scopeOf(it) == LockScope.CONTROL }
+                val emergencyTypes = lockStore.getActiveEmergencyRecoveryTypes()
+                val hasElapsedEmergency = emergencyTypes.any { lockStore.isEmergencyRecoveryElapsed(it) }
+                val hasDelayedReady = allLockedIds.any { targetId ->
+                    lockStore.getDelayedUnlockStatus(targetId) is
+                        com.drmohammed.antiporn.ui.control.gate.engine.DelayedUnlockEvaluator.DelayedUnlockStatus.Ready
+                }
+                val hasGuardianReady = isSupervised && lockStore.guardianApprovalGrantStore
+                    ?.getAllActiveStates()
+                    ?.values
+                    ?.any {
+                        it.requestStatus == com.drmohammed.antiporn.ui.control.gate.model.UnlockRequestStatus.APPROVED &&
+                            !it.grantNonce.isNullOrBlank()
+                    } == true
+                val badgeState = when {
+                    hasElapsedEmergency || hasDelayedReady || hasGuardianReady -> 1 // Ready
+                    emergencyTypes.isNotEmpty() -> 2 // Emergency pending
+                    else -> 0 // None
+                }
+                Triple(pagesCount, optionsCount, badgeState)
+            }
+            if (!isAdded) return@launch
+            val viewBinding = _binding ?: return@launch
+            val (pagesCount, optionsCount, badgeState) = summary
+            val totalLocks = pagesCount + optionsCount
+            viewBinding.tvSelfControlLockTitle.text = if (totalLocks > 0) {
+                getString(R.string.self_control_vault_compact_title, totalLocks)
+            } else {
+                getString(R.string.lock_vault_title)
+            }
+            viewBinding.tvSelfControlLockDesc.text = SelfControlLockSettingsRenderer.formatCountsSummary(
+                resources,
+                pagesCount,
+                optionsCount
+            )
+            when (badgeState) {
+                1 -> {
+                    val bg = com.google.android.material.color.MaterialColors.getColor(
+                        viewBinding.tvSelfControlLockLiveBadge,
+                        R.attr.colorSuccessContainer
+                    )
+                    val fg = com.google.android.material.color.MaterialColors.getColor(
+                        viewBinding.tvSelfControlLockLiveBadge,
+                        R.attr.colorOnSuccessContainer
+                    )
+                    viewBinding.tvSelfControlLockLiveBadge.backgroundTintList =
+                        android.content.res.ColorStateList.valueOf(bg)
+                    viewBinding.tvSelfControlLockLiveBadge.setTextColor(fg)
+                    viewBinding.tvSelfControlLockLiveBadge.setText(R.string.self_control_lock_live_ready_badge)
+                    viewBinding.tvSelfControlLockLiveBadge.isVisible = true
+                }
+                2 -> {
+                    val bg = com.google.android.material.color.MaterialColors.getColor(
+                        viewBinding.tvSelfControlLockLiveBadge,
+                        R.attr.colorCautionContainer
+                    )
+                    val fg = com.google.android.material.color.MaterialColors.getColor(
+                        viewBinding.tvSelfControlLockLiveBadge,
+                        R.attr.colorOnCautionContainer
+                    )
+                    viewBinding.tvSelfControlLockLiveBadge.backgroundTintList =
+                        android.content.res.ColorStateList.valueOf(bg)
+                    viewBinding.tvSelfControlLockLiveBadge.setTextColor(fg)
+                    viewBinding.tvSelfControlLockLiveBadge.setText(R.string.self_control_lock_live_pending_badge)
+                    viewBinding.tvSelfControlLockLiveBadge.isVisible = true
+                }
+                else -> {
+                    viewBinding.tvSelfControlLockLiveBadge.isVisible = false
+                }
+            }
         }
     }
 
@@ -697,6 +767,8 @@ class SelfControlFragment : Fragment() {
     }
 
     override fun onDestroyView() {
+        lockCardBadgeJob?.cancel()
+        lockCardBadgeJob = null
         previewBannerJob?.cancel()
         previewBannerJob = null
         pendingApprovalsJob?.cancel()

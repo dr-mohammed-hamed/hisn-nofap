@@ -5,7 +5,6 @@ import android.os.SystemClock
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.Toast
 import androidx.core.os.bundleOf
 import androidx.core.view.isVisible
 import androidx.lifecycle.Lifecycle
@@ -15,6 +14,7 @@ import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.data.repository.PolicyRepository
+import com.drmohammed.antiporn.data.repository.UnlockRequestRepository
 import com.drmohammed.antiporn.databinding.BottomSheetOptionLockConfigBinding
 import com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate
 import com.drmohammed.antiporn.ui.common.HisnFeedback
@@ -42,9 +42,12 @@ import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
+import timber.log.Timber
 import kotlinx.coroutines.withContext
 import org.koin.android.ext.android.inject
+import org.koin.core.context.GlobalContext
 import java.util.concurrent.TimeUnit
 
 /**
@@ -79,6 +82,7 @@ class OptionLockConfigBottomSheet : BottomSheetDialogFragment() {
     private var isSubmitting: Boolean = false
     private var wasLockedInInspect: Boolean = false
     private var lastDelayActionElapsedMs: Long = 0L
+    private var inspectPendingEmergencyType: SelfControlLockType? = null
 
     private val configureCallbacks = object : OptionLockConfigureViewBinder.Callbacks {
         override fun onToggleLockType(type: SelfControlLockType, isCredentialReady: Boolean) {
@@ -123,7 +127,7 @@ class OptionLockConfigBottomSheet : BottomSheetDialogFragment() {
         applyBottomSheetInsets(view, includeIme = false)
 
         if (!SelfControlAccessGateRegistry.isSectionPermitted(requireContext(), SelfControlSection.LOCK_SETTINGS)) {
-            Toast.makeText(requireContext(), R.string.self_control_section_locked_by_guardian, Toast.LENGTH_SHORT).show()
+            showHostFeedback(R.string.self_control_section_locked_by_guardian, HisnFeedback.Severity.WARNING)
             dismissAllowingStateLoss()
             return
         }
@@ -141,7 +145,13 @@ class OptionLockConfigBottomSheet : BottomSheetDialogFragment() {
     private fun observeLockStoreUpdates() {
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                lockStore.stateVersion.drop(1).collect {
+                val grantFlow = lockStore.guardianApprovalGrantStore?.stateVersion
+                val flow = if (grantFlow != null) {
+                    merge(lockStore.stateVersion.drop(1), grantFlow.drop(1))
+                } else {
+                    lockStore.stateVersion.drop(1)
+                }
+                flow.collect {
                     if (isSubmitting || !isAdded || _binding == null) return@collect
                     val latestRule = lockStore.getRuleFor(targetId)
                     if (!isEditUnlocked && wasLockedInInspect && !latestRule.isLocked) {
@@ -271,6 +281,65 @@ class OptionLockConfigBottomSheet : BottomSheetDialogFragment() {
             HisnHaptics.confirm(it)
             handleSaveClicked(applyToAdvisoryToo = true)
         }
+        binding.btnInspectCancelEmergency.setOnClickListener {
+            val emergencyType = inspectPendingEmergencyType ?: return@setOnClickListener
+            if (!passDelayActionDebounce() || isSubmitting) return@setOnClickListener
+            HisnHaptics.confirm(it)
+            isSubmitting = true
+            setMutationsEnabled(false)
+            viewLifecycleOwner.lifecycleScope.launch {
+                try {
+                    withContext(Dispatchers.IO + NonCancellable) {
+                        lockStore.cancelEmergencyRecovery(emergencyType)
+                    }
+                    if (!isAdded) return@launch
+                    emitChanged()
+                    if (_binding == null) return@launch
+                    HisnFeedback.show(binding.root, R.string.gate_secret_emergency_cancelled_toast, HisnFeedback.Severity.INFO)
+                    renderCurrentMode()
+                } finally {
+                    isSubmitting = false
+                    if (isAdded && _binding != null) {
+                        setMutationsEnabled(true)
+                    }
+                }
+            }
+        }
+        binding.btnInspectRevokeGuardianGrant.setOnClickListener {
+            if (!passDelayActionDebounce() || isSubmitting) return@setOnClickListener
+            HisnHaptics.confirm(it)
+            isSubmitting = true
+            setMutationsEnabled(false)
+            viewLifecycleOwner.lifecycleScope.launch {
+                try {
+                    val remoteResult = withContext(Dispatchers.IO + NonCancellable) {
+                        val repo = GlobalContext.getOrNull()?.getOrNull<UnlockRequestRepository>()
+                        val result = repo?.markGrantConsumed(targetId)
+                        if (result == null || result.isFailure) {
+                            lockStore.guardianApprovalGrantStore?.consumeGrant(targetId)
+                        }
+                        result
+                    }
+                    if (remoteResult != null && remoteResult.isFailure) {
+                        Timber.w(
+                            remoteResult.exceptionOrNull(),
+                            "Remote markGrantConsumed failed; cleared local grant for %s",
+                            targetId
+                        )
+                    }
+                    if (!isAdded) return@launch
+                    emitChanged()
+                    if (_binding == null) return@launch
+                    HisnFeedback.show(binding.root, R.string.toast_guardian_grant_revoked, HisnFeedback.Severity.INFO)
+                    renderCurrentMode()
+                } finally {
+                    isSubmitting = false
+                    if (isAdded && _binding != null) {
+                        setMutationsEnabled(true)
+                    }
+                }
+            }
+        }
         binding.btnInspectCancelDelay.setOnClickListener {
             if (!passDelayActionDebounce() || isSubmitting) return@setOnClickListener
             HisnHaptics.confirm(it)
@@ -332,7 +401,7 @@ class OptionLockConfigBottomSheet : BottomSheetDialogFragment() {
         binding.btnInspectManageOrRemove.setOnClickListener {
             val act = activity ?: return@setOnClickListener
             if (!SelfControlAccessGateRegistry.isSectionPermitted(act, SelfControlSection.LOCK_SETTINGS)) {
-                Toast.makeText(act, R.string.self_control_section_locked_by_guardian, Toast.LENGTH_SHORT).show()
+                HisnFeedback.show(binding.root, R.string.self_control_section_locked_by_guardian, HisnFeedback.Severity.WARNING)
                 return@setOnClickListener
             }
             if (isTimeLockCurrentlyActive(lockStore.getRuleFor(targetId))) {
@@ -483,7 +552,7 @@ class OptionLockConfigBottomSheet : BottomSheetDialogFragment() {
             binding.layoutInspectMode.isVisible = true
             binding.layoutConfigureMode.isVisible = false
             binding.barConfigureActions.isVisible = false
-            inspectBinder.render(
+            val inspectState = inspectBinder.render(
                 context = ctx,
                 binding = binding,
                 targetId = targetId,
@@ -492,8 +561,10 @@ class OptionLockConfigBottomSheet : BottomSheetDialogFragment() {
                 isGuardianControlled = guardianControlled,
                 policy = policy
             )
+            inspectPendingEmergencyType = inspectState.pendingEmergencyType
         } else {
             wasLockedInInspect = false
+            inspectPendingEmergencyType = null
             binding.ivSheetHeaderIcon.setImageResource(R.drawable.ic_lock_open_rounded)
             binding.layoutInspectMode.isVisible = false
             binding.layoutConfigureMode.isVisible = true
@@ -613,11 +684,11 @@ class OptionLockConfigBottomSheet : BottomSheetDialogFragment() {
         if (isSubmitting) return
         val ctx = context ?: return
         if (!SelfControlAccessGateRegistry.isSectionPermitted(ctx, SelfControlSection.LOCK_SETTINGS)) {
-            Toast.makeText(ctx, R.string.self_control_section_locked_by_guardian, Toast.LENGTH_SHORT).show()
+            HisnFeedback.show(binding.root, R.string.self_control_section_locked_by_guardian, HisnFeedback.Severity.WARNING)
             return
         }
         if (isGuardianControlled(lockStore.getRuleFor(targetId), currentPolicy())) {
-            Toast.makeText(ctx, R.string.lock_guardian_controlled_hint, Toast.LENGTH_SHORT).show()
+            HisnFeedback.show(binding.root, R.string.lock_guardian_controlled_hint, HisnFeedback.Severity.WARNING)
             return
         }
         if (selectedLocks.isEmpty()) {
@@ -630,7 +701,7 @@ class OptionLockConfigBottomSheet : BottomSheetDialogFragment() {
         val missingCred = selectedLocks.firstOrNull { !configureBinder.isCredentialReady(it) }
         if (missingCred != null) {
             isSubmitting = false
-            Toast.makeText(ctx, R.string.lock_sheet_credential_missing_toast, Toast.LENGTH_SHORT).show()
+            HisnFeedback.show(binding.root, R.string.lock_sheet_credential_missing_toast, HisnFeedback.Severity.WARNING)
             openCredentialSetup(missingCred)
             return
         }
@@ -678,14 +749,13 @@ class OptionLockConfigBottomSheet : BottomSheetDialogFragment() {
                 emitChanged()
                 if (applyToAdvisoryToo) {
                     if (appliedCompanions > 0) {
-                        Toast.makeText(
-                            appCtx,
+                        showHostFeedback(
                             getString(R.string.lock_sheet_advisory_applied, appliedCompanions),
-                            Toast.LENGTH_SHORT
-                        ).show()
+                            HisnFeedback.Severity.SUCCESS
+                        )
                     }
                 } else {
-                    Toast.makeText(appCtx, R.string.lock_sheet_saved_toast, Toast.LENGTH_SHORT).show()
+                    showHostFeedback(R.string.lock_sheet_saved_toast, HisnFeedback.Severity.SUCCESS)
                 }
                 _binding?.let { HisnHaptics.confirm(it.root) }
                 dismissAllowingStateLoss()
@@ -704,11 +774,11 @@ class OptionLockConfigBottomSheet : BottomSheetDialogFragment() {
         if (isSubmitting) return
         val ctx = context ?: return
         if (!SelfControlAccessGateRegistry.isSectionPermitted(ctx, SelfControlSection.LOCK_SETTINGS)) {
-            Toast.makeText(ctx, R.string.self_control_section_locked_by_guardian, Toast.LENGTH_SHORT).show()
+            HisnFeedback.show(binding.root, R.string.self_control_section_locked_by_guardian, HisnFeedback.Severity.WARNING)
             return
         }
         if (isGuardianControlled(lockStore.getRuleFor(targetId), currentPolicy())) {
-            Toast.makeText(ctx, R.string.lock_guardian_controlled_hint, Toast.LENGTH_SHORT).show()
+            HisnFeedback.show(binding.root, R.string.lock_guardian_controlled_hint, HisnFeedback.Severity.WARNING)
             return
         }
         isSubmitting = true
@@ -733,7 +803,7 @@ class OptionLockConfigBottomSheet : BottomSheetDialogFragment() {
                     completedAndDismissed = true
                     emitChanged()
                     _binding?.let { HisnHaptics.confirm(it.root) }
-                    Toast.makeText(appCtx, R.string.lock_sheet_removed_toast, Toast.LENGTH_SHORT).show()
+                    showHostFeedback(R.string.lock_sheet_removed_toast, HisnFeedback.Severity.INFO)
                     dismissAllowingStateLoss()
                 } else {
                     if (_binding == null) return@launch
@@ -767,6 +837,8 @@ class OptionLockConfigBottomSheet : BottomSheetDialogFragment() {
         b.btnSmartAdvisoryApply.isEnabled = enabled
         b.btnInspectStartDelay.isEnabled = enabled
         b.btnInspectCancelDelay.isEnabled = enabled
+        b.btnInspectCancelEmergency.isEnabled = enabled
+        b.btnInspectRevokeGuardianGrant.isEnabled = enabled
         b.btnInspectExtendTimeLock.isEnabled = enabled
         b.cardPresetGentle.isEnabled = enabled
         b.cardPresetBalanced.isEnabled = enabled
@@ -861,6 +933,16 @@ class OptionLockConfigBottomSheet : BottomSheetDialogFragment() {
                 RESULT_KEY_CHANGED to true
             )
         )
+    }
+
+    private fun showHostFeedback(messageRes: Int, severity: HisnFeedback.Severity) {
+        val anchor = activity?.findViewById<View>(android.R.id.content) ?: _binding?.root ?: return
+        HisnFeedback.show(anchor, messageRes, severity)
+    }
+
+    private fun showHostFeedback(message: CharSequence, severity: HisnFeedback.Severity) {
+        val anchor = activity?.findViewById<View>(android.R.id.content) ?: _binding?.root ?: return
+        HisnFeedback.show(anchor, message, severity)
     }
 
     private fun reqUnlockToManageKey(): String = "req_unlock_manage_$targetId"

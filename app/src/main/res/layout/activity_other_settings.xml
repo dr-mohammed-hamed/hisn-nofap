@@ -32,6 +32,10 @@
             android:paddingTop="8dp"
             android:paddingBottom="24dp">
 
+            <include
+                android:id="@+id/bannerLockStatus"
+                layout="@layout/view_hisn_lock_status_banner" />
+
             <!-- Card 1: Lock Date & Time -->
             <com.google.android.material.card.MaterialCardView
                 style="@style/Widget.Hisn.Card.Surface"

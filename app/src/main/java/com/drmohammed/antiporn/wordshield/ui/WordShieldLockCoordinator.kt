@@ -34,7 +34,8 @@ internal class WordShieldLockCoordinator(
     private val viewModel: WordShieldSettingsViewModel,
     private val policyProvider: () -> DevicePolicyBundle?,
     private val onProceedSave: () -> Unit,
-    private val onSaveDenied: () -> Unit = {}
+    private val onSaveDenied: () -> Unit = {},
+    private val onSaveExitRequested: () -> Unit = { activity.finish() }
 ) {
     private lateinit var optionLockHelper: SelfControlOptionLockHelper
     private lateinit var guardianOptionLockHelper: GuardianOptionLockHelper
@@ -75,6 +76,9 @@ internal class WordShieldLockCoordinator(
             }
             optionLockHelper.registerSaveChainDeniedHandler(REQ_UNLOCK_WS_SAVE) {
                 onSaveDenied()
+            }
+            optionLockHelper.registerSaveChainExitHandler(REQ_UNLOCK_WS_SAVE) {
+                onSaveExitRequested()
             }
             optionLockHelper.registerSingleUnlockHandler(REQ_UNLOCK_WS_MASTER, LockTargetIds.WS_MASTER) {
                 authorizedInDraft += LockTargetIds.WS_MASTER

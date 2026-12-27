@@ -1,23 +1,16 @@
 package com.drmohammed.antiporn.ui.control.gate.engine
 
-import android.app.Dialog
 import android.content.Context
 import android.content.DialogInterface
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Bundle
 import android.os.SystemClock
-import android.view.Gravity
+import android.view.LayoutInflater
 import android.view.View
-import android.view.ViewGroup.LayoutParams.MATCH_PARENT
-import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
-import android.widget.LinearLayout
-import android.widget.TextView
-import android.widget.Toast
+import android.view.ViewGroup
 import androidx.core.os.bundleOf
 import androidx.core.view.isVisible
-import androidx.core.widget.TextViewCompat
-import androidx.fragment.app.DialogFragment
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -26,34 +19,35 @@ import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.data.repository.UnlockRequestRepository
+import com.drmohammed.antiporn.databinding.BottomSheetGuardianApprovalUnlockBinding
+import com.drmohammed.antiporn.ui.common.HisnFeedback
+import com.drmohammed.antiporn.ui.common.applyBottomSheetInsets
+import com.drmohammed.antiporn.ui.common.configureLandscapeFriendlySheet
 import com.drmohammed.antiporn.ui.control.gate.engine.GuardianApprovalEvaluator.GuardianApprovalStatus
 import com.drmohammed.antiporn.ui.control.gate.model.SelfControlLockType
 import com.drmohammed.antiporn.ui.control.gate.ui.LockTargetLabelResolver
-import com.google.android.material.button.MaterialButton
-import com.google.android.material.card.MaterialCardView
-import com.google.android.material.color.MaterialColors
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import com.google.android.material.progressindicator.CircularProgressIndicator
+import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.koin.core.context.GlobalContext
 import timber.log.Timber
 
 /**
- * Instant 1-tap Guardian Approval unlock dialog (Rule A3: zero reason input field).
+ * Instant 1-tap Guardian Approval unlock BottomSheet (Rule A3: zero reason input field).
  * Observes [GuardianApprovalGrantStore.stateVersion] so live approvals automatically emit
- * [RESULT_KEY_READY] while this dialog is open.
+ * [RESULT_KEY_READY] while this sheet is open.
  */
-class GuardianApprovalUnlockDialogFragment : DialogFragment() {
+class GuardianApprovalUnlockDialogFragment : BottomSheetDialogFragment() {
+
+    private var _binding: BottomSheetGuardianApprovalUnlockBinding? = null
+    private val binding get() = requireNotNull(_binding)
 
     private val evaluator = GuardianApprovalEvaluator()
-    private var bodyView: TextView? = null
-    private var progressRow: LinearLayout? = null
-    private var progressLabelView: TextView? = null
-    private var btnPrimary: MaterialButton? = null
-    private var btnSecondary: MaterialButton? = null
     private var resultEmitted = false
     private var isSubmitting = false
     private var dismissOnStart = false
@@ -75,11 +69,29 @@ class GuardianApprovalUnlockDialogFragment : DialogFragment() {
         Timber.tag(TAG).e(it, "Failed loading policy in GuardianApprovalUnlockDialogFragment")
     }.getOrNull()
 
-    override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
+    override fun onCreateView(
+        inflater: LayoutInflater,
+        container: ViewGroup?,
+        savedInstanceState: Bundle?
+    ): View {
+        _binding = BottomSheetGuardianApprovalUnlockBinding.inflate(inflater, container, false)
+        return binding.root
+    }
+
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        configureLandscapeFriendlySheet(enableImeResize = false)
+        applyBottomSheetInsets(view, includeIme = false)
+
         val ctx = requireContext()
         val requestKey = arguments?.getString(EXTRA_REQUEST_KEY) ?: DEFAULT_REQUEST_KEY
         val targetId = arguments?.getString(EXTRA_TARGET_ID).orEmpty()
-        val container = buildDialogContent(ctx)
+
+        binding.containerGuardianStepBadge.removeAllViews()
+        createGateStepBadgeView(ctx, arguments?.getString(EXTRA_STEP_BADGE_TEXT))?.let {
+            binding.containerGuardianStepBadge.addView(it)
+        }
+
         val policy = resolvePolicy(ctx)
         renderStatus(
             ctx = ctx,
@@ -90,10 +102,6 @@ class GuardianApprovalUnlockDialogFragment : DialogFragment() {
             allowAutoReady = false
         )
         observeGrantUpdates(ctx, targetId, requestKey)
-        return MaterialAlertDialogBuilder(ctx)
-            .setTitle(R.string.dialog_guardian_unlock_title)
-            .setView(container)
-            .create()
     }
 
     override fun onStart() {
@@ -102,66 +110,6 @@ class GuardianApprovalUnlockDialogFragment : DialogFragment() {
             dismissOnStart = false
             dismissAllowingStateLoss()
         }
-    }
-
-    private fun buildDialogContent(ctx: Context): LinearLayout {
-        val dp = ctx.resources.displayMetrics.density
-        val container = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding((24 * dp).toInt(), (12 * dp).toInt(), (24 * dp).toInt(), (12 * dp).toInt())
-        }
-        createGateStepBadgeView(ctx, arguments?.getString(EXTRA_STEP_BADGE_TEXT))?.let {
-            container.addView(it)
-        }
-        val card = MaterialCardView(ctx).apply {
-            radius = 14 * dp; cardElevation = 0f; strokeWidth = 0
-            setCardBackgroundColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorSurfaceContainerHigh))
-            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
-        }
-        val tvBody = TextView(ctx).apply {
-            TextViewCompat.setTextAppearance(this, R.style.TextAppearance_Hisn_BodyMedium)
-            setTextColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurface))
-            textAlignment = View.TEXT_ALIGNMENT_VIEW_START
-            val pad = (16 * dp).toInt()
-            setPadding(pad, pad, pad, pad)
-        }
-        card.addView(tvBody)
-        container.addView(card)
-
-        val loadingRow = LinearLayout(ctx).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; isVisible = false
-            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = (12 * dp).toInt() }
-        }
-        val spinner = CircularProgressIndicator(ctx).apply {
-            isIndeterminate = true; indicatorSize = (20 * dp).toInt(); trackThickness = (3 * dp).toInt()
-        }
-        val tvProgress = TextView(ctx).apply {
-            TextViewCompat.setTextAppearance(this, R.style.TextAppearance_Hisn_BodySmall)
-            setTextColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurfaceVariant))
-            layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = (10 * dp).toInt() }
-            textAlignment = View.TEXT_ALIGNMENT_VIEW_START
-        }
-        loadingRow.addView(spinner); loadingRow.addView(tvProgress)
-        container.addView(loadingRow)
-
-        val touchMin = ctx.resources.getDimensionPixelSize(R.dimen.hisn_touch_min)
-        val actionsRow = LinearLayout(ctx).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END or Gravity.CENTER_VERTICAL
-            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = (16 * dp).toInt() }
-        }
-        val secondaryBtn = MaterialButton(ctx, null, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
-            isAllCaps = false; minHeight = touchMin
-            layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = (8 * dp).toInt() }
-        }
-        val primaryBtn = MaterialButton(ctx).apply {
-            isAllCaps = false; minHeight = touchMin; cornerRadius = (12 * dp).toInt()
-        }
-        actionsRow.addView(secondaryBtn); actionsRow.addView(primaryBtn)
-        container.addView(actionsRow)
-
-        bodyView = tvBody; progressRow = loadingRow; progressLabelView = tvProgress
-        btnPrimary = primaryBtn; btnSecondary = secondaryBtn
-        return container
     }
 
     private fun observeGrantUpdates(ctx: Context, targetId: String, requestKey: String) {
@@ -177,14 +125,14 @@ class GuardianApprovalUnlockDialogFragment : DialogFragment() {
             p.isSupervised to p.guardianLockModeFor(targetId)
         }
 
-        lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.STARTED) {
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 if (grantStore != null) {
                     launch {
                         grantStore.stateVersion.collect { version ->
                             if (version == lastObservedVersion) return@collect
                             lastObservedVersion = version
-                            if (!isAdded || isSubmitting || resultEmitted) return@collect
+                            if (!isAdded || _binding == null || isSubmitting || resultEmitted) return@collect
                             val currentCtx = context ?: return@collect
                             val policy = resolvePolicy(currentCtx)
                             renderStatus(
@@ -206,7 +154,7 @@ class GuardianApprovalUnlockDialogFragment : DialogFragment() {
                             .collect { snapshot ->
                                 if (snapshot == lastPolicySnapshot) return@collect
                                 lastPolicySnapshot = snapshot
-                                if (!isAdded || isSubmitting || resultEmitted) return@collect
+                                if (!isAdded || _binding == null || isSubmitting || resultEmitted) return@collect
                                 val currentCtx = context ?: return@collect
                                 val policy = resolvePolicy(currentCtx)
                                 renderStatus(
@@ -251,58 +199,79 @@ class GuardianApprovalUnlockDialogFragment : DialogFragment() {
         policy: DevicePolicyBundle?,
         allowAutoReady: Boolean
     ) {
+        val b = _binding ?: return
         val previous = lastRenderedStatus
         lastRenderedStatus = status
         if (allowAutoReady && previous is GuardianApprovalStatus.Pending && status is GuardianApprovalStatus.Ready) {
-            completeAndDismiss(requestKey, readyToContinue = true); return
+            completeAndDismiss(requestKey, readyToContinue = true)
+            return
         }
+        val allowExitDiscard = arguments?.getBoolean(EXTRA_ALLOW_EXIT_DISCARD, false) == true
         val label = LockTargetLabelResolver.resolveTargetLabel(ctx, targetId, policy)
-        val body = bodyView ?: return; val progress = progressRow ?: return
-        val progressText = progressLabelView ?: return
-        val primary = btnPrimary ?: return; val secondary = btnSecondary ?: return
-        primary.isEnabled = true; secondary.isEnabled = true; primary.isVisible = true
+        b.btnGuardianUnlockPrimary.isEnabled = true
+        b.btnGuardianUnlockSecondary.isEnabled = true
+        b.btnGuardianUnlockPrimary.isVisible = true
 
         when (status) {
             GuardianApprovalStatus.HardLocked -> {
-                body.setText(R.string.dialog_guardian_unlock_msg_hard)
-                progress.isVisible = false; secondary.isVisible = false
-                primary.setText(android.R.string.ok)
-                primary.setOnClickListener { completeAndDismiss(requestKey, readyToContinue = false) }
+                b.tvGuardianUnlockBody.setText(R.string.dialog_guardian_unlock_msg_hard)
+                b.rowGuardianUnlockProgress.isVisible = false
+                b.btnGuardianUnlockSecondary.isVisible = false
+                b.btnGuardianUnlockPrimary.setText(android.R.string.ok)
+                b.btnGuardianUnlockPrimary.setOnClickListener {
+                    completeAndDismiss(requestKey, readyToContinue = false)
+                }
             }
             GuardianApprovalStatus.Idle -> bindSendState(
-                body, progress, secondary, primary, requestKey,
-                ctx.getString(R.string.dialog_guardian_unlock_msg_idle, label),
-                R.string.dialog_guardian_unlock_btn_send, targetId
+                requestKey = requestKey,
+                message = ctx.getString(R.string.dialog_guardian_unlock_msg_idle, label),
+                primaryTextRes = R.string.dialog_guardian_unlock_btn_send,
+                targetId = targetId
             )
             is GuardianApprovalStatus.Rejected -> bindSendState(
-                body, progress, secondary, primary, requestKey,
-                ctx.getString(R.string.dialog_guardian_unlock_msg_rejected, label),
-                R.string.dialog_guardian_unlock_btn_resend, targetId
+                requestKey = requestKey,
+                message = ctx.getString(R.string.dialog_guardian_unlock_msg_rejected, label),
+                primaryTextRes = R.string.dialog_guardian_unlock_btn_resend,
+                targetId = targetId
             )
             is GuardianApprovalStatus.Pending -> {
-                body.text = ctx.getString(R.string.dialog_guardian_unlock_msg_pending, label)
-                progress.isVisible = true; progressText.setText(R.string.lock_pill_guardian_pending)
-                secondary.isVisible = true; secondary.setText(R.string.dialog_guardian_unlock_btn_cancel_request)
-                secondary.setOnClickListener {
+                b.tvGuardianUnlockBody.text = ctx.getString(R.string.dialog_guardian_unlock_msg_pending, label)
+                b.rowGuardianUnlockProgress.isVisible = true
+                b.tvGuardianUnlockProgress.setText(R.string.lock_pill_guardian_pending)
+                b.btnGuardianUnlockPrimary.setText(
+                    if (allowExitDiscard) R.string.gate_delayed_unlock_understood_exit else android.R.string.ok
+                )
+                b.btnGuardianUnlockPrimary.setOnClickListener {
+                    if (isSubmitting) return@setOnClickListener
+                    completeAndDismiss(requestKey, readyToContinue = false, exitDiscard = allowExitDiscard)
+                }
+                b.btnGuardianUnlockSecondary.isVisible = true
+                b.btnGuardianUnlockSecondary.setText(R.string.dialog_guardian_unlock_btn_cancel_request)
+                b.btnGuardianUnlockSecondary.setOnClickListener {
                     runRepoAction(
                         targetId = targetId,
                         requestKey = requestKey,
-                        successToastRes = R.string.toast_guardian_unlock_cancelled,
+                        successMsgRes = R.string.toast_guardian_unlock_cancelled,
                         allowAutoReady = false,
                         progressTextRes = R.string.dialog_guardian_unlock_cancelling
                     ) { repo, _ ->
                         repo.cancelUnlockRequest(targetId)
                     }
                 }
-                primary.setText(android.R.string.ok)
-                primary.setOnClickListener { completeAndDismiss(requestKey, readyToContinue = false) }
             }
             is GuardianApprovalStatus.Ready -> {
-                body.text = ctx.getString(R.string.dialog_guardian_unlock_msg_ready, label)
-                progress.isVisible = false; secondary.isVisible = true; secondary.setText(android.R.string.cancel)
-                secondary.setOnClickListener { completeAndDismiss(requestKey, readyToContinue = false) }
-                primary.setText(R.string.dialog_guardian_unlock_btn_continue)
-                primary.setOnClickListener { completeAndDismiss(requestKey, readyToContinue = true) }
+                b.tvGuardianUnlockBody.text = ctx.getString(R.string.dialog_guardian_unlock_msg_ready_persistent, label)
+                b.rowGuardianUnlockProgress.isVisible = false
+                b.btnGuardianUnlockPrimary.setText(R.string.dialog_guardian_unlock_btn_continue)
+                b.btnGuardianUnlockPrimary.setOnClickListener {
+                    if (isSubmitting) return@setOnClickListener
+                    completeAndDismiss(requestKey, readyToContinue = true)
+                }
+                b.btnGuardianUnlockSecondary.isVisible = true
+                b.btnGuardianUnlockSecondary.setText(R.string.dialog_guardian_unlock_btn_revoke_grant)
+                b.btnGuardianUnlockSecondary.setOnClickListener {
+                    revokeReadyGrant(targetId, requestKey)
+                }
             }
             GuardianApprovalStatus.Disabled -> {
                 emitResult(requestKey, readyToContinue = true, cancelled = false)
@@ -312,23 +281,29 @@ class GuardianApprovalUnlockDialogFragment : DialogFragment() {
     }
 
     private fun bindSendState(
-        body: TextView,
-        progress: LinearLayout,
-        secondary: MaterialButton,
-        primary: MaterialButton,
         requestKey: String,
         message: String,
         primaryTextRes: Int,
         targetId: String
     ) {
-        body.text = message; progress.isVisible = false
-        secondary.isVisible = true; secondary.setText(android.R.string.cancel)
-        secondary.setOnClickListener { completeAndDismiss(requestKey, readyToContinue = false) }
-        primary.setText(primaryTextRes)
-        primary.setOnClickListener {
+        val b = _binding ?: return
+        b.tvGuardianUnlockBody.text = message
+        b.rowGuardianUnlockProgress.isVisible = false
+        b.btnGuardianUnlockSecondary.isVisible = true
+        b.btnGuardianUnlockSecondary.setText(android.R.string.cancel)
+        b.btnGuardianUnlockSecondary.setOnClickListener {
+            if (isSubmitting) return@setOnClickListener
+            completeAndDismiss(requestKey, readyToContinue = false)
+        }
+        b.btnGuardianUnlockPrimary.setText(primaryTextRes)
+        b.btnGuardianUnlockPrimary.setOnClickListener {
             val ctx = context?.applicationContext ?: return@setOnClickListener
             if (!hasInternetConnection(ctx)) {
-                Toast.makeText(ctx, R.string.toast_guardian_unlock_offline, Toast.LENGTH_SHORT).show()
+                HisnFeedback.show(
+                    b.root,
+                    R.string.toast_guardian_unlock_offline,
+                    HisnFeedback.Severity.WARNING
+                )
                 return@setOnClickListener
             }
             runRepoAction(targetId, requestKey, R.string.toast_guardian_unlock_sent, allowAutoReady = true) { repo, appCtx ->
@@ -344,81 +319,182 @@ class GuardianApprovalUnlockDialogFragment : DialogFragment() {
         }
     }
 
+    private fun revokeReadyGrant(targetId: String, requestKey: String) {
+        if (isSubmitting || !isAdded || _binding == null) return
+        isSubmitting = true
+        binding.btnGuardianUnlockPrimary.isEnabled = false
+        binding.btnGuardianUnlockSecondary.isEnabled = false
+        binding.rowGuardianUnlockProgress.isVisible = true
+        binding.tvGuardianUnlockProgress.setText(R.string.dialog_guardian_unlock_cancelling)
+        viewLifecycleOwner.lifecycleScope.launch {
+            try {
+                val repoResult = withContext(Dispatchers.IO + NonCancellable) {
+                    val repo = resolveUnlockRepo()
+                    val remoteResult = repo?.markGrantConsumed(targetId)
+                    if (remoteResult == null || remoteResult.isFailure) {
+                        resolveGrantStore()?.consumeGrant(targetId)
+                    }
+                    remoteResult
+                }
+                if (!isAdded) return@launch
+                if (repoResult != null && repoResult.isFailure) {
+                    Timber.tag(TAG).w(
+                        repoResult.exceptionOrNull(),
+                        "Remote markGrantConsumed failed; cleared local grant for %s",
+                        targetId
+                    )
+                }
+                showFeedbackOnHostOrSheet(
+                    R.string.toast_guardian_grant_revoked,
+                    HisnFeedback.Severity.INFO
+                )
+                completeAndDismiss(requestKey, readyToContinue = false, exitDiscard = false)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.tag(TAG).e(e, "Unexpected error executing guardian unlock action")
+                if (isAdded && _binding != null) {
+                    HisnFeedback.show(
+                        binding.root,
+                        R.string.toast_guardian_unlock_failed,
+                        HisnFeedback.Severity.ERROR
+                    )
+                }
+            } finally {
+                isSubmitting = false
+                if (isAdded && _binding != null && !resultEmitted) {
+                    binding.rowGuardianUnlockProgress.isVisible = false
+                    binding.btnGuardianUnlockPrimary.isEnabled = true
+                    binding.btnGuardianUnlockSecondary.isEnabled = true
+                }
+            }
+        }
+    }
+
     private fun runRepoAction(
         targetId: String,
         requestKey: String,
-        successToastRes: Int,
+        successMsgRes: Int,
         allowAutoReady: Boolean,
         progressTextRes: Int = R.string.dialog_guardian_unlock_sending,
         action: suspend (UnlockRequestRepository, Context) -> Result<*>
     ) {
-        if (isSubmitting || !isAdded) return
+        if (isSubmitting || !isAdded || _binding == null) return
         val appCtx = context?.applicationContext ?: return
         val repo = resolveUnlockRepo() ?: run {
-            Toast.makeText(appCtx, R.string.toast_guardian_unlock_failed, Toast.LENGTH_SHORT).show()
+            HisnFeedback.show(
+                binding.root,
+                R.string.toast_guardian_unlock_failed,
+                HisnFeedback.Severity.ERROR
+            )
             return
         }
         isSubmitting = true
-        btnPrimary?.isEnabled = false; btnSecondary?.isEnabled = false
-        progressRow?.isVisible = true; progressLabelView?.setText(progressTextRes)
-        lifecycleScope.launch {
+        binding.btnGuardianUnlockPrimary.isEnabled = false
+        binding.btnGuardianUnlockSecondary.isEnabled = false
+        binding.rowGuardianUnlockProgress.isVisible = true
+        binding.tvGuardianUnlockProgress.setText(progressTextRes)
+        viewLifecycleOwner.lifecycleScope.launch {
             try {
-                val result = action(repo, appCtx)
-                if (!isAdded) return@launch
+                val result = withContext(Dispatchers.IO + NonCancellable) {
+                    action(repo, appCtx)
+                }
+                if (!isAdded || _binding == null) return@launch
                 if (result.isSuccess) {
-                    Toast.makeText(appCtx, successToastRes, Toast.LENGTH_SHORT).show()
+                    HisnFeedback.show(binding.root, successMsgRes, HisnFeedback.Severity.SUCCESS)
                 } else {
                     Timber.tag(TAG).w(result.exceptionOrNull(), "Guardian unlock request action failed")
-                    Toast.makeText(appCtx, R.string.toast_guardian_unlock_failed, Toast.LENGTH_SHORT).show()
+                    HisnFeedback.show(
+                        binding.root,
+                        R.string.toast_guardian_unlock_failed,
+                        HisnFeedback.Severity.ERROR
+                    )
                 }
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: Exception) {
+                Timber.tag(TAG).e(e, "Unexpected error executing guardian unlock action")
+                if (isAdded && _binding != null) {
+                    HisnFeedback.show(
+                        binding.root,
+                        R.string.toast_guardian_unlock_failed,
+                        HisnFeedback.Severity.ERROR
+                    )
+                }
             } finally {
                 isSubmitting = false
-                if (isAdded && !resultEmitted) {
+                if (isAdded && _binding != null && !resultEmitted) {
                     context?.let {
                         val policy = resolvePolicy(it)
-                        renderStatus(it, targetId, requestKey, evaluateCurrentStatus(it, targetId, policy), policy, allowAutoReady)
+                        renderStatus(
+                            it,
+                            targetId,
+                            requestKey,
+                            evaluateCurrentStatus(it, targetId, policy),
+                            policy,
+                            allowAutoReady
+                        )
                     }
                 }
             }
         }
     }
 
+    private fun showFeedbackOnHostOrSheet(msgRes: Int, severity: HisnFeedback.Severity) {
+        val hostView = activity?.findViewById<View>(android.R.id.content)
+        val anchor = hostView ?: _binding?.root ?: return
+        HisnFeedback.show(anchor, msgRes, severity)
+    }
+
     private fun hasInternetConnection(context: Context): Boolean = runCatching {
-        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return@runCatching false
-        val caps = cm.getNetworkCapabilities(cm.activeNetwork ?: return@runCatching false) ?: return@runCatching false
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return@runCatching false
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork ?: return@runCatching false)
+            ?: return@runCatching false
         caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
     }.getOrDefault(false)
 
-    private fun completeAndDismiss(requestKey: String, readyToContinue: Boolean) {
-        emitResult(requestKey, readyToContinue = readyToContinue, cancelled = !readyToContinue)
+    private fun completeAndDismiss(
+        requestKey: String,
+        readyToContinue: Boolean,
+        exitDiscard: Boolean = false
+    ) {
+        emitResult(requestKey, readyToContinue = readyToContinue, cancelled = !readyToContinue, exitDiscard = exitDiscard)
         dismissAllowingStateLoss()
     }
 
     override fun onDestroyView() {
-        bodyView = null; progressRow = null; progressLabelView = null; btnPrimary = null; btnSecondary = null
+        _binding = null
         super.onDestroyView()
     }
 
     override fun onCancel(dialog: DialogInterface) {
         super.onCancel(dialog)
-        emitResult(arguments?.getString(EXTRA_REQUEST_KEY) ?: DEFAULT_REQUEST_KEY, false, true)
+        emitResult(arguments?.getString(EXTRA_REQUEST_KEY) ?: DEFAULT_REQUEST_KEY, false, true, false)
     }
 
     override fun onDismiss(dialog: DialogInterface) {
         if (activity?.isChangingConfigurations != true && !isStateSaved) {
-            emitResult(arguments?.getString(EXTRA_REQUEST_KEY) ?: DEFAULT_REQUEST_KEY, false, true)
+            emitResult(arguments?.getString(EXTRA_REQUEST_KEY) ?: DEFAULT_REQUEST_KEY, false, true, false)
         }
         super.onDismiss(dialog)
     }
 
-    private fun emitResult(requestKey: String, readyToContinue: Boolean, cancelled: Boolean) {
+    private fun emitResult(
+        requestKey: String,
+        readyToContinue: Boolean,
+        cancelled: Boolean,
+        exitDiscard: Boolean = false
+    ) {
         if (resultEmitted || !isAdded) return
         resultEmitted = true
         parentFragmentManager.setFragmentResult(
             requestKey,
-            bundleOf(RESULT_KEY_READY to readyToContinue, RESULT_KEY_CANCELLED to cancelled)
+            bundleOf(
+                RESULT_KEY_READY to readyToContinue,
+                RESULT_KEY_CANCELLED to cancelled,
+                RESULT_KEY_EXIT_DISCARD to exitDiscard
+            )
         )
     }
 
@@ -427,20 +503,24 @@ class GuardianApprovalUnlockDialogFragment : DialogFragment() {
         const val EXTRA_REQUEST_KEY = "request_key"
         const val EXTRA_TARGET_ID = "target_id"
         const val EXTRA_STEP_BADGE_TEXT = "step_badge_text"
+        const val EXTRA_ALLOW_EXIT_DISCARD = "allow_exit_discard"
         const val DEFAULT_REQUEST_KEY = "guardian_approval_unlock_result"
         const val RESULT_KEY_READY = "ready"
         const val RESULT_KEY_CANCELLED = "cancelled"
+        const val RESULT_KEY_EXIT_DISCARD = "exit_discard"
 
         fun newInstance(
             requestKey: String,
             targetId: String,
-            stepBadgeText: String? = null
+            stepBadgeText: String? = null,
+            allowExitDiscard: Boolean = false
         ): GuardianApprovalUnlockDialogFragment =
             GuardianApprovalUnlockDialogFragment().apply {
                 arguments = bundleOf(
                     EXTRA_REQUEST_KEY to requestKey,
                     EXTRA_TARGET_ID to targetId,
-                    EXTRA_STEP_BADGE_TEXT to stepBadgeText
+                    EXTRA_STEP_BADGE_TEXT to stepBadgeText,
+                    EXTRA_ALLOW_EXIT_DISCARD to allowExitDiscard
                 )
             }
     }

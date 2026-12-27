@@ -39,6 +39,10 @@
             android:orientation="vertical"
             android:padding="16dp">
 
+            <include
+                android:id="@+id/bannerLockStatus"
+                layout="@layout/view_hisn_lock_status_banner" />
+
             <!-- Card 1: Master Switch -->
             <com.google.android.material.card.MaterialCardView
                 style="@style/Widget.Hisn.Card.Elevated"

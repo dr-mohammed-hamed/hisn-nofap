@@ -56,6 +56,10 @@
             android:paddingTop="12dp"
             android:paddingBottom="24dp">
 
+            <include
+                android:id="@+id/bannerLockStatus"
+                layout="@layout/view_hisn_lock_status_banner" />
+
             <!-- Card 1: Slim Hero Header -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/cardWaqfaHero"

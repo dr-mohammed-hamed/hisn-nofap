@@ -33,6 +33,10 @@
                 android:layout_height="wrap_content"
                 android:orientation="vertical">
 
+                <include
+                    android:id="@+id/bannerLockStatus"
+                    layout="@layout/view_hisn_lock_status_banner" />
+
                 <!-- Personal Block Reminder Message Card -->
                 <com.google.android.material.card.MaterialCardView
                     style="@style/Widget.Hisn.Card.Surface"

@@ -44,6 +44,14 @@
                     android:textColor="?attr/colorPrimary"
                     tools:text="المكفول: أحمد" />
 
+                <include
+                    android:id="@+id/bannerLockStatus"
+                    layout="@layout/view_hisn_lock_status_banner"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginHorizontal="16dp"
+                    android:layout_marginTop="4dp" />
+
                 <!-- Top Card: Freeze New Installs Automatically (Zero-Trust) -->
                 <com.google.android.material.card.MaterialCardView
                     android:id="@+id/cardFreezeNewInstalls"

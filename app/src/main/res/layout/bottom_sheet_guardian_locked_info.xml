@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="?attr/colorSurface"
+    android:orientation="vertical"
+    android:paddingHorizontal="@dimen/hisn_space_md"
+    android:paddingTop="@dimen/hisn_space_sm"
+    android:paddingBottom="@dimen/hisn_space_lg">
+
+    <View style="@style/Widget.Hisn.BottomSheet.Handle" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:baselineAligned="false"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingBottom="@dimen/hisn_space_sm">
+
+        <FrameLayout
+            android:id="@+id/containerGuardianInfoIcon"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:background="@drawable/bg_circle_soft"
+            android:backgroundTint="?attr/colorPrimaryContainer">
+
+            <ImageView
+                android:id="@+id/ivGuardianInfoIcon"
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:layout_gravity="center"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_shield_device_owner"
+                app:tint="?attr/colorPrimary" />
+        </FrameLayout>
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="@dimen/hisn_space_sm"
+            android:layout_weight="1"
+            android:text="@string/dialog_guardian_locked_info_title"
+            android:textAlignment="viewStart"
+            android:textAppearance="@style/TextAppearance.Hisn.TitleLarge"
+            android:textColor="?attr/colorOnSurface" />
+    </LinearLayout>
+
+    <androidx.core.widget.NestedScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:fillViewport="true">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/tvGuardianInfoTarget"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="@dimen/hisn_space_sm"
+                android:textAlignment="viewStart"
+                android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                android:textColor="?attr/colorOnSurface"
+                tools:text="فلتر المواقع" />
+
+            <com.google.android.material.card.MaterialCardView
+                style="@style/Widget.Hisn.Card.Subtle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content">
+
+                <TextView
+                    android:id="@+id/tvGuardianInfoBody"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:padding="@dimen/hisn_space_md"
+                    android:textAlignment="viewStart"
+                    android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
+                    android:textColor="?attr/colorOnSurfaceVariant"
+                    tools:text="هذا الإعداد مقفل من المشرف." />
+            </com.google.android.material.card.MaterialCardView>
+        </LinearLayout>
+    </androidx.core.widget.NestedScrollView>
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnGuardianInfoOk"
+        style="@style/Widget.Hisn.Button.Primary"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/hisn_space_md"
+        android:text="@android:string/ok" />
+</LinearLayout>

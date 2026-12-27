@@ -35,6 +35,7 @@ internal class LockEmergencyRecoveryHelper(
             .putLong("${prefix}_accum_elapsed", 0L)
             .putInt("${prefix}_delay_hours", snapshotDelayHours)
             .putBoolean("${prefix}_offline", !isTrusted)
+            .putString("${prefix}_req_id", java.util.UUID.randomUUID().toString())
             .apply()
         true
     }
@@ -168,7 +169,40 @@ internal class LockEmergencyRecoveryHelper(
         }
     }
 
+    fun getSnapshotDelayHours(type: SelfControlLockType): Int = synchronized(guard) {
+        if (!type.supportsEmergencyDelay) return@synchronized delayHoursProvider()
+        if (type == SelfControlLockType.QR_CODE) {
+            return@synchronized qrManagerProvider()?.getEmergencyDelaySnapshotHours()
+                ?: delayHoursProvider()
+        }
+        val prefix = prefix(type)
+        prefs.getInt("${prefix}_delay_hours", 0)
+            .takeIf { it > 0 }
+            ?.coerceIn(EmergencyDelayBounds.MIN_HOURS, EmergencyDelayBounds.MAX_HOURS)
+            ?: delayHoursProvider().coerceIn(EmergencyDelayBounds.MIN_HOURS, EmergencyDelayBounds.MAX_HOURS)
+    }
+
+    fun getRequestToken(type: SelfControlLockType): String? = synchronized(guard) {
+        if (!type.supportsEmergencyDelay || !isRequested(type)) return@synchronized null
+        if (type == SelfControlLockType.QR_CODE) {
+            val qr = qrManagerProvider() ?: return@synchronized null
+            val requestedAt = qr.getEmergencyDelayRequestedAt()
+            val snapshot = qr.getEmergencyDelaySnapshotHours()
+            return@synchronized "qr_${requestedAt}_$snapshot"
+        }
+        val prefix = prefix(type)
+        val reqId = prefs.getString("${prefix}_req_id", null)?.takeIf { it.isNotBlank() }
+        if (reqId != null) return@synchronized reqId
+        val reqAt = prefs.getLong("${prefix}_req_at", 0L)
+        val snapshot = prefs.getInt("${prefix}_delay_hours", 0)
+        "legacy_${reqAt}_$snapshot"
+    }
+
     fun clearKeys(type: SelfControlLockType) = synchronized(guard) {
+        if (type == SelfControlLockType.QR_CODE) {
+            qrManagerProvider()?.cancelEmergencyDelay()
+            return@synchronized
+        }
         val prefix = prefix(type)
         prefs.edit()
             .remove("${prefix}_req_at")
@@ -176,6 +210,7 @@ internal class LockEmergencyRecoveryHelper(
             .remove("${prefix}_accum_elapsed")
             .remove("${prefix}_delay_hours")
             .remove("${prefix}_offline")
+            .remove("${prefix}_req_id")
             .apply()
     }
 

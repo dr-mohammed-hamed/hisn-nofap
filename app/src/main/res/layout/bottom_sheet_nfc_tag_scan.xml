@@ -11,6 +11,11 @@
         android:orientation="vertical"
         android:padding="20dp">
 
+        <View
+            style="@style/Widget.Hisn.BottomSheet.Handle"
+            android:layout_gravity="center_horizontal"
+            android:layout_marginBottom="@dimen/hisn_space_md" />
+
         <com.google.android.material.card.MaterialCardView
             android:id="@+id/cardStepBadge"
             style="@style/Widget.Hisn.Card.Badge"
@@ -37,8 +42,8 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="@string/gate_nfc_scan_title"
-            android:textAppearance="?attr/textAppearanceTitleMedium"
-            android:textStyle="bold" />
+            android:textAppearance="@style/TextAppearance.Hisn.TitleLarge"
+            android:textColor="?attr/colorOnSurface" />
 
         <TextView
             android:id="@+id/tvNfcSubtitle"
@@ -46,7 +51,8 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
             android:text="@string/gate_nfc_scan_subtitle"
-            android:textAppearance="?attr/textAppearanceBodyMedium" />
+            android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
+            android:textColor="?attr/colorOnSurfaceVariant" />
 
         <com.google.android.material.textfield.TextInputLayout
             android:id="@+id/tilNfcLabel"
@@ -74,11 +80,12 @@
             android:gravity="center"
             android:padding="12dp"
             android:text="@string/gate_nfc_waiting_tag"
-            android:textAppearance="?attr/textAppearanceBodyMedium" />
+            android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
+            android:textColor="?attr/colorOnSurface" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnOpenNfcSettings"
-            style="@style/Widget.Material3.Button.OutlinedButton"
+            style="@style/Widget.Hisn.Button.Outlined"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
@@ -97,11 +104,12 @@
                 android:id="@+id/tvNfcEmergencyStatus"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:textAppearance="?attr/textAppearanceBodySmall" />
+                android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+                android:textColor="?attr/colorOnSurfaceVariant" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnNfcEmergency"
-                style="@style/Widget.Material3.Button.TextButton"
+                style="@style/Widget.Hisn.Button.Text"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
@@ -110,7 +118,7 @@
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnNfcCancelEmergency"
-                style="@style/Widget.Material3.Button.OutlinedButton"
+                style="@style/Widget.Hisn.Button.Outlined"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"

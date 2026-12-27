@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="?attr/colorSurface"
+    android:orientation="vertical"
+    android:paddingHorizontal="@dimen/hisn_space_md"
+    android:paddingTop="@dimen/hisn_space_sm"
+    android:paddingBottom="@dimen/hisn_space_lg">
+
+    <View style="@style/Widget.Hisn.BottomSheet.Handle" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:baselineAligned="false"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingBottom="@dimen/hisn_space_sm">
+
+        <FrameLayout
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:background="@drawable/bg_circle_soft"
+            android:backgroundTint="?attr/colorPrimaryContainer">
+
+            <ImageView
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:layout_gravity="center"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_lock_willpower"
+                app:tint="?attr/colorPrimary" />
+        </FrameLayout>
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="@dimen/hisn_space_sm"
+            android:layout_weight="1"
+            android:text="@string/lock_name_willpower"
+            android:textAlignment="viewStart"
+            android:textAppearance="@style/TextAppearance.Hisn.TitleLarge"
+            android:textColor="?attr/colorOnSurface" />
+    </LinearLayout>
+
+    <androidx.core.widget.NestedScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:fillViewport="true">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/lock_willpower_days_label"
+                android:textAlignment="viewStart"
+                android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
+                android:textColor="?attr/colorOnSurfaceVariant" />
+
+            <com.google.android.material.chip.ChipGroup
+                android:id="@+id/chipGroupWillpowerDays"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/hisn_space_xs"
+                app:chipSpacingHorizontal="@dimen/hisn_space_xs"
+                app:chipSpacingVertical="@dimen/hisn_space_xxs"
+                app:singleSelection="false" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnWillpowerStartTime"
+                style="@style/Widget.Hisn.Button.Outlined"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/hisn_space_md"
+                tools:text="بداية النافذة: 08:00" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnWillpowerEndTime"
+                style="@style/Widget.Hisn.Button.Outlined"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/hisn_space_xs"
+                tools:text="نهاية النافذة: 09:00" />
+        </LinearLayout>
+    </androidx.core.widget.NestedScrollView>
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnWillpowerSave"
+        style="@style/Widget.Hisn.Button.Primary"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/hisn_space_md"
+        android:text="@string/lock_settings_save" />
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnWillpowerCancel"
+        style="@style/Widget.Hisn.Button.Outlined"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/hisn_space_xs"
+        android:text="@android:string/cancel" />
+</LinearLayout>

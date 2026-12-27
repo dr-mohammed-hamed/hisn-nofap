@@ -1,13 +1,12 @@
 package com.drmohammed.antiporn.ui.control.gate.engine
 
-import com.drmohammed.antiporn.ui.control.gate.model.GuardianApprovalBounds
 import com.drmohammed.antiporn.ui.control.gate.model.GuardianTargetLockMode
 import com.drmohammed.antiporn.ui.control.gate.model.UnlockRequestStatus
 
 /**
  * Pure stateless evaluator for per-target Guardian Approval and Hard Lock modes.
- * Enforces supervision-end auto-disable (Rule A5), hard-lock override, and resistance
- * against both wall-clock rollback and reboot clock wraps.
+ * Enforces supervision-end auto-disable (Rule A5), hard-lock override, and persistent
+ * single-use Ready grants (matching Delayed Unlock semantics without a 2-hour expiry trap).
  */
 class GuardianApprovalEvaluator {
 
@@ -17,7 +16,7 @@ class GuardianApprovalEvaluator {
         data object Idle : GuardianApprovalStatus
         data class Pending(val requestedAtMs: Long) : GuardianApprovalStatus
         data class Rejected(val decidedAtMs: Long) : GuardianApprovalStatus
-        data class Ready(val expiresInMs: Long, val grantNonce: String) : GuardianApprovalStatus
+        data class Ready(val expiresInMs: Long = Long.MAX_VALUE, val grantNonce: String) : GuardianApprovalStatus
     }
 
     fun evaluate(
@@ -45,17 +44,7 @@ class GuardianApprovalEvaluator {
             UnlockRequestStatus.APPROVED -> {
                 val nonce = state.grantNonce?.trim()?.takeIf { it.isNotEmpty() }
                     ?: return GuardianApprovalStatus.Idle
-                val remaining = evaluateReadyWindowRemainingMs(
-                    state = state,
-                    nowTrustedMs = nowTrustedMs,
-                    isTrusted = isTrusted,
-                    nowElapsedMs = nowElapsedMs
-                )
-                if (remaining > 0L) {
-                    GuardianApprovalStatus.Ready(expiresInMs = remaining, grantNonce = nonce)
-                } else {
-                    GuardianApprovalStatus.Idle
-                }
+                GuardianApprovalStatus.Ready(expiresInMs = Long.MAX_VALUE, grantNonce = nonce)
             }
             UnlockRequestStatus.PENDING -> GuardianApprovalStatus.Pending(state.requestedAtMs)
             UnlockRequestStatus.REJECTED -> GuardianApprovalStatus.Rejected(state.decidedAtMs)
@@ -71,41 +60,7 @@ class GuardianApprovalEvaluator {
         nowElapsedMs: Long
     ): Long {
         if (state.requestStatus != UnlockRequestStatus.APPROVED) return 0L
-        val maxDuration = state.grantDurationMs
-            .takeIf { it > 0L }
-            ?.coerceAtMost(GuardianApprovalBounds.READY_WINDOW_MS)
-            ?: GuardianApprovalBounds.READY_WINDOW_MS
-
-        val elapsedRemaining = if (state.readyWindowExpiresAtElapsedMs > 0L && nowElapsedMs > 0L) {
-            val rem = state.readyWindowExpiresAtElapsedMs - nowElapsedMs
-            when {
-                rem <= 0L -> 0L
-                rem <= maxDuration -> rem
-                else -> -1L
-            }
-        } else {
-            -1L
-        }
-
-        val trustedRemaining = if (
-            !state.isOfflineMonotonic &&
-            isTrusted &&
-            nowTrustedMs > 0L &&
-            state.readyWindowExpiresAtTrustedMs > 0L
-        ) {
-            val rem = state.readyWindowExpiresAtTrustedMs - nowTrustedMs
-            if (rem in 1..maxDuration) rem else 0L
-        } else {
-            -1L
-        }
-
-        return when {
-            elapsedRemaining == 0L -> 0L
-            state.isOfflineMonotonic -> if (elapsedRemaining > 0L) elapsedRemaining else 0L
-            elapsedRemaining > 0L && trustedRemaining >= 0L -> minOf(elapsedRemaining, trustedRemaining)
-            trustedRemaining >= 0L -> trustedRemaining
-            elapsedRemaining > 0L && (!isTrusted || state.readyWindowExpiresAtTrustedMs <= 0L) -> elapsedRemaining
-            else -> 0L
-        }
+        val hasNonce = !state.grantNonce.isNullOrBlank()
+        return if (hasNonce) Long.MAX_VALUE else 0L
     }
 }

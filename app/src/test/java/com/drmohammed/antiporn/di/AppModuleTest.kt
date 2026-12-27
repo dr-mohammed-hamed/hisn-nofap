@@ -180,7 +180,9 @@ class AppModuleTest : KoinTest {
             com.drmohammed.antiporn.plus.domain.PlusAccountabilityBadgeSyncer::class,
             com.drmohammed.antiporn.plus.ui.HisnPlusViewModel::class,
             com.drmohammed.antiporn.plus.ui.PlusCustomizationViewModel::class,
-            com.drmohammed.antiporn.work.PlusEntitlementSyncWorker::class
+            com.drmohammed.antiporn.work.PlusEntitlementSyncWorker::class,
+            com.drmohammed.antiporn.ui.control.gate.engine.DelayedUnlockReadyWorker::class,
+            com.drmohammed.antiporn.ui.control.gate.engine.EmergencyRecoveryReadyWorker::class
         )
 
         for (expected in expectedTypes) {
@@ -189,7 +191,7 @@ class AppModuleTest : KoinTest {
                 registeredTypes.contains(expected)
             )
         }
-        assertEquals(101, registeredTypes.size)
+        assertEquals(103, registeredTypes.size)
     }
 
     @Test

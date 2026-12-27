@@ -1,6 +1,7 @@
 package com.drmohammed.antiporn.ui.control.gate.engine
 
 import android.content.Context
+import androidx.core.app.NotificationManagerCompat
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
@@ -18,6 +19,8 @@ import java.util.concurrent.TimeUnit
 object DelayedUnlockNotificationScheduler {
 
     private const val WORK_PREFIX = "delayed_unlock_ready_"
+    private const val PREFS_NAME = "hisn_delayed_unlock_notif_state"
+    private const val KEY_NOTIFIED_PREFIX = "notified_token_"
 
     private val schedulerExecutor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "DelayedUnlockScheduler").apply { isDaemon = true }
@@ -27,6 +30,7 @@ object DelayedUnlockNotificationScheduler {
         if (targetId.isBlank()) return
         val appContext = context.applicationContext ?: context
         schedulerExecutor.execute {
+            clearNotifiedToken(appContext, targetId)
             scheduleInternal(appContext, targetId, delayMs, ExistingWorkPolicy.REPLACE)
         }
     }
@@ -51,6 +55,26 @@ object DelayedUnlockNotificationScheduler {
         }
     }
 
+    internal sealed interface ReconcileAction {
+        data class Schedule(val delayMs: Long, val policy: ExistingWorkPolicy) : ReconcileAction
+        data object Cancel : ReconcileAction
+        data object NoOp : ReconcileAction
+    }
+
+    internal fun resolveReconcileAction(
+        status: DelayedUnlockEvaluator.DelayedUnlockStatus,
+        alreadyNotified: Boolean = false
+    ): ReconcileAction = when (status) {
+        is DelayedUnlockEvaluator.DelayedUnlockStatus.Pending ->
+            ReconcileAction.Schedule(status.remainingMs, ExistingWorkPolicy.REPLACE)
+        is DelayedUnlockEvaluator.DelayedUnlockStatus.Ready ->
+            if (alreadyNotified) ReconcileAction.NoOp
+            else ReconcileAction.Schedule(1_000L, ExistingWorkPolicy.KEEP)
+        is DelayedUnlockEvaluator.DelayedUnlockStatus.Idle,
+        DelayedUnlockEvaluator.DelayedUnlockStatus.Disabled ->
+            ReconcileAction.Cancel
+    }
+
     /**
      * Re-evaluates the live status on the serial scheduler thread right before
      * enqueuing or cancelling, eliminating schedule/cancel races.
@@ -60,17 +84,75 @@ object DelayedUnlockNotificationScheduler {
         targetId: String,
         statusProvider: () -> DelayedUnlockEvaluator.DelayedUnlockStatus
     ) {
+        reconcile(context, targetId, tokenProvider = { null }, statusProvider = statusProvider)
+    }
+
+    fun reconcile(
+        context: Context,
+        targetId: String,
+        tokenProvider: () -> String?,
+        statusProvider: () -> DelayedUnlockEvaluator.DelayedUnlockStatus
+    ) {
         if (targetId.isBlank()) return
         val appContext = context.applicationContext ?: context
         schedulerExecutor.execute {
-            when (val status = statusProvider()) {
-                is DelayedUnlockEvaluator.DelayedUnlockStatus.Pending -> {
-                    scheduleInternal(appContext, targetId, status.remainingMs, ExistingWorkPolicy.REPLACE)
+            val status = statusProvider()
+            val token = if (status is DelayedUnlockEvaluator.DelayedUnlockStatus.Ready) {
+                tokenProvider()
+            } else {
+                null
+            }
+            val alreadyNotified = status is DelayedUnlockEvaluator.DelayedUnlockStatus.Ready &&
+                token != null &&
+                isTokenNotified(appContext, targetId, token)
+            when (val action = resolveReconcileAction(status, alreadyNotified = alreadyNotified)) {
+                is ReconcileAction.Schedule -> {
+                    scheduleInternal(appContext, targetId, action.delayMs, action.policy)
                 }
-                else -> cancelInternal(appContext, targetId)
+                ReconcileAction.Cancel -> cancelInternal(appContext, targetId)
+                ReconcileAction.NoOp -> Unit
             }
         }
     }
+
+    /**
+     * Reconciles scheduled delayed-unlock notifications for all targets currently
+     * using Delayed Unlock in [lockStore].
+     */
+    fun reconcileAll(context: Context, lockStore: SelfControlLockStore) {
+        val appContext = context.applicationContext ?: context
+        lockStore.getTargetIdsWithDelayedUnlock().forEach { targetId ->
+            reconcile(
+                appContext,
+                targetId,
+                tokenProvider = { lockStore.getDelayedUnlockRequestToken(targetId) }
+            ) {
+                lockStore.getDelayedUnlockStatus(targetId)
+            }
+        }
+    }
+
+    internal fun isTokenNotified(context: Context, targetId: String, token: String): Boolean {
+        val prefs = (context.applicationContext ?: context)
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getString(tokenKeyFor(targetId), null) == token
+    }
+
+    internal fun markTokenNotified(context: Context, targetId: String, token: String) {
+        val prefs = (context.applicationContext ?: context)
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putString(tokenKeyFor(targetId), token).apply()
+    }
+
+    private fun clearNotifiedToken(appContext: Context, targetId: String) {
+        appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .remove(tokenKeyFor(targetId))
+            .apply()
+    }
+
+    private fun tokenKeyFor(targetId: String): String =
+        "$KEY_NOTIFIED_PREFIX${workNameFor(targetId)}"
 
     private fun scheduleInternal(
         appContext: Context,
@@ -92,10 +174,17 @@ object DelayedUnlockNotificationScheduler {
     }
 
     private fun cancelInternal(appContext: Context, targetId: String) {
+        clearNotifiedToken(appContext, targetId)
         runCatching {
             WorkManager.getInstance(appContext).cancelUniqueWork(workNameFor(targetId))
         }.onFailure { error ->
             Timber.e(error, "Unable to cancel delayed unlock notification for %s", targetId)
+        }
+        runCatching {
+            NotificationManagerCompat.from(appContext)
+                .cancel(targetId, DelayedUnlockReadyWorker.computeNotificationId(targetId))
+        }.onFailure { error ->
+            Timber.w(error, "Unable to dismiss delayed unlock notification for %s", targetId)
         }
     }
 

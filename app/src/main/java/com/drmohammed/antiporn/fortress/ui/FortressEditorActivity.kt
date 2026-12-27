@@ -232,14 +232,17 @@ class FortressEditorActivity : AppCompatActivity() {
         updateSaveBarState()
         if (!isRemote) {
             optionLockHelper.observeLockStoreUpdates()
-            existingProfile?.let { existing ->
-                com.drmohammed.antiporn.ui.control.gate.ui.LockStatusBannerBinder(
-                    context = this,
-                    binding = binding.bannerLockStatus,
-                    lockStore = lockStore,
-                    lifecycleOwner = this
-                ).bind(fortressTargetId(existing))
-            }
+            com.drmohammed.antiporn.ui.control.gate.ui.LockStatusBannerBinder(
+                context = this,
+                binding = binding.bannerLockStatus,
+                lockStore = lockStore,
+                lifecycleOwner = this
+            ).bind(
+                listOfNotNull(
+                    LockTargetIds.PAGE_FORTRESSES,
+                    existingProfile?.let(::fortressTargetId)
+                )
+            )
             optionLockHelper.registerSaveChainHandler(
                 REQ_UNLOCK_FORTRESS_SAVE,
                 SelfControlSection.FORTRESSES

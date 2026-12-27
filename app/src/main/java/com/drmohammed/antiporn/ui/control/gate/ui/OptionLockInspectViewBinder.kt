@@ -38,6 +38,11 @@ internal class OptionLockInspectViewBinder(
 ) {
     private val guardianApprovalEvaluator = GuardianApprovalEvaluator()
 
+    data class InspectActionState(
+        val pendingEmergencyType: SelfControlLockType? = null,
+        val hasReadyGuardianGrant: Boolean = false
+    )
+
     fun render(
         context: Context,
         binding: BottomSheetOptionLockConfigBinding,
@@ -46,7 +51,7 @@ internal class OptionLockInspectViewBinder(
         hasActiveTimeLock: Boolean,
         isGuardianControlled: Boolean = false,
         policy: DevicePolicyBundle? = null
-    ) {
+    ): InspectActionState {
         val effectivePolicy = policy ?: runCatching {
             PolicyRepository.getInstance(context.applicationContext ?: context).getCurrentPolicy()
         }.getOrNull()
@@ -127,8 +132,31 @@ internal class OptionLockInspectViewBinder(
                 (SelfControlLockType.GUARDIAN_APPROVAL in rule.activeLocks ||
                     effectivePolicy.guardianLockModeFor(targetId) != null))
 
+        val pendingEmergencyType = rule.activeLocks
+            .sortedBy { it.ordinal }
+            .firstOrNull { it.supportsEmergencyDelay && lockStore.isEmergencyRecoveryRequested(it) }
+
+        val hasReadyGuardianGrant = if (
+            SelfControlLockType.GUARDIAN_APPROVAL in rule.activeLocks ||
+            (effectivePolicy?.isSupervised == true && effectivePolicy.guardianLockModeFor(targetId) != null)
+        ) {
+            guardianApprovalEvaluator.evaluate(
+                guardianMode = effectivePolicy?.guardianLockModeFor(targetId),
+                hasLocalGuardianApprovalLock = SelfControlLockType.GUARDIAN_APPROVAL in rule.activeLocks,
+                state = lockStore.guardianApprovalGrantStore?.getState(targetId),
+                isSupervised = effectivePolicy?.isSupervised == true,
+                nowTrustedMs = nowTrusted,
+                isTrusted = isTrusted,
+                nowElapsedMs = nowElapsed
+            ) is GuardianApprovalEvaluator.GuardianApprovalStatus.Ready
+        } else {
+            false
+        }
+
         binding.cardInspectTimeLockNote.isVisible = hasActiveTimeLock
         binding.btnInspectExtendTimeLock.isVisible = hasActiveTimeLock
+        binding.btnInspectCancelEmergency.isVisible = pendingEmergencyType != null
+        binding.btnInspectRevokeGuardianGrant.isVisible = hasReadyGuardianGrant
         binding.btnInspectCancelDelay.isVisible =
             delayStatus is DelayedUnlockEvaluator.DelayedUnlockStatus.Pending ||
             delayStatus is DelayedUnlockEvaluator.DelayedUnlockStatus.Ready
@@ -140,6 +168,10 @@ internal class OptionLockInspectViewBinder(
             } else {
                 R.string.lock_sheet_btn_manage_or_remove
             }
+        )
+        return InspectActionState(
+            pendingEmergencyType = pendingEmergencyType,
+            hasReadyGuardianGrant = hasReadyGuardianGrant
         )
     }
 
@@ -155,11 +187,16 @@ internal class OptionLockInspectViewBinder(
     ): String? {
         if (type.supportsEmergencyDelay && lockStore.isEmergencyRecoveryRequested(type)) {
             val rem = lockStore.getEmergencyRecoveryRemainingMs(type)
-            return context.getString(
-                R.string.lock_sheet_inspect_emergency_pending,
-                LockTargetLabelResolver.resolveLockTypeName(context, type),
-                LockTargetLabelResolver.formatReadableDuration(context, rem)
-            )
+            return if (rem <= 0L) {
+                context.getString(R.string.lock_vault_live_timers_emergency_ready)
+            } else {
+                context.getString(
+                    R.string.lock_sheet_inspect_emergency_pending,
+                    LockTargetLabelResolver.resolveLockTypeName(context, type),
+                    LockTargetLabelResolver.formatUnlockEta(context, rem),
+                    LockTargetLabelResolver.formatReadableDuration(context, rem)
+                )
+            }
         }
         return when (type) {
             SelfControlLockType.TIME_LOCK_VAULT -> {
@@ -212,7 +249,7 @@ internal class OptionLockInspectViewBinder(
                     is GuardianApprovalEvaluator.GuardianApprovalStatus.Pending ->
                         context.getString(R.string.lock_pill_guardian_pending)
                     is GuardianApprovalEvaluator.GuardianApprovalStatus.Ready ->
-                        context.getString(R.string.lock_pill_guardian_ready)
+                        context.getString(R.string.lock_banner_guardian_ready)
                     else -> context.getString(R.string.lock_guardian_controlled_hint)
                 }
             }

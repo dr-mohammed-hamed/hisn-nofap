@@ -5,7 +5,6 @@ import android.view.Gravity
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.content.ContextCompat
 import androidx.core.view.isVisible
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
@@ -15,9 +14,7 @@ import com.drmohammed.antiporn.ui.common.showSafely
 import com.drmohammed.antiporn.ui.control.gate.model.SelfControlLockType
 import com.drmohammed.antiporn.ui.control.gate.ui.LockTargetLabelResolver
 import com.google.android.material.button.MaterialButton
-import java.text.DateFormat
-import java.util.Date
-import java.util.Locale
+import com.google.android.material.color.MaterialColors
 
 /**
  * Renders read-only ward self-control lock telemetry and presents rotation-safe
@@ -123,12 +120,12 @@ internal class GuardianSelfControlLocksViewBinder(
                 val subView = TextView(activity).apply {
                     text = subtitle
                     setTextAppearance(R.style.TextAppearance_Hisn_Caption)
-                    val colorRes = if (emergencySet.contains(type.storageKey)) {
-                        R.color.status_red
+                    val colorAttr = if (emergencySet.contains(type.storageKey)) {
+                        R.attr.colorDanger
                     } else {
-                        R.color.status_orange
+                        R.attr.colorCaution
                     }
-                    setTextColor(ContextCompat.getColor(activity, colorRes))
+                    setTextColor(MaterialColors.getColor(this, colorAttr))
                 }
                 textCol.addView(subView)
             }
@@ -159,11 +156,8 @@ internal class GuardianSelfControlLocksViewBinder(
         emergencySet: Set<String>
     ): String? {
         if (type == SelfControlLockType.TIME_LOCK_VAULT && policy.wardTimeLockUnlockAtMs > 0L) {
-            val formatted = DateFormat.getDateTimeInstance(
-                DateFormat.SHORT,
-                DateFormat.SHORT,
-                Locale.getDefault()
-            ).format(Date(policy.wardTimeLockUnlockAtMs))
+            val remainingMs = (policy.wardTimeLockUnlockAtMs - System.currentTimeMillis()).coerceAtLeast(0L)
+            val formatted = LockTargetLabelResolver.formatUnlockEta(activity, remainingMs)
             return activity.getString(R.string.guardian_ward_lock_timelock_until, formatted)
         }
         if (emergencySet.contains(type.storageKey)) {

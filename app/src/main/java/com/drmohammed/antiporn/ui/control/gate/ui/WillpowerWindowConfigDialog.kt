@@ -1,27 +1,29 @@
 package com.drmohammed.antiporn.ui.control.gate.ui
 
-import android.app.Dialog
 import android.content.DialogInterface
 import android.os.Bundle
-import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.TextView
-import android.widget.Toast
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
 import androidx.core.os.bundleOf
-import androidx.fragment.app.DialogFragment
 import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.databinding.BottomSheetWillpowerConfigBinding
+import com.drmohammed.antiporn.ui.common.HisnFeedback
+import com.drmohammed.antiporn.ui.common.applyBottomSheetInsets
+import com.drmohammed.antiporn.ui.common.configureLandscapeFriendlySheet
 import com.drmohammed.antiporn.ui.common.showSafely
 import com.drmohammed.antiporn.ui.control.gate.model.WillpowerWindowConfig
-import com.google.android.material.button.MaterialButton
+import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import com.google.android.material.chip.Chip
-import com.google.android.material.chip.ChipGroup
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.timepicker.MaterialTimePicker
 import com.google.android.material.timepicker.TimeFormat
 import java.util.Calendar
 import java.util.Locale
 
-class WillpowerWindowConfigDialog : DialogFragment() {
+class WillpowerWindowConfigDialog : BottomSheetDialogFragment() {
+
+    private var _binding: BottomSheetWillpowerConfigBinding? = null
+    private val binding get() = requireNotNull(_binding)
 
     var initialConfig: WillpowerWindowConfig = WillpowerWindowConfig()
     var onSaved: ((WillpowerWindowConfig) -> Unit)? = null
@@ -30,12 +32,26 @@ class WillpowerWindowConfigDialog : DialogFragment() {
     private var endMinute = 9 * 60
     private val selectedDays = mutableSetOf<Int>()
     private var completed = false
+    private var cancelEmitted = false
 
     private val requestKey: String by lazy {
         arguments?.getString(EXTRA_REQUEST_KEY) ?: DEFAULT_REQUEST_KEY
     }
 
-    override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
+    override fun onCreateView(
+        inflater: LayoutInflater,
+        container: ViewGroup?,
+        savedInstanceState: Bundle?
+    ): View {
+        _binding = BottomSheetWillpowerConfigBinding.inflate(inflater, container, false)
+        return binding.root
+    }
+
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        configureLandscapeFriendlySheet(enableImeResize = false)
+        applyBottomSheetInsets(view, includeIme = false)
+
         if (savedInstanceState != null) {
             startMinute = savedInstanceState.getInt(KEY_START_MIN, initialConfig.startMinuteOfDay)
             endMinute = savedInstanceState.getInt(KEY_END_MIN, initialConfig.endMinuteOfDay)
@@ -52,22 +68,6 @@ class WillpowerWindowConfigDialog : DialogFragment() {
         }
 
         val ctx = requireContext()
-        val padH = (20 * resources.displayMetrics.density).toInt()
-        val padV = (12 * resources.displayMetrics.density).toInt()
-
-        val container = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(padH, padV, padH, 0)
-        }
-
-        val daysLabel = TextView(ctx).apply {
-            text = getString(R.string.lock_willpower_days_label)
-            textSize = 13f
-        }
-        val chipGroup = ChipGroup(ctx).apply {
-            isSingleSelection = false
-        }
-
         val dayPairs = listOf(
             Calendar.SATURDAY to R.string.day_short_sat,
             Calendar.SUNDAY to R.string.day_short_sun,
@@ -77,103 +77,89 @@ class WillpowerWindowConfigDialog : DialogFragment() {
             Calendar.THURSDAY to R.string.day_short_thu,
             Calendar.FRIDAY to R.string.day_short_fri
         )
+        binding.chipGroupWillpowerDays.removeAllViews()
         dayPairs.forEach { (dayConst, labelRes) ->
             val chip = Chip(ctx).apply {
                 text = getString(labelRes)
                 isCheckable = true
                 isChecked = dayConst in selectedDays
+                setEnsureMinTouchTargetSize(true)
+                minHeight = resources.getDimensionPixelSize(R.dimen.hisn_touch_min)
                 setOnCheckedChangeListener { _, checked ->
                     if (checked) selectedDays.add(dayConst) else selectedDays.remove(dayConst)
                 }
             }
-            chipGroup.addView(chip)
+            binding.chipGroupWillpowerDays.addView(chip)
         }
 
-        val startBtn = MaterialButton(ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-            text = getString(R.string.lock_willpower_start_time, formatMinutes(startMinute))
-            setOnClickListener {
-                childFragmentManager.showSafely(TAG_START_PICKER) {
-                    MaterialTimePicker.Builder()
-                        .setTimeFormat(TimeFormat.CLOCK_24H)
-                        .setHour(startMinute / 60)
-                        .setMinute(startMinute % 60)
-                        .setTitleText(R.string.lock_willpower_pick_start)
-                        .build()
-                        .also { picker -> attachStartListener(picker, this) }
-                }
+        binding.btnWillpowerStartTime.text = getString(R.string.lock_willpower_start_time, formatMinutes(startMinute))
+        binding.btnWillpowerEndTime.text = getString(R.string.lock_willpower_end_time, formatMinutes(endMinute))
+
+        binding.btnWillpowerStartTime.setOnClickListener {
+            childFragmentManager.showSafely(TAG_START_PICKER) {
+                MaterialTimePicker.Builder()
+                    .setTimeFormat(TimeFormat.CLOCK_24H)
+                    .setHour(startMinute / 60)
+                    .setMinute(startMinute % 60)
+                    .setTitleText(R.string.lock_willpower_pick_start)
+                    .build()
+                    .also { picker -> attachStartListener(picker) }
             }
         }
 
-        val endBtn = MaterialButton(ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-            text = getString(R.string.lock_willpower_end_time, formatMinutes(endMinute))
-            setOnClickListener {
-                childFragmentManager.showSafely(TAG_END_PICKER) {
-                    MaterialTimePicker.Builder()
-                        .setTimeFormat(TimeFormat.CLOCK_24H)
-                        .setHour(endMinute / 60)
-                        .setMinute(endMinute % 60)
-                        .setTitleText(R.string.lock_willpower_pick_end)
-                        .build()
-                        .also { picker -> attachEndListener(picker, this) }
-                }
+        binding.btnWillpowerEndTime.setOnClickListener {
+            childFragmentManager.showSafely(TAG_END_PICKER) {
+                MaterialTimePicker.Builder()
+                    .setTimeFormat(TimeFormat.CLOCK_24H)
+                    .setHour(endMinute / 60)
+                    .setMinute(endMinute % 60)
+                    .setTitleText(R.string.lock_willpower_pick_end)
+                    .build()
+                    .also { picker -> attachEndListener(picker) }
             }
         }
 
         // Re-attach time picker callbacks across configuration changes
         (childFragmentManager.findFragmentByTag(TAG_START_PICKER) as? MaterialTimePicker)
-            ?.let { attachStartListener(it, startBtn) }
+            ?.let { attachStartListener(it) }
         (childFragmentManager.findFragmentByTag(TAG_END_PICKER) as? MaterialTimePicker)
-            ?.let { attachEndListener(it, endBtn) }
+            ?.let { attachEndListener(it) }
 
-        container.addView(daysLabel)
-        container.addView(chipGroup)
-        container.addView(startBtn)
-        container.addView(endBtn)
-
-        val scrollWrapper = ScrollView(ctx).apply {
-            isFillViewport = true
-            addView(container)
-        }
-
-        val dialog = MaterialAlertDialogBuilder(ctx)
-            .setTitle(R.string.lock_name_willpower)
-            .setView(scrollWrapper)
-            .setNegativeButton(android.R.string.cancel) { _, _ ->
-                emitCancelled()
-            }
-            .setPositiveButton(R.string.lock_settings_save, null)
-            .create()
-
-        dialog.setOnShowListener {
-            dialog.getButton(Dialog.BUTTON_POSITIVE).setOnClickListener {
-                if (completed) return@setOnClickListener
-                if (startMinute == endMinute) {
-                    Toast.makeText(ctx.applicationContext, R.string.lock_willpower_same_time_error, Toast.LENGTH_SHORT).show()
-                    return@setOnClickListener
-                }
-                val finalDays = selectedDays.ifEmpty { WillpowerWindowConfig.ALL_DAYS }.toSet()
-                val config = WillpowerWindowConfig(
-                    allowedDays = finalDays,
-                    startMinuteOfDay = startMinute,
-                    endMinuteOfDay = endMinute
+        binding.btnWillpowerSave.setOnClickListener {
+            if (completed) return@setOnClickListener
+            if (startMinute == endMinute) {
+                HisnFeedback.show(
+                    binding.root,
+                    R.string.lock_willpower_same_time_error,
+                    HisnFeedback.Severity.WARNING
                 )
-                completed = true
-                if (isAdded) {
-                    parentFragmentManager.setFragmentResult(
-                        requestKey,
-                        bundleOf(
-                            RESULT_KEY_DAYS to finalDays.toIntArray(),
-                            RESULT_KEY_START_MIN to startMinute,
-                            RESULT_KEY_END_MIN to endMinute
-                        )
-                    )
-                }
-                dismissAllowingStateLoss()
-                onSaved?.invoke(config)
+                return@setOnClickListener
             }
+            val finalDays = selectedDays.ifEmpty { WillpowerWindowConfig.ALL_DAYS }.toSet()
+            val config = WillpowerWindowConfig(
+                allowedDays = finalDays,
+                startMinuteOfDay = startMinute,
+                endMinuteOfDay = endMinute
+            )
+            completed = true
+            if (isAdded) {
+                parentFragmentManager.setFragmentResult(
+                    requestKey,
+                    bundleOf(
+                        RESULT_KEY_DAYS to finalDays.toIntArray(),
+                        RESULT_KEY_START_MIN to startMinute,
+                        RESULT_KEY_END_MIN to endMinute
+                    )
+                )
+            }
+            dismissAllowingStateLoss()
+            onSaved?.invoke(config)
         }
 
-        return dialog
+        binding.btnWillpowerCancel.setOnClickListener {
+            emitCancelled()
+            dismissAllowingStateLoss()
+        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -183,13 +169,27 @@ class WillpowerWindowConfigDialog : DialogFragment() {
         outState.putIntArray(KEY_DAYS, selectedDays.toIntArray())
     }
 
+    override fun onDestroyView() {
+        _binding = null
+        super.onDestroyView()
+    }
+
     override fun onCancel(dialog: DialogInterface) {
         super.onCancel(dialog)
         emitCancelled()
     }
 
+    override fun onDismiss(dialog: DialogInterface) {
+        if (activity?.isChangingConfigurations != true && !isStateSaved) {
+            emitCancelled()
+        }
+        super.onDismiss(dialog)
+    }
+
     private fun emitCancelled() {
-        if (!completed && isAdded) {
+        if (completed || cancelEmitted) return
+        cancelEmitted = true
+        if (isAdded) {
             parentFragmentManager.setFragmentResult(
                 requestKey,
                 bundleOf(RESULT_KEY_CANCELLED to true)
@@ -197,19 +197,21 @@ class WillpowerWindowConfigDialog : DialogFragment() {
         }
     }
 
-    private fun attachStartListener(picker: MaterialTimePicker, button: MaterialButton) {
+    private fun attachStartListener(picker: MaterialTimePicker) {
         picker.clearOnPositiveButtonClickListeners()
         picker.addOnPositiveButtonClickListener {
             startMinute = picker.hour * 60 + picker.minute
-            button.text = getString(R.string.lock_willpower_start_time, formatMinutes(startMinute))
+            _binding?.btnWillpowerStartTime?.text =
+                getString(R.string.lock_willpower_start_time, formatMinutes(startMinute))
         }
     }
 
-    private fun attachEndListener(picker: MaterialTimePicker, button: MaterialButton) {
+    private fun attachEndListener(picker: MaterialTimePicker) {
         picker.clearOnPositiveButtonClickListeners()
         picker.addOnPositiveButtonClickListener {
             endMinute = picker.hour * 60 + picker.minute
-            button.text = getString(R.string.lock_willpower_end_time, formatMinutes(endMinute))
+            _binding?.btnWillpowerEndTime?.text =
+                getString(R.string.lock_willpower_end_time, formatMinutes(endMinute))
         }
     }
 

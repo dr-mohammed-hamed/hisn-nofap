@@ -88,6 +88,14 @@ object MainStartupTasks {
             CurfewEnforcer.syncBlockStateAsync(appContext)
             AppTimerCoordinator.getInstance(appContext).onBootOrTimeChanged()
             AppScheduleCoordinator.resolve(appContext).onBootOrTimeChanged()
+            runCatching {
+                GlobalContext.getOrNull()
+                    ?.getOrNull<com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore>()
+                    ?.reconcileAllScheduledNotifications(appContext)
+            }.onFailure { e ->
+                if (e is CancellationException) throw e
+                Timber.w(e, "Failed reconciling lock notifications after time drift correction")
+            }
         }
     }
 
@@ -135,6 +143,11 @@ object MainStartupTasks {
             }
             runStartupStep("schedulePeriodicWorkers") {
                 schedulePeriodicWorkers(application)
+            }
+            runStartupStep("reconcileLockNotifications") {
+                GlobalContext.getOrNull()
+                    ?.getOrNull<com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore>()
+                    ?.reconcileAllScheduledNotifications(application)
             }
 
             runDatabaseAndOtaCleanup(application)

@@ -60,6 +60,7 @@ internal class WebFilterOptionLockDelegate(
     fun startObservingAndReattach(
         savedInstanceState: Bundle?,
         onSaveAllowed: () -> Unit,
+        onSaveExitRequested: () -> Unit = { activity.finish() },
         onOpenHiddenBrowserGranted: () -> Unit
     ) {
         if (isRemote) return
@@ -68,6 +69,10 @@ internal class WebFilterOptionLockDelegate(
             REQ_UNLOCK_WEB_SAVE,
             SelfControlSection.WEB_FILTER,
             onSaveAllowed
+        )
+        optionLockHelper.registerSaveChainExitHandler(
+            REQ_UNLOCK_WEB_SAVE,
+            onSaveExitRequested
         )
         optionLockHelper.reattachPendingUnlocks(savedInstanceState)
         val savedOpenHbBundle = savedInstanceState?.getBundle(KEY_PENDING_OPEN_HB_FLOW)

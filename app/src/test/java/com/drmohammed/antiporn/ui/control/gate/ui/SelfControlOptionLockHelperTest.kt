@@ -779,4 +779,100 @@ class SelfControlOptionLockHelperTest {
         assertEquals(1, exitCalls)
         assertEquals(0, deniedCalls)
     }
+
+    @Test
+    fun interceptStrengtheningAction_unlockedTarget_allowsImmediatelyWithoutUnlock() {
+        val driver = FakeGuardDriver(store)
+        val helper = createHelper(driver)
+
+        var allowedCount = 0
+        var deniedCount = 0
+        helper.interceptStrengtheningAction(
+            targetId = LockTargetIds.OTHER_DATETIME,
+            section = SelfControlSection.OTHER_SETTINGS,
+            requestKey = "req_strengthen_unlocked_single",
+            onDenied = { deniedCount++ }
+        ) { allowedCount++ }
+
+        assertEquals(1, allowedCount)
+        assertEquals(0, deniedCount)
+        assertTrue(driver.launchedRequestKeys.isEmpty())
+    }
+
+    @Test
+    fun interceptStrengtheningAction_sectionDenied_invokesOnDeniedAndBlocksAction() {
+        val driver = FakeGuardDriver(store)
+        var sectionDeniedCount = 0
+        val helper = SelfControlOptionLockHelper(
+            activity = null,
+            fragmentManager = null,
+            lifecycleOwner = null,
+            lockStore = store,
+            isSectionPermittedCheck = { false },
+            onSectionDenied = { sectionDeniedCount++ },
+            requestTargetUnlock = driver::requestUnlock,
+            exportGuardPendingFlow = driver::exportPendingFlow,
+            reattachGuardPendingUnlock = driver::reattachPendingUnlock
+        )
+
+        var allowedCount = 0
+        var deniedCount = 0
+        helper.interceptStrengtheningAction(
+            targetId = LockTargetIds.OTHER_DATETIME,
+            section = SelfControlSection.OTHER_SETTINGS,
+            requestKey = "req_strengthen_denied_section",
+            onDenied = { deniedCount++ }
+        ) { allowedCount++ }
+
+        assertEquals(0, allowedCount)
+        assertEquals(1, deniedCount)
+        assertEquals(1, sectionDeniedCount)
+        assertTrue(driver.launchedRequestKeys.isEmpty())
+    }
+
+    @Test
+    fun interceptSaveWithWeakeningDiff_withExitHandler_propagatesAllowExitDiscardFlag() {
+        val driver = FakeGuardDriver(store)
+        val recordedAllowExit = mutableListOf<Boolean>()
+        val helper = SelfControlOptionLockHelper(
+            activity = null,
+            fragmentManager = null,
+            lifecycleOwner = null,
+            lockStore = store,
+            isSectionPermittedCheck = { true },
+            onSectionDenied = {},
+            requestTargetUnlock = driver::requestUnlock,
+            exportGuardPendingFlow = driver::exportPendingFlow,
+            reattachGuardPendingUnlock = driver::reattachPendingUnlock,
+            requestTargetUnlockWithStepAndExit = { key, target, section, _, allowExitDiscard, cb ->
+                recordedAllowExit.add(allowExitDiscard)
+                driver.requestUnlock(key, target, section, cb)
+            }
+        )
+
+        assertTrue(store.setRuleFor(LockTargetIds.WEB_DNS, TargetLockRule(setOf(SelfControlLockType.QR_CODE))))
+
+        var exitCalls = 0
+        helper.interceptSaveWithWeakeningDiff(
+            weakenedTargetIds = setOf(LockTargetIds.WEB_DNS),
+            section = SelfControlSection.WEB_FILTER,
+            requestKey = "req_exit_flag",
+            onExitRequested = { exitCalls++ }
+        ) {}
+
+        assertEquals(listOf(true), recordedAllowExit)
+        driver.resolve("req_exit_flag_step_0", granted = false, exitScreenRequested = true)
+        assertEquals(1, exitCalls)
+
+        recordedAllowExit.clear()
+        helper.interceptSaveWithWeakeningDiff(
+            weakenedTargetIds = setOf(LockTargetIds.WEB_DNS),
+            section = SelfControlSection.WEB_FILTER,
+            requestKey = "req_no_exit_flag"
+        ) {}
+
+        assertEquals(listOf(false), recordedAllowExit)
+        driver.resolve("req_no_exit_flag_step_0", granted = false, exitScreenRequested = true)
+        assertEquals(1, exitCalls)
+    }
 }

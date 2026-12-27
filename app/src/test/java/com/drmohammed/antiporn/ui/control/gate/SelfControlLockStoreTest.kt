@@ -785,4 +785,110 @@ class SelfControlLockStoreTest {
         store.clearAllLocks()
         assertEquals(5, cancelled.size)
     }
+
+    @Test
+    fun emergencyRecoveryCallbacksFireOnRequestCancelCompleteForceClearAndClearAll() = runBlocking {
+        val scheduled = mutableListOf<Pair<SelfControlLockType, Long>>()
+        val cancelled = mutableListOf<SelfControlLockType>()
+        val store = SelfControlLockStore(
+            prefs = storePrefs,
+            qrManagerProvider = { qrManager },
+            legacyPrefs = legacyPrefs,
+            legacyRawPrefsProvider = { legacyRawPrefs },
+            trustedTimeProvider = { trustedTimeMs },
+            isTrustedTimeProvider = { isTrusted },
+            elapsedRealtimeProvider = { elapsedMs },
+            onEmergencyRecoveryScheduled = { type, rem -> scheduled.add(type to rem) },
+            onEmergencyRecoveryCancelled = { type -> cancelled.add(type) }
+        )
+
+        store.saveSecretCode("Ab3#Cd5%Ef7@Gh9")
+        store.setLockEnabled(SelfControlLockType.RANDOM_SECRET_CODE, true)
+        store.setEmergencyDelayHours(24)
+
+        assertTrue(store.requestEmergencyRecovery(SelfControlLockType.RANDOM_SECRET_CODE))
+        assertEquals(1, scheduled.size)
+        assertEquals(SelfControlLockType.RANDOM_SECRET_CODE, scheduled.first().first)
+        assertEquals(24L * 3_600_000L, scheduled.first().second)
+        assertEquals(listOf(SelfControlLockType.RANDOM_SECRET_CODE), store.getActiveEmergencyRecoveryTypes())
+
+        store.cancelEmergencyRecovery(SelfControlLockType.RANDOM_SECRET_CODE)
+        assertEquals(listOf(SelfControlLockType.RANDOM_SECRET_CODE), cancelled)
+        assertTrue(store.getActiveEmergencyRecoveryTypes().isEmpty())
+
+        assertTrue(store.requestEmergencyRecovery(SelfControlLockType.RANDOM_SECRET_CODE))
+        trustedTimeMs += 24L * 3_600_000L
+        assertTrue(store.completeEmergencyRecovery(SelfControlLockType.RANDOM_SECRET_CODE))
+        assertEquals(2, cancelled.size)
+
+        store.saveNfcTagUid("04a1b2c3d4e5f6", "Card", enableLock = true)
+        assertTrue(store.requestEmergencyRecovery(SelfControlLockType.NFC_TAG))
+        store.forceClearLock(SelfControlLockType.NFC_TAG)
+        assertTrue(SelfControlLockType.NFC_TAG in cancelled)
+
+        val cancelledBeforeClearAll = cancelled.size
+        store.clearAllLocks()
+        val eligibleCount = SelfControlLockType.entries.count { it.supportsEmergencyDelay }
+        assertEquals(cancelledBeforeClearAll + eligibleCount, cancelled.size)
+    }
+
+    @Test
+    fun disablingQrLockCancelsQrEmergencyDelay() {
+        val cancelled = mutableListOf<SelfControlLockType>()
+        val store = SelfControlLockStore(
+            prefs = storePrefs,
+            qrManagerProvider = { qrManager },
+            legacyPrefs = legacyPrefs,
+            legacyRawPrefsProvider = { legacyRawPrefs },
+            trustedTimeProvider = { trustedTimeMs },
+            isTrustedTimeProvider = { isTrusted },
+            elapsedRealtimeProvider = { elapsedMs },
+            onEmergencyRecoveryCancelled = { type -> cancelled.add(type) }
+        )
+
+        qrManager.generateAndSaveNewToken()
+        qrManager.setQrLockEnabled(true)
+        assertTrue(store.requestEmergencyRecovery(SelfControlLockType.QR_CODE))
+        assertTrue(qrManager.isEmergencyDelayRequested())
+
+        assertTrue(store.trySetLockEnabled(SelfControlLockType.QR_CODE, false))
+        assertFalse(qrManager.isEmergencyDelayRequested())
+        assertTrue(SelfControlLockType.QR_CODE in cancelled)
+    }
+
+    @Test
+    fun disablingLockPreservesEmergencyRecoveryWhenStillActiveOnTimeLockedTarget() = runBlocking {
+        val cancelled = mutableListOf<SelfControlLockType>()
+        val store = SelfControlLockStore(
+            prefs = storePrefs,
+            qrManagerProvider = { qrManager },
+            legacyPrefs = legacyPrefs,
+            legacyRawPrefsProvider = { legacyRawPrefs },
+            trustedTimeProvider = { trustedTimeMs },
+            isTrustedTimeProvider = { isTrusted },
+            elapsedRealtimeProvider = { elapsedMs },
+            onEmergencyRecoveryCancelled = { type -> cancelled.add(type) }
+        )
+
+        val target = "page:web_filter"
+        store.saveSecretCode("Ab3#Cd5%Ef7@Gh9")
+        store.setLockEnabled(SelfControlLockType.RANDOM_SECRET_CODE, true)
+        assertTrue(
+            store.setRuleFor(
+                target,
+                TargetLockRule(
+                    activeLocks = setOf(SelfControlLockType.RANDOM_SECRET_CODE, SelfControlLockType.TIME_LOCK_VAULT),
+                    timeLockConfig = com.drmohammed.antiporn.ui.control.gate.model.TimeLockVaultConfig(
+                        unlockAtTrustedMs = trustedTimeMs + 24L * 3_600_000L,
+                        startedAtElapsedMs = elapsedMs,
+                        durationMs = 24L * 3_600_000L
+                    )
+                )
+            )
+        )
+        assertTrue(store.requestEmergencyRecovery(SelfControlLockType.RANDOM_SECRET_CODE))
+        assertTrue(store.trySetLockEnabled(SelfControlLockType.RANDOM_SECRET_CODE, false))
+        assertTrue(store.isEmergencyRecoveryRequested(SelfControlLockType.RANDOM_SECRET_CODE))
+        assertTrue(cancelled.isEmpty())
+    }
 }

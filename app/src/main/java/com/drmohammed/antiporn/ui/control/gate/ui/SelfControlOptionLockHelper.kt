@@ -4,7 +4,6 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.view.Gravity
 import android.view.View
-import android.widget.Toast
 import androidx.annotation.VisibleForTesting
 import androidx.appcompat.widget.Toolbar
 import androidx.fragment.app.FragmentActivity
@@ -65,6 +64,14 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
         stepBadgeText: String?,
         onResult: (SelfControlGuard.UnlockResult) -> Unit
     ) -> Unit)? = null,
+    private val requestTargetUnlockWithStepAndExit: ((
+        requestKey: String,
+        targetId: String,
+        section: SelfControlSection,
+        stepBadgeText: String?,
+        allowExitDiscardOnBlocked: Boolean,
+        onResult: (SelfControlGuard.UnlockResult) -> Unit
+    ) -> Unit)? = null,
     private val stepBadgeTextProvider: (stepNumber: Int, totalSteps: Int) -> String? = { step, total ->
         activity?.getString(R.string.lock_chain_step_indicator, step, total)
     },
@@ -111,7 +118,11 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
             SelfControlAccessGateRegistry.isSectionPermitted(activity, section)
         },
         onSectionDenied = {
-            Toast.makeText(activity, R.string.self_control_section_locked_by_guardian, Toast.LENGTH_SHORT).show()
+            HisnFeedback.show(
+                activity.findViewById<View>(android.R.id.content),
+                R.string.self_control_section_locked_by_guardian,
+                HisnFeedback.Severity.WARNING
+            )
         },
         requestTargetUnlock = { requestKey, targetId, section, onResult ->
             selfControlGuard.requireUnlockForTarget(
@@ -151,6 +162,19 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
                 targetId = targetId,
                 section = section,
                 stepBadgeText = stepBadgeText,
+                onResult = onResult
+            )
+        },
+        requestTargetUnlockWithStepAndExit = { requestKey, targetId, section, stepBadgeText, allowExitDiscardOnBlocked, onResult ->
+            selfControlGuard.requireUnlockForTarget(
+                activity = activity,
+                fragmentManager = fragmentManager,
+                lifecycleOwner = lifecycleOwner,
+                requestKey = requestKey,
+                targetId = targetId,
+                section = section,
+                stepBadgeText = stepBadgeText,
+                allowExitDiscardOnBlocked = allowExitDiscardOnBlocked,
                 onResult = onResult
             )
         }
@@ -211,6 +235,9 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
     private val durableChainHandlers = mutableMapOf<String, Pair<SelfControlSection, () -> Unit>>()
     private val durableChainDeniedHandlers = mutableMapOf<String, () -> Unit>()
     private val durableChainExitHandlers = mutableMapOf<String, () -> Unit>()
+    private val durableSingleStrengthenHandlers = mutableMapOf<String, () -> Unit>()
+    private val durableSingleStrengthenDeniedHandlers = mutableMapOf<String, () -> Unit>()
+    private val inFlightStrengthenKeys = mutableSetOf<String>()
     private val pendingPreviewMeta = mutableMapOf<String, Pair<List<String>, SelfControlSection>>()
     private val pendingPreviewSummaries = mutableMapOf<String, Map<String, String>>()
     private val guardianApprovalEvaluator = GuardianApprovalEvaluator()
@@ -267,6 +294,14 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
 
     fun registerSaveChainExitHandler(requestKey: String, onExitRequested: () -> Unit) {
         durableChainExitHandlers[requestKey] = onExitRequested
+    }
+
+    fun registerSingleStrengthenHandler(requestKey: String, onAllowed: () -> Unit) {
+        durableSingleStrengthenHandlers[requestKey] = onAllowed
+    }
+
+    fun registerSingleStrengthenDeniedHandler(requestKey: String, onDenied: () -> Unit) {
+        durableSingleStrengthenDeniedHandlers[requestKey] = onDenied
     }
 
     fun attachTargetLockPill(
@@ -366,8 +401,7 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
                         targetId = targetId,
                         title = title,
                         isHardLocked = statusMode == GuardianLockedInfoDialogFragment.MODE_HARD_LOCKED,
-                        statusMode = statusMode,
-                        requestKey = null
+                        statusMode = statusMode
                     )
                 }
                 return@setOnClickListener
@@ -376,11 +410,19 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
                 return@setOnClickListener
             }
             if (!SelfControlAccessGateRegistry.isSectionPermitted(act, SelfControlSection.LOCK_SETTINGS)) {
-                Toast.makeText(act, R.string.self_control_section_locked_by_guardian, Toast.LENGTH_SHORT).show()
+                HisnFeedback.show(
+                    act.findViewById<View>(android.R.id.content),
+                    R.string.self_control_section_locked_by_guardian,
+                    HisnFeedback.Severity.WARNING
+                )
                 return@setOnClickListener
             }
             if (!SelfControlAccessGateRegistry.isSectionPermitted(act, section)) {
-                Toast.makeText(act, R.string.self_control_section_locked_by_guardian, Toast.LENGTH_SHORT).show()
+                HisnFeedback.show(
+                    act.findViewById<View>(android.R.id.content),
+                    R.string.self_control_section_locked_by_guardian,
+                    HisnFeedback.Severity.WARNING
+                )
                 return@setOnClickListener
             }
             fm.showSafely("${OptionLockConfigBottomSheet.TAG}_$targetId") {
@@ -544,6 +586,63 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
         )
     }
 
+    fun interceptStrengtheningAction(
+        targetId: String,
+        section: SelfControlSection,
+        requestKey: String,
+        onDenied: (() -> Unit)? = null,
+        onAllowed: () -> Unit
+    ) {
+        if (!isSectionPermittedCheck(section)) {
+            onSectionDenied()
+            onDenied?.invoke()
+            return
+        }
+        lockStore.clearExpiredTimeLockIfElapsed()
+        val currentPolicy = policyProvider()
+        if (!lockStore.isTargetEffectivelyLocked(targetId, currentPolicy)) {
+            onAllowed()
+            return
+        }
+        val act = activity
+        val fm = fragmentManager
+        val owner = lifecycleOwner
+        if (act == null || fm == null || owner == null) {
+            onDenied?.invoke()
+            return
+        }
+        val inFlightKey = "single_$requestKey"
+        if (!inFlightStrengthenKeys.add(inFlightKey)) {
+            return
+        }
+        val confirmKey = "$REQ_CONFIRM_STRENGTHEN_SINGLE_PREFIX$requestKey"
+        val label = LockTargetLabelResolver.resolveTargetLabel(act, targetId, currentPolicy)
+        fm.setFragmentResultListener(confirmKey, owner) { _, bundle ->
+            fm.clearFragmentResultListener(confirmKey)
+            inFlightStrengthenKeys.remove(inFlightKey)
+            val btn = bundle.getString(com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment.RESULT_BUTTON)
+            if (btn == com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment.BUTTON_POSITIVE) {
+                onAllowed()
+            } else {
+                onDenied?.invoke()
+            }
+        }
+        val shown = fm.showSafely(confirmKey) {
+            com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment.newInstance(
+                requestKey = confirmKey,
+                titleText = act.getString(R.string.lock_strengthen_confirm_title),
+                messageText = act.getString(R.string.lock_strengthen_confirm_msg, label),
+                positiveText = act.getString(R.string.lock_strengthen_confirm_positive),
+                negativeRes = android.R.string.cancel
+            )
+        }
+        if (!shown) {
+            fm.clearFragmentResultListener(confirmKey)
+            inFlightStrengthenKeys.remove(inFlightKey)
+            onDenied?.invoke()
+        }
+    }
+
     fun interceptSaveWithWeakeningDiff(
         weakenedTargetIds: Set<String>,
         section: SelfControlSection,
@@ -576,12 +675,18 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
                 val fm = fragmentManager
                 val owner = lifecycleOwner
                 if (act != null && fm != null && owner != null) {
+                    val inFlightKey = "chain_$requestKey"
+                    if (!inFlightStrengthenKeys.add(inFlightKey)) {
+                        return
+                    }
                     val confirmKey = "$REQ_CONFIRM_STRENGTHEN_PREFIX$requestKey"
-                    val labels = lockedStrengthened.joinToString("، ") {
+                    val separator = act.getString(R.string.lock_list_separator)
+                    val labels = lockedStrengthened.joinToString(separator) {
                         LockTargetLabelResolver.resolveTargetLabel(act, it, currentPolicy)
                     }
                     fm.setFragmentResultListener(confirmKey, owner) { _, bundle ->
                         fm.clearFragmentResultListener(confirmKey)
+                        inFlightStrengthenKeys.remove(inFlightKey)
                         val btn = bundle.getString(com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment.RESULT_BUTTON)
                         if (btn == com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment.BUTTON_POSITIVE) {
                             onAllAllowed()
@@ -600,6 +705,7 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
                     }
                     if (!shown) {
                         fm.clearFragmentResultListener(confirmKey)
+                        inFlightStrengthenKeys.remove(inFlightKey)
                         onDenied?.invoke()
                     }
                     return
@@ -696,8 +802,12 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
                 }
             }
         }
+        val allowExitDiscardOnBlocked = chain.onExitRequested != null
+        val withStepAndExit = requestTargetUnlockWithStepAndExit
         val withStep = requestTargetUnlockWithStep
-        if (withStep != null) {
+        if (withStepAndExit != null) {
+            withStepAndExit(stepKey, currentTarget, chain.section, stepText, allowExitDiscardOnBlocked, onStepResult)
+        } else if (withStep != null) {
             withStep(stepKey, currentTarget, chain.section, stepText, onStepResult)
         } else {
             requestTargetUnlock(stepKey, currentTarget, chain.section, onStepResult)
@@ -730,6 +840,12 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
             val confirmKey = "$REQ_CONFIRM_STRENGTHEN_PREFIX$reqKey"
             if (fragmentManager?.findFragmentByTag(confirmKey) != null) {
                 outState.putString("$KEY_CONFIRM_STRENGTHEN_PREFIX$reqKey", reqKey)
+            }
+        }
+        durableSingleStrengthenHandlers.keys.forEach { reqKey ->
+            val confirmKey = "$REQ_CONFIRM_STRENGTHEN_SINGLE_PREFIX$reqKey"
+            if (fragmentManager?.findFragmentByTag(confirmKey) != null) {
+                outState.putString("$KEY_CONFIRM_STRENGTHEN_SINGLE_PREFIX$reqKey", reqKey)
             }
         }
         pendingChains.values.forEach { chain ->
@@ -885,13 +1001,37 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
                     val fm = fragmentManager ?: return@forEach
                     val owner = lifecycleOwner ?: return@forEach
                     val confirmKey = "$REQ_CONFIRM_STRENGTHEN_PREFIX$reqKey"
+                    if (fm.findFragmentByTag(confirmKey) == null) return@forEach
+                    val inFlightKey = "chain_$reqKey"
+                    inFlightStrengthenKeys.add(inFlightKey)
                     fm.setFragmentResultListener(confirmKey, owner) { _, bundle ->
                         fm.clearFragmentResultListener(confirmKey)
+                        inFlightStrengthenKeys.remove(inFlightKey)
                         val btn = bundle.getString(com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment.RESULT_BUTTON)
                         if (btn == com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment.BUTTON_POSITIVE) {
                             durable.second.invoke()
                         } else {
                             durableChainDeniedHandlers[reqKey]?.invoke()
+                        }
+                    }
+                }
+                bundleKey.startsWith(KEY_CONFIRM_STRENGTHEN_SINGLE_PREFIX) -> {
+                    val reqKey = bundleKey.removePrefix(KEY_CONFIRM_STRENGTHEN_SINGLE_PREFIX)
+                    val onAllowed = durableSingleStrengthenHandlers[reqKey] ?: return@forEach
+                    val fm = fragmentManager ?: return@forEach
+                    val owner = lifecycleOwner ?: return@forEach
+                    val confirmKey = "$REQ_CONFIRM_STRENGTHEN_SINGLE_PREFIX$reqKey"
+                    if (fm.findFragmentByTag(confirmKey) == null) return@forEach
+                    val inFlightKey = "single_$reqKey"
+                    inFlightStrengthenKeys.add(inFlightKey)
+                    fm.setFragmentResultListener(confirmKey, owner) { _, bundle ->
+                        fm.clearFragmentResultListener(confirmKey)
+                        inFlightStrengthenKeys.remove(inFlightKey)
+                        val btn = bundle.getString(com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment.RESULT_BUTTON)
+                        if (btn == com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment.BUTTON_POSITIVE) {
+                            onAllowed.invoke()
+                        } else {
+                            durableSingleStrengthenDeniedHandlers[reqKey]?.invoke()
                         }
                     }
                 }
@@ -902,6 +1042,7 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
     companion object {
         internal const val TAG_TOOLBAR_PILL = "hisn_toolbar_page_lock_pill"
         private const val REQ_CONFIRM_STRENGTHEN_PREFIX = "req_confirm_strengthen_"
+        private const val REQ_CONFIRM_STRENGTHEN_SINGLE_PREFIX = "req_confirm_strengthen_single_"
         private const val REQ_CHAIN_PREVIEW_PREFIX = "req_chain_preview_"
         private const val KEY_SINGLE_PREFIX = "hisn_opt_lock_single_"
         private const val KEY_SINGLE_TARGET_PREFIX = "hisn_opt_lock_single_target_"
@@ -913,5 +1054,6 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
         private const val KEY_PREVIEW_TARGETS_PREFIX = "hisn_opt_lock_preview_targets_"
         private const val KEY_PREVIEW_SECTION_PREFIX = "hisn_opt_lock_preview_section_"
         private const val KEY_CONFIRM_STRENGTHEN_PREFIX = "hisn_opt_lock_confirm_strengthen_"
+        private const val KEY_CONFIRM_STRENGTHEN_SINGLE_PREFIX = "hisn_opt_lock_confirm_strengthen_single_"
     }
 }

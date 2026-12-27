@@ -175,8 +175,35 @@ class WebFilterSettingsActivity : AppCompatActivity() {
         lockDelegate.startObservingAndReattach(
             savedInstanceState = savedInstanceState,
             onSaveAllowed = { viewModel.saveChanges() },
+            onSaveExitRequested = {
+                backPressedCallback.isEnabled = false
+                finish()
+            },
             onOpenHiddenBrowserGranted = { launchHiddenBrowserSettings() }
         )
+        if (!isRemote) {
+            com.drmohammed.antiporn.ui.control.gate.ui.LockStatusBannerBinder(
+                context = this,
+                binding = binding.bannerLockStatus,
+                lockStore = lockStore,
+                lifecycleOwner = this
+            ).bind(
+                listOf(
+                    LockTargetIds.PAGE_WEB_FILTER,
+                    LockTargetIds.WEB_DNS,
+                    LockTargetIds.WEB_SITE_MODE,
+                    LockTargetIds.WEB_SITE_RULES,
+                    LockTargetIds.WEB_EXTERNAL_VPN,
+                    LockTargetIds.WEB_INCOGNITO,
+                    LockTargetIds.WEB_YOUTUBE_RESTRICTED,
+                    LockTargetIds.WEB_FORCE_GOOGLE,
+                    LockTargetIds.WEB_FULL_SYSTEM,
+                    LockTargetIds.WEB_BLOCK_ADS,
+                    LockTargetIds.WEB_LOCAL_VPN_FALLBACK,
+                    LockTargetIds.PAGE_HIDDEN_BROWSER
+                )
+            )
+        }
         savedInstanceState?.let {
             if (it.containsKey(STATE_PENDING_VPN_CONSENT_SOURCE)) {
                 pendingVpnConsentSource = VpnConsentSource.entries.getOrNull(it.getInt(STATE_PENDING_VPN_CONSENT_SOURCE, -1))

@@ -81,9 +81,42 @@ class AppGroupsActivity : AppCompatActivity() {
             selfControlGuard = selfControlGuard
         )
         optionLockHelper.observeLockStoreUpdates()
+        com.drmohammed.antiporn.ui.control.gate.ui.LockStatusBannerBinder(
+            context = this,
+            binding = binding.bannerLockStatus,
+            lockStore = lockStore,
+            lifecycleOwner = this
+        ).bindProvider {
+            val dynamicGroupIds = lockStore.getAllLockedTargetIds()
+                .filter { it.startsWith("opt:app_group:") }
+            listOf(
+                LockTargetIds.PAGE_APP_GROUPS,
+                LockTargetIds.APP_SESSION_COOLDOWN
+            ) + dynamicGroupIds
+        }
         pendingCooldownMinutes = savedInstanceState?.getInt(KEY_PENDING_COOLDOWN_MINUTES, -1)?.takeIf { it > 0 }
         pendingToggleGroupId = savedInstanceState?.getString(KEY_PENDING_TOGGLE_GROUP_ID)
         pendingDeleteGroupId = savedInstanceState?.getString(KEY_PENDING_DELETE_GROUP_ID)
+        optionLockHelper.registerSingleStrengthenHandler("req_app_group_strengthen_cooldown") {
+            pendingCooldownMinutes?.let { mins ->
+                pendingCooldownMinutes = null
+                viewModel.setSessionCooldownMinutes(mins)
+            }
+        }
+        optionLockHelper.registerSingleStrengthenDeniedHandler("req_app_group_strengthen_cooldown") {
+            pendingCooldownMinutes = null
+            syncCooldownChipSelection(viewModel.uiState.value.sessionCooldownMinutes)
+        }
+        pendingToggleGroupId?.let { groupId ->
+            optionLockHelper.registerSingleStrengthenHandler("req_app_group_strengthen_toggle_$groupId") {
+                pendingToggleGroupId = null
+                viewModel.toggleGroupEnabled(groupId, true)
+            }
+            optionLockHelper.registerSingleStrengthenDeniedHandler("req_app_group_strengthen_toggle_$groupId") {
+                pendingToggleGroupId = null
+                adapter.notifyDataSetChanged()
+            }
+        }
         optionLockHelper.registerSingleUnlockHandler(
             REQ_UNLOCK_SESSION_COOLDOWN,
             LockTargetIds.APP_SESSION_COOLDOWN
@@ -151,7 +184,27 @@ class AppGroupsActivity : AppCompatActivity() {
                     return@AppGroupsAdapter
                 }
                 if (enabled) {
-                    viewModel.toggleGroupEnabled(id, true)
+                    val targetId = LockTargetIds.appGroup(id)
+                    val currentPolicy = runCatching {
+                        com.drmohammed.antiporn.data.repository.PolicyRepository.getInstance(this).getCurrentPolicy()
+                    }.getOrNull()
+                    if (!lockStore.isTargetEffectivelyLocked(targetId, currentPolicy)) {
+                        viewModel.toggleGroupEnabled(id, true)
+                    } else {
+                        pendingToggleGroupId = id
+                        optionLockHelper.interceptStrengtheningAction(
+                            targetId = targetId,
+                            section = SelfControlSection.APP_GROUPS,
+                            requestKey = "req_app_group_strengthen_toggle_$id",
+                            onDenied = {
+                                pendingToggleGroupId = null
+                                adapter.notifyDataSetChanged()
+                            }
+                        ) {
+                            pendingToggleGroupId = null
+                            viewModel.toggleGroupEnabled(id, true)
+                        }
+                    }
                 } else {
                     val targetId = LockTargetIds.appGroup(id)
                     val currentPolicy = runCatching {
@@ -195,6 +248,7 @@ class AppGroupsActivity : AppCompatActivity() {
                     item.group
                 ) { updated ->
                     val weakened = isAppGroupWeakened(item.group, updated)
+                    val strengthened = !weakened && isAppGroupWeakened(updated, item.group)
                     val targetId = LockTargetIds.appGroup(item.group.id)
                     val currentPolicy = runCatching {
                         com.drmohammed.antiporn.data.repository.PolicyRepository.getInstance(this).getCurrentPolicy()
@@ -204,6 +258,14 @@ class AppGroupsActivity : AppCompatActivity() {
                             targetId = targetId,
                             section = SelfControlSection.APP_GROUPS,
                             requestKey = "req_app_group_edit_${item.group.id}"
+                        ) {
+                            viewModel.upsertGroup(updated)
+                        }
+                    } else if (strengthened && lockStore.isTargetEffectivelyLocked(targetId, currentPolicy)) {
+                        optionLockHelper.interceptStrengtheningAction(
+                            targetId = targetId,
+                            section = SelfControlSection.APP_GROUPS,
+                            requestKey = "req_app_group_strengthen_edit_${item.group.id}"
                         ) {
                             viewModel.upsertGroup(updated)
                         }
@@ -272,6 +334,22 @@ class AppGroupsActivity : AppCompatActivity() {
                     targetId = LockTargetIds.APP_SESSION_COOLDOWN,
                     section = SelfControlSection.APP_GROUPS,
                     requestKey = REQ_UNLOCK_SESSION_COOLDOWN
+                ) {
+                    pendingCooldownMinutes = null
+                    viewModel.setSessionCooldownMinutes(mins)
+                }
+            } else if (mins > currentMins &&
+                lockStore.isTargetEffectivelyLocked(LockTargetIds.APP_SESSION_COOLDOWN, currentPolicy)
+            ) {
+                pendingCooldownMinutes = mins
+                optionLockHelper.interceptStrengtheningAction(
+                    targetId = LockTargetIds.APP_SESSION_COOLDOWN,
+                    section = SelfControlSection.APP_GROUPS,
+                    requestKey = "req_app_group_strengthen_cooldown",
+                    onDenied = {
+                        pendingCooldownMinutes = null
+                        syncCooldownChipSelection(currentMins)
+                    }
                 ) {
                     pendingCooldownMinutes = null
                     viewModel.setSessionCooldownMinutes(mins)

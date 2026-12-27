@@ -18,6 +18,7 @@ private const val KEY_PAYLOAD = "payload"
 private const val KEY_TARGET_ID = "target_id"
 private const val KEY_SATISFIED_LOCKS = "satisfied_locks"
 private const val KEY_STEP_BADGE_TEXT = "step_badge_text"
+private const val KEY_ALLOW_EXIT_DISCARD = "allow_exit_discard"
 
 internal fun SelfControlGuard.PendingFlow.toBundle(): Bundle = Bundle().apply {
     putString(KEY_REQUEST_KEY, requestKey)
@@ -38,6 +39,7 @@ internal fun SelfControlGuard.PendingFlow.toBundle(): Bundle = Bundle().apply {
         ArrayList(satisfiedLocks.map { it.storageKey })
     )
     putString(KEY_STEP_BADGE_TEXT, stepBadgeText)
+    putBoolean(KEY_ALLOW_EXIT_DISCARD, allowExitDiscardOnBlocked)
 }
 
 internal fun pendingFlowFromBundle(bundle: Bundle?): SelfControlGuard.PendingFlow? {
@@ -69,6 +71,7 @@ internal fun pendingFlowFromBundle(bundle: Bundle?): SelfControlGuard.PendingFlo
         payload = bundle.getString(KEY_PAYLOAD),
         targetId = bundle.getString(KEY_TARGET_ID),
         satisfiedLocks = satisfiedTypes,
-        stepBadgeText = bundle.getString(KEY_STEP_BADGE_TEXT)
+        stepBadgeText = bundle.getString(KEY_STEP_BADGE_TEXT),
+        allowExitDiscardOnBlocked = bundle.getBoolean(KEY_ALLOW_EXIT_DISCARD, false)
     )
 }

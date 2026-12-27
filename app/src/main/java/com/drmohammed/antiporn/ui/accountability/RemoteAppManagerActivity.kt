@@ -250,8 +250,28 @@ class RemoteAppManagerActivity : AppCompatActivity() {
         )
         if (isLocalMode) {
             optionLockHelper.observeLockStoreUpdates()
+            binding.bannerLockStatus?.let { bannerBinding ->
+                com.drmohammed.antiporn.ui.control.gate.ui.LockStatusBannerBinder(
+                    context = this,
+                    binding = bannerBinding,
+                    lockStore = lockStore,
+                    lifecycleOwner = this
+                ).bindProvider {
+                    val dynamicAppIds = lockStore.getAllLockedTargetIds()
+                        .filter { it.startsWith("opt:app:") && !it.startsWith("opt:app_group:") }
+                    listOf(
+                        LockTargetIds.PAGE_APP_MANAGER,
+                        LockTargetIds.APP_NEW_INSTALLS,
+                        LockTargetIds.APP_SESSION_COOLDOWN
+                    ) + dynamicAppIds
+                }
+            }
             optionLockHelper.registerSaveChainHandler(REQ_UNLOCK_SAVE, SelfControlSection.APP_MANAGER) {
                 viewModel.saveChanges()
+            }
+            optionLockHelper.registerSaveChainExitHandler(REQ_UNLOCK_SAVE) {
+                backPressedCallback.isEnabled = false
+                finish()
             }
             optionLockHelper.registerSingleUnlockHandler(
                 REQ_UNLOCK_NEW_INSTALLS,
@@ -635,8 +655,8 @@ class RemoteAppManagerActivity : AppCompatActivity() {
         }
         val state = viewModel.uiState.value
         if (!state.hasUnsavedChanges || state.isSaving || state.isLoading || state.isRepairing) return
-        val weakened = computeUnverifiedWeakenedTargets(state)
-        if (weakened.isEmpty()) {
+        val (weakened, strengthened) = computeUnverifiedWeakenedAndStrengthenedTargets(state)
+        if (weakened.isEmpty() && strengthened.isEmpty()) {
             viewModel.saveChanges()
             return
         }
@@ -644,6 +664,7 @@ class RemoteAppManagerActivity : AppCompatActivity() {
             weakenedTargetIds = weakened,
             section = SelfControlSection.APP_MANAGER,
             requestKey = REQ_UNLOCK_SAVE,
+            strengthenedTargetIds = strengthened,
             onExitRequested = {
                 backPressedCallback.isEnabled = false
                 finish()
@@ -653,7 +674,9 @@ class RemoteAppManagerActivity : AppCompatActivity() {
         }
     }
 
-    private fun computeUnverifiedWeakenedTargets(state: RemoteAppManagerUiState): Set<String> {
+    private fun computeUnverifiedWeakenedAndStrengthenedTargets(
+        state: RemoteAppManagerUiState
+    ): Pair<Set<String>, Set<String>> {
         val base = state.currentPolicy
         val initialBundle = base.copy(
             lockNewInstallsUntilApproved = state.initialLockNewInstalls,
@@ -687,7 +710,8 @@ class RemoteAppManagerActivity : AppCompatActivity() {
                 appSchedules = state.appSchedules
             )
         )
-        val weakened = PolicyWeakeningDiffEvaluator.evaluateAppControls(initialBundle, draftBundle).toMutableSet()
+        val rawWeakened = PolicyWeakeningDiffEvaluator.evaluateAppControls(initialBundle, draftBundle)
+        val weakened = rawWeakened.toMutableSet()
         val addedCurfewAllow = (state.customCurfewWhitelist - state.initialCurfewWhitelist) +
             (state.curfewVpnBypass - state.initialCurfewVpnBypass)
         addedCurfewAllow.forEach { pkg ->
@@ -718,7 +742,8 @@ class RemoteAppManagerActivity : AppCompatActivity() {
                 else -> false
             }
         }
-        return weakened
+        val strengthened = PolicyWeakeningDiffEvaluator.evaluateAppControls(draftBundle, initialBundle) - rawWeakened
+        return weakened to strengthened
     }
 
     private fun observeViewModel() {

@@ -2,7 +2,9 @@ package com.drmohammed.antiporn.ui.control.gate.ui
 
 import android.content.Context
 import android.content.res.ColorStateList
+import android.os.SystemClock
 import android.view.Gravity
+import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -14,9 +16,12 @@ import androidx.core.view.isVisible
 import androidx.core.widget.ImageViewCompat
 import androidx.core.widget.TextViewCompat
 import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.databinding.BottomSheetOptionLockConfigBinding
+import com.drmohammed.antiporn.databinding.ItemLockCategoryHeaderBinding
 import com.drmohammed.antiporn.ui.common.HisnHaptics
 import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore
+import com.drmohammed.antiporn.ui.control.gate.engine.TimeLockVaultEvaluator
 import com.drmohammed.antiporn.ui.control.gate.locks.NfcHardwareHelper
 import com.drmohammed.antiporn.ui.control.gate.model.DelayedUnlockBounds
 import com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds
@@ -28,6 +33,7 @@ import com.google.android.material.checkbox.MaterialCheckBox
 import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipGroup
 import com.google.android.material.color.MaterialColors
+import java.util.concurrent.TimeUnit
 
 /**
  * Renders the editable lock-configuration cards and inline presets inside [OptionLockConfigBottomSheet].
@@ -100,7 +106,7 @@ internal class OptionLockConfigureViewBinder(
                 draft.selectedTimeLockHours == 168
         )
 
-        val dp = context.resources.displayMetrics.density
+        val inflater = LayoutInflater.from(context)
         binding.layoutLockTypeRows.removeAllViews()
         lockCategoryGroups.forEachIndexed { index, (headerRes, types) ->
             val visibleTypes = types.filter { type ->
@@ -111,20 +117,16 @@ internal class OptionLockConfigureViewBinder(
                 }
             }
             if (visibleTypes.isEmpty()) return@forEachIndexed
-            val header = TextView(context).apply {
-                text = context.getString(headerRes)
-                TextViewCompat.setTextAppearance(this, R.style.TextAppearance_Hisn_LabelMedium)
-                setTextColor(MaterialColors.getColor(this, androidx.appcompat.R.attr.colorPrimary))
-                textAlignment = View.TEXT_ALIGNMENT_VIEW_START
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply {
-                    topMargin = if (index == 0) 0 else (10 * dp).toInt()
-                    bottomMargin = (6 * dp).toInt()
-                }
+            val headerBinding = ItemLockCategoryHeaderBinding.inflate(
+                inflater,
+                binding.layoutLockTypeRows,
+                false
+            )
+            headerBinding.root.text = context.getString(headerRes)
+            if (index == 0) {
+                (headerBinding.root.layoutParams as? ViewGroup.MarginLayoutParams)?.topMargin = 0
             }
-            binding.layoutLockTypeRows.addView(header)
+            binding.layoutLockTypeRows.addView(headerBinding.root)
             visibleTypes.forEach { type ->
                 binding.layoutLockTypeRows.addView(buildLockOptionCard(context, type, draft, callbacks))
             }
@@ -298,6 +300,28 @@ internal class OptionLockConfigureViewBinder(
     ) {
         when (type) {
             SelfControlLockType.TIME_LOCK_VAULT -> if (isSelected) {
+                val tvEtaPreview = TextView(context).apply {
+                    TextViewCompat.setTextAppearance(this, R.style.TextAppearance_Hisn_Caption)
+                    setTextColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurfaceVariant))
+                    fontFeatureSettings = "tnum"
+                    textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { topMargin = (6 * dp).toInt() }
+                }
+                fun updateEtaPreview(selectedHours: Int) {
+                    val requestedMs = TimeUnit.HOURS.toMillis(selectedHours.toLong().coerceAtLeast(1L))
+                    val effectiveRemainingMs = resolveEffectiveTimeLockRemainingMs(
+                        context = context,
+                        targetId = draft.targetId,
+                        hasActiveTimeLock = draft.hasActiveTimeLock,
+                        requestedDurationMs = requestedMs
+                    )
+                    val etaText = LockTargetLabelResolver.formatUnlockEta(context, effectiveRemainingMs)
+                    tvEtaPreview.text = context.getString(R.string.lock_timelock_eta_preview_formatted, etaText)
+                }
+
                 val chipGroup = ChipGroup(context).apply {
                     isSingleSelection = true
                     isSelectionRequired = true
@@ -314,11 +338,14 @@ internal class OptionLockConfigureViewBinder(
                         setOnClickListener {
                             HisnHaptics.toggle(this)
                             callbacks.onTimeLockHoursSelected(hours)
+                            updateEtaPreview(hours)
                         }
                     }
                     chipGroup.addView(chip)
                 }
                 parent.addView(chipGroup)
+                updateEtaPreview(draft.selectedTimeLockHours)
+                parent.addView(tvEtaPreview)
             }
 
             SelfControlLockType.DELAYED_UNLOCK -> if (isSelected) {
@@ -441,6 +468,30 @@ internal class OptionLockConfigureViewBinder(
                 if (isCredentialReady) R.string.lock_sheet_status_ready else R.string.lock_vault_qr_not_configured
             )
             SelfControlLockType.GUARDIAN_APPROVAL -> context.getString(R.string.lock_sheet_desc_guardian_approval)
+        }
+    }
+
+    private fun resolveEffectiveTimeLockRemainingMs(
+        context: Context,
+        targetId: String,
+        hasActiveTimeLock: Boolean,
+        requestedDurationMs: Long
+    ): Long {
+        if (!hasActiveTimeLock) return requestedDurationMs
+        val existingCfg = lockStore.getRuleFor(targetId).timeLockConfig ?: return requestedDurationMs
+        val appCtx = context.applicationContext ?: context
+        val nowTrusted = TrustedTimeProvider.currentTimeMillis(appCtx)
+        val isTrusted = TrustedTimeProvider.isTrusted() && nowTrusted > 0L
+        val status = TimeLockVaultEvaluator().evaluate(
+            existingCfg,
+            nowTrusted,
+            isTrusted,
+            SystemClock.elapsedRealtime()
+        )
+        return if (status.isLocked && status.remainingMs > requestedDurationMs) {
+            status.remainingMs
+        } else {
+            requestedDurationMs
         }
     }
 

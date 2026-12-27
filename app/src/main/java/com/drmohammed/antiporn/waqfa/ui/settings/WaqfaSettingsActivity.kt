@@ -132,6 +132,26 @@ class WaqfaSettingsActivity : AppCompatActivity() {
             }
         )
         if (!lockDelegate.ensureLocalAccessPermitted()) return
+        if (!isRemote) {
+            com.drmohammed.antiporn.ui.control.gate.ui.LockStatusBannerBinder(
+                context = this,
+                binding = binding.bannerLockStatus,
+                lockStore = lockStore,
+                lifecycleOwner = this
+            ).bind(
+                listOf(
+                    LockTargetIds.PAGE_WAQFA,
+                    LockTargetIds.WAQFA_MASTER,
+                    LockTargetIds.WAQFA_APPS,
+                    LockTargetIds.WAQFA_PAUSE_MODE,
+                    LockTargetIds.WAQFA_PROGRESSIVE_DELAY,
+                    LockTargetIds.WAQFA_REASON_REQUIRED,
+                    LockTargetIds.WAQFA_CUSTOM_DURATION,
+                    LockTargetIds.WAQFA_OPEN_SESSION,
+                    LockTargetIds.WAQFA_REACTION_COOLDOWN
+                )
+            )
+        }
 
         setupBackHandling()
         setupToolbar(isRemote)
@@ -163,7 +183,12 @@ class WaqfaSettingsActivity : AppCompatActivity() {
         )
         setupListeners()
         observeUiState()
-        lockDelegate.startObservingAndReattach(savedInstanceState) {
+        lockDelegate.startObservingAndReattach(
+            savedInstanceState = savedInstanceState,
+            onSaveExitRequested = {
+                finish()
+            }
+        ) {
             binding.btnSaveWaqfaSettings.isEnabled = false
             viewModel.saveSettings()
         }

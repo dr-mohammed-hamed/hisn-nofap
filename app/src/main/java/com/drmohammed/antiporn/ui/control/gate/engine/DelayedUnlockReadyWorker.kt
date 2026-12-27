@@ -16,7 +16,6 @@ import com.drmohammed.antiporn.notification.manager.AppNotificationManager
 import com.drmohammed.antiporn.notification.registry.NotificationRegistry
 import com.drmohammed.antiporn.ui.control.gate.ui.LockTargetLabelResolver
 import com.drmohammed.antiporn.ui.control.gate.ui.SelfControlLockSettingsActivity
-import org.koin.core.context.GlobalContext
 import timber.log.Timber
 
 /**
@@ -26,22 +25,16 @@ import timber.log.Timber
  */
 class DelayedUnlockReadyWorker(
     appContext: Context,
-    params: WorkerParameters
+    params: WorkerParameters,
+    private val lockStore: SelfControlLockStore,
+    private val appNotificationManager: AppNotificationManager
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
         val targetId = inputData.getString(KEY_TARGET_ID).orEmpty()
         if (targetId.isBlank()) return Result.success()
 
-        val store = GlobalContext.getOrNull()?.getOrNull<SelfControlLockStore>()
-            ?: runCatching { SelfControlLockStore(applicationContext) }
-                .onFailure { error ->
-                    Timber.e(error, "Failed fallback SelfControlLockStore init in DelayedUnlockReadyWorker")
-                }
-                .getOrNull()
-            ?: return Result.success()
-
-        return when (val status = store.getDelayedUnlockStatus(targetId)) {
+        return when (val status = lockStore.getDelayedUnlockStatus(targetId)) {
             is DelayedUnlockEvaluator.DelayedUnlockStatus.Pending -> {
                 DelayedUnlockNotificationScheduler.rescheduleFromWorker(
                     applicationContext,
@@ -51,24 +44,24 @@ class DelayedUnlockReadyWorker(
                 Result.success()
             }
             is DelayedUnlockEvaluator.DelayedUnlockStatus.Ready -> {
-                postReadyNotification(targetId)
+                val token = lockStore.getDelayedUnlockRequestToken(targetId)
+                if (token == null || !DelayedUnlockNotificationScheduler.isTokenNotified(applicationContext, targetId, token)) {
+                    val posted = postReadyNotification(targetId)
+                    if (posted && token != null) {
+                        DelayedUnlockNotificationScheduler.markTokenNotified(applicationContext, targetId, token)
+                    }
+                }
                 Result.success()
             }
             else -> Result.success()
         }
     }
 
-    private fun postReadyNotification(targetId: String) {
-        val notifManager = GlobalContext.getOrNull()?.getOrNull<AppNotificationManager>()
-            ?: runCatching { AppNotificationManager.getInstance(applicationContext) }
-                .onFailure { error ->
-                    Timber.e(error, "Unable to acquire AppNotificationManager in DelayedUnlockReadyWorker")
-                }
-                .getOrNull()
-        notifManager?.ensureChannelsCreated()
+    private fun postReadyNotification(targetId: String): Boolean {
+        appNotificationManager.ensureChannelsCreated()
 
-        if (notifManager != null && !notifManager.canPostNotification()) {
-            return
+        if (!appNotificationManager.canPostNotification()) {
+            return false
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(
@@ -76,13 +69,14 @@ class DelayedUnlockReadyWorker(
                 Manifest.permission.POST_NOTIFICATIONS
             ) != PackageManager.PERMISSION_GRANTED
         ) {
-            return
+            return false
         }
 
         val notificationId = computeNotificationId(targetId)
         val targetLabel = LockTargetLabelResolver.resolveTargetLabel(applicationContext, targetId)
         val openIntent = Intent(applicationContext, SelfControlLockSettingsActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(SelfControlLockSettingsActivity.EXTRA_FOCUS_TARGET_ID, targetId)
         }
         val contentIntent = PendingIntent.getActivity(
             applicationContext,
@@ -110,11 +104,11 @@ class DelayedUnlockReadyWorker(
             .setContentIntent(contentIntent)
             .build()
 
-        runCatching {
+        return runCatching {
             NotificationManagerCompat.from(applicationContext).notify(targetId, notificationId, notification)
         }.onFailure { error ->
             Timber.e(error, "Failed posting delayed unlock ready notification for %s", targetId)
-        }
+        }.isSuccess
     }
 
     companion object {

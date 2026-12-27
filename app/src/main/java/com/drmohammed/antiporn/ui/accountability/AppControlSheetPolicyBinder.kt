@@ -34,6 +34,12 @@ internal class AppControlSheetPolicyBinder(
         onRevert: () -> Unit,
         onAllowed: () -> Unit
     ) -> Unit = { _, _, _, allow -> allow() },
+    private val onRuleStrengtheningIntercept: (
+        targetId: String,
+        reqKey: String,
+        onRevert: () -> Unit,
+        onAllowed: () -> Unit
+    ) -> Unit = { _, _, _, allow -> allow() },
     private val onCurfewWeakeningIntercept: (
         packageName: String,
         desiredWhitelist: Boolean,
@@ -142,10 +148,17 @@ internal class AppControlSheetPolicyBinder(
             when (checkedId) {
                 R.id.btnModeFrozen -> {
                     if (!overview.isFrozen247) {
-                        onRuleStrengthened(targetId)
                         if (state.isLocalMode) {
-                            viewModel.commitLocalFreeze247(pkg, true, onInstantSaveResult)
+                            onRuleStrengtheningIntercept(
+                                targetId,
+                                "req_sheet_strengthen_freeze_$pkg",
+                                onResyncUi
+                            ) {
+                                onRuleStrengthened(targetId)
+                                viewModel.commitLocalFreeze247(pkg, true, onInstantSaveResult)
+                            }
                         } else {
+                            onRuleStrengthened(targetId)
                             viewModel.setFreeze247(pkg, true)
                         }
                     }
@@ -268,6 +281,15 @@ internal class AppControlSheetPolicyBinder(
                     "req_sheet_protect_$pkg",
                     onResyncUi
                 ) { viewModel.commitLocalProtectedApp(pkg, false, onInstantSaveResult) }
+            } else if (isChecked && state.isLocalMode) {
+                onRuleStrengtheningIntercept(
+                    targetId,
+                    "req_sheet_strengthen_protect_$pkg",
+                    onResyncUi
+                ) {
+                    onRuleStrengthened(targetId)
+                    viewModel.commitLocalProtectedApp(pkg, true, onInstantSaveResult)
+                }
             } else {
                 if (isChecked) onRuleStrengthened(targetId)
                 if (state.isLocalMode) {

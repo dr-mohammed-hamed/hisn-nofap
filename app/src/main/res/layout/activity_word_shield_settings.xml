@@ -40,6 +40,10 @@
             android:orientation="vertical"
             android:padding="@dimen/hisn_screen_horizontal_padding">
 
+            <include
+                android:id="@+id/bannerLockStatus"
+                layout="@layout/view_hisn_lock_status_banner" />
+
             <!-- Card 1: Master Switch -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/cardWordShieldMaster"

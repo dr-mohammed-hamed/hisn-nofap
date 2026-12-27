@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.ui.control.gate.engine.ChargerStatusProvider
+import com.drmohammed.antiporn.ui.control.gate.engine.DelayedUnlockEvaluator
 import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore
 import com.drmohammed.antiporn.ui.control.gate.engine.TimeLockVaultEvaluator
 import com.drmohammed.antiporn.ui.control.gate.model.EmergencyDelayBounds
@@ -11,15 +12,40 @@ import com.drmohammed.antiporn.ui.control.gate.model.LockCombinationMode
 import com.drmohammed.antiporn.ui.control.gate.model.LockScope
 import com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds
 import com.drmohammed.antiporn.ui.control.gate.model.SelfControlLockType
+import com.drmohammed.antiporn.ui.control.gate.model.UnlockRequestStatus
 import com.drmohammed.antiporn.ui.control.gate.model.WillpowerWindowConfig
 import com.drmohammed.antiporn.ui.control.qr.SelfControlQrManager
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
+import timber.log.Timber
+import java.util.concurrent.atomic.AtomicLong
+
+sealed interface VaultLiveTimerItem {
+    data class EmergencyRecovery(
+        val lockType: SelfControlLockType,
+        val isElapsed: Boolean,
+        val remainingMs: Long
+    ) : VaultLiveTimerItem
+
+    data class DelayedUnlock(
+        val targetId: String,
+        val isReady: Boolean,
+        val remainingMs: Long
+    ) : VaultLiveTimerItem
+
+    data class GuardianApproval(
+        val targetId: String,
+        val isReady: Boolean
+    ) : VaultLiveTimerItem
+}
 
 data class LockSettingsUiState(
     val activeLocks: Set<SelfControlLockType> = emptySet(),
@@ -37,7 +63,8 @@ data class LockSettingsUiState(
     val lockedTargetIds: List<String> = emptyList(),
     val lockedPagesCount: Int = 0,
     val lockedOptionsCount: Int = 0,
-    val lockTypeUsageCounts: Map<SelfControlLockType, Int> = emptyMap()
+    val lockTypeUsageCounts: Map<SelfControlLockType, Int> = emptyMap(),
+    val liveTimers: List<VaultLiveTimerItem> = emptyList()
 )
 
 class SelfControlLockSettingsViewModel(
@@ -49,6 +76,15 @@ class SelfControlLockSettingsViewModel(
     private var trustedTimeProvider: () -> Long = { TrustedTimeProvider.currentTimeMillis() }
     private var isTrustedTimeProvider: () -> Boolean = { TrustedTimeProvider.isTrusted() }
     private var elapsedRealtimeProvider: () -> Long = { android.os.SystemClock.elapsedRealtime() }
+    private var computeDispatcher: CoroutineDispatcher = Dispatchers.IO
+    private var isSupervisedProvider: () -> Boolean = { true }
+    private var refreshScope: CoroutineScope? = null
+    private val refreshSeq = AtomicLong(0L)
+    private var refreshJob: Job? = null
+
+    fun setIsSupervisedProvider(provider: () -> Boolean) {
+        isSupervisedProvider = provider
+    }
 
     var pendingSecretCode: String? = null
         private set
@@ -82,10 +118,14 @@ class SelfControlLockSettingsViewModel(
     ) : this(lockStore, chargerProvider) {
         stateVersionJob?.cancel()
         stateVersionJob = null
+        refreshJob?.cancel()
+        refreshJob = null
         this.timeLockEvaluator = timeLockEvaluator
         this.trustedTimeProvider = trustedTimeProvider
         this.isTrustedTimeProvider = isTrustedTimeProvider
         this.elapsedRealtimeProvider = elapsedRealtimeProvider
+        this.computeDispatcher = Dispatchers.Unconfined
+        this.refreshScope = observerScope
         refresh()
         if (observerScope != null) {
             startObservingStateVersion(observerScope)
@@ -97,6 +137,7 @@ class SelfControlLockSettingsViewModel(
     private var stateVersionJob: Job? = null
 
     init {
+        refreshScope = runCatching { viewModelScope }.getOrNull()
         refresh()
         startObservingStateVersion(viewModelScope)
     }
@@ -105,7 +146,13 @@ class SelfControlLockSettingsViewModel(
         stateVersionJob?.cancel()
         stateVersionJob = runCatching {
             scope.launch {
-                lockStore.stateVersion.drop(1).collect {
+                val grantVersionFlow = lockStore.guardianApprovalGrantStore?.stateVersion
+                val merged = if (grantVersionFlow != null) {
+                    merge(lockStore.stateVersion.drop(1), grantVersionFlow.drop(1))
+                } else {
+                    lockStore.stateVersion.drop(1)
+                }
+                merged.collect {
                     refresh()
                 }
             }
@@ -113,6 +160,29 @@ class SelfControlLockSettingsViewModel(
     }
 
     fun refresh() {
+        val seq = refreshSeq.incrementAndGet()
+        val scope = refreshScope
+        if (scope == null || computeDispatcher == Dispatchers.Unconfined) {
+            val nextState = computeState()
+            if (seq >= refreshSeq.get()) {
+                _uiState.value = nextState
+            }
+            return
+        }
+        refreshJob?.cancel()
+        refreshJob = runCatching {
+            scope.launch(computeDispatcher) {
+                val nextState = computeState()
+                if (seq == refreshSeq.get()) {
+                    _uiState.value = nextState
+                }
+            }
+        }.onFailure { error ->
+            Timber.w(error, "Failed launching lock settings refresh")
+        }.getOrNull()
+    }
+
+    private fun computeState(): LockSettingsUiState {
         lockStore.clearExpiredTimeLockIfElapsed()
         val active = lockStore.getActiveLocks()
         val vaultStatus = if (SelfControlLockType.TIME_LOCK_VAULT in active) {
@@ -132,14 +202,65 @@ class SelfControlLockSettingsViewModel(
         val optionsCount = allLockedIds.count { LockTargetIds.scopeOf(it) == LockScope.CONTROL }
 
         val usageCounts = mutableMapOf<SelfControlLockType, Int>()
+        val liveTimers = mutableListOf<VaultLiveTimerItem>()
+
+        // 1. Active Emergency Recovery
+        lockStore.getActiveEmergencyRecoveryTypes().forEach { lockType ->
+            val elapsed = lockStore.isEmergencyRecoveryElapsed(lockType)
+            val remaining = if (elapsed) 0L else lockStore.getEmergencyRecoveryRemainingMs(lockType)
+            liveTimers += VaultLiveTimerItem.EmergencyRecovery(
+                lockType = lockType,
+                isElapsed = elapsed,
+                remainingMs = remaining
+            )
+        }
+
+        // 2. Active Delayed Unlock (Ready & Pending) + usage counts
         allLockedIds.forEach { targetId ->
-            lockStore.getRuleFor(targetId).activeLocks.forEach { type ->
+            val rule = lockStore.getRuleFor(targetId)
+            rule.activeLocks.forEach { type ->
                 usageCounts[type] = (usageCounts[type] ?: 0) + 1
+            }
+            if (SelfControlLockType.DELAYED_UNLOCK in rule.activeLocks) {
+                when (val s = lockStore.getDelayedUnlockStatus(targetId)) {
+                    is DelayedUnlockEvaluator.DelayedUnlockStatus.Ready -> {
+                        liveTimers += VaultLiveTimerItem.DelayedUnlock(
+                            targetId = targetId,
+                            isReady = true,
+                            remainingMs = 0L
+                        )
+                    }
+                    is DelayedUnlockEvaluator.DelayedUnlockStatus.Pending -> {
+                        liveTimers += VaultLiveTimerItem.DelayedUnlock(
+                            targetId = targetId,
+                            isReady = false,
+                            remainingMs = s.remainingMs
+                        )
+                    }
+                    else -> Unit
+                }
+            }
+        }
+
+        // 3. Active Guardian Approval (APPROVED & PENDING)
+        if (isSupervisedProvider()) {
+            lockStore.guardianApprovalGrantStore?.getAllActiveStates()?.forEach { (targetId, grantState) ->
+                when (grantState.requestStatus) {
+                    UnlockRequestStatus.APPROVED -> {
+                        if (!grantState.grantNonce.isNullOrBlank()) {
+                            liveTimers += VaultLiveTimerItem.GuardianApproval(targetId = targetId, isReady = true)
+                        }
+                    }
+                    UnlockRequestStatus.PENDING -> {
+                        liveTimers += VaultLiveTimerItem.GuardianApproval(targetId = targetId, isReady = false)
+                    }
+                    else -> Unit
+                }
             }
         }
 
         val qrSetupState = lockStore.getQrSetupState()
-        _uiState.value = LockSettingsUiState(
+        return LockSettingsUiState(
             activeLocks = active,
             combinationMode = lockStore.getCombinationMode(),
             willpowerConfig = lockStore.getWillpowerWindowConfig(),
@@ -155,7 +276,8 @@ class SelfControlLockSettingsViewModel(
             lockedTargetIds = allLockedIds,
             lockedPagesCount = pagesCount,
             lockedOptionsCount = optionsCount,
-            lockTypeUsageCounts = usageCounts
+            lockTypeUsageCounts = usageCounts,
+            liveTimers = liveTimers
         )
     }
 

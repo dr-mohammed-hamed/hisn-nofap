@@ -328,6 +328,13 @@ class SelfControlQrManager internal constructor(
             .apply()
     }
 
+    fun getEmergencyDelaySnapshotHours(): Int {
+        return prefs.getInt(KEY_EMERGENCY_DELAY_SNAPSHOT_HOURS, 0)
+            .takeIf { it > 0 }
+            ?.coerceIn(MIN_EMERGENCY_DELAY_HOURS, MAX_EMERGENCY_DELAY_HOURS)
+            ?: getEmergencyDelayHours()
+    }
+
     /**
      * Returns configured delay duration in hours.
      */

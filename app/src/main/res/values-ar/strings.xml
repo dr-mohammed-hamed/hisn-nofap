@@ -2934,7 +2934,9 @@
     <string name="gate_choose_lock_title">اختر طريقة للفتح</string>
     <string name="gate_blocked_conditions_title">القفل نشط حالياً</string>
     <string name="gate_condition_timelock_active">خزنة الوقت نشطة — المتبقي: %1$s</string>
+    <string name="gate_condition_timelock_active_eta">خزنة الوقت نشطة — يُفتح في %1$s (المتبقي: %2$s)</string>
     <string name="gate_condition_willpower_closed">خارج نافذة الإرادة القوية — تفتح خلال: %1$s</string>
+    <string name="gate_condition_willpower_closed_eta">خارج نافذة الإرادة القوية — تفتح في %1$s (خلال: %2$s)</string>
     <string name="gate_condition_charger_required">وصّل الهاتف بالشاحن للفتح</string>
     <string name="gate_duration_days_hours">%1$d يوم و %2$d ساعة</string>
     <string name="gate_duration_hours_mins">%1$d ساعة و %2$d دقيقة</string>
@@ -3236,6 +3238,7 @@
     <string name="gate_delayed_unlock_continue_action">متابعة التعديل</string>
     <string name="gate_condition_delayed_idle">يلزم بدء مهلة التأخير الزمني (%1$s) قبل التعديل</string>
     <string name="gate_condition_delayed_pending">مهلة التأخير الزمني قيد الانتظار — المتبقي: %1$s</string>
+    <string name="gate_condition_delayed_pending_eta">مهلة التأخير الزمني قيد الانتظار — يُفتح في %1$s (المتبقي: %2$s)</string>
     <string name="gate_duration_secs">%1$d ثانية</string>
 
     <!-- Wave 2: Modern Lock Pill, Key Vault & Per-Option Lock Config -->
@@ -3319,7 +3322,7 @@
     <string name="lock_sheet_inspect_mode_and">الوضع: جميع الأقفال مطلوبة معاً</string>
     <string name="lock_sheet_inspect_mode_or">الوضع: يكفي اجتياز أي قفل واحد</string>
     <string name="lock_sheet_inspect_delay_idle">التأخير الذكي: جاهز للبدء (%1$s)</string>
-    <string name="lock_sheet_inspect_emergency_pending">طلب فتح طارئ نشط (%1$s) — المتبقي %2$s</string>
+    <string name="lock_sheet_inspect_emergency_pending">طلب فتح طارئ نشط (%1$s) — يجهز %2$s (المتبقي %3$s)</string>
     <string name="lock_sheet_delay_cancelled_toast">تم إلغاء طلب الفتح بنجاح.</string>
     <string name="lock_sheet_delay_started_toast">بدأ العد التنازلي لمهلة الفتح.</string>
     <string name="lock_sheet_saved_toast">تم حفظ إعدادات القفل.</string>
@@ -3590,7 +3593,7 @@
     <string name="notif_guardian_unlock_req_title">طلب تعديل إعداد محمي</string>
     <string name="notif_guardian_unlock_req_desc">طلب %1$s: %2$s</string>
     <string name="notif_ward_unlock_approved_title">تمت الموافقة على التعديل</string>
-    <string name="notif_ward_unlock_approved_desc">تمت الموافقة على تعديل: %1$s (متاح لمدة ساعتين لمرة واحدة)</string>
+    <string name="notif_ward_unlock_approved_desc">تمت الموافقة على تعديل: %1$s — تبقى جاهزة لمرة واحدة حتى تستخدمها أو تلغيها</string>
     <string name="notif_ward_unlock_removed_title">تمت إزالة القفل</string>
     <string name="notif_ward_unlock_removed_desc">تمت إزالة القيد عن: %1$s</string>
     <string name="notif_ward_unlock_rejected_title">تم رفض طلب التعديل</string>
@@ -3612,7 +3615,6 @@
     <string name="dialog_guardian_unlock_msg_rejected">رفض المشرف طلبك السابق لتعديل «%1$s». هل تود إرسال طلب جديد؟</string>
     <string name="dialog_guardian_unlock_msg_pending">تم إرسال طلبك لتعديل «%1$s». بانتظار موافقة المشرف، وسيُفتح تلقائياً فور موافقته.</string>
     <string name="dialog_guardian_unlock_msg_hard">هذا الخيار مقفل بشكل صارم من المشرف ولا يمكن تعديله.</string>
-    <string name="dialog_guardian_unlock_msg_ready">وافق المشرف على تعديل «%1$s». اضغط متابعة لتنفيذ التعديل مرة واحدة.</string>
     <string name="dialog_guardian_unlock_btn_send">إرسال الطلب</string>
     <string name="dialog_guardian_unlock_btn_resend">إعادة إرسال الطلب</string>
     <string name="dialog_guardian_unlock_btn_cancel_request">إلغاء الطلب</string>
@@ -4624,6 +4626,8 @@
     <string name="lock_inspect_delay_ready_persistent">التأخير الزمني جاهز — يمكنك التعديل الآن أو إلغاء الطلب</string>
     <string name="notif_delayed_unlock_ready_title">القفل جاهز للتعديل الآن</string>
     <string name="notif_delayed_unlock_ready_body">انتهت مهلة الانتظار لـ %1$s. يمكنك الدخول للتعديل الآن أو إلغاء الطلب.</string>
+    <string name="notif_emergency_recovery_ready_title">مهلة فتح الطوارئ جاهزة الآن</string>
+    <string name="notif_emergency_recovery_ready_body">انتهت مهلة فتح الطوارئ لقفل %1$s. يمكنك الدخول لخزنة الأقفال للمتابعة أو إلغاء الطلب.</string>
     <string name="lock_strengthen_confirm_title">تشديد إعداد مقفل</string>
     <string name="lock_strengthen_confirm_msg">سيتم تطبيق التشديد فوراً على: %1$s.\n\nالتراجع عن هذا التعديل لاحقاً سيتطلب اجتياز القفل النشط. هل تريد المتابعة؟</string>
     <string name="lock_strengthen_confirm_positive">تأكيد التشديد</string>
@@ -4665,4 +4669,30 @@
     </plurals>
     <string name="lock_chain_preview_msg">%1$s\n\nسيتم التحقق منها بالتتابع لحفظ تعديلاتك.</string>
     <string name="lock_chain_preview_positive">بدء التحقق</string>
+    <string name="lock_banner_emergency_pending">طلب فتح الطوارئ لقفل %1$s قيد الانتظار — يجهز %2$s (متبقي %3$s).</string>
+    <string name="lock_banner_emergency_ready">مهلة فتح الطوارئ لقفل %1$s جاهزة الآن — يمكنك متابعة الإزالة أو إلغاء الطلب للإبقاء على القفل.</string>
+    <string name="lock_banner_cancel_emergency">إلغاء فتح الطوارئ</string>
+    <string name="lock_banner_guardian_ready">موافقة المشرف جاهزة الآن وتبقى متاحة حتى تستخدمها — أو تراجع لإبقاء القفل.</string>
+    <string name="lock_banner_guardian_ready_target">موافقة المشرف جاهزة لـ «%1$s» وتبقى متاحة حتى تستخدمها — أو تراجع لإبقاء القفل.</string>
+    <string name="lock_banner_guardian_cancel_approval">تراجعت — إلغاء الموافقة</string>
+    <string name="lock_banner_guardian_pending">بانتظار موافقة المشرف لفتح هذا الإعداد.</string>
+    <string name="lock_banner_guardian_pending_target">بانتظار موافقة المشرف لفتح «%1$s».</string>
+    <string name="lock_banner_delay_pending_target">إضعاف «%1$s» مقفل بالتأخير الزمني — يجهز %2$s (متبقي %3$s). يمكنك تقوية الحماية فقط الآن.</string>
+    <string name="lock_banner_delay_ready_target">التأخير الزمني جاهز لـ «%1$s» — يمكنك تعديل الإعدادات وحفظها، أو إلغاء الطلب للإبقاء على القفل.</string>
+    <string name="lock_banner_timelock_active_target">خزنة الوقت نشطة لـ «%1$s» حتى %2$s (متبقي %3$s) — لا يمكن تخفيفه قبل انتهاء الوقت.</string>
+    <string name="lock_vault_live_timers_emergency_ready">فتح الطوارئ جاهز</string>
+    <string name="lock_vault_live_timers_guardian_pending">بانتظار المشرف</string>
+    <string name="lock_vault_live_timers_guardian_ready">موافقة المشرف جاهزة</string>
+    <string name="lock_vault_live_timers_emergency_prefix">فتح الطوارئ — %1$s</string>
+    <string name="lock_picker_group_custom">الحصون ومجموعات التطبيقات</string>
+    <string name="self_control_lock_live_ready_badge">جاهز للفتح الآن — اضغط لخزنة الأقفال</string>
+    <string name="self_control_lock_live_pending_badge">طلب فتح طوارئ أو انتظار نشط — اضغط للمتابعة</string>
+    <string name="dialog_guardian_unlock_msg_ready_persistent">وافق المشرف على تعديل «%1$s». تبقى الموافقة جاهزة حتى تضغط متابعة لتنفيذ التعديل مرة واحدة، أو تلغيها وتُبقي القفل مفعّلاً.</string>
+    <string name="dialog_guardian_unlock_btn_revoke_grant">تراجعت — إلغاء الموافقة وإبقاء القفل</string>
+    <string name="toast_guardian_grant_revoked">تم إلغاء الموافقة وإبقاء القفل مفعّلاً.</string>
+    <string name="gate_emergency_eta_countdown_status">استرداد الطوارئ قيد الانتظار.\nوقت الإتاحة: %1$s\nالمتبقي: %2$s</string>
+    <string name="gate_secret_emergency_cancelled_toast">تم إلغاء استرداد الطوارئ.</string>
+    <string name="lock_timelock_eta_preview_label">موعد الفتح المتوقع</string>
+    <string name="lock_timelock_eta_preview_formatted">موعد الفتح المتوقع: %1$s</string>
+    <string name="lock_list_separator">، </string>
 </resources>

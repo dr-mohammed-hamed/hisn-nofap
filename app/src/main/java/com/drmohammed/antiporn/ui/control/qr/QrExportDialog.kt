@@ -13,7 +13,6 @@ import android.provider.MediaStore
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.Toast
 import androidx.core.content.FileProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.print.PrintHelper
@@ -22,6 +21,7 @@ import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.core.locale.withAppLocale
 import com.drmohammed.antiporn.databinding.DialogQrExportBinding
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
+import com.drmohammed.antiporn.ui.common.HisnFeedback
 import com.drmohammed.antiporn.ui.common.applyBottomSheetInsets
 import com.drmohammed.antiporn.ui.common.configureLandscapeFriendlySheet
 import com.drmohammed.antiporn.ui.common.showSafely
@@ -83,11 +83,10 @@ class QrExportDialog : BottomSheetDialogFragment() {
             }
             if (!isAdded || _binding == null) return@launch
             if (bitmap == null) {
-                Toast.makeText(
-                    appCtx,
+                showHostFeedback(
                     appCtx.withAppLocale().getString(R.string.qr_token_decrypt_failed),
-                    Toast.LENGTH_LONG
-                ).show()
+                    HisnFeedback.Severity.ERROR
+                )
                 dismissAllowingStateLoss()
                 return@launch
             }
@@ -161,11 +160,10 @@ class QrExportDialog : BottomSheetDialogFragment() {
                         REQUEST_KEY_SETUP_COMPLETED,
                         Bundle().apply { putBoolean(RESULT_KEY_ENABLED, true) }
                     )
-                    Toast.makeText(
-                        appCtx,
+                    showHostFeedback(
                         appCtx.withAppLocale().getString(R.string.qr_wizard_test_success_toast),
-                        Toast.LENGTH_LONG
-                    ).show()
+                        HisnFeedback.Severity.SUCCESS
+                    )
                     dismissAllowingStateLoss()
                 } finally {
                     if (!setupCompleted) {
@@ -221,11 +219,10 @@ class QrExportDialog : BottomSheetDialogFragment() {
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 Timber.tag(TAG).e(e, "Failed to share QR image")
-                Toast.makeText(
-                    appCtx,
+                showHostFeedback(
                     appCtx.getString(R.string.qr_export_share_error, e.localizedMessage ?: ""),
-                    Toast.LENGTH_SHORT
-                ).show()
+                    HisnFeedback.Severity.ERROR
+                )
             } finally {
                 if (isAdded && _binding != null) {
                     binding.btnShareQr.isEnabled = true
@@ -243,20 +240,24 @@ class QrExportDialog : BottomSheetDialogFragment() {
                 }.printBitmap("AntiPorn_SelfControl_QR", bitmap)
             } else {
                 val appCtx = ctx.applicationContext
-                Toast.makeText(
-                    appCtx,
-                    appCtx.withAppLocale().getString(R.string.qr_export_print_not_supported),
-                    Toast.LENGTH_SHORT
-                ).show()
+                _binding?.let {
+                    HisnFeedback.show(
+                        it.root,
+                        appCtx.withAppLocale().getString(R.string.qr_export_print_not_supported),
+                        HisnFeedback.Severity.WARNING
+                    )
+                }
             }
         } catch (e: Exception) {
             Timber.tag(TAG).e(e, "Print helper failed")
             val appCtx = ctx.applicationContext
-            Toast.makeText(
-                appCtx,
-                appCtx.withAppLocale().getString(R.string.qr_export_print_error),
-                Toast.LENGTH_SHORT
-            ).show()
+            _binding?.let {
+                HisnFeedback.show(
+                    it.root,
+                    appCtx.withAppLocale().getString(R.string.qr_export_print_error),
+                    HisnFeedback.Severity.ERROR
+                )
+            }
         }
     }
 
@@ -317,34 +318,36 @@ class QrExportDialog : BottomSheetDialogFragment() {
                             }
                         }
                     } else {
-                        Toast.makeText(
-                            appCtx,
+                        showHostFeedback(
                             appCtx.withAppLocale().getString(R.string.qr_export_save_error_gallery),
-                            Toast.LENGTH_SHORT
-                        ).show()
+                            HisnFeedback.Severity.ERROR
+                        )
                     }
                 } else {
                     // Pre-Android 10: avoid SecurityException due to missing WRITE_EXTERNAL_STORAGE
-                    Toast.makeText(
-                        appCtx,
+                    showHostFeedback(
                         appCtx.withAppLocale().getString(R.string.qr_export_save_error_gallery),
-                        Toast.LENGTH_SHORT
-                    ).show()
+                        HisnFeedback.Severity.WARNING
+                    )
                 }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 Timber.tag(TAG).e(e, "Failed to save QR to gallery")
-                Toast.makeText(
-                    appCtx,
+                showHostFeedback(
                     appCtx.getString(R.string.qr_export_save_error, e.localizedMessage ?: ""),
-                    Toast.LENGTH_SHORT
-                ).show()
+                    HisnFeedback.Severity.ERROR
+                )
             } finally {
                 if (isAdded && _binding != null) {
                     binding.btnSaveQrImage.isEnabled = true
                 }
             }
         }
+    }
+
+    private fun showHostFeedback(message: CharSequence, severity: HisnFeedback.Severity) {
+        val anchor = activity?.findViewById<View>(android.R.id.content) ?: _binding?.root ?: return
+        HisnFeedback.show(anchor, message, severity)
     }
 
     override fun onDestroyView() {

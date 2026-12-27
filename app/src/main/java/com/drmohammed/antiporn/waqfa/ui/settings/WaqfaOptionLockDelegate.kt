@@ -67,6 +67,7 @@ internal class WaqfaOptionLockDelegate(
 
     fun startObservingAndReattach(
         savedInstanceState: Bundle?,
+        onSaveExitRequested: () -> Unit = { activity.finish() },
         onSaveChainAllowed: () -> Unit
     ) {
         if (isRemote) return
@@ -81,6 +82,10 @@ internal class WaqfaOptionLockDelegate(
             REQ_UNLOCK_WAQFA_SAVE,
             SelfControlSection.WAQFA,
             onSaveChainAllowed
+        )
+        optionLockHelper.registerSaveChainExitHandler(
+            REQ_UNLOCK_WAQFA_SAVE,
+            onSaveExitRequested
         )
         optionLockHelper.reattachPendingUnlocks(savedInstanceState)
     }

@@ -264,11 +264,34 @@ class CurfewSettingsActivity : AppCompatActivity() {
         updateSaveButtonState()
         if (!isRemote) {
             optionLockHelper.observeLockStoreUpdates()
+            com.drmohammed.antiporn.ui.control.gate.ui.LockStatusBannerBinder(
+                context = this,
+                binding = com.drmohammed.antiporn.databinding.ViewHisnLockStatusBannerBinding.bind(
+                    findViewById(R.id.bannerLockStatus)
+                ),
+                lockStore = lockStore,
+                lifecycleOwner = this
+            ).bind(
+                listOf(
+                    LockTargetIds.PAGE_CURFEW,
+                    LockTargetIds.CURFEW_MASTER,
+                    LockTargetIds.CURFEW_SCHEDULE,
+                    LockTargetIds.CURFEW_WEEKEND,
+                    LockTargetIds.CURFEW_APP_MODE,
+                    LockTargetIds.CURFEW_INTERNET_KILL,
+                    LockTargetIds.CURFEW_APPS,
+                    LockTargetIds.CURFEW_EARLY_UNLOCK
+                )
+            )
             optionLockHelper.registerSaveChainHandler(
                 REQ_UNLOCK_CURFEW_SAVE,
                 SelfControlSection.CURFEW
             ) {
                 executePerformSaveChanges()
+            }
+            optionLockHelper.registerSaveChainExitHandler(REQ_UNLOCK_CURFEW_SAVE) {
+                backPressedCallback.isEnabled = false
+                finish()
             }
             optionLockHelper.reattachPendingUnlocks(savedInstanceState)
         }

@@ -32,6 +32,10 @@
             android:paddingTop="8dp"
             android:paddingBottom="24dp">
 
+            <include
+                android:id="@+id/bannerLockStatus"
+                layout="@layout/view_hisn_lock_status_banner" />
+
             <!-- 1. Top Status Card (A11Y-04: badge placed below title for full width at large font scales) -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/cardEngineStatus"

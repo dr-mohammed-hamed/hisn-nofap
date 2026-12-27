@@ -108,10 +108,30 @@ class WordShieldSettingsActivity : AppCompatActivity() {
             onSaveDenied = {
                 resetPendingAutoAdd()
                 updateSaveButtonEnabled(viewModel.uiState.value)
+            },
+            onSaveExitRequested = {
+                backPressedCallback.isEnabled = false
+                finish()
             }
         ).also { it.setup(savedInstanceState) }
 
         if (isRemote) binding.toolbar.title = getString(R.string.word_shield_guardian_card_title)
+        if (!isRemote) {
+            com.drmohammed.antiporn.ui.control.gate.ui.LockStatusBannerBinder(
+                context = this,
+                binding = binding.bannerLockStatus,
+                lockStore = lockStore,
+                lifecycleOwner = this
+            ).bind(
+                listOf(
+                    com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds.PAGE_WORD_SHIELD,
+                    com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds.WS_MASTER,
+                    com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds.WS_WORDS,
+                    com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds.WS_REACTION,
+                    com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds.WS_SCOPE
+                )
+            )
+        }
         binding.toolbar.setNavigationOnClickListener { handleBackPress() }
 
         setupViewBinders(restoredCustomFreeze, restoredCustomFreezeText)

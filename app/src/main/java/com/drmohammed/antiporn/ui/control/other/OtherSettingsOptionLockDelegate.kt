@@ -66,7 +66,10 @@ internal class OtherSettingsOptionLockDelegate(
     fun startObservingAndReattach(
         savedInstanceState: Bundle?,
         onSingleTargetAllowed: (targetId: String) -> Unit,
-        onSaveChainAllowed: () -> Unit
+        onSaveChainAllowed: () -> Unit,
+        onSaveChainExitRequested: () -> Unit = { activity.finish() },
+        onSingleStrengthenAllowed: (targetId: String) -> Unit = {},
+        onSingleStrengthenDenied: (targetId: String) -> Unit = {}
     ) {
         if (isRemote) return
         optionLockHelper.observeLockStoreUpdates()
@@ -76,10 +79,23 @@ internal class OtherSettingsOptionLockDelegate(
                 onSingleTargetAllowed(targetId)
             }
         }
+        SINGLE_STRENGTHEN_ROUTES.forEach { (reqKey, targetId) ->
+            optionLockHelper.registerSingleStrengthenHandler(reqKey) {
+                markStrengthened(targetId)
+                onSingleStrengthenAllowed(targetId)
+            }
+            optionLockHelper.registerSingleStrengthenDeniedHandler(reqKey) {
+                onSingleStrengthenDenied(targetId)
+            }
+        }
         optionLockHelper.registerSaveChainHandler(
             REQ_UNLOCK_OTHER_SAVE,
             SelfControlSection.OTHER_SETTINGS,
             onSaveChainAllowed
+        )
+        optionLockHelper.registerSaveChainExitHandler(
+            REQ_UNLOCK_OTHER_SAVE,
+            onSaveChainExitRequested
         )
         optionLockHelper.reattachPendingUnlocks(savedInstanceState)
     }
@@ -183,6 +199,27 @@ internal class OtherSettingsOptionLockDelegate(
         }
     }
 
+    fun interceptSingleStrengthening(
+        targetId: String,
+        reqKey: String,
+        onRevertUi: () -> Unit,
+        onAllowed: () -> Unit
+    ) {
+        if (isRemote) {
+            onAllowed()
+            return
+        }
+        optionLockHelper.interceptStrengtheningAction(
+            targetId = targetId,
+            section = SelfControlSection.OTHER_SETTINGS,
+            requestKey = reqKey,
+            onDenied = onRevertUi
+        ) {
+            markStrengthened(targetId)
+            onAllowed()
+        }
+    }
+
     fun interceptSaveIfWeakened(
         initialPolicy: DevicePolicyBundle,
         draftPolicy: DevicePolicyBundle,
@@ -217,6 +254,12 @@ internal class OtherSettingsOptionLockDelegate(
         const val REQ_UNLOCK_OTHER_TETHERING = "req_other_unlock_tethering"
         const val REQ_UNLOCK_OTHER_KEEP_ALIVE = "req_other_unlock_keep_alive"
         const val REQ_UNLOCK_OTHER_RECENTS_GUARD = "req_other_unlock_recents_guard"
+        const val REQ_STRENGTHEN_OTHER_DATETIME = "req_other_strengthen_datetime"
+        const val REQ_STRENGTHEN_OTHER_CLEAR_DATA = "req_other_strengthen_clear_data"
+        const val REQ_STRENGTHEN_OTHER_DUAL_APPS = "req_other_strengthen_dual_apps"
+        const val REQ_STRENGTHEN_OTHER_TETHERING = "req_other_strengthen_tethering"
+        const val REQ_STRENGTHEN_OTHER_KEEP_ALIVE = "req_other_strengthen_keep_alive"
+        const val REQ_STRENGTHEN_OTHER_RECENTS_GUARD = "req_other_strengthen_recents_guard"
         const val REQ_UNLOCK_OTHER_SAVE = "req_other_unlock_save"
 
         private val SINGLE_UNLOCK_ROUTES: List<Pair<String, String>> = listOf(
@@ -227,6 +270,15 @@ internal class OtherSettingsOptionLockDelegate(
             REQ_UNLOCK_OTHER_TETHERING to LockTargetIds.OTHER_TETHERING,
             REQ_UNLOCK_OTHER_KEEP_ALIVE to LockTargetIds.OTHER_KEEP_ALIVE,
             REQ_UNLOCK_OTHER_RECENTS_GUARD to LockTargetIds.OTHER_RECENTS_GUARD
+        )
+
+        private val SINGLE_STRENGTHEN_ROUTES: List<Pair<String, String>> = listOf(
+            REQ_STRENGTHEN_OTHER_DATETIME to LockTargetIds.OTHER_DATETIME,
+            REQ_STRENGTHEN_OTHER_CLEAR_DATA to LockTargetIds.OTHER_CLEAR_DATA,
+            REQ_STRENGTHEN_OTHER_DUAL_APPS to LockTargetIds.OTHER_DUAL_APPS,
+            REQ_STRENGTHEN_OTHER_TETHERING to LockTargetIds.OTHER_TETHERING,
+            REQ_STRENGTHEN_OTHER_KEEP_ALIVE to LockTargetIds.OTHER_KEEP_ALIVE,
+            REQ_STRENGTHEN_OTHER_RECENTS_GUARD to LockTargetIds.OTHER_RECENTS_GUARD
         )
     }
 }

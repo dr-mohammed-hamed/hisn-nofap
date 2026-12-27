@@ -4,7 +4,6 @@ import android.content.Context
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.View
-import android.widget.Toast
 import androidx.core.view.isVisible
 import androidx.fragment.app.FragmentActivity
 import androidx.fragment.app.FragmentManager
@@ -12,6 +11,7 @@ import androidx.lifecycle.LifecycleOwner
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.databinding.FragmentSelfControlBinding
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
+import com.drmohammed.antiporn.ui.common.HisnFeedback
 import com.drmohammed.antiporn.ui.common.showSafely
 import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
 import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlGuard
@@ -229,10 +229,38 @@ internal class SelfControlActiveModesViewBinder(
         b.tvActiveModesSummary.text = summaryParts.joinToString(ctx.getString(R.string.fortress_meta_separator))
 
         val inFlight = state.isModeUnlockInFlight
+        b.rowUnlockFortressSelfControl.isVisible = showFortressRow
         b.btnUnlockFortressSelfControl.isVisible = showFortressRow
         b.btnUnlockFortressSelfControl.isEnabled = !inFlight
+        b.rowUnlockCurfewSelfControl.isVisible = showCurfewRow
         b.btnUnlockCurfewSelfControl.isVisible = showCurfewRow
         b.btnUnlockCurfewSelfControl.isEnabled = !inFlight
+        val store = lockStore
+        if (store != null) {
+            if (showFortressRow) {
+                b.pillLockFortressEarlyUnlock.bindForTarget(
+                    targetId = LockTargetIds.FORTRESS_EARLY_UNLOCK,
+                    lockStore = store,
+                    policy = policy,
+                    hideWhenUnlocked = true
+                )
+            } else {
+                b.pillLockFortressEarlyUnlock.isVisible = false
+            }
+            if (showCurfewRow) {
+                b.pillLockCurfewEarlyUnlock.bindForTarget(
+                    targetId = LockTargetIds.CURFEW_EARLY_UNLOCK,
+                    lockStore = store,
+                    policy = policy,
+                    hideWhenUnlocked = true
+                )
+            } else {
+                b.pillLockCurfewEarlyUnlock.isVisible = false
+            }
+        } else {
+            b.pillLockFortressEarlyUnlock.isVisible = false
+            b.pillLockCurfewEarlyUnlock.isVisible = false
+        }
     }
 
     private fun showDirectCurfewConfirm() {
@@ -290,9 +318,10 @@ internal class SelfControlActiveModesViewBinder(
     }
 
     private fun showUnlockFeedback(success: Boolean, successToastRes: Int) {
-        val appCtx = contextProvider()?.applicationContext ?: return
+        val anchor = bindingProvider()?.root ?: return
         val msgRes = if (success) successToastRes else R.string.toast_mode_unlock_failed
-        Toast.makeText(appCtx, msgRes, Toast.LENGTH_SHORT).show()
+        val severity = if (success) HisnFeedback.Severity.SUCCESS else HisnFeedback.Severity.ERROR
+        HisnFeedback.show(anchor, msgRes, severity)
     }
 
     fun dismiss() = Unit

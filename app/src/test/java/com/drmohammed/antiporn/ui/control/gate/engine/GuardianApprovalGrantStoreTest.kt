@@ -238,4 +238,51 @@ class GuardianApprovalGrantStoreTest {
         assertTrue(store.isNonceConsumed(nonce))
         assertFalse(store.recordApprovedGrant(LockTargetIds.WEB_INCOGNITO, nonce))
     }
+
+    @Test
+    fun getAllActiveStatesReturnsOnlyPendingAndApprovedPersistently() {
+        val store = newStore()
+        assertTrue(store.recordPendingRequest(LockTargetIds.WEB_DNS, nowTrustedMs))
+        assertTrue(store.recordApprovedGrant(LockTargetIds.WEB_INCOGNITO, "nonce_active_ready_0123"))
+        assertTrue(store.recordRejected(LockTargetIds.CURFEW_MASTER, nowTrustedMs))
+        assertTrue(store.recordCancelled(LockTargetIds.WAQFA_MASTER))
+
+        // Advance well past 2 hours — APPROVED grant must remain valid & active
+        val farFutureTrusted = nowTrustedMs + 7 * 24 * 3_600_000L
+        val farFutureElapsed = nowElapsedMs + 7 * 24 * 3_600_000L
+        assertTrue(store.hasValidReadyGrant(LockTargetIds.WEB_INCOGNITO, farFutureTrusted, true, farFutureElapsed))
+
+        val active = store.getAllActiveStates()
+        assertEquals(setOf(LockTargetIds.WEB_DNS, LockTargetIds.WEB_INCOGNITO), active.keys)
+        assertEquals(UnlockRequestStatus.PENDING, active[LockTargetIds.WEB_DNS]?.requestStatus)
+        assertEquals(UnlockRequestStatus.APPROVED, active[LockTargetIds.WEB_INCOGNITO]?.requestStatus)
+    }
+
+    @Test
+    fun consumeAndClearOrCancelRespectsNonceAndConsumesAtomically() {
+        val store = newStore()
+        val nonce = "nonce_atomic_clear_01234"
+        assertTrue(store.recordApprovedGrant(LockTargetIds.WEB_DNS, nonce))
+
+        // Mismatched nonce must not wipe a newer grant
+        assertFalse(store.consumeAndClearIfMatches(LockTargetIds.WEB_DNS, "nonce_stale_99999"))
+        assertEquals(UnlockRequestStatus.APPROVED, store.getState(LockTargetIds.WEB_DNS)?.requestStatus)
+        assertFalse(store.isNonceConsumed(nonce))
+
+        // Matching nonce consumes nonce and clears atomically in one commit
+        val vBefore = store.stateVersion.value
+        assertTrue(store.consumeAndClearIfMatches(LockTargetIds.WEB_DNS, nonce))
+        assertEquals(vBefore + 1L, store.stateVersion.value)
+        assertNull(store.getState(LockTargetIds.WEB_DNS))
+        assertTrue(store.isNonceConsumed(nonce))
+
+        // Cancel path also consumes nonce and sets CANCELLED in one commit
+        val nonce2 = "nonce_atomic_cancel_56789"
+        assertTrue(store.recordApprovedGrant(LockTargetIds.CURFEW_MASTER, nonce2))
+        val vBefore2 = store.stateVersion.value
+        assertTrue(store.consumeAndCancelIfMatches(LockTargetIds.CURFEW_MASTER, nonce2))
+        assertEquals(vBefore2 + 1L, store.stateVersion.value)
+        assertEquals(UnlockRequestStatus.CANCELLED, store.getState(LockTargetIds.CURFEW_MASTER)?.requestStatus)
+        assertTrue(store.isNonceConsumed(nonce2))
+    }
 }

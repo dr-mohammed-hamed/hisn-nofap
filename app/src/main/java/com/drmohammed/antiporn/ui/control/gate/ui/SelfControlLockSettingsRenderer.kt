@@ -2,15 +2,16 @@ package com.drmohammed.antiporn.ui.control.gate.ui
 
 import android.content.Context
 import android.content.res.Resources
-import android.view.Gravity
+import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.view.isVisible
-import androidx.core.widget.TextViewCompat
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.databinding.ActivitySelfControlLockSettingsBinding
+import com.drmohammed.antiporn.databinding.ItemVaultActiveLockRowBinding
+import com.drmohammed.antiporn.databinding.ItemVaultLiveTimerRowBinding
 import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore
 import com.drmohammed.antiporn.ui.control.gate.model.SelfControlLockType
 import com.drmohammed.antiporn.ui.control.qr.SelfControlQrManager
@@ -26,7 +27,8 @@ internal object SelfControlLockSettingsRenderer {
         state: LockSettingsUiState,
         lockStore: SelfControlLockStore,
         chipIdsByHours: Map<Int, Int>,
-        onActiveTargetClicked: (targetId: String, title: String) -> Unit
+        onActiveTargetClicked: (targetId: String, title: String) -> Unit,
+        onEmergencyRecoveryClicked: (lockType: SelfControlLockType) -> Unit = {}
     ) {
         val totalTargets = state.lockedPagesCount + state.lockedOptionsCount
         binding.tvSummaryTitle.text = if (totalTargets == 0) {
@@ -46,55 +48,40 @@ internal object SelfControlLockSettingsRenderer {
         binding.btnVaultTabKeys.text = resources.getString(R.string.vault_tab_keys, configuredKeysCount)
         binding.btnVaultTabEmergency.setText(R.string.vault_tab_emergency)
 
-        // Live Action Strip (Pending / Ready Delayed Unlocks)
-        renderLiveTimersStrip(context, binding, resources, state, lockStore, onActiveTargetClicked)
+        // Live Action Strip (purely from precomputed state.liveTimers)
+        renderLiveTimersStrip(
+            context = context,
+            binding = binding,
+            resources = resources,
+            timers = state.liveTimers,
+            onActiveTargetClicked = onActiveTargetClicked,
+            onEmergencyRecoveryClicked = onEmergencyRecoveryClicked
+        )
 
-        // Active locks list
+        // Active locks list (XML + ViewBinding)
         val hasLockedTargets = state.lockedTargetIds.isNotEmpty()
         binding.tvActiveLocksEmpty.isVisible = !hasLockedTargets
         binding.layoutActiveLocksList.isVisible = hasLockedTargets
         binding.layoutActiveLocksList.removeAllViews()
         if (hasLockedTargets) {
+            val inflater = LayoutInflater.from(context)
             val dp = resources.displayMetrics.density
             state.lockedTargetIds.forEachIndexed { idx, targetId ->
                 val title = LockTargetLabelResolver.resolveTargetLabel(context, targetId)
-                val row = LinearLayout(context).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    minimumHeight = (48 * dp).toInt()
-                    val hPad = (6 * dp).toInt()
-                    val vPad = (4 * dp).toInt()
-                    setPadding(hPad, vPad, hPad, vPad)
-                    val ta = context.obtainStyledAttributes(
-                        intArrayOf(android.R.attr.selectableItemBackground)
-                    )
-                    background = try {
-                        ta.getDrawable(0)
-                    } finally {
-                        ta.recycle()
-                    }
-                    setOnClickListener { onActiveTargetClicked(targetId, title) }
+                val rowBinding = ItemVaultActiveLockRowBinding.inflate(
+                    inflater,
+                    binding.layoutActiveLocksList,
+                    false
+                )
+                rowBinding.tvActiveLockTitle.text = title
+                rowBinding.pillActiveLockStatus.bindForTarget(targetId, lockStore)
+                rowBinding.pillActiveLockStatus.setOnClickListener {
+                    onActiveTargetClicked(targetId, title)
                 }
-
-                val tvTitle = TextView(context).apply {
-                    text = title
-                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                        marginEnd = (8 * dp).toInt()
-                    }
-                    TextViewCompat.setTextAppearance(this, R.style.TextAppearance_Hisn_BodyMedium)
-                    setTextColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurface))
-                    textAlignment = View.TEXT_ALIGNMENT_VIEW_START
-                    maxLines = 2
+                rowBinding.root.setOnClickListener {
+                    onActiveTargetClicked(targetId, title)
                 }
-
-                val pill = HisnLockPillView(context).apply {
-                    bindForTarget(targetId, lockStore)
-                    setOnClickListener { onActiveTargetClicked(targetId, title) }
-                }
-
-                row.addView(tvTitle)
-                row.addView(pill)
-                binding.layoutActiveLocksList.addView(row)
+                binding.layoutActiveLocksList.addView(rowBinding.root)
 
                 if (idx < state.lockedTargetIds.lastIndex) {
                     val divider = View(context).apply {
@@ -219,49 +206,76 @@ internal object SelfControlLockSettingsRenderer {
         context: Context,
         binding: ActivitySelfControlLockSettingsBinding,
         resources: Resources,
-        state: LockSettingsUiState,
-        lockStore: SelfControlLockStore,
-        onActiveTargetClicked: (targetId: String, title: String) -> Unit
+        timers: List<VaultLiveTimerItem>,
+        onActiveTargetClicked: (targetId: String, title: String) -> Unit,
+        onEmergencyRecoveryClicked: (lockType: SelfControlLockType) -> Unit
     ) {
-        val entries = mutableListOf<Triple<String, String, String>>()
-        state.lockedTargetIds.forEach { targetId ->
-            val rule = lockStore.getRuleFor(targetId)
-            if (SelfControlLockType.DELAYED_UNLOCK in rule.activeLocks) {
-                when (val s = lockStore.getDelayedUnlockStatus(targetId)) {
-                    is com.drmohammed.antiporn.ui.control.gate.engine.DelayedUnlockEvaluator.DelayedUnlockStatus.Ready -> {
-                        val title = LockTargetLabelResolver.resolveTargetLabel(context, targetId)
-                        entries += Triple(
-                            targetId,
-                            title,
-                            resources.getString(R.string.lock_vault_live_timer_ready)
-                        )
-                    }
-                    is com.drmohammed.antiporn.ui.control.gate.engine.DelayedUnlockEvaluator.DelayedUnlockStatus.Pending -> {
-                        val title = LockTargetLabelResolver.resolveTargetLabel(context, targetId)
-                        entries += Triple(
-                            targetId,
-                            title,
-                            LockTargetLabelResolver.formatUnlockEta(context, s.remainingMs)
-                        )
-                    }
-                    else -> Unit
-                }
-            }
-        }
         binding.layoutLiveTimersList.removeAllViews()
-        binding.cardLiveTimersStrip.isVisible = entries.isNotEmpty()
-        if (entries.isEmpty()) return
+        binding.cardLiveTimersStrip.isVisible = timers.isNotEmpty()
+        if (timers.isEmpty()) return
 
-        val inflater = android.view.LayoutInflater.from(context)
-        entries.forEach { (targetId, title, statusText) ->
-            val rowBinding = com.drmohammed.antiporn.databinding.ItemVaultLiveTimerRowBinding.inflate(
+        val inflater = LayoutInflater.from(context)
+        timers.forEach { item ->
+            val rowBinding = ItemVaultLiveTimerRowBinding.inflate(
                 inflater,
                 binding.layoutLiveTimersList,
                 false
             )
-            rowBinding.tvLiveTimerLabel.text = title
-            rowBinding.tvLiveTimerStatus.text = statusText
-            rowBinding.root.setOnClickListener { onActiveTargetClicked(targetId, title) }
+            when (item) {
+                is VaultLiveTimerItem.EmergencyRecovery -> {
+                    val keyName = LockTargetLabelResolver.resolveLockTypeName(context, item.lockType)
+                    rowBinding.tvLiveTimerLabel.text = resources.getString(
+                        R.string.lock_vault_live_timers_emergency_prefix,
+                        keyName
+                    )
+                    rowBinding.tvLiveTimerStatus.text = if (item.isElapsed) {
+                        resources.getString(R.string.lock_vault_live_timers_emergency_ready)
+                    } else {
+                        LockTargetLabelResolver.formatUnlockEta(context, item.remainingMs)
+                    }
+                    rowBinding.tvLiveTimerStatus.setTextColor(
+                        MaterialColors.getColor(
+                            rowBinding.tvLiveTimerStatus,
+                            if (item.isElapsed) R.attr.colorSuccess else R.attr.colorCaution
+                        )
+                    )
+                    rowBinding.root.setOnClickListener { onEmergencyRecoveryClicked(item.lockType) }
+                }
+                is VaultLiveTimerItem.DelayedUnlock -> {
+                    val title = LockTargetLabelResolver.resolveTargetLabel(context, item.targetId)
+                    rowBinding.tvLiveTimerLabel.text = title
+                    rowBinding.tvLiveTimerStatus.text = if (item.isReady) {
+                        resources.getString(R.string.lock_vault_live_timer_ready)
+                    } else {
+                        LockTargetLabelResolver.formatUnlockEta(context, item.remainingMs)
+                    }
+                    rowBinding.tvLiveTimerStatus.setTextColor(
+                        MaterialColors.getColor(
+                            rowBinding.tvLiveTimerStatus,
+                            if (item.isReady) R.attr.colorSuccess else androidx.appcompat.R.attr.colorPrimary
+                        )
+                    )
+                    rowBinding.root.setOnClickListener { onActiveTargetClicked(item.targetId, title) }
+                }
+                is VaultLiveTimerItem.GuardianApproval -> {
+                    val title = LockTargetLabelResolver.resolveTargetLabel(context, item.targetId)
+                    rowBinding.tvLiveTimerLabel.text = title
+                    rowBinding.tvLiveTimerStatus.text = resources.getString(
+                        if (item.isReady) {
+                            R.string.lock_vault_live_timers_guardian_ready
+                        } else {
+                            R.string.lock_vault_live_timers_guardian_pending
+                        }
+                    )
+                    rowBinding.tvLiveTimerStatus.setTextColor(
+                        MaterialColors.getColor(
+                            rowBinding.tvLiveTimerStatus,
+                            if (item.isReady) R.attr.colorSuccess else R.attr.colorCaution
+                        )
+                    )
+                    rowBinding.root.setOnClickListener { onActiveTargetClicked(item.targetId, title) }
+                }
+            }
             binding.layoutLiveTimersList.addView(rowBinding.root)
         }
     }

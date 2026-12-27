@@ -191,27 +191,65 @@
                             tools:text="حصن نشط: حصن المذاكرة (المتبقي 42:10)" />
                     </LinearLayout>
 
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnUnlockFortressSelfControl"
-                        style="@style/Widget.Hisn.Button.Tonal"
+                    <LinearLayout
+                        android:id="@+id/rowUnlockFortressSelfControl"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="@dimen/hisn_card_gap"
-                        android:gravity="center"
-                        android:text="@string/guardian_btn_unlock_fortress"
-                        android:textAlignment="center"
-                        android:visibility="gone" />
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:visibility="gone">
 
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnUnlockCurfewSelfControl"
-                        style="@style/Widget.Hisn.Button.Tonal"
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnUnlockFortressSelfControl"
+                            style="@style/Widget.Hisn.Button.Tonal"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:gravity="center"
+                            android:text="@string/guardian_btn_unlock_fortress"
+                            android:textAlignment="center"
+                            android:visibility="gone" />
+
+                        <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
+                            android:id="@+id/pillLockFortressEarlyUnlock"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="4dp"
+                            android:clickable="false"
+                            android:focusable="false"
+                            android:visibility="gone" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/rowUnlockCurfewSelfControl"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
-                        android:gravity="center"
-                        android:text="@string/guardian_btn_unlock_curfew"
-                        android:textAlignment="center"
-                        android:visibility="gone" />
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:visibility="gone">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnUnlockCurfewSelfControl"
+                            style="@style/Widget.Hisn.Button.Tonal"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:gravity="center"
+                            android:text="@string/guardian_btn_unlock_curfew"
+                            android:textAlignment="center"
+                            android:visibility="gone" />
+
+                        <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
+                            android:id="@+id/pillLockCurfewEarlyUnlock"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="4dp"
+                            android:clickable="false"
+                            android:focusable="false"
+                            android:visibility="gone" />
+                    </LinearLayout>
 
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
@@ -338,6 +376,22 @@
                             android:textAlignment="viewStart"
                             android:textAppearance="@style/TextAppearance.Hisn.Caption"
                             android:textColor="?attr/colorOnSurfaceVariant" />
+
+                        <TextView
+                            android:id="@+id/tvSelfControlLockLiveBadge"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:background="@drawable/bg_circle_soft"
+                            android:ellipsize="end"
+                            android:maxLines="2"
+                            android:paddingHorizontal="10dp"
+                            android:paddingVertical="4dp"
+                            android:textAlignment="viewStart"
+                            android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
+                            android:visibility="gone"
+                            tools:text="جاهز للفتح الآن — اضغط لخزنة الأقفال"
+                            tools:visibility="visible" />
                     </LinearLayout>
 
                     <ImageView

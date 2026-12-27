@@ -285,3 +285,38 @@ rg -n '(^|[^\p{Arabic}])(الوصي|الرقيب)([^\p{Arabic}]|$)|Strict Zero-T
 * **Arabic String Parity**: `diff -q app/src/main/res/values/strings.xml app/src/main/res/values-ar/strings.xml` MUST return exit code `0`.
 * **Build & Static Gate**: `./gradlew compileDebugSources lintDebug testDebugUnitTest` (per `PROJECT_CONSTITUTION.md`).
 * **Known Legacy Debt (Do Not Expand)**: As of `841f1ba4`, all 5 `rg` gates pass with `0` matches. Legacy debt tracked separately for incremental cleanup (never introduce new instances): `findViewById` in 17 legacy Activities/Dialogs, `@color/status_*`/`@color/shield_*` in 32 layout files (prefer `?attr/colorDanger`/`colorSuccess`/`colorCaution` in new XML), `Toast.makeText` in foreground UI (use `HisnFeedback` for all new/edited screens), 5 active Arabic string keys + 7 English jargon strings, and missing `LockTargetIds` entry for AI Shield.
+
+---
+
+## 7. UX V3.5 / V4 Governance (Locks, Sheets, Banners & Local Notifications)
+
+### 7.1 Persistent Guardian Approval `Ready` Contract
+
+* **Wire Compatibility**: `READY_WINDOW_MS = 7_200_000L` (2 hours) is preserved on the wire/Firestore contract so existing `firestore.rules` remain untouched and compatible.
+* **Local Persistence**: Once a Guardian Approval grant enters `Ready` locally, it **persists until consumed or revoked** — there is no client-side 2-hour expiry countdown or auto-expiration message in UI or notifications.
+* **Ward Self-Revoke**: Both `GuardianApprovalUnlockDialogFragment` and `OptionLockConfigBottomSheet` (Inspect mode) expose an explicit revoke button (**«تراجعت — إلغاء الموافقة وإبقاء القفل»**) executing `UnlockRequestRepository.markGrantConsumed(targetId)` on `Dispatchers.IO + NonCancellable` with `guardianApprovalGrantStore.consumeGrant(targetId)` fallback.
+
+### 7.2 Unified Material 3 XML `BottomSheetDialogFragment` Standard (`ui/control/gate/`)
+
+* **Zero `MaterialAlertDialogBuilder`**: All gate unlock/setup/info dialogs inside `ui/control/gate/` MUST use XML + ViewBinding `BottomSheetDialogFragment` (with `Widget.Hisn.BottomSheet.Handle`, semantic `?attr/*`, `@style/TextAppearance.Hisn.*`, strict RTL `Start`/`End`, and `HisnFeedback` instead of foreground `Toast.makeText`).
+* **Input & Security Hygiene**:
+  * Every Secret Code sheet (`SecretCodeSetupDialog`, `SecretCodeUnlockDialog`) MUST set `WindowManager.LayoutParams.FLAG_SECURE` to block screenshots and recents previews.
+  * Sheets with text inputs use `configureLandscapeFriendlySheet(enableImeResize = true)` + `NestedScrollView` so CTAs remain reachable on small/landscape viewports with the IME open.
+* **Exact Unlock ETA**: Every active countdown (Time-Lock Vault, Delayed Unlock, Emergency Recovery, closed Willpower Window, and Guardian telemetry) displays exact unlock date/time via `LockTargetLabelResolver.formatUnlockEta(...)` alongside remaining duration.
+
+### 7.3 Multi-Target `LockStatusBannerBinder` Priority Hierarchy
+
+* Rollout covers protected local settings screens and **MUST stay hidden when `isRemote == true`** (Guardian editing Ward policy).
+* Priority resolution order (highest shown first):
+  1. **Emergency Recovery Ready** / **Pending** (with direct **«إلغاء فتح الطوارئ»** action).
+  2. **Guardian Approval Ready** (persistent, with direct **«تراجعت — إلغاء الموافقة»** action) / **Pending**.
+  3. **Delayed Unlock Ready** / **Pending** (with ETA + remaining time).
+  4. **Time-Lock Vault Active** (with ETA + remaining time).
+
+### 7.4 Local Notification Reconciliation Policy
+
+* Scheduled local notifications and WorkManager reminders apply **exclusively** to:
+  * **Delayed Unlock Ready** (`DelayedUnlockNotificationScheduler`).
+  * **Emergency Recovery Ready** (`EmergencyRecoveryNotificationScheduler`).
+* **Explicit Exclusion**: Do **NOT** add automatic expiry notifications or WorkManager reminders for `TIME_LOCK_VAULT`.
+* Disabling an emergency-recoverable lock (`QR_CODE`, `NFC_TAG`, `RANDOM_SECRET_CODE`) via `SelfControlLockStore.trySetLockEnabled(type, false)` clears any pending emergency recovery state and invokes `onEmergencyRecoveryCancelled(type)` so no stale notification or scheduled task remains.

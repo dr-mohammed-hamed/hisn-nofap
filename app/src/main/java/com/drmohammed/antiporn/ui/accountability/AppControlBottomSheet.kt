@@ -135,6 +135,9 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
                     .firstOrNull { it.packageName == targetPackageName }
                     ?.let { showQuickUnsuspendConfirmation(it) }
             }
+            optionLockHelper.registerSaveChainExitHandler("req_sheet_unsuspend_$targetPackageName") {
+                dismissAllowingStateLoss()
+            }
             optionLockHelper.registerSaveChainHandler(
                 "req_sheet_cooldown_$targetPackageName",
                 SelfControlSection.APP_MANAGER
@@ -146,6 +149,29 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
             }
             optionLockHelper.registerSaveChainDeniedHandler("req_sheet_cooldown_$targetPackageName") {
                 pendingCooldownMinutes = null
+            }
+            optionLockHelper.registerSaveChainExitHandler("req_sheet_cooldown_$targetPackageName") {
+                pendingCooldownMinutes = null
+                dismissAllowingStateLoss()
+            }
+            optionLockHelper.registerSingleStrengthenHandler("req_sheet_strengthen_cooldown_$targetPackageName") {
+                pendingCooldownMinutes?.let { mins ->
+                    pendingCooldownMinutes = null
+                    viewModel.commitLocalSessionCooldownMinutes(mins, ::showInstantSaveFeedback)
+                }
+            }
+            optionLockHelper.registerSingleStrengthenDeniedHandler("req_sheet_strengthen_cooldown_$targetPackageName") {
+                pendingCooldownMinutes = null
+                resyncDailyTimerUi()
+            }
+            optionLockHelper.registerSingleStrengthenDeniedHandler("req_sheet_strengthen_daily_$targetPackageName") {
+                resyncDailyTimerUi()
+            }
+            optionLockHelper.registerSingleStrengthenDeniedHandler("req_sheet_strengthen_session_$targetPackageName") {
+                resyncDailyTimerUi()
+            }
+            optionLockHelper.registerSingleStrengthenDeniedHandler("req_sheet_strengthen_schedule_$targetPackageName") {
+                resyncSheetUi()
             }
             optionLockHelper.reattachPendingUnlocks(savedInstanceState)
         }
@@ -202,6 +228,9 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
             },
             onRuleWeakeningIntercept = { targetId, reqKey, onRevert, onAllowed ->
                 interceptPerAppWeakening(targetId, reqKey, onRevert, onAllowed)
+            },
+            onRuleStrengtheningIntercept = { targetId, reqKey, onRevert, onAllowed ->
+                interceptPerAppStrengthening(targetId, reqKey, onRevert, onAllowed)
             },
             onCurfewWeakeningIntercept = { pkg, desiredWhitelist, desiredVpnBypass, reqKey, onRevert, onAllowed ->
                 interceptCurfewWeakening(pkg, desiredWhitelist, desiredVpnBypass, reqKey, onRevert, onAllowed)
@@ -273,6 +302,28 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
         ) {
             onAllowed()
         }
+    }
+
+    private fun interceptPerAppStrengthening(
+        targetId: String,
+        reqKey: String,
+        onRevert: () -> Unit,
+        onAllowed: () -> Unit
+    ) {
+        val state = viewModel.uiState.value
+        if (!state.isLocalMode ||
+            !lockStore.isTargetEffectivelyLocked(targetId, state.currentPolicy)
+        ) {
+            onAllowed()
+            return
+        }
+        optionLockHelper.interceptStrengtheningAction(
+            targetId = targetId,
+            section = SelfControlSection.APP_MANAGER,
+            requestKey = reqKey,
+            onDenied = onRevert,
+            onAllowed = onAllowed
+        )
     }
 
     private fun interceptCurfewWeakening(
@@ -347,6 +398,7 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
         val state = viewModel.uiState.value
         val initialLimit = state.initialAppTimersMinutes[targetPackageName]
         val isWeakening = state.isLocalMode && initialLimit != null && (mins == null || mins > initialLimit)
+        val isStrengthening = state.isLocalMode && !isWeakening && mins != null && (initialLimit == null || mins < initialLimit)
         val targetId = LockTargetIds.appDailyTimer(targetPackageName)
         val apply = {
             if (state.isLocalMode) {
@@ -364,6 +416,14 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
             ) {
                 apply()
             }
+        } else if (isStrengthening && lockStore.isTargetEffectivelyLocked(targetId, state.currentPolicy)) {
+            optionLockHelper.interceptStrengtheningAction(
+                targetId = targetId,
+                section = SelfControlSection.APP_MANAGER,
+                requestKey = "req_sheet_strengthen_daily_$targetPackageName",
+                onDenied = ::resyncDailyTimerUi,
+                onAllowed = apply
+            )
         } else {
             apply()
         }
@@ -373,6 +433,7 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
         val state = viewModel.uiState.value
         val initialSession = state.initialMaxSessionMinutes[targetPackageName]
         val isWeakening = state.isLocalMode && initialSession != null && (mins == null || mins > initialSession)
+        val isStrengthening = state.isLocalMode && !isWeakening && mins != null && (initialSession == null || mins < initialSession)
         val targetId = LockTargetIds.appSessionLimit(targetPackageName)
         val apply = {
             if (state.isLocalMode) {
@@ -390,6 +451,14 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
             ) {
                 apply()
             }
+        } else if (isStrengthening && lockStore.isTargetEffectivelyLocked(targetId, state.currentPolicy)) {
+            optionLockHelper.interceptStrengtheningAction(
+                targetId = targetId,
+                section = SelfControlSection.APP_MANAGER,
+                requestKey = "req_sheet_strengthen_session_$targetPackageName",
+                onDenied = ::resyncDailyTimerUi,
+                onAllowed = apply
+            )
         } else {
             apply()
         }
@@ -413,6 +482,7 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
             return
         }
         val isWeakening = mins < state.sessionCooldownMinutes
+        val isStrengthening = mins > state.sessionCooldownMinutes
         val lockedTargets = if (isWeakening) {
             linkedSetOf(
                 LockTargetIds.APP_SESSION_COOLDOWN,
@@ -421,9 +491,7 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
         } else {
             emptySet()
         }
-        if (lockedTargets.isEmpty()) {
-            viewModel.commitLocalSessionCooldownMinutes(mins, ::showInstantSaveFeedback)
-        } else {
+        if (lockedTargets.isNotEmpty()) {
             pendingCooldownMinutes = mins
             optionLockHelper.interceptSaveWithWeakeningDiff(
                 weakenedTargetIds = lockedTargets,
@@ -438,6 +506,22 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
                 pendingCooldownMinutes = null
                 viewModel.commitLocalSessionCooldownMinutes(mins, ::showInstantSaveFeedback)
             }
+        } else if (isStrengthening && lockStore.isTargetEffectivelyLocked(LockTargetIds.APP_SESSION_COOLDOWN, state.currentPolicy)) {
+            pendingCooldownMinutes = mins
+            optionLockHelper.interceptStrengtheningAction(
+                targetId = LockTargetIds.APP_SESSION_COOLDOWN,
+                section = SelfControlSection.APP_MANAGER,
+                requestKey = "req_sheet_strengthen_cooldown_$targetPackageName",
+                onDenied = {
+                    pendingCooldownMinutes = null
+                    resyncDailyTimerUi()
+                }
+            ) {
+                pendingCooldownMinutes = null
+                viewModel.commitLocalSessionCooldownMinutes(mins, ::showInstantSaveFeedback)
+            }
+        } else {
+            viewModel.commitLocalSessionCooldownMinutes(mins, ::showInstantSaveFeedback)
         }
     }
 
@@ -461,6 +545,8 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
         }
         val draftBundle = base.copy(appScheduleConfig = base.appScheduleConfig.copy(appSchedules = draftMap))
         val isWeakening = targetId in PolicyWeakeningDiffEvaluator.evaluateAppControls(initBundle, draftBundle)
+        val isStrengthening = !isWeakening &&
+            targetId in PolicyWeakeningDiffEvaluator.evaluateAppControls(draftBundle, initBundle)
         val commitLocal = {
             viewModel.commitLocalAppScheduleWindows(packageName, updatedWindows) { outcome ->
                 when (outcome.status) {
@@ -479,6 +565,14 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
             ) {
                 commitLocal()
             }
+        } else if (isStrengthening && lockStore.isTargetEffectivelyLocked(targetId, state.currentPolicy)) {
+            optionLockHelper.interceptStrengtheningAction(
+                targetId = targetId,
+                section = SelfControlSection.APP_MANAGER,
+                requestKey = "req_sheet_strengthen_schedule_$packageName",
+                onDenied = onRevert,
+                onAllowed = commitLocal
+            )
         } else {
             commitLocal()
         }

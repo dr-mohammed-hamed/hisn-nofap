@@ -147,12 +147,22 @@ class PageShieldSettingsActivity : AppCompatActivity() {
         )
         if (!isRemote) {
             optionLockHelper.observeLockStoreUpdates()
+            com.drmohammed.antiporn.ui.control.gate.ui.LockStatusBannerBinder(
+                context = this,
+                binding = binding.bannerLockStatus,
+                lockStore = lockStore,
+                lifecycleOwner = this
+            ).bind(LockTargetIds.PAGE_PAGE_SHIELD)
             optionLockHelper.registerSaveChainHandler(
                 REQ_UNLOCK_PAGE_SHIELD_SAVE,
                 SelfControlSection.PAGE_SHIELD
             ) {
                 binding.btnSavePageShieldSettings.isEnabled = false
                 viewModel.saveSettings()
+            }
+            optionLockHelper.registerSaveChainExitHandler(REQ_UNLOCK_PAGE_SHIELD_SAVE) {
+                backPressedCallback.isEnabled = false
+                finish()
             }
             optionLockHelper.reattachPendingUnlocks(savedInstanceState)
         }
@@ -341,7 +351,15 @@ class PageShieldSettingsActivity : AppCompatActivity() {
         } else {
             emptySet()
         }
-        if (weakened.isEmpty()) {
+        val strengthened = if (initialConfig != null &&
+            isPageShieldWeakened(state.config, initialConfig) &&
+            weakened.isEmpty()
+        ) {
+            setOf(LockTargetIds.PAGE_PAGE_SHIELD)
+        } else {
+            emptySet()
+        }
+        if (weakened.isEmpty() && strengthened.isEmpty()) {
             binding.btnSavePageShieldSettings.isEnabled = false
             viewModel.saveSettings()
             return
@@ -350,6 +368,7 @@ class PageShieldSettingsActivity : AppCompatActivity() {
             weakenedTargetIds = weakened,
             section = SelfControlSection.PAGE_SHIELD,
             requestKey = REQ_UNLOCK_PAGE_SHIELD_SAVE,
+            strengthenedTargetIds = strengthened,
             onExitRequested = {
                 backPressedCallback.isEnabled = false
                 finish()

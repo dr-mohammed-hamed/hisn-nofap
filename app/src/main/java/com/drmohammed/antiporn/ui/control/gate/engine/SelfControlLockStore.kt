@@ -39,7 +39,10 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
     private val isDeviceOwnerProvider: () -> Boolean = { true },
     @Volatile var guardianApprovalGrantStore: GuardianApprovalGrantStore? = null,
     private val onDelayedUnlockScheduled: (targetId: String, remainingMs: Long) -> Unit = { _, _ -> },
-    private val onDelayedUnlockCancelled: (targetId: String) -> Unit = {}
+    private val onDelayedUnlockCancelled: (targetId: String) -> Unit = {},
+    private val onEmergencyRecoveryScheduled: (type: SelfControlLockType, remainingMs: Long) -> Unit = { _, _ -> },
+    private val onEmergencyRecoveryCancelled: (type: SelfControlLockType) -> Unit = {},
+    private val schedulerAppContext: Context? = null
 ) {
     constructor(context: Context) : this(context, SelfControlLockPrefs(context))
 
@@ -77,19 +80,7 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
                 context.applicationContext ?: context
             )
         },
-        onDelayedUnlockScheduled = { targetId, remainingMs ->
-            DelayedUnlockNotificationScheduler.schedule(
-                context.applicationContext ?: context,
-                targetId,
-                remainingMs
-            )
-        },
-        onDelayedUnlockCancelled = { targetId ->
-            DelayedUnlockNotificationScheduler.cancel(
-                context.applicationContext ?: context,
-                targetId
-            )
-        }
+        schedulerAppContext = context.applicationContext ?: context
     )
 
     data class TelemetrySnapshot(
@@ -109,6 +100,50 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
     private fun notifyStateMutated() {
         _stateVersion.update { it + 1L }
         onStateMutated()
+    }
+
+    private fun dispatchDelayedUnlockScheduled(targetId: String, remainingMs: Long) {
+        val ctx = schedulerAppContext
+        if (ctx != null) {
+            DelayedUnlockNotificationScheduler.reconcile(
+                ctx,
+                targetId,
+                tokenProvider = { getDelayedUnlockRequestToken(targetId) }
+            ) { getDelayedUnlockStatus(targetId) }
+        } else {
+            onDelayedUnlockScheduled(targetId, remainingMs)
+        }
+    }
+
+    private fun dispatchDelayedUnlockCancelled(targetId: String) {
+        val ctx = schedulerAppContext
+        if (ctx != null) {
+            DelayedUnlockNotificationScheduler.reconcile(
+                ctx,
+                targetId,
+                tokenProvider = { getDelayedUnlockRequestToken(targetId) }
+            ) { getDelayedUnlockStatus(targetId) }
+        } else {
+            onDelayedUnlockCancelled(targetId)
+        }
+    }
+
+    private fun dispatchEmergencyRecoveryScheduled(type: SelfControlLockType, remainingMs: Long) {
+        val ctx = schedulerAppContext
+        if (ctx != null) {
+            EmergencyRecoveryNotificationScheduler.reconcile(ctx, type, this)
+        } else {
+            onEmergencyRecoveryScheduled(type, remainingMs)
+        }
+    }
+
+    private fun dispatchEmergencyRecoveryCancelled(type: SelfControlLockType) {
+        val ctx = schedulerAppContext
+        if (ctx != null) {
+            EmergencyRecoveryNotificationScheduler.reconcile(ctx, type, this)
+        } else {
+            onEmergencyRecoveryCancelled(type)
+        }
     }
 
     @Volatile
@@ -321,6 +356,24 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
         return optionLockRegistry.getAllLockedTargetIds()
     }
 
+    fun getTargetIdsWithDelayedUnlock(): Set<String> {
+        ensureMigrated()
+        return optionLockRegistry.getTargetIdsWithDelayedUnlock()
+    }
+
+    fun getActiveEmergencyRecoveryTypes(): List<SelfControlLockType> {
+        ensureMigrated()
+        return SelfControlLockType.entries.filter {
+            it.supportsEmergencyDelay && isEmergencyRecoveryRequested(it)
+        }
+    }
+
+    fun reconcileAllScheduledNotifications(context: Context) {
+        val appContext = context.applicationContext ?: context
+        DelayedUnlockNotificationScheduler.reconcileAll(appContext, this)
+        EmergencyRecoveryNotificationScheduler.reconcileAll(appContext, this)
+    }
+
     fun getAllActiveLockTypesUnion(): Set<SelfControlLockType> = getActiveLocks()
 
     fun readTelemetrySnapshot(): TelemetrySnapshot = synchronized(lockSetGuard) {
@@ -394,7 +447,7 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
             ok
         }
         if (requested) {
-            pendingRemainingMs?.let { onDelayedUnlockScheduled(targetId, it) }
+            pendingRemainingMs?.let { dispatchDelayedUnlockScheduled(targetId, it) }
             notifyStateMutated()
         }
         return requested
@@ -405,7 +458,7 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
             ensureMigrated()
             optionLockRegistry.cancelDelayedUnlock(targetId)
         }
-        onDelayedUnlockCancelled(targetId)
+        dispatchDelayedUnlockCancelled(targetId)
         notifyStateMutated()
     }
 
@@ -415,7 +468,7 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
             optionLockRegistry.consumeDelayedUnlockIfReady(targetId)
         }
         if (consumed) {
-            onDelayedUnlockCancelled(targetId)
+            dispatchDelayedUnlockCancelled(targetId)
             notifyStateMutated()
         }
         return consumed
@@ -424,6 +477,13 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
     fun getDelayedUnlockStatus(targetId: String): DelayedUnlockEvaluator.DelayedUnlockStatus {
         ensureMigrated()
         return optionLockRegistry.getDelayedUnlockStatus(targetId)
+    }
+
+    fun getDelayedUnlockRequestToken(targetId: String): String? {
+        ensureMigrated()
+        val cfg = optionLockRegistry.getRule(targetId).delayedUnlockConfig ?: return null
+        if (!cfg.isConfigured) return null
+        return "${cfg.requestedAtTrustedMs}_${cfg.delayHours}_${cfg.isOfflineMonotonic}"
     }
 
     fun extendTimeLockForTarget(
@@ -484,6 +544,7 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
     fun trySetLockEnabled(type: SelfControlLockType, enabled: Boolean): Boolean {
         if (enabled && !isDeviceOwnerProvider()) return false
         var cancelledDelayedTargets: Set<String> = emptySet()
+        var cancelledEmergencyType: SelfControlLockType? = null
         val changed = synchronized(lockSetGuard) {
             ensureMigrated()
             if (!enabled && type == SelfControlLockType.GUARDIAN_APPROVAL) {
@@ -513,6 +574,12 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
                     val afterDelayed = optionLockRegistry.getTargetIdsWithDelayedUnlock()
                     cancelledDelayedTargets = beforeDelayed - afterDelayed
                 }
+                val stillActiveOnTargets = optionLockRegistry.getAllLockedTargetIds()
+                    .any { type in optionLockRegistry.getRule(it).activeLocks }
+                if (!stillActiveOnTargets && type.supportsEmergencyDelay && emergencyHelper.isRequested(type)) {
+                    emergencyHelper.clearKeys(type)
+                    cancelledEmergencyType = type
+                }
             }
             if (type == SelfControlLockType.QR_CODE) {
                 qrManagerProvider()?.setQrLockEnabled(enabled)
@@ -520,7 +587,8 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
             true
         }
         if (changed) {
-            cancelledDelayedTargets.forEach(onDelayedUnlockCancelled)
+            cancelledDelayedTargets.forEach(::dispatchDelayedUnlockCancelled)
+            cancelledEmergencyType?.let(::dispatchEmergencyRecoveryCancelled)
             notifyStateMutated()
         }
         return changed
@@ -833,16 +901,25 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
 
     fun requestEmergencyRecovery(type: SelfControlLockType): Boolean =
         emergencyHelper.request(type).also { requested ->
-            if (requested) notifyStateMutated()
+            if (requested) {
+                val remainingMs = getEmergencyRecoveryRemainingMs(type)
+                if (remainingMs > 0L) {
+                    dispatchEmergencyRecoveryScheduled(type, remainingMs)
+                }
+                notifyStateMutated()
+            }
         }
 
     fun cancelEmergencyRecovery(type: SelfControlLockType) {
         emergencyHelper.cancel(type)
+        dispatchEmergencyRecoveryCancelled(type)
         notifyStateMutated()
     }
     fun isEmergencyRecoveryRequested(type: SelfControlLockType): Boolean = emergencyHelper.isRequested(type)
     fun getEmergencyRecoveryRemainingMs(type: SelfControlLockType): Long = emergencyHelper.getRemainingMs(type)
     fun isEmergencyRecoveryElapsed(type: SelfControlLockType): Boolean = emergencyHelper.isElapsed(type)
+    fun getEmergencyRecoverySnapshotDelayHours(type: SelfControlLockType): Int = emergencyHelper.getSnapshotDelayHours(type)
+    fun getEmergencyRecoveryRequestToken(type: SelfControlLockType): String? = emergencyHelper.getRequestToken(type)
 
     fun completeEmergencyRecovery(type: SelfControlLockType): Boolean {
         if (!type.supportsEmergencyDelay) return false
@@ -864,6 +941,7 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
                 emergencyHelper.clearKeys(type)
             }
         }
+        dispatchEmergencyRecoveryCancelled(type)
         notifyStateMutated()
         return true
     }
@@ -917,7 +995,8 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
             }
             v2WasActive || v3WasActive
         }
-        cancelledDelayedTargets.forEach(onDelayedUnlockCancelled)
+        cancelledDelayedTargets.forEach(::dispatchDelayedUnlockCancelled)
+        if (type.supportsEmergencyDelay) dispatchEmergencyRecoveryCancelled(type)
         notifyStateMutated()
         return wasActive
     }
@@ -945,7 +1024,10 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
             qrManagerProvider()?.completeEmergencyUnlock()
             guardianApprovalGrantStore?.clearAll()
         }
-        cancelledDelayedTargets.forEach(onDelayedUnlockCancelled)
+        cancelledDelayedTargets.forEach(::dispatchDelayedUnlockCancelled)
+        SelfControlLockType.entries
+            .filter { it.supportsEmergencyDelay }
+            .forEach(::dispatchEmergencyRecoveryCancelled)
         notifyStateMutated()
     }
 

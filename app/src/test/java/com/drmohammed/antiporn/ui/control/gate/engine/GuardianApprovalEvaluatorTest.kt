@@ -121,19 +121,36 @@ class GuardianApprovalEvaluatorTest {
     }
 
     @Test
-    fun wallClockRollbackCannotExtendReadyWindow() {
+    fun approvedGrantStaysReadyPersistentlyRegardlessOfClockRollbackOrTimeElapsed() {
         val approved = GuardianApprovalGrantStore.TargetApprovalState(
             requestStatus = UnlockRequestStatus.APPROVED,
             resolutionType = UnlockResolutionType.GRANT_ONCE,
-            grantNonce = "nonce_rollback_001",
+            grantNonce = "nonce_persistent_001",
             grantDurationMs = twoHoursMs,
             readyWindowExpiresAtTrustedMs = baseTrustedMs + twoHoursMs,
             readyWindowExpiresAtElapsedMs = baseElapsedMs + twoHoursMs,
             isOfflineMonotonic = false
         )
 
-        // Advance real monotonic time by 90 minutes, roll wall clock backward by 30 minutes
-        val status = evaluator.evaluate(
+        // Even 7 days later or with rolled-back wall clock, Ready remains persistent
+        val statusAfterWeek = evaluator.evaluate(
+            guardianMode = GuardianTargetLockMode.APPROVAL_REQUIRED,
+            hasLocalGuardianApprovalLock = false,
+            state = approved,
+            isSupervised = true,
+            nowTrustedMs = baseTrustedMs + 7 * 24 * 60 * 60_000L,
+            isTrusted = true,
+            nowElapsedMs = baseElapsedMs + 7 * 24 * 60 * 60_000L
+        )
+        assertEquals(
+            GuardianApprovalEvaluator.GuardianApprovalStatus.Ready(
+                expiresInMs = Long.MAX_VALUE,
+                grantNonce = "nonce_persistent_001"
+            ),
+            statusAfterWeek
+        )
+
+        val statusAfterRollback = evaluator.evaluate(
             guardianMode = GuardianTargetLockMode.APPROVAL_REQUIRED,
             hasLocalGuardianApprovalLock = false,
             state = approved,
@@ -142,29 +159,16 @@ class GuardianApprovalEvaluatorTest {
             isTrusted = true,
             nowElapsedMs = baseElapsedMs + 90 * 60_000L
         )
-        // Wall-clock delta exceeds maxDuration so fails closed to Idle
-        assertEquals(GuardianApprovalEvaluator.GuardianApprovalStatus.Idle, status)
-
-        // Smaller rollback within 2h still clamped by monotonic remaining (30m)
-        val statusSmallRollback = evaluator.evaluate(
-            guardianMode = GuardianTargetLockMode.APPROVAL_REQUIRED,
-            hasLocalGuardianApprovalLock = false,
-            state = approved,
-            isSupervised = true,
-            nowTrustedMs = baseTrustedMs + 20 * 60_000L,
-            isTrusted = true,
-            nowElapsedMs = baseElapsedMs + 90 * 60_000L
-        )
-        assertTrue(statusSmallRollback is GuardianApprovalEvaluator.GuardianApprovalStatus.Ready)
+        assertTrue(statusAfterRollback is GuardianApprovalEvaluator.GuardianApprovalStatus.Ready)
         assertEquals(
-            30 * 60_000L,
-            (statusSmallRollback as GuardianApprovalEvaluator.GuardianApprovalStatus.Ready).expiresInMs
+            Long.MAX_VALUE,
+            (statusAfterRollback as GuardianApprovalEvaluator.GuardianApprovalStatus.Ready).expiresInMs
         )
     }
 
     @Test
-    fun onlineGrantSurvivesRebootUsingTrustedTimeAndExpiresAfterWindow() {
-        val approved = GuardianApprovalGrantStore.TargetApprovalState(
+    fun onlineAndOfflineGrantsRemainReadyAfterRebootOrLag() {
+        val online = GuardianApprovalGrantStore.TargetApprovalState(
             requestStatus = UnlockRequestStatus.APPROVED,
             resolutionType = UnlockResolutionType.GRANT_ONCE,
             grantNonce = "nonce_reboot_001",
@@ -173,39 +177,7 @@ class GuardianApprovalEvaluatorTest {
             readyWindowExpiresAtElapsedMs = baseElapsedMs + twoHoursMs,
             isOfflineMonotonic = false
         )
-
-        // Rebooted: elapsed reset to 5s (delta > 2h), trusted clock advanced 45m
-        val validAfterReboot = evaluator.evaluate(
-            guardianMode = GuardianTargetLockMode.APPROVAL_REQUIRED,
-            hasLocalGuardianApprovalLock = false,
-            state = approved,
-            isSupervised = true,
-            nowTrustedMs = baseTrustedMs + 45 * 60_000L,
-            isTrusted = true,
-            nowElapsedMs = 5_000L
-        )
-        assertTrue(validAfterReboot is GuardianApprovalEvaluator.GuardianApprovalStatus.Ready)
-        assertEquals(
-            75 * 60_000L,
-            (validAfterReboot as GuardianApprovalEvaluator.GuardianApprovalStatus.Ready).expiresInMs
-        )
-
-        // Expired after 2h + 1ms
-        val expired = evaluator.evaluate(
-            guardianMode = GuardianTargetLockMode.APPROVAL_REQUIRED,
-            hasLocalGuardianApprovalLock = false,
-            state = approved,
-            isSupervised = true,
-            nowTrustedMs = baseTrustedMs + twoHoursMs + 1L,
-            isTrusted = true,
-            nowElapsedMs = 5_000L
-        )
-        assertEquals(GuardianApprovalEvaluator.GuardianApprovalStatus.Idle, expired)
-    }
-
-    @Test
-    fun offlineMonotonicGrantExpiresAndRejectsRebootWrap() {
-        val approved = GuardianApprovalGrantStore.TargetApprovalState(
+        val offline = GuardianApprovalGrantStore.TargetApprovalState(
             requestStatus = UnlockRequestStatus.APPROVED,
             resolutionType = UnlockResolutionType.GRANT_ONCE,
             grantNonce = "nonce_offline_001",
@@ -215,56 +187,69 @@ class GuardianApprovalEvaluatorTest {
             isOfflineMonotonic = true
         )
 
-        val valid = evaluator.evaluate(
+        val onlineAfterReboot = evaluator.evaluate(
             guardianMode = GuardianTargetLockMode.APPROVAL_REQUIRED,
             hasLocalGuardianApprovalLock = false,
-            state = approved,
+            state = online,
             isSupervised = true,
-            nowTrustedMs = 0L,
-            isTrusted = false,
-            nowElapsedMs = baseElapsedMs + 10 * 60_000L
+            nowTrustedMs = baseTrustedMs + twoHoursMs + 86_400_000L,
+            isTrusted = true,
+            nowElapsedMs = 5_000L
         )
-        assertTrue(valid is GuardianApprovalEvaluator.GuardianApprovalStatus.Ready)
         assertEquals(
-            110 * 60_000L,
-            (valid as GuardianApprovalEvaluator.GuardianApprovalStatus.Ready).expiresInMs
+            GuardianApprovalEvaluator.GuardianApprovalStatus.Ready(
+                expiresInMs = Long.MAX_VALUE,
+                grantNonce = "nonce_reboot_001"
+            ),
+            onlineAfterReboot
         )
 
-        // Reboot wrapped elapsed back to 10s -> delta > twoHoursMs -> fails closed
-        val wrapped = evaluator.evaluate(
+        val offlineAfterReboot = evaluator.evaluate(
             guardianMode = GuardianTargetLockMode.APPROVAL_REQUIRED,
             hasLocalGuardianApprovalLock = false,
-            state = approved,
+            state = offline,
             isSupervised = true,
             nowTrustedMs = 0L,
             isTrusted = false,
             nowElapsedMs = 10_000L
         )
-        assertEquals(GuardianApprovalEvaluator.GuardianApprovalStatus.Idle, wrapped)
+        assertEquals(
+            GuardianApprovalEvaluator.GuardianApprovalStatus.Ready(
+                expiresInMs = Long.MAX_VALUE,
+                grantNonce = "nonce_offline_001"
+            ),
+            offlineAfterReboot
+        )
     }
 
     @Test
-    fun expiredMonotonicWindowFailsClosedEvenWhenTrustedClockLags() {
-        val approved = GuardianApprovalGrantStore.TargetApprovalState(
+    fun approvedGrantWithBlankNonceReturnsIdleAndZeroRemaining() {
+        val blankNonce = GuardianApprovalGrantStore.TargetApprovalState(
             requestStatus = UnlockRequestStatus.APPROVED,
             resolutionType = UnlockResolutionType.GRANT_ONCE,
-            grantNonce = "nonce_ntp_lag_001",
-            grantDurationMs = twoHoursMs,
-            readyWindowExpiresAtTrustedMs = baseTrustedMs + twoHoursMs,
-            readyWindowExpiresAtElapsedMs = baseElapsedMs + twoHoursMs,
-            isOfflineMonotonic = false
+            grantNonce = "   ",
+            grantDurationMs = twoHoursMs
         )
-
-        // Monotonic clock has expired (+2h + 1ms), while trusted NTP clock lags 5s behind.
-        val status = evaluator.evaluate(
-            guardianMode = GuardianTargetLockMode.APPROVAL_REQUIRED,
-            hasLocalGuardianApprovalLock = false,
-            state = approved,
-            isSupervised = true,
-            nowTrustedMs = baseTrustedMs + twoHoursMs - 5_000L,
-            isTrusted = true,
-            nowElapsedMs = baseElapsedMs + twoHoursMs + 1L
+        assertEquals(
+            GuardianApprovalEvaluator.GuardianApprovalStatus.Idle,
+            evaluator.evaluate(
+                guardianMode = GuardianTargetLockMode.APPROVAL_REQUIRED,
+                hasLocalGuardianApprovalLock = false,
+                state = blankNonce,
+                isSupervised = true,
+                nowTrustedMs = baseTrustedMs,
+                isTrusted = true,
+                nowElapsedMs = baseElapsedMs
+            )
         )
-        assertEquals(GuardianApprovalEvaluator.GuardianApprovalStatus.Idle, status)
+        assertEquals(
+            0L,
+            evaluator.evaluateReadyWindowRemainingMs(
+                state = blankNonce,
+                nowTrustedMs = baseTrustedMs,
+                isTrusted = true,
+                nowElapsedMs = baseElapsedMs
+            )
+        )
     }
 }

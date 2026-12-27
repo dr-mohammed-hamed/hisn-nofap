@@ -2635,7 +2635,9 @@
     <string name="gate_choose_lock_title">Choose an unlock method</string>
     <string name="gate_blocked_conditions_title">Lock Currently Active</string>
     <string name="gate_condition_timelock_active">Time-Locked Vault active — remaining: %1$s</string>
+    <string name="gate_condition_timelock_active_eta">Time-Locked Vault active — unlocks at %1$s (%2$s remaining)</string>
     <string name="gate_condition_willpower_closed">Outside Willpower Window — opens in: %1$s</string>
+    <string name="gate_condition_willpower_closed_eta">Outside Willpower Window — opens at %1$s (in %2$s)</string>
     <string name="gate_condition_charger_required">Plug in your charger to unlock</string>
     <string name="gate_duration_days_hours">%1$dd %2$dh</string>
     <string name="gate_duration_hours_mins">%1$dh %2$dm</string>
@@ -2933,6 +2935,7 @@
     <string name="gate_delayed_unlock_continue_action">Continue Editing</string>
     <string name="gate_condition_delayed_idle">Start the delayed unlock timer (%1$s) before editing</string>
     <string name="gate_condition_delayed_pending">Delayed unlock pending — remaining: %1$s</string>
+    <string name="gate_condition_delayed_pending_eta">Delayed unlock pending — unlocks at %1$s (%2$s remaining)</string>
     <string name="gate_duration_secs">%1$ds</string>
 
     <!-- Wave 2: Modern Lock Pill, Key Vault & Per-Option Lock Config -->
@@ -3016,7 +3019,7 @@
     <string name="lock_sheet_inspect_mode_and">Mode: All locks required together</string>
     <string name="lock_sheet_inspect_mode_or">Mode: Passing any one lock is enough</string>
     <string name="lock_sheet_inspect_delay_idle">Delayed Unlock: ready to start (%1$s)</string>
-    <string name="lock_sheet_inspect_emergency_pending">Emergency recovery pending (%1$s) — %2$s left</string>
+    <string name="lock_sheet_inspect_emergency_pending">Emergency recovery pending (%1$s) — ready %2$s (%3$s left)</string>
     <string name="lock_sheet_delay_cancelled_toast">Unlock request cancelled.</string>
     <string name="lock_sheet_delay_started_toast">Unlock countdown started.</string>
     <string name="lock_sheet_saved_toast">Lock settings saved.</string>
@@ -3275,7 +3278,7 @@
     <string name="notif_guardian_unlock_req_title">Protected Setting Unlock Request</string>
     <string name="notif_guardian_unlock_req_desc">%1$s requested: %2$s</string>
     <string name="notif_ward_unlock_approved_title">Change Request Approved</string>
-    <string name="notif_ward_unlock_approved_desc">Change approved for: %1$s (available once for 2 hours)</string>
+    <string name="notif_ward_unlock_approved_desc">Change approved for: %1$s — stays ready for one use until you apply or cancel it</string>
     <string name="notif_ward_unlock_removed_title">Lock Removed</string>
     <string name="notif_ward_unlock_removed_desc">Restriction removed for: %1$s</string>
     <string name="notif_ward_unlock_rejected_title">Change Request Declined</string>
@@ -3297,7 +3300,6 @@
     <string name="dialog_guardian_unlock_msg_rejected">Your guardian declined your previous request to change \"%1$s\". Send a new request?</string>
     <string name="dialog_guardian_unlock_msg_pending">Your request to change \"%1$s\" has been sent. Waiting for your guardian — it will unlock automatically once approved.</string>
     <string name="dialog_guardian_unlock_msg_hard">This setting is strictly locked by your guardian and cannot be modified.</string>
-    <string name="dialog_guardian_unlock_msg_ready">Your guardian approved changing \"%1$s\". Tap continue to make this change once.</string>
     <string name="dialog_guardian_unlock_btn_send">Send Request</string>
     <string name="dialog_guardian_unlock_btn_resend">Send Again</string>
     <string name="dialog_guardian_unlock_btn_cancel_request">Cancel Request</string>
@@ -4189,6 +4191,8 @@
     <string name="lock_inspect_delay_ready_persistent">Delayed unlock is ready — edit now or cancel the request</string>
     <string name="notif_delayed_unlock_ready_title">Lock ready to edit</string>
     <string name="notif_delayed_unlock_ready_body">The wait period for %1$s has ended. Open Hisn to edit now or cancel the request.</string>
+    <string name="notif_emergency_recovery_ready_title">Emergency recovery ready</string>
+    <string name="notif_emergency_recovery_ready_body">The emergency recovery period for %1$s has ended. Open Key Vault to continue or cancel the request.</string>
     <string name="lock_strengthen_confirm_title">Tighten locked setting</string>
     <string name="lock_strengthen_confirm_msg">Tighter protection will apply immediately to: %1$s.\n\nReverting this later will require passing the active lock. Continue?</string>
     <string name="lock_strengthen_confirm_positive">Confirm</string>
@@ -4226,4 +4230,30 @@
     </plurals>
     <string name="lock_chain_preview_msg">%1$s\n\nThey will be verified one by one to save your changes.</string>
     <string name="lock_chain_preview_positive">Start verification</string>
+    <string name="lock_banner_emergency_pending">Emergency recovery for %1$s is pending — ready %2$s (%3$s left).</string>
+    <string name="lock_banner_emergency_ready">Emergency recovery for %1$s is ready — complete removal or cancel to keep the lock active.</string>
+    <string name="lock_banner_cancel_emergency">Cancel Emergency Unlock</string>
+    <string name="lock_banner_guardian_ready">Guardian approval is ready until you use it — or step back to keep the lock active.</string>
+    <string name="lock_banner_guardian_ready_target">Guardian approval is ready for \"%1$s\" until you use it — or step back to keep the lock active.</string>
+    <string name="lock_banner_guardian_cancel_approval">Step Back — Cancel Approval</string>
+    <string name="lock_banner_guardian_pending">Waiting for Guardian approval to unlock this setting.</string>
+    <string name="lock_banner_guardian_pending_target">Waiting for Guardian approval to unlock \"%1$s\".</string>
+    <string name="lock_banner_delay_pending_target">Weakening \"%1$s\" is locked by Delayed Unlock — ready %2$s (%3$s left). You can only strengthen protection right now.</string>
+    <string name="lock_banner_delay_ready_target">Delayed Unlock is ready for \"%1$s\" — edit and save now, or cancel the request to keep protection locked.</string>
+    <string name="lock_banner_timelock_active_target">Time-Lock Vault is active for \"%1$s\" until %2$s (%3$s left) — cannot be weakened before the timer ends.</string>
+    <string name="lock_vault_live_timers_emergency_ready">Emergency unlock ready</string>
+    <string name="lock_vault_live_timers_guardian_pending">Awaiting Guardian</string>
+    <string name="lock_vault_live_timers_guardian_ready">Guardian approved</string>
+    <string name="lock_vault_live_timers_emergency_prefix">Emergency unlock — %1$s</string>
+    <string name="lock_picker_group_custom">Fortresses &amp; App Groups</string>
+    <string name="self_control_lock_live_ready_badge">Ready to unlock now — tap for Key Vault</string>
+    <string name="self_control_lock_live_pending_badge">Emergency or pending unlock active — tap to view</string>
+    <string name="dialog_guardian_unlock_msg_ready_persistent">Your guardian approved changing \"%1$s\". This approval stays ready until you tap continue to apply the change once, or cancel it to keep the lock active.</string>
+    <string name="dialog_guardian_unlock_btn_revoke_grant">Changed my mind — cancel approval &amp; keep lock</string>
+    <string name="toast_guardian_grant_revoked">Approval cancelled and lock kept active.</string>
+    <string name="gate_emergency_eta_countdown_status">Emergency recovery in progress.\nAvailable at: %1$s\nRemaining: %2$s</string>
+    <string name="gate_secret_emergency_cancelled_toast">Emergency recovery cancelled.</string>
+    <string name="lock_timelock_eta_preview_label">Expected unlock time</string>
+    <string name="lock_timelock_eta_preview_formatted">Expected unlock time: %1$s</string>
+    <string name="lock_list_separator">, </string>
 </resources>

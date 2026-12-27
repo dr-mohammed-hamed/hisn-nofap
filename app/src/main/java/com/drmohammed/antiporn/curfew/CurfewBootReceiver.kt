@@ -132,6 +132,7 @@ class CurfewBootReceiver : BroadcastReceiver() {
                         } else if (action == Intent.ACTION_MY_PACKAGE_REPLACED) {
                             lockStore?.checkpointAllOfflineTimers()
                         }
+                        lockStore?.reconcileAllScheduledNotifications(appContext)
                     }.onFailure { e ->
                         Timber.tag(TAG).w(e, "Failed syncing offline lock timers on %s", action)
                     }
@@ -160,6 +161,13 @@ class CurfewBootReceiver : BroadcastReceiver() {
                     ProtectionNotificationCoordinator.syncProtectionNotification(appContext)
                     com.drmohammed.antiporn.apptimer.engine.AppTimerCoordinator.getInstance(appContext).onBootOrTimeChanged()
                     com.drmohammed.antiporn.appschedule.engine.AppScheduleCoordinator.resolve(appContext).onBootOrTimeChanged()
+                    runCatching {
+                        val lockStore = org.koin.core.context.GlobalContext.getOrNull()
+                            ?.getOrNull<com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore>()
+                        lockStore?.reconcileAllScheduledNotifications(appContext)
+                    }.onFailure { e ->
+                        Timber.tag(TAG).w(e, "Failed reconciling lock notifications on %s", action)
+                    }
                 }
             } catch (e: Exception) {
                 Timber.tag(TAG).e(e, "Error processing system lifecycle action: $action")

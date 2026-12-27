@@ -149,12 +149,29 @@ class HiddenBrowserShieldSettingsActivity : AppCompatActivity() {
                 authorizedAppsSnapshot = restored
             }
             optionLockHelper.observeLockStoreUpdates()
+            com.drmohammed.antiporn.ui.control.gate.ui.LockStatusBannerBinder(
+                context = this,
+                binding = binding.bannerLockStatus,
+                lockStore = lockStore,
+                lifecycleOwner = this
+            ).bind(
+                listOf(
+                    LockTargetIds.PAGE_HIDDEN_BROWSER,
+                    LockTargetIds.HB_MASTER,
+                    LockTargetIds.HB_APPS,
+                    LockTargetIds.HB_REACTION
+                )
+            )
             optionLockHelper.registerSaveChainHandler(
                 REQ_UNLOCK_HB_SAVE,
                 SelfControlSection.HIDDEN_BROWSER_SHIELD
             ) {
                 binding.btnSaveHiddenBrowserSettings.isEnabled = false
                 viewModel.saveSettings()
+            }
+            optionLockHelper.registerSaveChainExitHandler(REQ_UNLOCK_HB_SAVE) {
+                backPressedCallback.isEnabled = false
+                finish()
             }
             optionLockHelper.registerSingleUnlockHandler(
                 REQ_UNLOCK_HB_MASTER,
