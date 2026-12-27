@@ -328,21 +328,37 @@ class GuardianApprovalUnlockDialogFragment : BottomSheetDialogFragment() {
         binding.tvGuardianUnlockProgress.setText(R.string.dialog_guardian_unlock_cancelling)
         viewLifecycleOwner.lifecycleScope.launch {
             try {
-                val repoResult = withContext(Dispatchers.IO + NonCancellable) {
+                val (repoResult, locallyConsumed) = withContext(Dispatchers.IO + NonCancellable) {
                     val repo = resolveUnlockRepo()
                     val remoteResult = repo?.markGrantConsumed(targetId)
-                    if (remoteResult == null || remoteResult.isFailure) {
-                        resolveGrantStore()?.consumeGrant(targetId)
+                    val grantStore = resolveGrantStore()
+                    val consumed = if (remoteResult == null || remoteResult.isFailure) {
+                        grantStore?.consumeGrant(targetId) != null ||
+                            grantStore?.getState(targetId)?.requestStatus ==
+                            com.drmohammed.antiporn.ui.control.gate.model.UnlockRequestStatus.CONSUMED
+                    } else {
+                        true
                     }
-                    remoteResult
+                    remoteResult to consumed
                 }
                 if (!isAdded) return@launch
                 if (repoResult != null && repoResult.isFailure) {
                     Timber.tag(TAG).w(
                         repoResult.exceptionOrNull(),
-                        "Remote markGrantConsumed failed; cleared local grant for %s",
-                        targetId
+                        "Remote markGrantConsumed failed for %s (locallyConsumed=%s)",
+                        targetId,
+                        locallyConsumed
                     )
+                }
+                if (!locallyConsumed) {
+                    if (_binding != null) {
+                        HisnFeedback.show(
+                            binding.root,
+                            R.string.toast_guardian_unlock_failed,
+                            HisnFeedback.Severity.ERROR
+                        )
+                    }
+                    return@launch
                 }
                 showFeedbackOnHostOrSheet(
                     R.string.toast_guardian_grant_revoked,

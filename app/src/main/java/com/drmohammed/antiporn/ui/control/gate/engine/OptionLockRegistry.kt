@@ -415,7 +415,8 @@ class OptionLockRegistry internal constructor(
             accumulatedElapsedMs = 0L,
             isOfflineMonotonic = !isTrusted,
             readyWindowExpiresAtElapsedMs = 0L,
-            readyWindowExpiresAtTrustedMs = 0L
+            readyWindowExpiresAtTrustedMs = 0L,
+            requestId = java.util.UUID.randomUUID().toString()
         )
         nextRules[targetId] = existing.copy(delayedUnlockConfig = updatedCfg)
         persistRulesLocked(nextRules)
@@ -849,6 +850,7 @@ class OptionLockRegistry internal constructor(
                     put("isOfflineMonotonic", dl.isOfflineMonotonic)
                     put("readyWindowExpiresAtElapsedMs", dl.readyWindowExpiresAtElapsedMs)
                     put("readyWindowExpiresAtTrustedMs", dl.readyWindowExpiresAtTrustedMs)
+                    if (dl.requestId.isNotBlank()) put("requestId", dl.requestId)
                 })
             }
             rule.customWillpowerConfig?.let { wp ->
@@ -898,7 +900,8 @@ class OptionLockRegistry internal constructor(
                         accumulatedElapsedMs = dl.optLong("accumulatedElapsedMs", 0L),
                         isOfflineMonotonic = dl.optBoolean("isOfflineMonotonic", false),
                         readyWindowExpiresAtElapsedMs = dl.optLong("readyWindowExpiresAtElapsedMs", 0L),
-                        readyWindowExpiresAtTrustedMs = dl.optLong("readyWindowExpiresAtTrustedMs", 0L)
+                        readyWindowExpiresAtTrustedMs = dl.optLong("readyWindowExpiresAtTrustedMs", 0L),
+                        requestId = dl.optString("requestId", "")
                     )
                 }
                 val willpower = obj.optJSONObject("willpower")?.let { wp ->

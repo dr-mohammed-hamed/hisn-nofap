@@ -14,6 +14,7 @@ import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.data.repository.PolicyRepository
+import com.drmohammed.antiporn.data.repository.UnlockRequestConflictException
 import com.drmohammed.antiporn.data.repository.UnlockRequestRepository
 import com.drmohammed.antiporn.databinding.ViewHisnLockStatusBannerBinding
 import com.drmohammed.antiporn.ui.common.HisnFeedback
@@ -24,13 +25,12 @@ import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore
 import com.drmohammed.antiporn.ui.control.gate.engine.TimeLockVaultEvaluator
 import com.drmohammed.antiporn.ui.control.gate.model.SelfControlLockType
 import com.drmohammed.antiporn.ui.control.gate.model.TargetLockRule
+import com.drmohammed.antiporn.ui.control.gate.model.UnlockRequestStatus
 import com.google.android.material.color.MaterialColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -89,25 +89,42 @@ class LockStatusBannerBinder(
                     withContext(Dispatchers.IO + NonCancellable) { executeAction(actionToRun) }
                 } finally {
                     isCancelling = false
-                    binding.btnLockBannerAction.isEnabled = true
-                    refreshAsync()
+                    if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.CREATED)) {
+                        binding.btnLockBannerAction.isEnabled = true
+                        refreshAsync()
+                    }
                 }
-                if (errorRes != null) {
+                if (errorRes != null && lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
                     HisnFeedback.show(binding.cardLockStatusBanner, errorRes, HisnFeedback.Severity.ERROR)
                 }
             }
         }
         refreshAsync()
+        var lastLockVersion = lockStore.stateVersion.value
+        var lastGrantVersion = lockStore.guardianApprovalGrantStore?.stateVersion?.value ?: 0L
         observeJob?.cancel()
         observeJob = lifecycleOwner.lifecycleScope.launch {
             lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                val grantFlow = lockStore.guardianApprovalGrantStore?.stateVersion
-                val flow = if (grantFlow != null) {
-                    merge(lockStore.stateVersion.drop(1), grantFlow.drop(1))
-                } else {
-                    lockStore.stateVersion.drop(1)
+                refreshAsync()
+                launch {
+                    lockStore.stateVersion.collect { version ->
+                        if (version != lastLockVersion) {
+                            lastLockVersion = version
+                            refreshAsync()
+                        }
+                    }
                 }
-                flow.collect { refreshAsync() }
+                val grantFlow = lockStore.guardianApprovalGrantStore?.stateVersion
+                if (grantFlow != null) {
+                    launch {
+                        grantFlow.collect { version ->
+                            if (version != lastGrantVersion) {
+                                lastGrantVersion = version
+                                refreshAsync()
+                            }
+                        }
+                    }
+                }
             }
         }
         tickJob?.cancel()
@@ -332,22 +349,29 @@ class LockStatusBannerBinder(
             }
             is BannerAction.ConsumeGuardianGrant -> {
                 val remote = repo?.markGrantConsumed(action.targetId)
-                if (remote == null || remote.isFailure) {
+                val grantStore = lockStore.guardianApprovalGrantStore
+                val locallyConsumed = if (remote == null || remote.isFailure) {
                     remote?.exceptionOrNull()?.let {
                         Timber.w(it, "Remote markGrantConsumed failed for %s; falling back locally", action.targetId)
                     }
-                    lockStore.guardianApprovalGrantStore?.consumeGrant(action.targetId)
+                    grantStore?.consumeGrant(action.targetId) != null ||
+                        grantStore?.getState(action.targetId)?.requestStatus == UnlockRequestStatus.CONSUMED
+                } else {
+                    true
                 }
-                null
+                if (!locallyConsumed) R.string.toast_guardian_unlock_failed else null
             }
             is BannerAction.CancelGuardianRequest -> {
                 val remote = repo?.cancelUnlockRequest(action.targetId)
                 if (remote == null || remote.isFailure) {
-                    remote?.exceptionOrNull()?.let {
-                        Timber.w(it, "Remote cancelUnlockRequest failed for %s; falling back locally", action.targetId)
+                    val failure = remote?.exceptionOrNull()
+                    if (failure != null) {
+                        Timber.w(failure, "Remote cancelUnlockRequest failed for %s", action.targetId)
                     }
-                    val localCancelled = lockStore.guardianApprovalGrantStore?.recordCancelled(action.targetId) == true
-                    if (remote != null && remote.isFailure && !localCancelled) {
+                    if (failure !is UnlockRequestConflictException) {
+                        lockStore.guardianApprovalGrantStore?.cancelIfPending(action.targetId)
+                    }
+                    if (remote != null && remote.isFailure) {
                         R.string.toast_guardian_unlock_failed
                     } else {
                         null

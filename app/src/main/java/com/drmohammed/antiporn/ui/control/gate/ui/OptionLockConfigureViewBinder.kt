@@ -19,6 +19,7 @@ import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.databinding.BottomSheetOptionLockConfigBinding
 import com.drmohammed.antiporn.databinding.ItemLockCategoryHeaderBinding
+import com.drmohammed.antiporn.databinding.ItemLockEtaPreviewBinding
 import com.drmohammed.antiporn.ui.common.HisnHaptics
 import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore
 import com.drmohammed.antiporn.ui.control.gate.engine.TimeLockVaultEvaluator
@@ -300,16 +301,11 @@ internal class OptionLockConfigureViewBinder(
     ) {
         when (type) {
             SelfControlLockType.TIME_LOCK_VAULT -> if (isSelected) {
-                val tvEtaPreview = TextView(context).apply {
-                    TextViewCompat.setTextAppearance(this, R.style.TextAppearance_Hisn_Caption)
-                    setTextColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurfaceVariant))
-                    fontFeatureSettings = "tnum"
-                    textAlignment = View.TEXT_ALIGNMENT_VIEW_START
-                    layoutParams = LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT
-                    ).apply { topMargin = (6 * dp).toInt() }
-                }
+                val tvEtaPreview = ItemLockEtaPreviewBinding.inflate(
+                    LayoutInflater.from(context),
+                    parent,
+                    false
+                ).root
                 fun updateEtaPreview(selectedHours: Int) {
                     val requestedMs = TimeUnit.HOURS.toMillis(selectedHours.toLong().coerceAtLeast(1L))
                     val effectiveRemainingMs = resolveEffectiveTimeLockRemainingMs(

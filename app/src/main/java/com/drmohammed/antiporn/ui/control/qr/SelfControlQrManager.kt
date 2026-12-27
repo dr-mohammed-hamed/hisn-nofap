@@ -97,6 +97,7 @@ class SelfControlQrManager internal constructor(
         const val KEY_EMERGENCY_DELAY_IS_OFFLINE_MONOTONIC = "emergency_delay_is_offline_monotonic"
         const val KEY_EMERGENCY_DELAY_SNAPSHOT_HOURS = "emergency_delay_snapshot_hours"
         const val KEY_EMERGENCY_DELAY_ACCUMULATED_ELAPSED_MS = "emergency_delay_accumulated_elapsed_ms"
+        const val KEY_EMERGENCY_DELAY_REQUEST_ID = "emergency_delay_request_id"
 
         const val DEFAULT_EMERGENCY_DELAY_HOURS = 24
         const val MIN_EMERGENCY_DELAY_HOURS = 12
@@ -362,7 +363,8 @@ class SelfControlQrManager internal constructor(
                 editor.putBoolean(KEY_EMERGENCY_DELAY_IS_OFFLINE_MONOTONIC, false)
                 editor.putInt(KEY_EMERGENCY_DELAY_SNAPSHOT_HOURS, snapshotHours)
                 editor.putLong(KEY_EMERGENCY_DELAY_ACCUMULATED_ELAPSED_MS, 0L)
-                editor.apply()
+                editor.putString(KEY_EMERGENCY_DELAY_REQUEST_ID, java.util.UUID.randomUUID().toString())
+                editor.commit()
                 return@synchronized true
             }
         }
@@ -375,7 +377,8 @@ class SelfControlQrManager internal constructor(
             editor.putBoolean(KEY_EMERGENCY_DELAY_IS_OFFLINE_MONOTONIC, true)
             editor.putInt(KEY_EMERGENCY_DELAY_SNAPSHOT_HOURS, snapshotHours)
             editor.putLong(KEY_EMERGENCY_DELAY_ACCUMULATED_ELAPSED_MS, 0L)
-            editor.apply()
+            editor.putString(KEY_EMERGENCY_DELAY_REQUEST_ID, java.util.UUID.randomUUID().toString())
+            editor.commit()
             return@synchronized true
         }
 
@@ -393,7 +396,8 @@ class SelfControlQrManager internal constructor(
             .remove(KEY_EMERGENCY_DELAY_IS_OFFLINE_MONOTONIC)
             .remove(KEY_EMERGENCY_DELAY_SNAPSHOT_HOURS)
             .remove(KEY_EMERGENCY_DELAY_ACCUMULATED_ELAPSED_MS)
-            .apply()
+            .remove(KEY_EMERGENCY_DELAY_REQUEST_ID)
+            .commit()
     }
 
     /**
@@ -407,10 +411,15 @@ class SelfControlQrManager internal constructor(
             .remove(KEY_EMERGENCY_DELAY_IS_OFFLINE_MONOTONIC)
             .remove(KEY_EMERGENCY_DELAY_SNAPSHOT_HOURS)
             .remove(KEY_EMERGENCY_DELAY_ACCUMULATED_ELAPSED_MS)
+            .remove(KEY_EMERGENCY_DELAY_REQUEST_ID)
             .remove(KEY_SAVED_TOKEN)
             .remove(KEY_SAVED_TOKEN_HASH)
             .remove(KEY_QR_SETUP_STATE)
             .commit()
+    }
+
+    fun getEmergencyDelayRequestId(): String? {
+        return prefs.getString(KEY_EMERGENCY_DELAY_REQUEST_ID, null)?.takeIf { it.isNotBlank() }
     }
 
     /**

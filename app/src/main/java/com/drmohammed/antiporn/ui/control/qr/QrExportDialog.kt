@@ -219,10 +219,13 @@ class QrExportDialog : BottomSheetDialogFragment() {
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 Timber.tag(TAG).e(e, "Failed to share QR image")
-                showHostFeedback(
-                    appCtx.getString(R.string.qr_export_share_error, e.localizedMessage ?: ""),
-                    HisnFeedback.Severity.ERROR
-                )
+                _binding?.let {
+                    HisnFeedback.show(
+                        it.root,
+                        appCtx.getString(R.string.qr_export_share_error, e.localizedMessage ?: ""),
+                        HisnFeedback.Severity.ERROR
+                    )
+                }
             } finally {
                 if (isAdded && _binding != null) {
                     binding.btnShareQr.isEnabled = true
@@ -318,25 +321,34 @@ class QrExportDialog : BottomSheetDialogFragment() {
                             }
                         }
                     } else {
-                        showHostFeedback(
-                            appCtx.withAppLocale().getString(R.string.qr_export_save_error_gallery),
-                            HisnFeedback.Severity.ERROR
-                        )
+                        _binding?.let {
+                            HisnFeedback.show(
+                                it.root,
+                                appCtx.withAppLocale().getString(R.string.qr_export_save_error_gallery),
+                                HisnFeedback.Severity.ERROR
+                            )
+                        }
                     }
                 } else {
                     // Pre-Android 10: avoid SecurityException due to missing WRITE_EXTERNAL_STORAGE
-                    showHostFeedback(
-                        appCtx.withAppLocale().getString(R.string.qr_export_save_error_gallery),
-                        HisnFeedback.Severity.WARNING
-                    )
+                    _binding?.let {
+                        HisnFeedback.show(
+                            it.root,
+                            appCtx.withAppLocale().getString(R.string.qr_export_save_error_gallery),
+                            HisnFeedback.Severity.WARNING
+                        )
+                    }
                 }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 Timber.tag(TAG).e(e, "Failed to save QR to gallery")
-                showHostFeedback(
-                    appCtx.getString(R.string.qr_export_save_error, e.localizedMessage ?: ""),
-                    HisnFeedback.Severity.ERROR
-                )
+                _binding?.let {
+                    HisnFeedback.show(
+                        it.root,
+                        appCtx.getString(R.string.qr_export_save_error, e.localizedMessage ?: ""),
+                        HisnFeedback.Severity.ERROR
+                    )
+                }
             } finally {
                 if (isAdded && _binding != null) {
                     binding.btnSaveQrImage.isEnabled = true

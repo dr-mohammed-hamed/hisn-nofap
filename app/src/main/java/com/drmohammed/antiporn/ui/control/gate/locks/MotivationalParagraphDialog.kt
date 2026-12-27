@@ -221,6 +221,11 @@ class MotivationalParagraphDialog : BottomSheetDialogFragment() {
         b.tvParagraphProgress.text = getString(R.string.gate_paragraph_progress, matched, total)
         val pct = if (total > 0) ((matched * 100) / total).coerceIn(0, 100) else 0
         b.progressParagraphTyping.setProgressCompat(pct, true)
+        b.tilParagraphInput.error = if (actual.length > matched) {
+            getString(R.string.gate_paragraph_mismatch)
+        } else {
+            null
+        }
     }
 
     internal class NoPasteTextInputEditText @JvmOverloads constructor(

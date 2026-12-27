@@ -21,6 +21,7 @@ object DelayedUnlockNotificationScheduler {
     private const val WORK_PREFIX = "delayed_unlock_ready_"
     private const val PREFS_NAME = "hisn_delayed_unlock_notif_state"
     private const val KEY_NOTIFIED_PREFIX = "notified_token_"
+    private const val KEY_TRACKED_TARGETS = "tracked_target_ids"
 
     private val schedulerExecutor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "DelayedUnlockScheduler").apply { isDaemon = true }
@@ -121,7 +122,14 @@ object DelayedUnlockNotificationScheduler {
      */
     fun reconcileAll(context: Context, lockStore: SelfControlLockStore) {
         val appContext = context.applicationContext ?: context
-        lockStore.getTargetIdsWithDelayedUnlock().forEach { targetId ->
+        val activeTargets = lockStore.getTargetIdsWithDelayedUnlock()
+        schedulerExecutor.execute {
+            val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val tracked = prefs.getStringSet(KEY_TRACKED_TARGETS, emptySet()).orEmpty().toSet()
+            val orphans = tracked - activeTargets
+            orphans.forEach { orphanId -> cancelInternal(appContext, orphanId) }
+        }
+        activeTargets.forEach { targetId ->
             reconcile(
                 appContext,
                 targetId,
@@ -141,15 +149,31 @@ object DelayedUnlockNotificationScheduler {
     internal fun markTokenNotified(context: Context, targetId: String, token: String) {
         val prefs = (context.applicationContext ?: context)
             .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit().putString(tokenKeyFor(targetId), token).apply()
+        val tracked = prefs.getStringSet(KEY_TRACKED_TARGETS, emptySet()).orEmpty().toMutableSet()
+        tracked.add(targetId)
+        prefs.edit()
+            .putString(tokenKeyFor(targetId), token)
+            .putStringSet(KEY_TRACKED_TARGETS, tracked)
+            .commit()
     }
 
     internal fun clearNotifiedToken(appContext: Context, targetId: String) {
-        (appContext.applicationContext ?: appContext)
+        val prefs = (appContext.applicationContext ?: appContext)
             .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
+        val tracked = prefs.getStringSet(KEY_TRACKED_TARGETS, emptySet()).orEmpty().toMutableSet()
+        tracked.remove(targetId)
+        prefs.edit()
             .remove(tokenKeyFor(targetId))
-            .apply()
+            .putStringSet(KEY_TRACKED_TARGETS, tracked)
+            .commit()
+    }
+
+    private fun markTargetTracked(appContext: Context, targetId: String) {
+        val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val tracked = prefs.getStringSet(KEY_TRACKED_TARGETS, emptySet()).orEmpty().toMutableSet()
+        if (tracked.add(targetId)) {
+            prefs.edit().putStringSet(KEY_TRACKED_TARGETS, tracked).commit()
+        }
     }
 
     private fun tokenKeyFor(targetId: String): String =
@@ -161,6 +185,7 @@ object DelayedUnlockNotificationScheduler {
         delayMs: Long,
         policy: ExistingWorkPolicy
     ) {
+        markTargetTracked(appContext, targetId)
         val safeDelayMs = delayMs.coerceAtLeast(1_000L)
         val workName = workNameFor(targetId)
         val request = OneTimeWorkRequestBuilder<DelayedUnlockReadyWorker>()

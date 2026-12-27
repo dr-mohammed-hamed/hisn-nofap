@@ -143,23 +143,38 @@ class OptionLockConfigBottomSheet : BottomSheetDialogFragment() {
     }
 
     private fun observeLockStoreUpdates() {
+        var lastLockVersion = lockStore.stateVersion.value
+        var lastGrantVersion = lockStore.guardianApprovalGrantStore?.stateVersion?.value ?: 0L
+        fun handleStoreChange() {
+            if (isSubmitting || !isAdded || _binding == null) return
+            val latestRule = lockStore.getRuleFor(targetId)
+            if (!isEditUnlocked && wasLockedInInspect && !latestRule.isLocked) {
+                emitChanged()
+                dismissAllowingStateLoss()
+                return
+            }
+            renderCurrentMode()
+        }
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                val grantFlow = lockStore.guardianApprovalGrantStore?.stateVersion
-                val flow = if (grantFlow != null) {
-                    merge(lockStore.stateVersion.drop(1), grantFlow.drop(1))
-                } else {
-                    lockStore.stateVersion.drop(1)
-                }
-                flow.collect {
-                    if (isSubmitting || !isAdded || _binding == null) return@collect
-                    val latestRule = lockStore.getRuleFor(targetId)
-                    if (!isEditUnlocked && wasLockedInInspect && !latestRule.isLocked) {
-                        emitChanged()
-                        dismissAllowingStateLoss()
-                        return@collect
+                launch {
+                    lockStore.stateVersion.collect { version ->
+                        if (version != lastLockVersion) {
+                            lastLockVersion = version
+                            handleStoreChange()
+                        }
                     }
-                    renderCurrentMode()
+                }
+                val grantFlow = lockStore.guardianApprovalGrantStore?.stateVersion
+                if (grantFlow != null) {
+                    launch {
+                        grantFlow.collect { version ->
+                            if (version != lastGrantVersion) {
+                                lastGrantVersion = version
+                                handleStoreChange()
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -312,25 +327,35 @@ class OptionLockConfigBottomSheet : BottomSheetDialogFragment() {
             setMutationsEnabled(false)
             viewLifecycleOwner.lifecycleScope.launch {
                 try {
-                    val remoteResult = withContext(Dispatchers.IO + NonCancellable) {
+                    val (remoteResult, locallyConsumed) = withContext(Dispatchers.IO + NonCancellable) {
                         val repo = GlobalContext.getOrNull()?.getOrNull<UnlockRequestRepository>()
                         val result = repo?.markGrantConsumed(targetId)
-                        if (result == null || result.isFailure) {
-                            lockStore.guardianApprovalGrantStore?.consumeGrant(targetId)
+                        val grantStore = lockStore.guardianApprovalGrantStore
+                        val consumed = if (result == null || result.isFailure) {
+                            grantStore?.consumeGrant(targetId) != null ||
+                                grantStore?.getState(targetId)?.requestStatus ==
+                                com.drmohammed.antiporn.ui.control.gate.model.UnlockRequestStatus.CONSUMED
+                        } else {
+                            true
                         }
-                        result
+                        result to consumed
                     }
                     if (remoteResult != null && remoteResult.isFailure) {
                         Timber.w(
                             remoteResult.exceptionOrNull(),
-                            "Remote markGrantConsumed failed; cleared local grant for %s",
-                            targetId
+                            "Remote markGrantConsumed failed for %s (locallyConsumed=%s)",
+                            targetId,
+                            locallyConsumed
                         )
                     }
                     if (!isAdded) return@launch
                     emitChanged()
                     if (_binding == null) return@launch
-                    HisnFeedback.show(binding.root, R.string.toast_guardian_grant_revoked, HisnFeedback.Severity.INFO)
+                    if (locallyConsumed) {
+                        HisnFeedback.show(binding.root, R.string.toast_guardian_grant_revoked, HisnFeedback.Severity.INFO)
+                    } else {
+                        HisnFeedback.show(binding.root, R.string.toast_guardian_unlock_failed, HisnFeedback.Severity.ERROR)
+                    }
                     renderCurrentMode()
                 } finally {
                     isSubmitting = false

@@ -77,13 +77,15 @@ class SelfControlLockSettingsViewModel(
     private var isTrustedTimeProvider: () -> Boolean = { TrustedTimeProvider.isTrusted() }
     private var elapsedRealtimeProvider: () -> Long = { android.os.SystemClock.elapsedRealtime() }
     private var computeDispatcher: CoroutineDispatcher = Dispatchers.IO
-    private var isSupervisedProvider: () -> Boolean = { true }
+    @Volatile
+    private var isSupervisedProvider: () -> Boolean = { false }
     private var refreshScope: CoroutineScope? = null
     private val refreshSeq = AtomicLong(0L)
     private var refreshJob: Job? = null
 
     fun setIsSupervisedProvider(provider: () -> Boolean) {
         isSupervisedProvider = provider
+        refresh()
     }
 
     var pendingSecretCode: String? = null

@@ -269,12 +269,29 @@ class GuardianApprovalGrantStoreTest {
         assertEquals(UnlockRequestStatus.APPROVED, store.getState(LockTargetIds.WEB_DNS)?.requestStatus)
         assertFalse(store.isNonceConsumed(nonce))
 
+        // Null or blank expected nonce must not bypass check and wipe an APPROVED grant
+        assertFalse(store.consumeAndClearIfMatches(LockTargetIds.WEB_DNS, null))
+        assertFalse(store.consumeAndClearIfMatches(LockTargetIds.WEB_DNS, "   "))
+        assertFalse(store.consumeAndCancelIfMatches(LockTargetIds.WEB_DNS, null))
+        assertFalse(store.consumeAndCancelIfMatches(LockTargetIds.WEB_DNS, ""))
+        assertEquals(UnlockRequestStatus.APPROVED, store.getState(LockTargetIds.WEB_DNS)?.requestStatus)
+        assertFalse(store.isNonceConsumed(nonce))
+
+        // cancelIfPending must never overwrite an APPROVED grant
+        assertFalse(store.cancelIfPending(LockTargetIds.WEB_DNS))
+        assertEquals(UnlockRequestStatus.APPROVED, store.getState(LockTargetIds.WEB_DNS)?.requestStatus)
+
         // Matching nonce consumes nonce and clears atomically in one commit
         val vBefore = store.stateVersion.value
         assertTrue(store.consumeAndClearIfMatches(LockTargetIds.WEB_DNS, nonce))
         assertEquals(vBefore + 1L, store.stateVersion.value)
         assertNull(store.getState(LockTargetIds.WEB_DNS))
         assertTrue(store.isNonceConsumed(nonce))
+
+        // cancelIfPending transitions a PENDING request to CANCELLED
+        assertTrue(store.recordPendingRequest(LockTargetIds.WAQFA_MASTER, nowTrustedMs))
+        assertTrue(store.cancelIfPending(LockTargetIds.WAQFA_MASTER))
+        assertEquals(UnlockRequestStatus.CANCELLED, store.getState(LockTargetIds.WAQFA_MASTER)?.requestStatus)
 
         // Cancel path also consumes nonce and sets CANCELLED in one commit
         val nonce2 = "nonce_atomic_cancel_56789"

@@ -36,7 +36,7 @@ internal class LockEmergencyRecoveryHelper(
             .putInt("${prefix}_delay_hours", snapshotDelayHours)
             .putBoolean("${prefix}_offline", !isTrusted)
             .putString("${prefix}_req_id", java.util.UUID.randomUUID().toString())
-            .apply()
+            .commit()
         true
     }
 
@@ -186,6 +186,8 @@ internal class LockEmergencyRecoveryHelper(
         if (!type.supportsEmergencyDelay || !isRequested(type)) return@synchronized null
         if (type == SelfControlLockType.QR_CODE) {
             val qr = qrManagerProvider() ?: return@synchronized null
+            val reqId = qr.getEmergencyDelayRequestId()?.takeIf { it.isNotBlank() }
+            if (reqId != null) return@synchronized "qr_$reqId"
             val requestedAt = qr.getEmergencyDelayRequestedAt()
             val snapshot = qr.getEmergencyDelaySnapshotHours()
             return@synchronized "qr_${requestedAt}_$snapshot"
@@ -203,15 +205,21 @@ internal class LockEmergencyRecoveryHelper(
             qrManagerProvider()?.cancelEmergencyDelay()
             return@synchronized
         }
+        val editor = prefs.edit()
+        clearKeysInEditor(editor, type)
+        editor.commit()
+    }
+
+    fun clearKeysInEditor(editor: SharedPreferences.Editor, type: SelfControlLockType) {
+        if (type == SelfControlLockType.QR_CODE) return
         val prefix = prefix(type)
-        prefs.edit()
+        editor
             .remove("${prefix}_req_at")
             .remove("${prefix}_req_elapsed")
             .remove("${prefix}_accum_elapsed")
             .remove("${prefix}_delay_hours")
             .remove("${prefix}_offline")
             .remove("${prefix}_req_id")
-            .apply()
     }
 
     private fun isRequestedLocked(prefix: String): Boolean =

@@ -5,6 +5,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -46,8 +47,8 @@ class DelayedUnlockReadyWorker(
             is DelayedUnlockEvaluator.DelayedUnlockStatus.Ready -> {
                 val token = lockStore.getDelayedUnlockRequestToken(targetId)
                 if (token == null || !DelayedUnlockNotificationScheduler.isTokenNotified(applicationContext, targetId, token)) {
-                    val posted = postReadyNotification(targetId)
-                    if (posted && token != null) {
+                    val posted = postReadyNotification(targetId, expectedToken = token)
+                    if (posted && token != null && lockStore.getDelayedUnlockRequestToken(targetId) == token) {
                         DelayedUnlockNotificationScheduler.markTokenNotified(applicationContext, targetId, token)
                     }
                 }
@@ -57,7 +58,7 @@ class DelayedUnlockReadyWorker(
         }
     }
 
-    private fun postReadyNotification(targetId: String): Boolean {
+    private fun postReadyNotification(targetId: String, expectedToken: String?): Boolean {
         appNotificationManager.ensureChannelsCreated()
 
         if (!appNotificationManager.canPostNotification()) {
@@ -72,15 +73,29 @@ class DelayedUnlockReadyWorker(
             return false
         }
 
+        val liveStatus = lockStore.getDelayedUnlockStatus(targetId)
+        val liveToken = lockStore.getDelayedUnlockRequestToken(targetId)
+        if (liveStatus !is DelayedUnlockEvaluator.DelayedUnlockStatus.Ready ||
+            (expectedToken != null && liveToken != expectedToken) ||
+            (liveToken != null && DelayedUnlockNotificationScheduler.isTokenNotified(applicationContext, targetId, liveToken))
+        ) {
+            return false
+        }
+
         val notificationId = computeNotificationId(targetId)
         val targetLabel = LockTargetLabelResolver.resolveTargetLabel(applicationContext, targetId)
         val openIntent = Intent(applicationContext, SelfControlLockSettingsActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            data = Uri.Builder()
+                .scheme("hisn")
+                .authority("delayed-unlock")
+                .appendPath(targetId)
+                .build()
             putExtra(SelfControlLockSettingsActivity.EXTRA_FOCUS_TARGET_ID, targetId)
         }
         val contentIntent = PendingIntent.getActivity(
             applicationContext,
-            notificationId,
+            targetId.hashCode(),
             openIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )

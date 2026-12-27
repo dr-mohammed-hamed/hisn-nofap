@@ -485,6 +485,7 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
         ensureMigrated()
         val cfg = optionLockRegistry.getRule(targetId).delayedUnlockConfig ?: return null
         if (!cfg.isConfigured) return null
+        if (cfg.requestId.isNotBlank()) return cfg.requestId
         return if (cfg.isOfflineMonotonic) {
             "${cfg.requestedAtTrustedMs}_${cfg.requestedAtElapsedMs}_${cfg.delayHours}_true"
         } else {
@@ -935,16 +936,20 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
             val updated = getV2ActiveLocksLocked().toMutableSet().apply { remove(type) }
             val editor = prefs.edit().putStringSet(KEY_ACTIVE_LOCKS, updated.map { it.storageKey }.toSet())
             when (type) {
-                SelfControlLockType.RANDOM_SECRET_CODE -> secretStore.clearKeys(editor)
-                SelfControlLockType.NFC_TAG -> nfcStore.clearKeys(editor)
+                SelfControlLockType.RANDOM_SECRET_CODE -> {
+                    secretStore.clearKeys(editor)
+                    emergencyHelper.clearKeysInEditor(editor, type)
+                }
+                SelfControlLockType.NFC_TAG -> {
+                    nfcStore.clearKeys(editor)
+                    emergencyHelper.clearKeysInEditor(editor, type)
+                }
                 else -> Unit
             }
             editor.commit()
             optionLockRegistry.stripLockTypeFromAllTargets(type)
             if (type == SelfControlLockType.QR_CODE) {
                 qrManagerProvider()?.completeEmergencyUnlock()
-            } else {
-                emergencyHelper.clearKeys(type)
             }
         }
         dispatchEmergencyRecoveryCancelled(type)

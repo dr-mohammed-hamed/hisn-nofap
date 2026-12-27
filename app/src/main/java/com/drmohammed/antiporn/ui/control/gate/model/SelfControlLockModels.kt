@@ -108,7 +108,8 @@ data class DelayedUnlockConfig(
     val accumulatedElapsedMs: Long = 0L,
     val isOfflineMonotonic: Boolean = false,
     val readyWindowExpiresAtElapsedMs: Long = 0L,
-    val readyWindowExpiresAtTrustedMs: Long = 0L
+    val readyWindowExpiresAtTrustedMs: Long = 0L,
+    val requestId: String = ""
 ) {
     val isPending: Boolean
         get() = requestedAtTrustedMs > 0L || requestedAtElapsedMs > 0L || accumulatedElapsedMs > 0L

@@ -49,8 +49,8 @@ class EmergencyRecoveryReadyWorker(
         } else {
             val token = lockStore.getEmergencyRecoveryRequestToken(type)
             if (token == null || !EmergencyRecoveryNotificationScheduler.isTokenNotified(applicationContext, type, token)) {
-                val posted = postReadyNotification(type)
-                if (posted && token != null) {
+                val posted = postReadyNotification(type, expectedToken = token)
+                if (posted && token != null && lockStore.getEmergencyRecoveryRequestToken(type) == token) {
                     EmergencyRecoveryNotificationScheduler.markTokenNotified(applicationContext, type, token)
                 }
             }
@@ -58,7 +58,7 @@ class EmergencyRecoveryReadyWorker(
         }
     }
 
-    private fun postReadyNotification(type: SelfControlLockType): Boolean {
+    private fun postReadyNotification(type: SelfControlLockType, expectedToken: String?): Boolean {
         appNotificationManager.ensureChannelsCreated()
 
         if (!appNotificationManager.canPostNotification()) {
@@ -69,6 +69,15 @@ class EmergencyRecoveryReadyWorker(
                 applicationContext,
                 Manifest.permission.POST_NOTIFICATIONS
             ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return false
+        }
+
+        val liveToken = lockStore.getEmergencyRecoveryRequestToken(type)
+        if (!lockStore.isEmergencyRecoveryRequested(type) ||
+            !lockStore.isEmergencyRecoveryElapsed(type) ||
+            (expectedToken != null && liveToken != expectedToken) ||
+            (liveToken != null && EmergencyRecoveryNotificationScheduler.isTokenNotified(applicationContext, type, liveToken))
         ) {
             return false
         }

@@ -115,7 +115,7 @@ object EmergencyRecoveryNotificationScheduler {
     internal fun markTokenNotified(context: Context, type: SelfControlLockType, token: String) {
         val prefs = (context.applicationContext ?: context)
             .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit().putString("$KEY_NOTIFIED_PREFIX${type.storageKey}", token).apply()
+        prefs.edit().putString("$KEY_NOTIFIED_PREFIX${type.storageKey}", token).commit()
     }
 
     internal fun clearNotifiedToken(appContext: Context, type: SelfControlLockType) {
@@ -123,7 +123,7 @@ object EmergencyRecoveryNotificationScheduler {
             .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .remove("$KEY_NOTIFIED_PREFIX${type.storageKey}")
-            .apply()
+            .commit()
     }
 
     /**

@@ -147,6 +147,23 @@ class GuardianApprovalGrantStore @VisibleForTesting internal constructor(
         persistPayloadLocked(payload)
     }
 
+    /**
+     * Transitions [targetId] to `CANCELLED` only when its current status is `PENDING`.
+     * Never overwrites a concurrently `APPROVED` grant.
+     */
+    fun cancelIfPending(targetId: String): Boolean = withLockedPayload { tamperMessages ->
+        val cleanTarget = targetId.trim()
+        if (cleanTarget.isEmpty()) return@withLockedPayload false
+        val payload = loadPayloadLocked(tamperMessages).deepCopy()
+        val existing = payload.targets[cleanTarget] ?: return@withLockedPayload false
+        if (existing.requestStatus != UnlockRequestStatus.PENDING) return@withLockedPayload false
+        payload.targets[cleanTarget] = TargetApprovalState(
+            requestStatus = UnlockRequestStatus.CANCELLED,
+            requestedAtMs = existing.requestedAtMs
+        )
+        persistPayloadLocked(payload)
+    }
+
     fun recordRejected(targetId: String, decidedAtMs: Long): Boolean = withLockedPayload { tamperMessages ->
         val cleanTarget = targetId.trim()
         if (cleanTarget.isEmpty()) return@withLockedPayload false
@@ -277,7 +294,8 @@ class GuardianApprovalGrantStore @VisibleForTesting internal constructor(
         val existing = payload.targets[cleanTarget] ?: return@withLockedPayload false
         if (existing.requestStatus == UnlockRequestStatus.APPROVED) {
             val existingNonce = existing.grantNonce?.trim()?.takeIf { it.isNotEmpty() }
-            if (expectedNonce != null && existingNonce != null && existingNonce != expectedNonce.trim()) {
+            val cleanExpected = expectedNonce?.trim()?.takeIf { it.isNotEmpty() }
+            if (existingNonce != null && existingNonce != cleanExpected) {
                 return@withLockedPayload false
             }
             if (existingNonce != null) {
@@ -305,7 +323,8 @@ class GuardianApprovalGrantStore @VisibleForTesting internal constructor(
         val existing = payload.targets[cleanTarget] ?: return@withLockedPayload false
         if (existing.requestStatus == UnlockRequestStatus.APPROVED) {
             val existingNonce = existing.grantNonce?.trim()?.takeIf { it.isNotEmpty() }
-            if (expectedNonce != null && existingNonce != null && existingNonce != expectedNonce.trim()) {
+            val cleanExpected = expectedNonce?.trim()?.takeIf { it.isNotEmpty() }
+            if (existingNonce != null && existingNonce != cleanExpected) {
                 return@withLockedPayload false
             }
             if (existingNonce != null) {

@@ -174,6 +174,8 @@ class SelfControlFragment : Fragment() {
     }
 
     private fun observeViewModel() {
+        var lastLockVersion = lockStore.stateVersion.value
+        var lastGrantVersion = lockStore.guardianApprovalGrantStore?.stateVersion?.value ?: 0L
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch { selfControlViewModel.uiState.collect { render(it) } }
@@ -187,13 +189,30 @@ class SelfControlFragment : Fragment() {
                     }
                 }
                 var timeLockWatcherJob: Job = launch { scheduleNextTimeLockExpiryCheck() }
+                fun onStoreMutated() {
+                    if (!isAdded || _binding == null) return
+                    syncLockCardUi()
+                    activeModesViewBinder?.render(selfControlViewModel.uiState.value)
+                    timeLockWatcherJob.cancel()
+                    timeLockWatcherJob = launch { scheduleNextTimeLockExpiryCheck() }
+                }
                 launch {
-                    lockStore.stateVersion.drop(1).collect {
-                        if (!isAdded || _binding == null) return@collect
-                        syncLockCardUi()
-                        activeModesViewBinder?.render(selfControlViewModel.uiState.value)
-                        timeLockWatcherJob.cancel()
-                        timeLockWatcherJob = launch { scheduleNextTimeLockExpiryCheck() }
+                    lockStore.stateVersion.collect { version ->
+                        if (version != lastLockVersion) {
+                            lastLockVersion = version
+                            onStoreMutated()
+                        }
+                    }
+                }
+                val grantVersionFlow = lockStore.guardianApprovalGrantStore?.stateVersion
+                if (grantVersionFlow != null) {
+                    launch {
+                        grantVersionFlow.collect { version ->
+                            if (version != lastGrantVersion) {
+                                lastGrantVersion = version
+                                onStoreMutated()
+                            }
+                        }
                     }
                 }
             }
@@ -399,6 +418,16 @@ class SelfControlFragment : Fragment() {
                     lockStore.getDelayedUnlockStatus(targetId) is
                         com.drmohammed.antiporn.ui.control.gate.engine.DelayedUnlockEvaluator.DelayedUnlockStatus.Ready
                 }
+                val hasDelayedPending = allLockedIds.any { targetId ->
+                    lockStore.getDelayedUnlockStatus(targetId) is
+                        com.drmohammed.antiporn.ui.control.gate.engine.DelayedUnlockEvaluator.DelayedUnlockStatus.Pending
+                }
+                val hasGuardianPending = isSupervised && lockStore.guardianApprovalGrantStore
+                    ?.getAllActiveStates()
+                    ?.values
+                    ?.any {
+                        it.requestStatus == com.drmohammed.antiporn.ui.control.gate.model.UnlockRequestStatus.PENDING
+                    } == true
                 val hasGuardianReady = isSupervised && lockStore.guardianApprovalGrantStore
                     ?.getAllActiveStates()
                     ?.values
@@ -408,7 +437,7 @@ class SelfControlFragment : Fragment() {
                     } == true
                 val badgeState = when {
                     hasElapsedEmergency || hasDelayedReady || hasGuardianReady -> 1 // Ready
-                    emergencyTypes.isNotEmpty() -> 2 // Emergency pending
+                    emergencyTypes.isNotEmpty() || hasDelayedPending || hasGuardianPending -> 2 // Pending
                     else -> 0 // None
                 }
                 Triple(pagesCount, optionsCount, badgeState)

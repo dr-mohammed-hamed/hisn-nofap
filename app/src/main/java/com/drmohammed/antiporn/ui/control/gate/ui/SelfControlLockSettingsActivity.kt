@@ -181,7 +181,11 @@ class SelfControlLockSettingsActivity : AppCompatActivity() {
             if (!com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.requireDeviceOwnerOrPrompt(this)) {
                 return
             }
-            val title = LockTargetLabelResolver.resolveTargetLabel(this, focusTargetId)
+            val policy = runCatching {
+                com.drmohammed.antiporn.data.repository.PolicyRepository.getInstance(applicationContext)
+                    .getCurrentPolicy()
+            }.getOrNull()
+            val title = LockTargetLabelResolver.resolveTargetLabel(this, focusTargetId, policy)
             supportFragmentManager.showSafely("${OptionLockConfigBottomSheet.TAG}_$focusTargetId") {
                 OptionLockConfigBottomSheet.newInstance(
                     targetId = focusTargetId,

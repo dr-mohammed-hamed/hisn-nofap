@@ -17,8 +17,10 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.appmanager.domain.ManagedAppOverview
+import com.drmohammed.antiporn.core.model.AppScheduleConfig
 import com.drmohammed.antiporn.core.model.AppScheduleWindow
 import com.drmohammed.antiporn.core.model.AppTimerConfig
+import org.json.JSONObject
 import com.drmohammed.antiporn.databinding.BottomSheetAppControlBinding
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
 import com.drmohammed.antiporn.ui.common.HisnFeedback
@@ -72,6 +74,10 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
     private var isScheduleExpanded: Boolean = false
     private var isAdvancedExpanded: Boolean = false
     private var pendingCooldownMinutes: Int? = null
+    private var pendingDailyMinutes: Int? = null
+    private var pendingMaxSessionMinutes: Int? = null
+    private var pendingScheduleJson: String? = null
+    private var pendingHasScheduleDraft: Boolean = false
     private var discardDialog: AlertDialog? = null
     private var allowImmediateDismiss: Boolean = false
     private var remoteSheetBehaviorCallback: BottomSheetBehavior.BottomSheetCallback? = null
@@ -126,6 +132,10 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
         }
         if (viewModel.uiState.value.isLocalMode) {
             pendingCooldownMinutes = savedInstanceState?.getInt(STATE_PENDING_COOLDOWN_MINUTES, -1)?.takeIf { it > 0 }
+            pendingDailyMinutes = savedInstanceState?.getInt(STATE_PENDING_DAILY_MINUTES, -1)?.takeIf { it > 0 }
+            pendingMaxSessionMinutes = savedInstanceState?.getInt(STATE_PENDING_MAX_SESSION_MINUTES, -1)?.takeIf { it > 0 }
+            pendingScheduleJson = savedInstanceState?.getString(STATE_PENDING_SCHEDULE_JSON)
+            pendingHasScheduleDraft = savedInstanceState?.getBoolean(STATE_PENDING_HAS_SCHEDULE_DRAFT, false) == true
             optionLockHelper.observeLockStoreUpdates()
             optionLockHelper.registerSaveChainHandler(
                 "req_sheet_unsuspend_$targetPackageName",
@@ -164,13 +174,60 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
                 pendingCooldownMinutes = null
                 resyncDailyTimerUi()
             }
+            optionLockHelper.registerSingleStrengthenHandler("req_sheet_strengthen_daily_$targetPackageName") {
+                pendingDailyMinutes?.let { mins ->
+                    pendingDailyMinutes = null
+                    viewModel.commitLocalDailyLimitMinutes(targetPackageName, mins, ::showInstantSaveFeedback)
+                }
+            }
             optionLockHelper.registerSingleStrengthenDeniedHandler("req_sheet_strengthen_daily_$targetPackageName") {
+                pendingDailyMinutes = null
                 resyncDailyTimerUi()
+            }
+            optionLockHelper.registerSingleStrengthenHandler("req_sheet_strengthen_session_$targetPackageName") {
+                pendingMaxSessionMinutes?.let { mins ->
+                    pendingMaxSessionMinutes = null
+                    viewModel.commitLocalMaxSessionMinutes(targetPackageName, mins, ::showInstantSaveFeedback)
+                }
             }
             optionLockHelper.registerSingleStrengthenDeniedHandler("req_sheet_strengthen_session_$targetPackageName") {
+                pendingMaxSessionMinutes = null
                 resyncDailyTimerUi()
             }
+            optionLockHelper.registerSingleStrengthenHandler("req_sheet_strengthen_schedule_$targetPackageName") {
+                if (pendingHasScheduleDraft) {
+                    val json = pendingScheduleJson
+                    pendingHasScheduleDraft = false
+                    pendingScheduleJson = null
+                    val windows = json?.let {
+                        runCatching {
+                            AppScheduleConfig.fromJson(JSONObject(it)).appSchedules[targetPackageName]
+                        }.getOrNull()
+                    }.orEmpty()
+                    viewModel.commitLocalAppScheduleWindows(targetPackageName, windows, ::showInstantSaveFeedback)
+                }
+            }
             optionLockHelper.registerSingleStrengthenDeniedHandler("req_sheet_strengthen_schedule_$targetPackageName") {
+                pendingHasScheduleDraft = false
+                pendingScheduleJson = null
+                resyncSheetUi()
+            }
+            optionLockHelper.registerSingleStrengthenHandler("req_sheet_strengthen_freeze_$targetPackageName") {
+                (activity as? RemoteAppManagerActivity)?.clearTargetAuthorizedInDraft(
+                    LockTargetIds.appFreeze247(targetPackageName)
+                )
+                viewModel.commitLocalFreeze247(targetPackageName, true, ::showInstantSaveFeedback)
+            }
+            optionLockHelper.registerSingleStrengthenDeniedHandler("req_sheet_strengthen_freeze_$targetPackageName") {
+                resyncSheetUi()
+            }
+            optionLockHelper.registerSingleStrengthenHandler("req_sheet_strengthen_protect_$targetPackageName") {
+                (activity as? RemoteAppManagerActivity)?.clearTargetAuthorizedInDraft(
+                    LockTargetIds.appProtect(targetPackageName)
+                )
+                viewModel.commitLocalProtectedApp(targetPackageName, true, ::showInstantSaveFeedback)
+            }
+            optionLockHelper.registerSingleStrengthenDeniedHandler("req_sheet_strengthen_protect_$targetPackageName") {
                 resyncSheetUi()
             }
             optionLockHelper.reattachPendingUnlocks(savedInstanceState)
@@ -267,6 +324,10 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         pendingCooldownMinutes?.let { outState.putInt(STATE_PENDING_COOLDOWN_MINUTES, it) }
+        pendingDailyMinutes?.let { outState.putInt(STATE_PENDING_DAILY_MINUTES, it) }
+        pendingMaxSessionMinutes?.let { outState.putInt(STATE_PENDING_MAX_SESSION_MINUTES, it) }
+        outState.putBoolean(STATE_PENDING_HAS_SCHEDULE_DRAFT, pendingHasScheduleDraft)
+        pendingScheduleJson?.let { outState.putString(STATE_PENDING_SCHEDULE_JSON, it) }
         if (::optionLockHelper.isInitialized && viewModel.uiState.value.isLocalMode) {
             optionLockHelper.exportPendingUnlocks(outState)
         }
@@ -417,12 +478,19 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
                 apply()
             }
         } else if (isStrengthening && lockStore.isTargetEffectivelyLocked(targetId, state.currentPolicy)) {
+            pendingDailyMinutes = mins
             optionLockHelper.interceptStrengtheningAction(
                 targetId = targetId,
                 section = SelfControlSection.APP_MANAGER,
                 requestKey = "req_sheet_strengthen_daily_$targetPackageName",
-                onDenied = ::resyncDailyTimerUi,
-                onAllowed = apply
+                onDenied = {
+                    pendingDailyMinutes = null
+                    resyncDailyTimerUi()
+                },
+                onAllowed = {
+                    pendingDailyMinutes = null
+                    apply()
+                }
             )
         } else {
             apply()
@@ -452,12 +520,19 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
                 apply()
             }
         } else if (isStrengthening && lockStore.isTargetEffectivelyLocked(targetId, state.currentPolicy)) {
+            pendingMaxSessionMinutes = mins
             optionLockHelper.interceptStrengtheningAction(
                 targetId = targetId,
                 section = SelfControlSection.APP_MANAGER,
                 requestKey = "req_sheet_strengthen_session_$targetPackageName",
-                onDenied = ::resyncDailyTimerUi,
-                onAllowed = apply
+                onDenied = {
+                    pendingMaxSessionMinutes = null
+                    resyncDailyTimerUi()
+                },
+                onAllowed = {
+                    pendingMaxSessionMinutes = null
+                    apply()
+                }
             )
         } else {
             apply()
@@ -566,12 +641,24 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
                 commitLocal()
             }
         } else if (isStrengthening && lockStore.isTargetEffectivelyLocked(targetId, state.currentPolicy)) {
+            pendingHasScheduleDraft = true
+            pendingScheduleJson = AppScheduleConfig(
+                appSchedules = mapOf(packageName to updatedWindows)
+            ).toJson().toString()
             optionLockHelper.interceptStrengtheningAction(
                 targetId = targetId,
                 section = SelfControlSection.APP_MANAGER,
                 requestKey = "req_sheet_strengthen_schedule_$packageName",
-                onDenied = onRevert,
-                onAllowed = commitLocal
+                onDenied = {
+                    pendingHasScheduleDraft = false
+                    pendingScheduleJson = null
+                    onRevert()
+                },
+                onAllowed = {
+                    pendingHasScheduleDraft = false
+                    pendingScheduleJson = null
+                    commitLocal()
+                }
             )
         } else {
             commitLocal()
@@ -1060,6 +1147,10 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
         private const val REQ_SESSION_COOLDOWN = "req_app_session_cooldown"
         private const val TAG_SESSION_COOLDOWN = "tag_app_session_cooldown"
         private const val STATE_PENDING_COOLDOWN_MINUTES = "state_pending_cooldown_minutes"
+        private const val STATE_PENDING_DAILY_MINUTES = "state_pending_daily_minutes"
+        private const val STATE_PENDING_MAX_SESSION_MINUTES = "state_pending_max_session_minutes"
+        private const val STATE_PENDING_SCHEDULE_JSON = "state_pending_schedule_json"
+        private const val STATE_PENDING_HAS_SCHEDULE_DRAFT = "state_pending_has_schedule_draft"
         private const val REQ_CONFIRM_UNSUSPEND = "req_sheet_quick_unsuspend"
         private const val TAG_CONFIRM_UNSUSPEND = "tag_sheet_quick_unsuspend"
 
