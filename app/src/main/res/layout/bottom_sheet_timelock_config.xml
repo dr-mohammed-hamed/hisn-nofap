@@ -135,13 +135,11 @@
         </LinearLayout>
     </androidx.core.widget.NestedScrollView>
 
-    <com.google.android.material.button.MaterialButton
+    <com.drmohammed.antiporn.ui.control.gate.ui.HoldToConfirmButton
         android:id="@+id/btnTimeLockActivate"
-        style="@style/Widget.Hisn.Button.Primary"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="@dimen/hisn_space_md"
-        android:text="@string/lock_timelock_activate_action" />
+        android:layout_marginTop="@dimen/hisn_space_md" />
 
     <com.google.android.material.button.MaterialButton
         android:id="@+id/btnTimeLockCancel"

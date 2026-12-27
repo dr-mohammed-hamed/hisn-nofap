@@ -25,11 +25,21 @@
         android:id="@+id/tvLockPickerSubtitle"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:layout_marginBottom="4dp"
+        android:textAlignment="viewStart"
+        android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+        android:textColor="?attr/colorOnSurface"
+        tools:text="Web Filter Protection" />
+
+    <TextView
+        android:id="@+id/tvLockPickerContextPrompt"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
         android:layout_marginBottom="16dp"
         android:textAlignment="viewStart"
-        android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
+        android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
         android:textColor="?attr/colorOnSurfaceVariant"
-        tools:text="Web Filter Protection" />
+        tools:text="Strengthening is always allowed; this lock controls weakening:" />
 
     <LinearLayout
         android:id="@+id/layoutLockModeOptions"

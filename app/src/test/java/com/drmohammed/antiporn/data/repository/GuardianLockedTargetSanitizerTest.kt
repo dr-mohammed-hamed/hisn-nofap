@@ -196,7 +196,7 @@ class GuardianLockedTargetSanitizerTest {
     fun unsupervisedPolicySkipsGuardianLockedTargets() {
         val current = supervisedWithLocks(
             mapOf(LockTargetIds.WEB_INCOGNITO to GuardianTargetLockMode.HARD_LOCKED)
-        ).copy(isSupervised = false)
+        ).copy(isSupervised = false, guardianUid = null)
         val draft = current.copy(isIncognitoBlocked = false)
 
         val result = GuardianLockedTargetSanitizer.sanitize(draft, current) { false }
@@ -329,5 +329,24 @@ class GuardianLockedTargetSanitizerTest {
             ),
             merged
         )
+    }
+
+    @Test
+    fun sanitizeAndConsumeEnforceWhenGuardianUidPresentEvenIfIsSupervisedFlagFalse() {
+        val current = supervisedWithLocks(
+            mapOf(LockTargetIds.WEB_INCOGNITO to GuardianTargetLockMode.APPROVAL_REQUIRED)
+        ) { it.copy(isSupervised = false, guardianUid = "guardian_1") }
+        val draft = current.copy(isIncognitoBlocked = false)
+
+        val blockedResult = GuardianLockedTargetSanitizer.sanitize(draft, current) { false }
+        assertTrue(blockedResult.policy.isIncognitoBlocked)
+        assertTrue(LockTargetIds.WEB_INCOGNITO in blockedResult.blockedTargetIds)
+
+        val consumed = GuardianLockedTargetSanitizer.findTargetsToConsumeAfterSave(
+            previous = current,
+            updated = draft,
+            hasValidReadyGrant = { it == LockTargetIds.WEB_INCOGNITO }
+        )
+        assertEquals(setOf(LockTargetIds.WEB_INCOGNITO), consumed)
     }
 }

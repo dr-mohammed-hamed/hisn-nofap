@@ -16,7 +16,9 @@ import com.drmohammed.antiporn.databinding.ItemGuardianLockModeOptionBinding
 import com.drmohammed.antiporn.ui.common.applyBottomSheetInsets
 import com.drmohammed.antiporn.ui.common.configureLandscapeFriendlySheet
 import com.drmohammed.antiporn.ui.control.gate.model.GuardianTargetLockMode
+import com.drmohammed.antiporn.ui.control.gate.ui.LockTargetBehavior
 import com.drmohammed.antiporn.ui.control.gate.ui.LockTargetLabelResolver
+import com.drmohammed.antiporn.ui.control.gate.ui.LockTargetSemantics
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import com.google.android.material.color.MaterialColors
 
@@ -61,7 +63,16 @@ class GuardianOptionLockPickerBottomSheet : BottomSheetDialogFragment() {
         }
 
         _binding = BottomSheetGuardianOptionLockPickerBinding.inflate(inflater, container, false)
+        val targetBehavior = LockTargetSemantics.resolveBehavior(targetId)
+        binding.tvLockPickerTitle.setText(
+            if (targetBehavior == LockTargetBehavior.PAGE_ENTRY) {
+                R.string.guardian_lock_picker_title_page
+            } else {
+                R.string.guardian_lock_picker_title
+            }
+        )
         binding.tvLockPickerSubtitle.text = resolvedTargetTitle
+        binding.tvLockPickerContextPrompt.setText(targetBehavior.guardianPromptRes)
 
         optionBindings.clear()
         binding.layoutLockModeOptions.removeAllViews()

@@ -36,7 +36,7 @@ object GuardianLockedTargetSanitizer {
         current: DevicePolicyBundle,
         hasValidReadyGrant: (targetId: String) -> Boolean
     ): SanitizationResult {
-        if (!current.isSupervised || current.guardianLockedTargets.isEmpty()) {
+        if (!current.isEffectivelySupervised || current.guardianLockedTargets.isEmpty()) {
             return SanitizationResult(sanitized, emptySet())
         }
 
@@ -70,7 +70,7 @@ object GuardianLockedTargetSanitizer {
         candidateTargetIds: Set<String> = emptySet(),
         hasValidReadyGrant: (targetId: String) -> Boolean
     ): Set<String> {
-        if (!previous.isSupervised) return emptySet()
+        if (!previous.isEffectivelySupervised) return emptySet()
         val weakened = PolicyWeakeningDiffEvaluator.weakenedTargets(previous, updated)
         val candidates = linkedSetOf<String>().apply {
             addAll(weakened)

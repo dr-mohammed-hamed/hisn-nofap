@@ -10,18 +10,33 @@ import com.drmohammed.antiporn.ui.control.gate.model.SelfControlLockType
  * User-facing behavioral classification for any [LockTargetIds] entry.
  * Pure UI layer — NEVER alters wire/storage target IDs.
  */
-enum class LockTargetBehavior(@StringRes val configurePromptRes: Int) {
+enum class LockTargetBehavior(
+    @StringRes val configurePromptRes: Int,
+    @StringRes val guardianPromptRes: Int
+) {
     /** Locking entry into an entire page (all `page:*` targets). */
-    PAGE_ENTRY(R.string.lock_sheet_prompt_page_entry),
+    PAGE_ENTRY(
+        configurePromptRes = R.string.lock_sheet_prompt_page_entry,
+        guardianPromptRes = R.string.guardian_lock_picker_prompt_page_entry
+    ),
 
     /** Locking weakening/disabling of a policy option, fortress, group, or per-app rule. */
-    POLICY_WEAKENING(R.string.lock_sheet_prompt_policy_weakening),
+    POLICY_WEAKENING(
+        configurePromptRes = R.string.lock_sheet_prompt_policy_weakening,
+        guardianPromptRes = R.string.guardian_lock_picker_prompt_policy_weakening
+    ),
 
     /** Locking early breakout from an active Fortress or Curfew mode. */
-    EARLY_UNLOCK_ACTION(R.string.lock_sheet_prompt_early_unlock),
+    EARLY_UNLOCK_ACTION(
+        configurePromptRes = R.string.lock_sheet_prompt_early_unlock,
+        guardianPromptRes = R.string.guardian_lock_picker_prompt_early_unlock
+    ),
 
     /** Locking approval of newly installed apps and weakening of the new-install freeze rule. */
-    APPROVAL_ACTION(R.string.lock_sheet_prompt_new_installs)
+    APPROVAL_ACTION(
+        configurePromptRes = R.string.lock_sheet_prompt_new_installs,
+        guardianPromptRes = R.string.guardian_lock_picker_prompt_new_installs
+    )
 }
 
 /**

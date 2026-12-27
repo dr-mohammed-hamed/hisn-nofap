@@ -4275,4 +4275,11 @@
     <string name="lock_hold_cta_holding">Keep holding to confirm…</string>
     <string name="lock_hold_cta_a11y_hint">Press and hold for 1.2 seconds to activate the lock, or double-tap with a screen reader</string>
     <string name="lock_hold_cta_multi_summary">%1$d conditions</string>
+    <string name="lock_timelock_hold_activate">Hold to activate Time Vault · %1$s</string>
+    <string name="lock_timelock_hold_extend">Hold to extend Time Vault · %1$s</string>
+    <string name="guardian_lock_picker_title_page">Lock Page for Ward</string>
+    <string name="guardian_lock_picker_prompt_page_entry">Controls whether the ward can open this entire page:</string>
+    <string name="guardian_lock_picker_prompt_policy_weakening">Strengthening is always allowed; this lock controls weakening:</string>
+    <string name="guardian_lock_picker_prompt_early_unlock">Controls whether the ward can unlock early:</string>
+    <string name="guardian_lock_picker_prompt_new_installs">Controls approving new apps or weakening this rule:</string>
 </resources>

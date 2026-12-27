@@ -25,6 +25,8 @@ class TimeLockVaultConfigDialog : BottomSheetDialogFragment() {
     var onCancelled: (() -> Unit)? = null
 
     private var selectedHours: Int = 24
+    private var selectedPresetLabel: String = ""
+    private var effectiveExtending: Boolean = false
     private var completed = false
     private var cancelEmitted = false
 
@@ -46,7 +48,7 @@ class TimeLockVaultConfigDialog : BottomSheetDialogFragment() {
         configureLandscapeFriendlySheet(enableImeResize = false)
         applyBottomSheetInsets(view, includeIme = false)
 
-        val effectiveExtending = arguments?.getBoolean(EXTRA_IS_EXTENDING, isExtending) ?: isExtending
+        effectiveExtending = arguments?.getBoolean(EXTRA_IS_EXTENDING, isExtending) ?: isExtending
         val effectiveRemainingMs = arguments?.getLong(EXTRA_CURRENT_REMAINING_MS, currentRemainingMs) ?: currentRemainingMs
 
         binding.tvTimeLockTitle.setText(
@@ -80,16 +82,20 @@ class TimeLockVaultConfigDialog : BottomSheetDialogFragment() {
             ?: effectivePresets.first().first
 
         val ctx = requireContext()
+        val initialPreset = effectivePresets.first { it.first == selectedHours }
+        selectedPresetLabel = getString(initialPreset.second)
         binding.chipGroupTimeLockPresets.removeAllViews()
         effectivePresets.forEach { (hours, labelRes) ->
+            val labelText = getString(labelRes)
             val chip = Chip(ctx).apply {
-                text = getString(labelRes)
+                text = labelText
                 isCheckable = true
                 isChecked = hours == selectedHours
                 setEnsureMinTouchTargetSize(true)
                 minHeight = resources.getDimensionPixelSize(R.dimen.hisn_touch_min)
                 setOnClickListener {
                     selectedHours = hours
+                    selectedPresetLabel = labelText
                     updateEtaPreview()
                 }
             }
@@ -97,18 +103,20 @@ class TimeLockVaultConfigDialog : BottomSheetDialogFragment() {
         }
         updateEtaPreview()
 
-        binding.btnTimeLockActivate.setOnClickListener {
-            if (completed) return@setOnClickListener
-            completed = true
-            val durationMs = TimeUnit.HOURS.toMillis(selectedHours.toLong())
-            if (isAdded) {
-                parentFragmentManager.setFragmentResult(
-                    requestKey,
-                    bundleOf(RESULT_KEY_DURATION_MS to durationMs)
-                )
+        binding.btnTimeLockActivate.onConfirmed = {
+            if (!completed) {
+                completed = true
+                binding.btnTimeLockActivate.setHoldEnabled(false)
+                val durationMs = TimeUnit.HOURS.toMillis(selectedHours.toLong())
+                if (isAdded) {
+                    parentFragmentManager.setFragmentResult(
+                        requestKey,
+                        bundleOf(RESULT_KEY_DURATION_MS to durationMs)
+                    )
+                }
+                dismissAllowingStateLoss()
+                onDurationSelected?.invoke(durationMs)
             }
-            dismissAllowingStateLoss()
-            onDurationSelected?.invoke(durationMs)
         }
         binding.btnTimeLockCancel.setOnClickListener {
             emitCancelled()
@@ -121,6 +129,12 @@ class TimeLockVaultConfigDialog : BottomSheetDialogFragment() {
         val b = _binding ?: return
         val durationMs = TimeUnit.HOURS.toMillis(selectedHours.toLong())
         b.tvTimeLockEtaPreview.text = LockTargetLabelResolver.formatUnlockEta(ctx, durationMs)
+        val ctaLabelRes = if (effectiveExtending) {
+            R.string.lock_timelock_hold_extend
+        } else {
+            R.string.lock_timelock_hold_activate
+        }
+        b.btnTimeLockActivate.setIdleLabel(getString(ctaLabelRes, selectedPresetLabel))
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -129,6 +143,8 @@ class TimeLockVaultConfigDialog : BottomSheetDialogFragment() {
     }
 
     override fun onDestroyView() {
+        _binding?.btnTimeLockActivate?.cancelActiveHold()
+        _binding?.btnTimeLockActivate?.onConfirmed = null
         _binding = null
         super.onDestroyView()
     }

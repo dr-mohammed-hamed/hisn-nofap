@@ -4714,4 +4714,11 @@
     <string name="lock_hold_cta_holding">استمر بالضغط للتأكيد…</string>
     <string name="lock_hold_cta_a11y_hint">اضغط مطولاً لأكثر من ثانية بقليل لتفعيل القفل، أو انقر مرتين عند استخدام قارئ الشاشة</string>
     <string name="lock_hold_cta_multi_summary">%1$d شروط</string>
+    <string name="lock_timelock_hold_activate">اضغط مطولاً لتفعيل خزنة الوقت · %1$s</string>
+    <string name="lock_timelock_hold_extend">اضغط مطولاً لتمديد خزنة الوقت · %1$s</string>
+    <string name="guardian_lock_picker_title_page">قفل صفحة على المكفول</string>
+    <string name="guardian_lock_picker_prompt_page_entry">يتحكم هذا القفل في دخول المكفول إلى هذه الصفحة بالكامل:</string>
+    <string name="guardian_lock_picker_prompt_policy_weakening">يُسمح للمكفول بالتشديد دائماً، ويحكم هذا القفل تقليل الحماية:</string>
+    <string name="guardian_lock_picker_prompt_early_unlock">يتحكم هذا القفل في قدرة المكفول على الفك المبكر:</string>
+    <string name="guardian_lock_picker_prompt_new_installs">يتحكم هذا القفل في فتح التطبيقات الجديدة أو تخفيف قاعدتها:</string>
 </resources>

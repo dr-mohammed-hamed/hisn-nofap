@@ -431,7 +431,7 @@ class PolicyRepository(
     }
 
     fun updateLocalPolicyAndEnforce(bundle: DevicePolicyBundle, forceSovereignOverride: Boolean = false): Boolean {
-        val effectiveBundle = if (!bundle.isSupervised && bundle.guardianLockedTargets.isNotEmpty()) {
+        val effectiveBundle = if (!bundle.isEffectivelySupervised && bundle.guardianLockedTargets.isNotEmpty()) {
             bundle.copy(guardianLockedTargets = emptyMap())
         } else {
             bundle

@@ -67,4 +67,12 @@ class LockTargetSemanticsTest {
             assertNotEquals(0, LockTargetSemantics.outcomeLabelRes(type))
         }
     }
+
+    @Test
+    fun guardianPromptRes_coversEveryLockTargetBehavior() {
+        for (behavior in LockTargetBehavior.entries) {
+            assertNotEquals(0, behavior.configurePromptRes)
+            assertNotEquals(0, behavior.guardianPromptRes)
+        }
+    }
 }
