@@ -144,8 +144,9 @@ object DelayedUnlockNotificationScheduler {
         prefs.edit().putString(tokenKeyFor(targetId), token).apply()
     }
 
-    private fun clearNotifiedToken(appContext: Context, targetId: String) {
-        appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    internal fun clearNotifiedToken(appContext: Context, targetId: String) {
+        (appContext.applicationContext ?: appContext)
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .remove(tokenKeyFor(targetId))
             .apply()

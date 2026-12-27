@@ -387,6 +387,8 @@ class SelfControlFragment : Fragment() {
                 val isSupervised = runCatching {
                     com.drmohammed.antiporn.data.repository.PolicyRepository.getInstance(appCtx)
                         .getCurrentPolicy().isSupervised
+                }.onFailure { error ->
+                    timber.log.Timber.w(error, "Failed to read supervision state in syncLockCardUi")
                 }.getOrDefault(false)
                 val allLockedIds = lockStore.getAllLockedTargetIds()
                 val pagesCount = allLockedIds.count { LockTargetIds.scopeOf(it) == LockScope.PAGE }

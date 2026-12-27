@@ -118,8 +118,9 @@ object EmergencyRecoveryNotificationScheduler {
         prefs.edit().putString("$KEY_NOTIFIED_PREFIX${type.storageKey}", token).apply()
     }
 
-    private fun clearNotifiedToken(appContext: Context, type: SelfControlLockType) {
-        appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    internal fun clearNotifiedToken(appContext: Context, type: SelfControlLockType) {
+        (appContext.applicationContext ?: appContext)
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .remove("$KEY_NOTIFIED_PREFIX${type.storageKey}")
             .apply()

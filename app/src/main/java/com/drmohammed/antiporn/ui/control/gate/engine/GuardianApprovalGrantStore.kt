@@ -18,7 +18,7 @@ import timber.log.Timber
 
 /**
  * HMAC-SHA256 signed local store for per-target Guardian Approval request state, active
- * single-use ready grants (2-hour monotonic window), and bounded consumed nonces for replay defense.
+ * persistent single-use ready grants, and bounded consumed nonces for replay defense.
  */
 class GuardianApprovalGrantStore @VisibleForTesting internal constructor(
     private val prefs: SharedPreferences,

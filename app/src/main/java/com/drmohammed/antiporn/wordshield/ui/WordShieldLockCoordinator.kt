@@ -233,7 +233,7 @@ internal class WordShieldLockCoordinator(
             section = SelfControlSection.WORD_SHIELD,
             requestKey = REQ_UNLOCK_WS_SAVE,
             strengthenedTargetIds = strengthened,
-            onExitRequested = { activity.finish() }
+            onExitRequested = onSaveExitRequested
         ) {
             onProceedSave()
         }

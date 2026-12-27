@@ -47,6 +47,7 @@ class AppGroupsActivity : AppCompatActivity() {
     private var pendingCooldownMinutes: Int? = null
     private var pendingToggleGroupId: String? = null
     private var pendingDeleteGroupId: String? = null
+    private var pendingEditGroup: AppTimerGroup? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -97,6 +98,7 @@ class AppGroupsActivity : AppCompatActivity() {
         pendingCooldownMinutes = savedInstanceState?.getInt(KEY_PENDING_COOLDOWN_MINUTES, -1)?.takeIf { it > 0 }
         pendingToggleGroupId = savedInstanceState?.getString(KEY_PENDING_TOGGLE_GROUP_ID)
         pendingDeleteGroupId = savedInstanceState?.getString(KEY_PENDING_DELETE_GROUP_ID)
+        pendingEditGroup = restorePendingEditGroup(savedInstanceState)
         optionLockHelper.registerSingleStrengthenHandler("req_app_group_strengthen_cooldown") {
             pendingCooldownMinutes?.let { mins ->
                 pendingCooldownMinutes = null
@@ -115,6 +117,16 @@ class AppGroupsActivity : AppCompatActivity() {
             optionLockHelper.registerSingleStrengthenDeniedHandler("req_app_group_strengthen_toggle_$groupId") {
                 pendingToggleGroupId = null
                 adapter.notifyDataSetChanged()
+            }
+        }
+        pendingEditGroup?.let { draft ->
+            val key = "req_app_group_strengthen_edit_${draft.id}"
+            optionLockHelper.registerSingleStrengthenHandler(key) {
+                pendingEditGroup = null
+                viewModel.upsertGroup(draft)
+            }
+            optionLockHelper.registerSingleStrengthenDeniedHandler(key) {
+                pendingEditGroup = null
             }
         }
         optionLockHelper.registerSingleUnlockHandler(
@@ -262,11 +274,14 @@ class AppGroupsActivity : AppCompatActivity() {
                             viewModel.upsertGroup(updated)
                         }
                     } else if (strengthened && lockStore.isTargetEffectivelyLocked(targetId, currentPolicy)) {
+                        pendingEditGroup = updated
                         optionLockHelper.interceptStrengtheningAction(
                             targetId = targetId,
                             section = SelfControlSection.APP_GROUPS,
-                            requestKey = "req_app_group_strengthen_edit_${item.group.id}"
+                            requestKey = "req_app_group_strengthen_edit_${item.group.id}",
+                            onDenied = { pendingEditGroup = null }
                         ) {
+                            pendingEditGroup = null
                             viewModel.upsertGroup(updated)
                         }
                     } else {
@@ -435,6 +450,13 @@ class AppGroupsActivity : AppCompatActivity() {
         pendingCooldownMinutes?.let { outState.putInt(KEY_PENDING_COOLDOWN_MINUTES, it) }
         pendingToggleGroupId?.let { outState.putString(KEY_PENDING_TOGGLE_GROUP_ID, it) }
         pendingDeleteGroupId?.let { outState.putString(KEY_PENDING_DELETE_GROUP_ID, it) }
+        pendingEditGroup?.let { draft ->
+            outState.putString(KEY_PENDING_EDIT_GROUP_ID, draft.id)
+            outState.putString(KEY_PENDING_EDIT_GROUP_NAME, draft.name)
+            outState.putStringArrayList(KEY_PENDING_EDIT_GROUP_PKGS, ArrayList(draft.packages))
+            outState.putInt(KEY_PENDING_EDIT_GROUP_LIMIT, draft.dailyLimitMinutes)
+            outState.putBoolean(KEY_PENDING_EDIT_GROUP_ENABLED, draft.isEnabled)
+        }
         if (::optionLockHelper.isInitialized) {
             optionLockHelper.exportPendingUnlocks(outState)
         }
@@ -493,11 +515,25 @@ class AppGroupsActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun restorePendingEditGroup(savedInstanceState: Bundle?): AppTimerGroup? {
+        val id = savedInstanceState?.getString(KEY_PENDING_EDIT_GROUP_ID) ?: return null
+        val name = savedInstanceState.getString(KEY_PENDING_EDIT_GROUP_NAME) ?: return null
+        val pkgs = savedInstanceState.getStringArrayList(KEY_PENDING_EDIT_GROUP_PKGS)?.toSet() ?: return null
+        val limit = savedInstanceState.getInt(KEY_PENDING_EDIT_GROUP_LIMIT, 0)
+        val enabled = savedInstanceState.getBoolean(KEY_PENDING_EDIT_GROUP_ENABLED, true)
+        return AppTimerGroup(id, name, pkgs, limit, enabled).normalized()
+    }
+
     companion object {
         private const val REQ_UNLOCK_SESSION_COOLDOWN = "req_app_groups_unlock_cooldown"
         private const val KEY_PENDING_COOLDOWN_MINUTES = "key_app_groups_pending_cooldown"
         private const val KEY_PENDING_TOGGLE_GROUP_ID = "key_app_groups_pending_toggle_id"
         private const val KEY_PENDING_DELETE_GROUP_ID = "key_app_groups_pending_delete_id"
+        private const val KEY_PENDING_EDIT_GROUP_ID = "key_app_groups_pending_edit_id"
+        private const val KEY_PENDING_EDIT_GROUP_NAME = "key_app_groups_pending_edit_name"
+        private const val KEY_PENDING_EDIT_GROUP_PKGS = "key_app_groups_pending_edit_pkgs"
+        private const val KEY_PENDING_EDIT_GROUP_LIMIT = "key_app_groups_pending_edit_limit"
+        private const val KEY_PENDING_EDIT_GROUP_ENABLED = "key_app_groups_pending_edit_enabled"
     }
 
     override fun onDestroy() {

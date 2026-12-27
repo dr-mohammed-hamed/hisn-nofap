@@ -118,6 +118,7 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
     private fun dispatchDelayedUnlockCancelled(targetId: String) {
         val ctx = schedulerAppContext
         if (ctx != null) {
+            DelayedUnlockNotificationScheduler.clearNotifiedToken(ctx, targetId)
             DelayedUnlockNotificationScheduler.reconcile(
                 ctx,
                 targetId,
@@ -140,6 +141,7 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
     private fun dispatchEmergencyRecoveryCancelled(type: SelfControlLockType) {
         val ctx = schedulerAppContext
         if (ctx != null) {
+            EmergencyRecoveryNotificationScheduler.clearNotifiedToken(ctx, type)
             EmergencyRecoveryNotificationScheduler.reconcile(ctx, type, this)
         } else {
             onEmergencyRecoveryCancelled(type)
@@ -281,7 +283,7 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
             ok
         }
         if (saved) {
-            if (cancelDelayedNotification) onDelayedUnlockCancelled(targetId)
+            if (cancelDelayedNotification) dispatchDelayedUnlockCancelled(targetId)
             notifyStateMutated()
         }
         return saved
@@ -300,7 +302,7 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
             ok
         }
         if (removed) {
-            if (cancelDelayedNotification) onDelayedUnlockCancelled(targetId)
+            if (cancelDelayedNotification) dispatchDelayedUnlockCancelled(targetId)
             notifyStateMutated()
         }
         return removed
@@ -483,7 +485,11 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
         ensureMigrated()
         val cfg = optionLockRegistry.getRule(targetId).delayedUnlockConfig ?: return null
         if (!cfg.isConfigured) return null
-        return "${cfg.requestedAtTrustedMs}_${cfg.delayHours}_${cfg.isOfflineMonotonic}"
+        return if (cfg.isOfflineMonotonic) {
+            "${cfg.requestedAtTrustedMs}_${cfg.requestedAtElapsedMs}_${cfg.delayHours}_true"
+        } else {
+            "${cfg.requestedAtTrustedMs}_${cfg.delayHours}_false"
+        }
     }
 
     fun extendTimeLockForTarget(
