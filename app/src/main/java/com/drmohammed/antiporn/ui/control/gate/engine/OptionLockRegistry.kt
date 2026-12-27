@@ -78,6 +78,15 @@ class OptionLockRegistry internal constructor(
         loadRulesLocked().values.any { type in it.activeLocks }
     }
 
+    fun isLockTypeUsedOnActiveTimeLockedTarget(type: SelfControlLockType): Boolean = synchronized(guard) {
+        val nowTrusted = trustedTimeProvider()
+        val isTrusted = isTrustedTimeProvider() && nowTrusted > 0L
+        val nowElapsed = elapsedRealtimeProvider()
+        loadRulesLocked().values.any { rule ->
+            type in rule.activeLocks && isTimeLockActiveLocked(rule, nowTrusted, isTrusted, nowElapsed)
+        }
+    }
+
     fun hasAnyActiveTimeLock(): Boolean = synchronized(guard) {
         val nowTrusted = trustedTimeProvider()
         val isTrusted = isTrustedTimeProvider() && nowTrusted > 0L

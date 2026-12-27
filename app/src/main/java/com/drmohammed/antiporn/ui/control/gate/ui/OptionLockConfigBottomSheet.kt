@@ -79,6 +79,8 @@ class OptionLockConfigBottomSheet : BottomSheetDialogFragment() {
     private var customWillpowerConfig: WillpowerWindowConfig? = null
     private var isEditUnlocked: Boolean = false
     private var isSyncingToggle: Boolean = false
+    private var isSyncingAdvisoryToggle: Boolean = false
+    private var applyToAdvisoryToo: Boolean = false
     private var isSubmitting: Boolean = false
     private var wasLockedInInspect: Boolean = false
     private var lastDelayActionElapsedMs: Long = 0L
@@ -198,6 +200,7 @@ class OptionLockConfigBottomSheet : BottomSheetDialogFragment() {
                 val endMin = savedInstanceState.getInt(STATE_WP_END, 9 * 60)
                 customWillpowerConfig = WillpowerWindowConfig(days, startMin, endMin)
             }
+            applyToAdvisoryToo = savedInstanceState.getBoolean(STATE_APPLY_ADVISORY_TOO, false)
         } else {
             isEditUnlocked = !existingRule.isLocked
             selectedLocks.clear()
@@ -224,6 +227,7 @@ class OptionLockConfigBottomSheet : BottomSheetDialogFragment() {
         outState.putString(STATE_COMBINATION_MODE, combinationMode.storageKey)
         outState.putInt(STATE_TIMELOCK_HOURS, selectedTimeLockHours)
         outState.putInt(STATE_DELAY_HOURS, selectedDelayHours)
+        outState.putBoolean(STATE_APPLY_ADVISORY_TOO, applyToAdvisoryToo)
         val wp = customWillpowerConfig
         outState.putBoolean(STATE_HAS_CUSTOM_WP, wp != null)
         if (wp != null) {
@@ -255,11 +259,14 @@ class OptionLockConfigBottomSheet : BottomSheetDialogFragment() {
             updateCombinationUi()
         }
 
-        binding.btnSheetSave.onConfirmed = { handleSaveClicked(applyToAdvisoryToo = false) }
+        binding.btnSheetSave.onConfirmed = {
+            handleSaveClicked(applyToAdvisoryToo = applyToAdvisoryToo && binding.cardSmartAdvisory.isVisible)
+        }
         binding.btnSheetRemove.setOnClickListener { handleRemoveClicked() }
-        binding.btnSmartAdvisoryApply.setOnClickListener {
-            HisnHaptics.confirm(it)
-            handleSaveClicked(applyToAdvisoryToo = true)
+        binding.cbSmartAdvisoryApply.setOnCheckedChangeListener { buttonView, isChecked ->
+            if (isSyncingAdvisoryToggle) return@setOnCheckedChangeListener
+            HisnHaptics.toggle(buttonView)
+            applyToAdvisoryToo = isChecked
         }
         binding.btnInspectCancelEmergency.setOnClickListener {
             val emergencyType = inspectPendingEmergencyType ?: return@setOnClickListener
@@ -595,6 +602,12 @@ class OptionLockConfigBottomSheet : BottomSheetDialogFragment() {
             }
         )
         configureBinder.render(ctx, binding, draft, configureCallbacks)
+        isSyncingAdvisoryToggle = true
+        if (!binding.cardSmartAdvisory.isVisible) {
+            applyToAdvisoryToo = false
+        }
+        binding.cbSmartAdvisoryApply.isChecked = applyToAdvisoryToo
+        isSyncingAdvisoryToggle = false
         updateCombinationUi()
     }
 
@@ -861,7 +874,7 @@ class OptionLockConfigBottomSheet : BottomSheetDialogFragment() {
             disabledLabel = if (selectedLocks.isEmpty()) getString(R.string.lock_hold_cta_select_condition) else null
         )
         b.btnSheetRemove.isEnabled = enabled
-        b.btnSmartAdvisoryApply.isEnabled = enabled
+        b.cbSmartAdvisoryApply.isEnabled = enabled
         b.btnInspectStartDelay.isEnabled = enabled
         b.btnInspectCancelDelay.isEnabled = enabled
         b.btnInspectCancelEmergency.isEnabled = enabled
@@ -972,6 +985,8 @@ class OptionLockConfigBottomSheet : BottomSheetDialogFragment() {
     private fun reqUnlockToManageKey(): String = "req_unlock_manage_$targetId"
 
     override fun onDestroyView() {
+        _binding?.btnSheetSave?.cancelActiveHold()
+        _binding?.btnSheetSave?.onConfirmed = null
         _binding = null
         super.onDestroyView()
     }
@@ -1001,6 +1016,7 @@ class OptionLockConfigBottomSheet : BottomSheetDialogFragment() {
         private const val STATE_WP_DAYS = "state_wp_days"
         private const val STATE_WP_START = "state_wp_start"
         private const val STATE_WP_END = "state_wp_end"
+        private const val STATE_APPLY_ADVISORY_TOO = "state_apply_advisory_too"
         private const val STATE_PENDING_UNLOCK_FLOW = "state_pending_unlock_flow"
 
         fun newInstance(

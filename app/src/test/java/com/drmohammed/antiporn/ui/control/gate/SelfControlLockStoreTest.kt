@@ -980,4 +980,59 @@ class SelfControlLockStoreTest {
         assertTrue(store.removeRuleFor(targetB))
         assertEquals(listOf(targetA, targetB), cancelledTargets)
     }
+
+    @Test
+    fun completeEmergencyRecovery_preservesV3OptionLocksWhenCommitFails() = runBlocking {
+        val seedStore = createStore()
+        val standardTarget = LockTargetIds.WEB_DNS
+        val code = "Ab3#Cd5%Ef7@Gh9"
+
+        seedStore.setEmergencyDelayHours(EmergencyDelayBounds.MIN_HOURS)
+        seedStore.saveSecretCode(code)
+        seedStore.setLockEnabled(SelfControlLockType.RANDOM_SECRET_CODE, true)
+        assertTrue(
+            seedStore.setRuleFor(
+                standardTarget,
+                TargetLockRule(activeLocks = setOf(SelfControlLockType.RANDOM_SECRET_CODE))
+            )
+        )
+        assertTrue(seedStore.requestEmergencyRecovery(SelfControlLockType.RANDOM_SECRET_CODE))
+        val delayMs = EmergencyDelayBounds.MIN_HOURS * 3_600_000L + 1_000L
+        trustedTimeMs += delayMs
+        elapsedMs += delayMs
+
+        val failingPrefs = object : android.content.SharedPreferences by storePrefs {
+            override fun edit(): android.content.SharedPreferences.Editor {
+                val delegate = storePrefs.edit()
+                return object : android.content.SharedPreferences.Editor {
+                    override fun putString(key: String?, value: String?) = apply { delegate.putString(key, value) }
+                    override fun putStringSet(key: String?, values: MutableSet<String>?) = apply { delegate.putStringSet(key, values) }
+                    override fun putInt(key: String?, value: Int) = apply { delegate.putInt(key, value) }
+                    override fun putLong(key: String?, value: Long) = apply { delegate.putLong(key, value) }
+                    override fun putFloat(key: String?, value: Float) = apply { delegate.putFloat(key, value) }
+                    override fun putBoolean(key: String?, value: Boolean) = apply { delegate.putBoolean(key, value) }
+                    override fun remove(key: String?) = apply { delegate.remove(key) }
+                    override fun clear() = apply { delegate.clear() }
+                    override fun commit(): Boolean = false
+                    override fun apply() {}
+                }
+            }
+        }
+        val failingStore = SelfControlLockStore(
+            prefs = failingPrefs,
+            qrManagerProvider = { qrManager },
+            legacyPrefs = legacyPrefs,
+            legacyRawPrefsProvider = { legacyRawPrefs },
+            trustedTimeProvider = { trustedTimeMs },
+            isTrustedTimeProvider = { isTrusted },
+            elapsedRealtimeProvider = { elapsedMs }
+        )
+
+        assertFalse(failingStore.completeEmergencyRecovery(SelfControlLockType.RANDOM_SECRET_CODE))
+        assertTrue(
+            "V3 option lock must NOT be stripped when prefs commit fails",
+            seedStore.getRuleFor(standardTarget).isLocked
+        )
+        assertTrue(seedStore.isEmergencyRecoveryRequested(SelfControlLockType.RANDOM_SECRET_CODE))
+    }
 }

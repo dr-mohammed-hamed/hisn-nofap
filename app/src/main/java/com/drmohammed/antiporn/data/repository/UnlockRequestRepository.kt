@@ -164,7 +164,7 @@ class UnlockRequestRepository @VisibleForTesting internal constructor(
             return@withContext Result.failure(IllegalArgumentException("Invalid unlock request targetId"))
         }
         val policy = policyProvider()
-        if (!policy.isSupervised || policy.guardianUid.isNullOrBlank()) {
+        if (!policy.isEffectivelySupervised || policy.guardianUid.isNullOrBlank()) {
             return@withContext Result.failure(IllegalStateException("Device is not actively supervised"))
         }
         try {

@@ -933,11 +933,9 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
         val completed = synchronized(lockSetGuard) {
             ensureMigrated()
             if (!emergencyHelper.isElapsed(type)) return false
-            credentialsEpoch.incrementAndGet()
+            val stillUsedOnTimeLockedTarget = optionLockRegistry.isLockTypeUsedOnActiveTimeLockedTarget(type)
             val updated = getV2ActiveLocksLocked().toMutableSet().apply { remove(type) }
             val editor = prefs.edit().putStringSet(KEY_ACTIVE_LOCKS, updated.map { it.storageKey }.toSet())
-            optionLockRegistry.stripLockTypeFromAllTargets(type, preserveTimeLocked = true)
-            val stillUsedOnTimeLockedTarget = optionLockRegistry.isLockTypeUsed(type)
             when (type) {
                 SelfControlLockType.RANDOM_SECRET_CODE -> {
                     if (!stillUsedOnTimeLockedTarget) secretStore.clearKeys(editor)
@@ -951,6 +949,8 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
             }
             val committed = editor.commit()
             if (!committed) return false
+            credentialsEpoch.incrementAndGet()
+            optionLockRegistry.stripLockTypeFromAllTargets(type, preserveTimeLocked = true)
             if (type == SelfControlLockType.QR_CODE) {
                 if (!stillUsedOnTimeLockedTarget) {
                     qrManagerProvider()?.completeEmergencyUnlock()

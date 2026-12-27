@@ -37,7 +37,7 @@ import java.util.concurrent.atomic.AtomicLong
  * Ward-side real-time Firestore listener for `/policies/{myUid}/unlock_requests`.
  *
  * Strictly enforces Zero-Cloud by Default: never attaches unless cloud sync is enabled
- * AND the device has an active supervisor (`policy.isSupervised && !policy.guardianUid.isNullOrBlank()`).
+ * AND the device has an active supervisor (`policy.isEffectivelySupervised && !policy.guardianUid.isNullOrBlank()`).
  */
 class UnlockRequestSyncBridge(
     context: Context,
@@ -112,7 +112,7 @@ class UnlockRequestSyncBridge(
 
     fun reconcile(policy: DevicePolicyBundle) {
         val eligible = isCloudSyncEnabledProvider() &&
-            policy.isSupervised &&
+            policy.isEffectivelySupervised &&
             !policy.guardianUid.isNullOrBlank()
         if (!eligible) {
             stop()

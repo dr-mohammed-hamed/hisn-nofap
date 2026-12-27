@@ -347,13 +347,16 @@
                             android:textAppearance="@style/TextAppearance.Hisn.Caption"
                             android:textColor="?attr/colorOnSurfaceVariant" />
 
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btnSmartAdvisoryApply"
-                            style="@style/Widget.Hisn.Button.Tonal"
-                            android:layout_width="wrap_content"
+                        <com.google.android.material.checkbox.MaterialCheckBox
+                            android:id="@+id/cbSmartAdvisoryApply"
+                            android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="8dp"
-                            android:text="@string/lock_sheet_advisory_lock_same" />
+                            android:layout_marginTop="4dp"
+                            android:minHeight="@dimen/hisn_touch_min"
+                            android:text="@string/lock_sheet_advisory_lock_same"
+                            android:textAlignment="viewStart"
+                            android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
+                            android:textColor="?attr/colorOnSurface" />
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
             </LinearLayout>

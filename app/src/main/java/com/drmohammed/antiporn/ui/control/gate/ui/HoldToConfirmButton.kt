@@ -20,75 +20,6 @@ import com.google.android.material.card.MaterialCardView
 import com.google.android.material.color.MaterialColors
 
 /**
- * Pure state machine backing [HoldToConfirmButton] for unit-testable hold/cancel semantics.
- */
-class HoldToConfirmController(
-    val holdDurationMs: Long = DEFAULT_HOLD_DURATION_MS,
-    private val onConfirm: () -> Unit = {}
-) {
-    enum class State {
-        IDLE,
-        HOLDING,
-        CONFIRMED,
-        DISABLED
-    }
-
-    var state: State = State.IDLE
-        private set
-
-    var progress: Float = 0f
-        private set
-
-    fun setEnabled(enabled: Boolean) {
-        if (!enabled) {
-            state = State.DISABLED
-            progress = 0f
-        } else if (state == State.DISABLED) {
-            state = State.IDLE
-            progress = 0f
-        }
-    }
-
-    fun onPressStart(): Boolean {
-        if (state != State.IDLE) return false
-        state = State.HOLDING
-        progress = 0f
-        return true
-    }
-
-    fun onTick(fraction: Float) {
-        if (state != State.HOLDING) return
-        progress = fraction.coerceIn(0f, 1f)
-    }
-
-    fun onCancelBeforeComplete(): Boolean {
-        if (state != State.HOLDING) return false
-        state = State.IDLE
-        progress = 0f
-        return true
-    }
-
-    fun onComplete(): Boolean {
-        if (state != State.HOLDING) return false
-        state = State.CONFIRMED
-        progress = 1f
-        onConfirm()
-        return true
-    }
-
-    fun resetAfterConfirm() {
-        if (state == State.CONFIRMED) {
-            state = State.IDLE
-            progress = 0f
-        }
-    }
-
-    companion object {
-        const val DEFAULT_HOLD_DURATION_MS = 1_200L
-    }
-}
-
-/**
  * Reusable Material 3 press-and-hold confirmation button preventing accidental lock activations.
  * Includes RTL-aware progress fill, subtle haptics, and a TalkBack `performClick()` fallback.
  */
@@ -110,17 +41,21 @@ class HoldToConfirmButton @JvmOverloads constructor(
     private var disabledLabel: CharSequence? = null
     private var holdAnimator: ValueAnimator? = null
     private var rewindAnimator: ValueAnimator? = null
+    private var fallbackRunnable: Runnable? = null
+    private var isViewInitialized: Boolean = false
 
     var holdDurationMs: Long = HoldToConfirmController.DEFAULT_HOLD_DURATION_MS
     var onConfirmed: (() -> Unit)? = null
 
     init {
+        isViewInitialized = true
         isClickable = true
         isFocusable = true
         strokeWidth = 0
         cardElevation = 0f
         radius = resources.getDimension(R.dimen.hisn_radius_sm)
         minimumHeight = resources.getDimensionPixelSize(R.dimen.hisn_touch_min)
+        controller.setEnabled(isEnabled)
         applyColors(enabled = isEnabled)
         binding.tvHoldLabel.text = idleLabel
         updateAccessibilityDescription()
@@ -158,6 +93,10 @@ class HoldToConfirmButton @JvmOverloads constructor(
     }
 
     override fun setEnabled(enabled: Boolean) {
+        if (!isViewInitialized) {
+            super.setEnabled(enabled)
+            return
+        }
         if (!enabled) {
             cancelActiveHold()
         }
@@ -175,6 +114,7 @@ class HoldToConfirmButton @JvmOverloads constructor(
     fun cancelActiveHold() {
         holdAnimator?.cancel()
         holdAnimator = null
+        clearFallbackRunnable()
         val wasHolding = controller.onCancelBeforeComplete()
         if (wasHolding) {
             binding.tvHoldLabel.text = idleLabel
@@ -184,6 +124,18 @@ class HoldToConfirmButton @JvmOverloads constructor(
         }
         parent?.requestDisallowInterceptTouchEvent(false)
         updateAccessibilityDescription()
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        val w = measuredWidth
+        val h = measuredHeight
+        if (w > 0 && h > 0) {
+            binding.viewHoldProgressFill.measure(
+                MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY)
+            )
+        }
     }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
@@ -246,6 +198,7 @@ class HoldToConfirmButton @JvmOverloads constructor(
         holdAnimator = null
         rewindAnimator?.cancel()
         rewindAnimator = null
+        clearFallbackRunnable()
         if (controller.onCancelBeforeComplete()) {
             binding.tvHoldLabel.text = if (isEnabled) idleLabel else (disabledLabel ?: idleLabel)
         }
@@ -254,9 +207,15 @@ class HoldToConfirmButton @JvmOverloads constructor(
         super.onDetachedFromWindow()
     }
 
+    private fun clearFallbackRunnable() {
+        fallbackRunnable?.let { removeCallbacks(it) }
+        fallbackRunnable = null
+    }
+
     private fun startHold() {
         rewindAnimator?.cancel()
         rewindAnimator = null
+        clearFallbackRunnable()
         if (!controller.onPressStart()) return
 
         parent?.requestDisallowInterceptTouchEvent(true)
@@ -270,18 +229,22 @@ class HoldToConfirmButton @JvmOverloads constructor(
             val startUptime = android.os.SystemClock.uptimeMillis()
             val runnable = object : Runnable {
                 override fun run() {
-                    if (controller.state != HoldToConfirmController.State.HOLDING) return
+                    if (fallbackRunnable !== this || controller.state != HoldToConfirmController.State.HOLDING) {
+                        return
+                    }
                     val fraction = ((android.os.SystemClock.uptimeMillis() - startUptime).toFloat() / durationMs.toFloat())
                         .coerceIn(0f, 1f)
                     controller.onTick(fraction)
                     binding.viewHoldProgressFill.scaleX = fraction
                     if (fraction >= 1f) {
+                        fallbackRunnable = null
                         finishHoldSuccess()
                     } else {
                         postOnAnimation(this)
                     }
                 }
             }
+            fallbackRunnable = runnable
             postOnAnimation(runnable)
             return
         }
@@ -315,6 +278,7 @@ class HoldToConfirmButton @JvmOverloads constructor(
     }
 
     private fun finishHoldSuccess() {
+        clearFallbackRunnable()
         parent?.requestDisallowInterceptTouchEvent(false)
         if (controller.onComplete()) {
             HisnHaptics.confirm(this)

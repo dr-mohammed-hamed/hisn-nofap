@@ -478,7 +478,7 @@ class SelfControlQrManager internal constructor(
                     .putBoolean(KEY_EMERGENCY_DELAY_IS_OFFLINE_MONOTONIC, false)
                     .putLong(KEY_EMERGENCY_DELAY_ACCUMULATED_ELAPSED_MS, 0L)
                     .putLong(KEY_EMERGENCY_DELAY_REQUESTED_ELAPSED_RT, currentElapsed)
-                    .commit()
+                    .apply()
                 return@synchronized (anchoredRequestedAt + durationMs - now).coerceAtLeast(0L)
             }
         }
@@ -492,7 +492,7 @@ class SelfControlQrManager internal constructor(
                 // Unclean reboot without shutdown broadcast: re-anchor requestedElapsed
                 prefs.edit()
                     .putLong(KEY_EMERGENCY_DELAY_REQUESTED_ELAPSED_RT, currentElapsed)
-                    .commit()
+                    .apply()
                 val remaining = durationMs - accumulatedElapsed
                 return@synchronized if (remaining > 0L) remaining else 0L
             }

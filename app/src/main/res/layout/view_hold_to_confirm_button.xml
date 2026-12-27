@@ -4,8 +4,8 @@
 
     <View
         android:id="@+id/viewHoldProgressFill"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
         android:alpha="0.22"
         android:background="?attr/colorOnPrimary"
         android:importantForAccessibility="no"
@@ -14,13 +14,15 @@
     <TextView
         android:id="@+id/tvHoldLabel"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center_vertical"
         android:ellipsize="end"
         android:gravity="center"
         android:importantForAccessibility="no"
-        android:maxLines="1"
+        android:maxLines="2"
         android:minHeight="@dimen/hisn_touch_min"
         android:paddingHorizontal="@dimen/hisn_space_md"
+        android:paddingVertical="@dimen/hisn_space_xs"
         android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
         android:textColor="?attr/colorOnPrimary"
         tools:text="اضغط مطولاً لتفعيل القفل" />

@@ -21,31 +21,44 @@
         android:textAppearance="@style/TextAppearance.Hisn.TitleLarge"
         android:textColor="?attr/colorOnSurface" />
 
-    <TextView
-        android:id="@+id/tvLockPickerSubtitle"
+    <androidx.core.widget.NestedScrollView
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginBottom="4dp"
-        android:textAlignment="viewStart"
-        android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
-        android:textColor="?attr/colorOnSurface"
-        tools:text="Web Filter Protection" />
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:clipToPadding="false">
 
-    <TextView
-        android:id="@+id/tvLockPickerContextPrompt"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginBottom="16dp"
-        android:textAlignment="viewStart"
-        android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
-        android:textColor="?attr/colorOnSurfaceVariant"
-        tools:text="Strengthening is always allowed; this lock controls weakening:" />
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
 
-    <LinearLayout
-        android:id="@+id/layoutLockModeOptions"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="vertical" />
+            <TextView
+                android:id="@+id/tvLockPickerSubtitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="4dp"
+                android:textAlignment="viewStart"
+                android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                android:textColor="?attr/colorOnSurface"
+                tools:text="Web Filter Protection" />
+
+            <TextView
+                android:id="@+id/tvLockPickerContextPrompt"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="16dp"
+                android:textAlignment="viewStart"
+                android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+                android:textColor="?attr/colorOnSurfaceVariant"
+                tools:text="Strengthening is always allowed; this lock controls weakening:" />
+
+            <LinearLayout
+                android:id="@+id/layoutLockModeOptions"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical" />
+        </LinearLayout>
+    </androidx.core.widget.NestedScrollView>
 
     <com.google.android.material.button.MaterialButton
         android:id="@+id/btnApplyLockMode"

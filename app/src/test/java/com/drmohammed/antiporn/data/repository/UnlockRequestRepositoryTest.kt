@@ -348,4 +348,18 @@ class UnlockRequestRepositoryTest {
         assertTrue(approveCancelled.isFailure)
         assertEquals(UnlockRequestStatus.CANCELLED, backend.getRequest("ward_uid_1", docId)?.status)
     }
+
+    @Test
+    fun submitUnlockRequestSucceedsWhenGuardianUidPresentEvenIfIsSupervisedFalse() = runBlocking {
+        policy = policy.copy(isSupervised = false, guardianUid = "guardian_uid_1")
+        val res = newRepo().submitUnlockRequest(
+            targetId = LockTargetIds.WEB_INCOGNITO,
+            targetLabelAr = "التصفح الخفي",
+            targetLabelEn = "Incognito",
+            actionSummaryAr = "تعطيل",
+            actionSummaryEn = "Disable"
+        )
+        assertTrue("Expected unlock submission to work under effective supervision", res.isSuccess)
+        assertEquals(UnlockRequestStatus.PENDING, res.getOrNull()?.status)
+    }
 }

@@ -284,7 +284,7 @@ open class AccountabilityRepository(
      */
     fun isSupervised(): Boolean {
         val policy = policyDao.getDevicePolicyBlocking()?.toBundle()
-        return policy?.isSupervised == true
+        return policy?.isEffectivelySupervised == true
     }
 
     /**
@@ -294,7 +294,7 @@ open class AccountabilityRepository(
      */
     open suspend fun getOrCreateMyPairingCode(): String = withContext(Dispatchers.IO) {
         val currentPolicy = policyDao.getDevicePolicyBlocking()?.toBundle() ?: DevicePolicyBundle.defaultPolicy()
-        if (currentPolicy.isSupervised) {
+        if (currentPolicy.isEffectivelySupervised) {
             return@withContext CODE_LOCKED
         }
 
@@ -855,7 +855,7 @@ open class AccountabilityRepository(
     suspend fun checkAndSelfHealSupervisionStatus(): Boolean = withContext(Dispatchers.IO) {
         try {
             val localPolicy = policyDao.getDevicePolicyBlocking()?.toBundle()
-            val isLocallySupervised = localPolicy?.isSupervised == true ||
+            val isLocallySupervised = localPolicy?.isEffectivelySupervised == true ||
                 partnerDao.getPartnersByRoleBlocking(PartnerEntity.ROLE_GUARDIAN).isNotEmpty()
 
             if (!isLocallySupervised) {

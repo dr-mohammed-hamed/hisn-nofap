@@ -500,7 +500,7 @@ class PolicyRepository(
             details = "v${bundle.version}, curfew=${bundle.isCurfewEnabled}(${bundle.curfewStartHour}:${bundle.curfewStartMinute}-${bundle.curfewEndHour}:${bundle.curfewEndMinute}), weekend=${bundle.isWeekendCurfewEnabled}(${bundle.weekendCurfewStartHour}:${bundle.weekendCurfewStartMinute}), vpn=${bundle.isVpnBlackholeEnabled}, dns=${bundle.dnsHost}, supervised=${bundle.isSupervised}, wlCount=${bundle.customCurfewWhitelistPackages.size}, vpnBypassCount=${bundle.curfewVpnBypassPackages.size}"
         )
 
-        if (previous.isSupervised && !bundle.isSupervised) {
+        if (previous.isEffectivelySupervised && !bundle.isEffectivelySupervised) {
             Timber.tag(TAG).i("Supervision revocation detected in updateLocalPolicyAndEnforce! Restoring standalone mode...")
             releaseGuardianApprovalStateSafely()
             repositoryScope.launch {
@@ -512,13 +512,13 @@ class PolicyRepository(
                     Timber.tag(TAG).e(e, "Error cleaning up supervision state on revocation")
                 }
             }
-        } else if (previous.isSupervised && bundle.isSupervised && previous.guardianUid != bundle.guardianUid) {
+        } else if (previous.isEffectivelySupervised && bundle.isEffectivelySupervised && previous.guardianUid != bundle.guardianUid) {
             Timber.tag(TAG).i("Guardian reassignment detected in updateLocalPolicyAndEnforce; clearing transient grants and reconciling listener")
             runCatching { guardianGrantStoreProvider()?.clearAll() }
                 .onFailure { Timber.tag(TAG).w(it, "Failed clearing transient guardian approval grants on guardian reassignment") }
             runCatching { unlockRequestSyncBridgeProvider()?.reconcile(bundle) }
                 .onFailure { Timber.tag(TAG).w(it, "Failed reconciling UnlockRequestSyncBridge on guardian reassignment") }
-        } else if (!previous.isSupervised && bundle.isSupervised) {
+        } else if (!previous.isEffectivelySupervised && bundle.isEffectivelySupervised) {
             runCatching { unlockRequestSyncBridgeProvider()?.reconcile(bundle) }
                 .onFailure { Timber.tag(TAG).w(it, "Failed starting UnlockRequestSyncBridge on supervision attach") }
         }
@@ -604,7 +604,7 @@ class PolicyRepository(
                 }
                 val current = _currentPolicyFlow.value
                 val bundle = transform(current)
-                val isSupervised = current.isSupervised || bundle.isSupervised || repoSupervised
+                val isSupervised = current.isEffectivelySupervised || bundle.isEffectivelySupervised || repoSupervised
                 Timber.tag(TAG).i(
                     "[SelfControlDiag] saveAndEnforceSelfPolicy called: isSupervised=%b, current.isSelfControlAllowed=%b, bundle.isSelfControlAllowed=%b",
                     isSupervised,
@@ -875,7 +875,7 @@ class PolicyRepository(
         previous: DevicePolicyBundle,
         updated: DevicePolicyBundle
     ): List<String> {
-        if (!previous.isSupervised) return emptyList()
+        if (!previous.isEffectivelySupervised) return emptyList()
         val grantStore = guardianGrantStoreProvider() ?: return emptyList()
         val localGuardianTargets = selfControlLockStoreProvider()?.let { store ->
             store.getAllLockedTargetIds().filterTo(mutableSetOf()) { targetId ->
@@ -938,7 +938,7 @@ class PolicyRepository(
                     val candidate = current.copy(
                         customCurfewWhitelistPackages = current.customCurfewWhitelistPackages + packageName
                     )
-                    val effective = if (current.isSupervised) {
+                    val effective = if (current.isEffectivelySupervised) {
                         sanitizeSupervisedSelfPolicy(candidate, current)
                     } else {
                         candidate
