@@ -5,6 +5,8 @@ import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
+import android.os.Build
+import android.provider.Settings
 import android.util.AttributeSet
 import android.view.LayoutInflater
 import android.view.MotionEvent
@@ -264,7 +266,7 @@ class HoldToConfirmButton @JvmOverloads constructor(
         HisnHaptics.toggle(this)
 
         val durationMs = holdDurationMs.coerceAtLeast(300L)
-        if (!ValueAnimator.areAnimatorsEnabled()) {
+        if (!isAnimatorDurationEnabled()) {
             val startUptime = android.os.SystemClock.uptimeMillis()
             val runnable = object : Runnable {
                 override fun run() {
@@ -368,6 +370,16 @@ class HoldToConfirmButton @JvmOverloads constructor(
         val hint = context.getString(R.string.lock_hold_cta_a11y_hint)
         val label = binding.tvHoldLabel.text ?: idleLabel
         contentDescription = if (isEnabled) "$label. $hint" else label
+    }
+
+    private fun isAnimatorDurationEnabled(): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            return ValueAnimator.areAnimatorsEnabled()
+        }
+        val scale = runCatching {
+            Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+        }.getOrDefault(1f)
+        return scale > 0f
     }
 
     private fun isTouchExplorationEnabled(): Boolean {
