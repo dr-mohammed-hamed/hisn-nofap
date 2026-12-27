@@ -44,6 +44,17 @@ object PolicyWeakeningDiffEvaluator {
         return weakened
     }
 
+    /**
+     * Symmetric check: returns targets that were strengthened (tightened) when moving
+     * from [initial] to [draft]. Defined cleanly as targets weakened in the reverse direction
+     * (draft -> initial) that are not also weakened in the forward direction.
+     */
+    fun strengthenedTargets(initial: DevicePolicyBundle, draft: DevicePolicyBundle): Set<String> {
+        val forwardWeakened = weakenedTargets(initial, draft)
+        val reverseWeakened = weakenedTargets(draft, initial)
+        return reverseWeakened - forwardWeakened
+    }
+
     fun evaluateWebFilter(initial: DevicePolicyBundle, draft: DevicePolicyBundle): Set<String> {
         val out = linkedSetOf<String>()
         val initDns = normalizeHost(initial.dnsHost)

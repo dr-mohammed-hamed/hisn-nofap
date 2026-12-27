@@ -29,7 +29,7 @@ class DelayedUnlockEvaluatorTest {
     }
 
     @Test
-    fun onlineRequestTransitionsPendingToReadyToExpiredIdle() {
+    fun onlineRequestTransitionsPendingToPersistentReady() {
         val reqAt = 1_000_000_000L
         val delayMs = TimeUnit.HOURS.toMillis(6)
         val cfg = DelayedUnlockConfig(
@@ -43,16 +43,32 @@ class DelayedUnlockEvaluatorTest {
         assertEquals(DelayedUnlockEvaluator.DelayedUnlockStatus.Pending(TimeUnit.HOURS.toMillis(4), 6), pending)
 
         val ready = evaluator.evaluate(cfg, nowTrustedMs = reqAt + delayMs + TimeUnit.MINUTES.toMillis(30), isTrusted = true, nowElapsedMs = 10_000L)
-        assertTrue(ready is DelayedUnlockEvaluator.DelayedUnlockStatus.Ready)
-        assertEquals(TimeUnit.MINUTES.toMillis(90), (ready as DelayedUnlockEvaluator.DelayedUnlockStatus.Ready).expiresInMs)
+        assertEquals(DelayedUnlockEvaluator.DelayedUnlockStatus.Ready(Long.MAX_VALUE), ready)
 
-        val expired = evaluator.evaluate(
+        val stillReadyAfterWeek = evaluator.evaluate(
             cfg,
-            nowTrustedMs = reqAt + delayMs + DelayedUnlockBounds.READY_WINDOW_MS + 1L,
+            nowTrustedMs = reqAt + delayMs + TimeUnit.DAYS.toMillis(7),
             isTrusted = true,
             nowElapsedMs = 10_000L
         )
-        assertEquals(DelayedUnlockEvaluator.DelayedUnlockStatus.Idle(6), expired)
+        assertEquals(DelayedUnlockEvaluator.DelayedUnlockStatus.Ready(Long.MAX_VALUE), stillReadyAfterWeek)
+    }
+
+    @Test
+    fun legacyPersistedReadyWindowRemainsPersistentReady() {
+        val cfg = DelayedUnlockConfig(
+            delayHours = 6,
+            requestedAtTrustedMs = 1_000_000L,
+            readyWindowExpiresAtTrustedMs = 2_000_000L,
+            isOfflineMonotonic = false
+        )
+        val status = evaluator.evaluate(
+            cfg,
+            nowTrustedMs = 2_000_000L + TimeUnit.DAYS.toMillis(3),
+            isTrusted = true,
+            nowElapsedMs = 50_000L
+        )
+        assertEquals(DelayedUnlockEvaluator.DelayedUnlockStatus.Ready(Long.MAX_VALUE), status)
     }
 
     @Test

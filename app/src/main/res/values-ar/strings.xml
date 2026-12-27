@@ -3231,8 +3231,6 @@
     <string name="gate_sync_time_failed">تعذّرت مزامنة الوقت — تحقق من الاتصال بالإنترنت</string>
     <string name="gate_delayed_unlock_title">التأخير الزمني نشط</string>
     <string name="gate_delayed_unlock_idle_body">يتطلب تعديل هذا الخيار بدء مهلة انتظار مدتها %1$s. لن يتغير الإعداد قبل انتهاء المهلة.</string>
-    <string name="gate_delayed_unlock_pending_body">طلب الفتح قيد الانتظار.\nالمتبقي: %1$s</string>
-    <string name="gate_delayed_unlock_ready_body">انتهت مهلة الانتظار! يمكنك التعديل الآن.\nتنتهي نافذة الفتح خلال: %1$s</string>
     <string name="gate_delayed_unlock_start_action">بدء العد التنازلي</string>
     <string name="gate_delayed_unlock_cancel_action">إلغاء الطلب</string>
     <string name="gate_delayed_unlock_continue_action">متابعة التعديل</string>
@@ -3275,15 +3273,11 @@
     <string name="lock_vault_active_locks_title">الأقفال النشطة حالياً</string>
     <string name="lock_vault_active_locks_empty">لا توجد صفحات أو خيارات مقفولة حالياً. اضغط أيقونة القفل بجانب أي خيار أو صفحة لتخصيص قفلها.</string>
     <string name="lock_vault_reusable_keys_header">المفاتيح القابلة لإعادة الاستخدام</string>
-    <string name="lock_vault_builtin_rules_header">شروط مدمجة</string>
     <string name="lock_vault_used_by_count">مُستخدَم في %1$d قفل</string>
     <string name="lock_vault_unused">غير مستخدم حالياً</string>
     <string name="lock_vault_qr_ready">رمز QR جاهز للاستخدام</string>
     <string name="lock_vault_qr_pending_verification">تم الإنشاء · بانتظار التحقق والتأكيد</string>
     <string name="lock_vault_qr_not_configured">لم يُنشأ رمز QR بعد</string>
-    <string name="lock_vault_timelock_vault_desc">تختار مدة القفل مباشرةً عند قفل أي صفحة أو خيار.</string>
-    <string name="lock_vault_delay_vault_desc">تختار مهلة الانتظار مباشرةً عند قفل أي صفحة أو خيار.</string>
-    <string name="lock_vault_paragraph_vault_desc">اكتب فقرة الوعي كاملة لفتح القفل.</string>
     <string name="lock_vault_action_setup">إعداد</string>
     <string name="lock_vault_action_continue_setup">متابعة التفعيل</string>
     <string name="lock_vault_action_change">تغيير</string>
@@ -3295,7 +3289,6 @@
     <string name="lock_vault_emergency_delay_desc">المهلة الاحتياطية لفتح أقفال QR و NFC والرمز السري عند فقدان المفتاح.</string>
     <string name="lock_vault_summary_hint">أضف مفاتيحك هنا لاستخدامها عند قفل أي صفحة أو خيار بشكل مستقل.</string>
     <string name="lock_vault_willpower_summary_fmt">%1$s • %2$s – %3$s</string>
-    <string name="lock_vault_charger_summary_with_usage_fmt">%1$s • %2$s</string>
 
     <!-- Option Lock Config Bottom Sheet -->
     <string name="lock_sheet_subtitle">يمكنك تشديد الحماية دائمًا. التخفيف يتطلب فتح القفل.</string>
@@ -3315,7 +3308,6 @@
     <string name="lock_sheet_advisory_lock_same">قفلها بنفس القفل</string>
     <string name="lock_sheet_advisory_applied">تم قفل %1$d خيارات مرافقة بنفس القفل.</string>
     <string name="lock_sheet_btn_save">حفظ القفل</string>
-    <string name="lock_sheet_btn_save_no_changes">إزالة القفل</string>
     <string name="lock_sheet_btn_remove">إزالة القفل نهائياً</string>
     <string name="lock_sheet_btn_manage_or_remove">إدارة أو إزالة القفل</string>
     <string name="lock_sheet_btn_cancel_delay">تراجعت — إلغاء طلب الفتح</string>
@@ -3326,10 +3318,7 @@
     <string name="lock_sheet_inspect_title">تفاصيل القفل النشط</string>
     <string name="lock_sheet_inspect_mode_and">الوضع: جميع الأقفال مطلوبة معاً</string>
     <string name="lock_sheet_inspect_mode_or">الوضع: يكفي اجتياز أي قفل واحد</string>
-    <string name="lock_sheet_inspect_timelock_remaining">المتبقي في خزنة الوقت: %1$s</string>
     <string name="lock_sheet_inspect_delay_idle">التأخير الذكي: جاهز للبدء (%1$s)</string>
-    <string name="lock_sheet_inspect_delay_pending">التأخير الذكي: قيد الانتظار — المتبقي %1$s</string>
-    <string name="lock_sheet_inspect_delay_ready">التأخير الذكي: جاهز للفتح الآن (%1$s)</string>
     <string name="lock_sheet_inspect_emergency_pending">طلب فتح طارئ نشط (%1$s) — المتبقي %2$s</string>
     <string name="lock_sheet_delay_cancelled_toast">تم إلغاء طلب الفتح بنجاح.</string>
     <string name="lock_sheet_delay_started_toast">بدأ العد التنازلي لمهلة الفتح.</string>
@@ -4631,4 +4620,49 @@
     </plurals>
     <string name="app_groups_entry_title">مجموعات التطبيقات</string>
     <string name="app_groups_local_only_subtitle">حدود وقت مجمّعة · على هذا الجهاز فقط</string>
+    <string name="gate_delayed_unlock_ready_persistent_body">انتهت مهلة الانتظار. القفل جاهز الآن — يمكنك المتابعة لإجراء تعديلك، أو إلغاء الطلب للإبقاء على الحماية.</string>
+    <string name="lock_inspect_delay_ready_persistent">التأخير الزمني جاهز — يمكنك التعديل الآن أو إلغاء الطلب</string>
+    <string name="notif_delayed_unlock_ready_title">القفل جاهز للتعديل الآن</string>
+    <string name="notif_delayed_unlock_ready_body">انتهت مهلة الانتظار لـ %1$s. يمكنك الدخول للتعديل الآن أو إلغاء الطلب.</string>
+    <string name="lock_strengthen_confirm_title">تشديد إعداد مقفل</string>
+    <string name="lock_strengthen_confirm_msg">سيتم تطبيق التشديد فوراً على: %1$s.\n\nالتراجع عن هذا التعديل لاحقاً سيتطلب اجتياز القفل النشط. هل تريد المتابعة؟</string>
+    <string name="lock_strengthen_confirm_positive">تأكيد التشديد</string>
+    <string name="lock_eta_today">اليوم %1$s</string>
+    <string name="lock_eta_tomorrow">غداً %1$s</string>
+    <string name="lock_banner_delay_pending">إضعاف هذا الإعداد مقفل بالتأخير الزمني — يجهز %1$s (متبقي %2$s). يمكنك تقوية الحماية فقط الآن.</string>
+    <string name="lock_banner_delay_ready">التأخير الزمني جاهز الآن — يمكنك تعديل الإعدادات وحفظها، أو إلغاء الطلب للإبقاء على القفل.</string>
+    <string name="lock_banner_timelock_active">خزنة الوقت نشطة حتى %1$s (متبقي %2$s) — لا يمكن تخفيف هذا الإعداد قبل انتهاء الوقت.</string>
+    <string name="gate_delayed_unlock_pending_eta_body">العد التنازلي قيد التنفيذ.\nيجهز: %1$s (متبقي: %2$s)\n\nسيستمر العد التنازلي في الخلفية حتى لو خرجت من هذه الشاشة.</string>
+    <string name="gate_delayed_unlock_understood_exit">فهمت، العودة للخلف</string>
+    <string name="lock_quick_presets_title">اختر مستوى حماية سريع</string>
+    <string name="lock_preset_gentle_title">تهدئة سريعة</string>
+    <string name="lock_preset_gentle_desc">تحدي كتابة واعية (يمنع الاندفاع اللحظي)</string>
+    <string name="lock_preset_balanced_title">مهلة تفكير (الأكثر شيوعاً)</string>
+    <string name="lock_preset_balanced_desc">تأخير زمني 24 ساعة (يحمي في لحظات الضعف)</string>
+    <string name="lock_preset_strict_title">عهد صارم</string>
+    <string name="lock_preset_strict_desc">خزنة وقت 7 أيام (مغلق تماماً حتى ينتهي الوقت)</string>
+    <string name="lock_category_time_and_delay">أقفال الوقت والانتظار</string>
+    <string name="lock_category_external_keys">المفاتيح الخارجية</string>
+    <string name="lock_category_extra_conditions">شروط إضافية</string>
+    <string name="lock_inspect_strengthen_only">إضافة قفل إضافي (تقوية)</string>
+    <string name="lock_sheet_inspect_timelock_eta">يفتح %1$s (متبقي: %2$s)</string>
+    <string name="lock_sheet_inspect_delay_pending_eta">يجهز %1$s (متبقي: %2$s)</string>
+    <string name="lock_vault_live_timers_title">مؤقتات التأخير النشطة</string>
+    <string name="lock_vault_live_timer_ready">جاهز للتعديل الآن</string>
+    <string name="lock_vault_add_new_lock_cta">+ قفل قسم أو خيار جديد</string>
+    <string name="lock_picker_sheet_title">اختر القسم أو الخيار لقفله</string>
+    <string name="lock_picker_sheet_subtitle">اضغط على أي عنصر لإضافة أو تعديل قفله فوراً.</string>
+    <string name="lock_picker_group_pages">الأقسام الرئيسية</string>
+    <string name="lock_picker_group_options">خيارات حماية حساسة</string>
+    <string name="lock_eta_date_time_fmt">%1$s • %2$s</string>
+    <plurals name="lock_chain_preview_title">
+        <item quantity="zero">تأكيد فتح %1$d قفل</item>
+        <item quantity="one">تأكيد فتح قفل واحد</item>
+        <item quantity="two">تأكيد فتح قفلين</item>
+        <item quantity="few">تأكيد فتح %1$d أقفال</item>
+        <item quantity="many">تأكيد فتح %1$d قفلاً</item>
+        <item quantity="other">تأكيد فتح %1$d قفل</item>
+    </plurals>
+    <string name="lock_chain_preview_msg">%1$s\n\nسيتم التحقق منها بالتتابع لحفظ تعديلاتك.</string>
+    <string name="lock_chain_preview_positive">بدء التحقق</string>
 </resources>

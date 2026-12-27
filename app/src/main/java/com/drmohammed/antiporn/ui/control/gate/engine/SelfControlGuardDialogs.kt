@@ -1,6 +1,5 @@
 package com.drmohammed.antiporn.ui.control.gate.engine
 
-import android.app.Dialog
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.DialogInterface
@@ -11,22 +10,33 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
+import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.core.os.bundleOf
+import androidx.core.view.isVisible
 import androidx.core.widget.TextViewCompat
-import androidx.fragment.app.DialogFragment
+import androidx.lifecycle.lifecycleScope
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
+import com.drmohammed.antiporn.databinding.BottomSheetDelayedUnlockBinding
+import com.drmohammed.antiporn.databinding.BottomSheetGateBlockedBinding
+import com.drmohammed.antiporn.databinding.BottomSheetGateChooseLockBinding
+import com.drmohammed.antiporn.ui.common.applyBottomSheetInsets
+import com.drmohammed.antiporn.ui.common.configureLandscapeFriendlySheet
+import com.drmohammed.antiporn.ui.control.gate.ui.LockTargetLabelResolver
+import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.color.MaterialColors
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.koin.core.context.GlobalContext
 import timber.log.Timber
 import java.util.concurrent.TimeUnit
@@ -75,71 +85,47 @@ internal fun createGateStepBadgeView(ctx: Context, stepBadgeText: String?): View
     }
 }
 
-class GateChooseLockDialogFragment : DialogFragment() {
+class GateChooseLockDialogFragment : BottomSheetDialogFragment() {
+
+    private var _binding: BottomSheetGateChooseLockBinding? = null
+    private val binding get() = requireNotNull(_binding)
 
     private var selected = false
     private var cancelEmitted = false
     private var chargerReceiver: BroadcastReceiver? = null
 
-    override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
+    override fun onCreateView(
+        inflater: LayoutInflater,
+        container: ViewGroup?,
+        savedInstanceState: Bundle?
+    ): View {
+        _binding = BottomSheetGateChooseLockBinding.inflate(inflater, container, false)
+        return binding.root
+    }
+
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        configureLandscapeFriendlySheet(enableImeResize = false)
+        applyBottomSheetInsets(view, includeIme = false)
+
         val ctx = requireContext()
         val requestKey = arguments?.getString(EXTRA_REQUEST_KEY) ?: DEFAULT_REQUEST_KEY
         val labels = arguments?.getStringArray(EXTRA_LABELS).orEmpty()
         val footer = arguments?.getString(EXTRA_FOOTER)
         val delayedTargetId = arguments?.getString(EXTRA_DELAYED_TARGET_ID).orEmpty()
-
         val dp = ctx.resources.displayMetrics.density
-        val padH = (24 * dp).toInt()
-        val padTop = (12 * dp).toInt()
-        val padBottom = (8 * dp).toInt()
 
-        val container = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(padH, padTop, padH, padBottom)
-        }
-
+        binding.containerChooseStepBadge.removeAllViews()
         createGateStepBadgeView(ctx, arguments?.getString(EXTRA_STEP_BADGE_TEXT))?.let {
-            container.addView(it)
+            binding.containerChooseStepBadge.addView(it)
         }
 
+        binding.cardChooseFooter.isVisible = !footer.isNullOrBlank()
         if (!footer.isNullOrBlank()) {
-            val cardPad = (12 * dp).toInt()
-            val surfaceHigh = MaterialColors.getColor(
-                ctx,
-                com.google.android.material.R.attr.colorSurfaceContainerHigh,
-                MaterialColors.getColor(
-                    ctx,
-                    com.google.android.material.R.attr.colorSecondaryContainer,
-                    ContextCompat.getColor(ctx, android.R.color.transparent)
-                )
-            )
-            val onSurface = MaterialColors.getColor(
-                ctx,
-                com.google.android.material.R.attr.colorOnSurfaceVariant,
-                ContextCompat.getColor(ctx, android.R.color.darker_gray)
-            )
-            val card = MaterialCardView(ctx).apply {
-                radius = 12 * dp
-                cardElevation = 0f
-                strokeWidth = 0
-                setCardBackgroundColor(surfaceHigh)
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply {
-                    bottomMargin = (8 * dp).toInt()
-                }
-            }
-            val tvFooter = TextView(ctx).apply {
-                text = footer
-                setTextColor(onSurface)
-                textSize = 13f
-                setPadding(cardPad, cardPad, cardPad, cardPad)
-            }
-            card.addView(tvFooter)
-            container.addView(card)
+            binding.tvChooseFooter.text = footer
         }
 
+        binding.layoutChooseLockButtons.removeAllViews()
         val minBtnHeight = (48 * dp).toInt()
         val btnMarginTop = (8 * dp).toInt()
         labels.forEachIndexed { which, label ->
@@ -155,9 +141,7 @@ class GateChooseLockDialogFragment : DialogFragment() {
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply {
-                    topMargin = btnMarginTop
-                }
+                ).apply { topMargin = btnMarginTop }
                 setOnClickListener {
                     if (!selected && isAdded) {
                         selected = true
@@ -169,31 +153,24 @@ class GateChooseLockDialogFragment : DialogFragment() {
                     }
                 }
             }
-            container.addView(button)
+            binding.layoutChooseLockButtons.addView(button)
         }
 
-        val scrollView = ScrollView(ctx).apply {
-            addView(container)
-        }
-
-        val builder = MaterialAlertDialogBuilder(ctx)
-            .setTitle(R.string.gate_choose_lock_title)
-            .setView(scrollView)
-            .setNegativeButton(android.R.string.cancel) { _, _ ->
-                emitCancelled(requestKey)
-            }
-        if (delayedTargetId.isNotBlank()) {
-            builder.setNeutralButton(R.string.gate_delayed_unlock_title) { _, _ ->
-                if (!selected && isAdded) {
-                    selected = true
-                    parentFragmentManager.setFragmentResult(
-                        requestKey,
-                        bundleOf(RESULT_KEY_OPEN_DELAYED to true)
-                    )
-                }
+        binding.btnChooseOpenDelayed.isVisible = delayedTargetId.isNotBlank()
+        binding.btnChooseOpenDelayed.setOnClickListener {
+            if (!selected && isAdded) {
+                selected = true
+                parentFragmentManager.setFragmentResult(
+                    requestKey,
+                    bundleOf(RESULT_KEY_OPEN_DELAYED to true)
+                )
+                dismissAllowingStateLoss()
             }
         }
-        return builder.create()
+        binding.btnChooseCancel.setOnClickListener {
+            emitCancelled(requestKey)
+            dismissAllowingStateLoss()
+        }
     }
 
     override fun onStart() {
@@ -234,6 +211,11 @@ class GateChooseLockDialogFragment : DialogFragment() {
             chargerReceiver = null
         }
         super.onStop()
+    }
+
+    override fun onDestroyView() {
+        _binding = null
+        super.onDestroyView()
     }
 
     override fun onCancel(dialog: DialogInterface) {
@@ -291,50 +273,76 @@ class GateChooseLockDialogFragment : DialogFragment() {
     }
 }
 
-class GateBlockedConditionsDialogFragment : DialogFragment() {
+class GateBlockedConditionsDialogFragment : BottomSheetDialogFragment() {
+
+    private var _binding: BottomSheetGateBlockedBinding? = null
+    private val binding get() = requireNotNull(_binding)
 
     private var actionEmitted = false
 
-    override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
+    override fun onCreateView(
+        inflater: LayoutInflater,
+        container: ViewGroup?,
+        savedInstanceState: Bundle?
+    ): View {
+        _binding = BottomSheetGateBlockedBinding.inflate(inflater, container, false)
+        return binding.root
+    }
+
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        configureLandscapeFriendlySheet(enableImeResize = false)
+        applyBottomSheetInsets(view, includeIme = false)
+
         val ctx = requireContext()
         val message = arguments?.getString(EXTRA_MESSAGE).orEmpty()
         val showSyncTime = arguments?.getBoolean(EXTRA_SHOW_SYNC_TIME, false) == true
         val delayedTargetId = arguments?.getString(EXTRA_DELAYED_TARGET_ID).orEmpty()
         val requestKey = arguments?.getString(EXTRA_REQUEST_KEY).orEmpty()
-
         val stepBadgeText = arguments?.getString(EXTRA_STEP_BADGE_TEXT)?.takeIf { it.isNotBlank() }
-        val title = if (stepBadgeText != null) {
-            "${getString(R.string.gate_blocked_conditions_title)} — $stepBadgeText"
-        } else {
-            getString(R.string.gate_blocked_conditions_title)
+
+        binding.containerBlockedStepBadge.removeAllViews()
+        createGateStepBadgeView(ctx, stepBadgeText)?.let {
+            binding.containerBlockedStepBadge.addView(it)
+            binding.containerBlockedStepBadge.isVisible = true
+        } ?: run {
+            binding.containerBlockedStepBadge.isVisible = false
+        }
+        binding.tvBlockedTitle.setText(R.string.gate_blocked_conditions_title)
+        binding.tvBlockedMessage.text = message
+
+        binding.btnBlockedPrimary.setOnClickListener {
+            emitDismissed(requestKey, openDelayed = false)
+            dismissAllowingStateLoss()
         }
 
-        val builder = MaterialAlertDialogBuilder(ctx)
-            .setTitle(title)
-            .setMessage(message)
-            .setPositiveButton(android.R.string.ok) { _, _ ->
-                emitDismissed(requestKey, openDelayed = false)
-            }
-
         if (delayedTargetId.isNotBlank() && requestKey.isNotBlank()) {
-            builder.setNeutralButton(R.string.gate_delayed_unlock_title) { _, _ ->
+            binding.btnBlockedSecondary.isVisible = true
+            binding.btnBlockedSecondary.setText(R.string.gate_delayed_unlock_title)
+            binding.btnBlockedSecondary.setOnClickListener {
                 emitDismissed(requestKey, openDelayed = true)
+                dismissAllowingStateLoss()
             }
         } else if (showSyncTime) {
-            builder.setNeutralButton(R.string.gate_sync_time_now) { _, _ ->
+            binding.btnBlockedSecondary.isVisible = true
+            binding.btnBlockedSecondary.setText(R.string.gate_sync_time_now)
+            binding.btnBlockedSecondary.setOnClickListener {
                 val appCtx = ctx.applicationContext ?: ctx
                 TrustedTimeProvider.syncNowAsync(appCtx) { ok ->
-                    val toastRes = if (ok) {
-                        R.string.gate_sync_time_success
-                    } else {
-                        R.string.gate_sync_time_failed
-                    }
+                    val toastRes = if (ok) R.string.gate_sync_time_success else R.string.gate_sync_time_failed
                     Toast.makeText(appCtx, toastRes, Toast.LENGTH_SHORT).show()
                 }
                 emitDismissed(requestKey, openDelayed = false)
+                dismissAllowingStateLoss()
             }
+        } else {
+            binding.btnBlockedSecondary.isVisible = false
         }
-        return builder.create()
+    }
+
+    override fun onDestroyView() {
+        _binding = null
+        super.onDestroyView()
     }
 
     override fun onCancel(dialog: DialogInterface) {
@@ -386,108 +394,128 @@ class GateBlockedConditionsDialogFragment : DialogFragment() {
     }
 }
 
-class DelayedUnlockDialogFragment : DialogFragment() {
+class DelayedUnlockDialogFragment : BottomSheetDialogFragment() {
+
+    private var _binding: BottomSheetDelayedUnlockBinding? = null
+    private val binding get() = requireNotNull(_binding)
 
     private val handler = Handler(Looper.getMainLooper())
     private var tickRunnable: Runnable? = null
-    private var bodyTextView: TextView? = null
     private var resultEmitted = false
+    private var isSubmitting = false
+    private var wasInitiallyReady = false
 
     private fun resolveStore(): SelfControlLockStore? =
         GlobalContext.getOrNull()?.getOrNull<SelfControlLockStore>()
 
-    override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
+    override fun onCreateView(
+        inflater: LayoutInflater,
+        container: ViewGroup?,
+        savedInstanceState: Bundle?
+    ): View {
+        _binding = BottomSheetDelayedUnlockBinding.inflate(inflater, container, false)
+        return binding.root
+    }
+
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        configureLandscapeFriendlySheet(enableImeResize = false)
+        applyBottomSheetInsets(view, includeIme = false)
+
         val ctx = requireContext()
         val requestKey = arguments?.getString(EXTRA_REQUEST_KEY) ?: DEFAULT_REQUEST_KEY
         val targetId = arguments?.getString(EXTRA_TARGET_ID).orEmpty()
         val store = resolveStore()
         val status = store?.getDelayedUnlockStatus(targetId)
             ?: DelayedUnlockEvaluator.DelayedUnlockStatus.Disabled
+        wasInitiallyReady = status is DelayedUnlockEvaluator.DelayedUnlockStatus.Ready
 
-        val dp = ctx.resources.displayMetrics.density
-        val padH = (24 * dp).toInt()
-        val padV = (16 * dp).toInt()
-
-        val surfaceHigh = MaterialColors.getColor(
-            ctx,
-            com.google.android.material.R.attr.colorSurfaceContainerHigh,
-            ContextCompat.getColor(ctx, android.R.color.transparent)
-        )
-        val onSurface = MaterialColors.getColor(
-            ctx,
-            com.google.android.material.R.attr.colorOnSurface,
-            ContextCompat.getColor(ctx, android.R.color.black)
-        )
-
-        val container = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(padH, padV, padH, padV / 2)
-        }
-
+        binding.containerDelayedStepBadge.removeAllViews()
         createGateStepBadgeView(ctx, arguments?.getString(EXTRA_STEP_BADGE_TEXT))?.let {
-            container.addView(it)
+            binding.containerDelayedStepBadge.addView(it)
         }
 
-        val card = MaterialCardView(ctx).apply {
-            radius = 16 * dp
-            cardElevation = 0f
-            strokeWidth = 0
-            setCardBackgroundColor(surfaceHigh)
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            )
-        }
-        val tvBody = TextView(ctx).apply {
-            text = formatStatusBody(ctx, status)
-            setTextColor(onSurface)
-            textSize = 15f
-            gravity = Gravity.START
-            setPadding((16 * dp).toInt(), (16 * dp).toInt(), (16 * dp).toInt(), (16 * dp).toInt())
-        }
-        bodyTextView = tvBody
-        card.addView(tvBody)
-        container.addView(card)
-
-        val builder = MaterialAlertDialogBuilder(ctx)
-            .setTitle(R.string.gate_delayed_unlock_title)
-            .setView(container)
+        renderStatus(ctx, status)
 
         when (status) {
             is DelayedUnlockEvaluator.DelayedUnlockStatus.Idle -> {
-                builder.setPositiveButton(R.string.gate_delayed_unlock_start_action) { _, _ ->
-                    val started = store?.requestDelayedUnlock(targetId) == true
-                    emitResult(requestKey, started = started, readyToContinue = false, cancelled = false)
+                binding.btnDelayedPositive.setText(R.string.gate_delayed_unlock_start_action)
+                binding.btnDelayedPositive.setOnClickListener {
+                    if (isSubmitting) return@setOnClickListener
+                    isSubmitting = true
+                    binding.btnDelayedPositive.isEnabled = false
+                    binding.btnDelayedNegative.isEnabled = false
+                    viewLifecycleOwner.lifecycleScope.launch {
+                        val started = withContext(Dispatchers.IO + NonCancellable) {
+                            store?.requestDelayedUnlock(targetId) == true
+                        }
+                        emitResult(requestKey, started = started, readyToContinue = false, cancelled = false)
+                        if (isAdded) dismissAllowingStateLoss()
+                    }
                 }
-                builder.setNegativeButton(android.R.string.cancel) { _, _ ->
+                binding.btnDelayedNegative.isVisible = true
+                binding.btnDelayedNegative.setText(android.R.string.cancel)
+                binding.btnDelayedNegative.setOnClickListener {
+                    if (isSubmitting) return@setOnClickListener
                     emitResult(requestKey, started = false, readyToContinue = false, cancelled = true)
+                    dismissAllowingStateLoss()
                 }
             }
             is DelayedUnlockEvaluator.DelayedUnlockStatus.Pending -> {
-                builder.setNegativeButton(R.string.gate_delayed_unlock_cancel_action) { _, _ ->
-                    store?.cancelDelayedUnlock(targetId)
-                    emitResult(requestKey, started = false, readyToContinue = false, cancelled = true)
+                binding.btnDelayedPositive.setText(R.string.gate_delayed_unlock_understood_exit)
+                binding.btnDelayedPositive.setOnClickListener {
+                    if (isSubmitting) return@setOnClickListener
+                    emitResult(requestKey, started = false, readyToContinue = false, cancelled = true, exitDiscard = true)
+                    dismissAllowingStateLoss()
                 }
-                builder.setPositiveButton(android.R.string.ok) { _, _ ->
-                    emitResult(requestKey, started = false, readyToContinue = false, cancelled = true)
+                binding.btnDelayedNegative.isVisible = true
+                binding.btnDelayedNegative.setText(R.string.gate_delayed_unlock_cancel_action)
+                binding.btnDelayedNegative.setOnClickListener {
+                    if (isSubmitting) return@setOnClickListener
+                    isSubmitting = true
+                    binding.btnDelayedPositive.isEnabled = false
+                    binding.btnDelayedNegative.isEnabled = false
+                    viewLifecycleOwner.lifecycleScope.launch {
+                        withContext(Dispatchers.IO + NonCancellable) {
+                            store?.cancelDelayedUnlock(targetId)
+                        }
+                        emitResult(requestKey, started = false, readyToContinue = false, cancelled = true, exitDiscard = false)
+                        if (isAdded) dismissAllowingStateLoss()
+                    }
                 }
             }
             is DelayedUnlockEvaluator.DelayedUnlockStatus.Ready -> {
-                builder.setPositiveButton(R.string.gate_delayed_unlock_continue_action) { _, _ ->
+                binding.btnDelayedPositive.setText(R.string.gate_delayed_unlock_continue_action)
+                binding.btnDelayedPositive.setOnClickListener {
+                    if (isSubmitting) return@setOnClickListener
                     emitResult(requestKey, started = false, readyToContinue = true, cancelled = false)
+                    dismissAllowingStateLoss()
                 }
-                builder.setNegativeButton(android.R.string.cancel) { _, _ ->
-                    emitResult(requestKey, started = false, readyToContinue = false, cancelled = true)
+                binding.btnDelayedNegative.isVisible = true
+                binding.btnDelayedNegative.setText(R.string.gate_delayed_unlock_cancel_action)
+                binding.btnDelayedNegative.setOnClickListener {
+                    if (isSubmitting) return@setOnClickListener
+                    isSubmitting = true
+                    binding.btnDelayedPositive.isEnabled = false
+                    binding.btnDelayedNegative.isEnabled = false
+                    viewLifecycleOwner.lifecycleScope.launch {
+                        withContext(Dispatchers.IO + NonCancellable) {
+                            store?.cancelDelayedUnlock(targetId)
+                        }
+                        emitResult(requestKey, started = false, readyToContinue = false, cancelled = true)
+                        if (isAdded) dismissAllowingStateLoss()
+                    }
                 }
             }
             DelayedUnlockEvaluator.DelayedUnlockStatus.Disabled -> {
-                builder.setPositiveButton(android.R.string.ok) { _, _ ->
+                binding.btnDelayedPositive.setText(android.R.string.ok)
+                binding.btnDelayedPositive.setOnClickListener {
                     emitResult(requestKey, started = false, readyToContinue = false, cancelled = true)
+                    dismissAllowingStateLoss()
                 }
+                binding.btnDelayedNegative.isVisible = false
             }
         }
-
-        return builder.create()
     }
 
     override fun onStart() {
@@ -496,11 +524,11 @@ class DelayedUnlockDialogFragment : DialogFragment() {
         val requestKey = arguments?.getString(EXTRA_REQUEST_KEY) ?: DEFAULT_REQUEST_KEY
         val runnable = object : Runnable {
             override fun run() {
-                if (!isAdded) return
+                if (!isAdded || _binding == null) return
                 val ctx = context ?: return
                 val status = resolveStore()?.getDelayedUnlockStatus(targetId)
                     ?: DelayedUnlockEvaluator.DelayedUnlockStatus.Disabled
-                bodyTextView?.text = formatStatusBody(ctx, status)
+                renderStatus(ctx, status)
                 if (status is DelayedUnlockEvaluator.DelayedUnlockStatus.Pending) {
                     handler.postDelayed(this, 1_000L)
                 } else if (status is DelayedUnlockEvaluator.DelayedUnlockStatus.Ready) {
@@ -510,9 +538,37 @@ class DelayedUnlockDialogFragment : DialogFragment() {
             }
         }
         val initial = resolveStore()?.getDelayedUnlockStatus(targetId)
-        if (initial is DelayedUnlockEvaluator.DelayedUnlockStatus.Pending) {
-            tickRunnable = runnable
-            handler.postDelayed(runnable, 1_000L)
+            ?: DelayedUnlockEvaluator.DelayedUnlockStatus.Disabled
+        context?.let { renderStatus(it, initial) }
+        when (initial) {
+            is DelayedUnlockEvaluator.DelayedUnlockStatus.Pending -> {
+                tickRunnable = runnable
+                handler.postDelayed(runnable, 1_000L)
+            }
+            is DelayedUnlockEvaluator.DelayedUnlockStatus.Ready -> {
+                if (!wasInitiallyReady) {
+                    emitResult(requestKey, started = false, readyToContinue = true, cancelled = false)
+                    dismissAllowingStateLoss()
+                }
+            }
+            else -> Unit
+        }
+    }
+
+    private fun renderStatus(
+        context: Context,
+        status: DelayedUnlockEvaluator.DelayedUnlockStatus
+    ) {
+        if (_binding == null) return
+        binding.tvDelayedBody.text = formatStatusBody(context, status)
+        if (status is DelayedUnlockEvaluator.DelayedUnlockStatus.Pending) {
+            val totalDelayMs = TimeUnit.HOURS.toMillis(status.delayHours.toLong()).coerceAtLeast(1L)
+            val elapsedMs = (totalDelayMs - status.remainingMs).coerceIn(0L, totalDelayMs)
+            val progress = ((elapsedMs * 100) / totalDelayMs).toInt().coerceIn(0, 100)
+            binding.progressDelayedCountdown.isVisible = true
+            binding.progressDelayedCountdown.setProgressCompat(progress, true)
+        } else {
+            binding.progressDelayedCountdown.isVisible = false
         }
     }
 
@@ -523,7 +579,7 @@ class DelayedUnlockDialogFragment : DialogFragment() {
     }
 
     override fun onDestroyView() {
-        bodyTextView = null
+        _binding = null
         super.onDestroyView()
     }
 
@@ -553,7 +609,8 @@ class DelayedUnlockDialogFragment : DialogFragment() {
         requestKey: String,
         started: Boolean,
         readyToContinue: Boolean,
-        cancelled: Boolean
+        cancelled: Boolean,
+        exitDiscard: Boolean = false
     ) {
         if (resultEmitted || !isAdded) return
         resultEmitted = true
@@ -562,7 +619,8 @@ class DelayedUnlockDialogFragment : DialogFragment() {
             bundleOf(
                 RESULT_KEY_STARTED to started,
                 RESULT_KEY_READY to readyToContinue,
-                RESULT_KEY_CANCELLED to cancelled
+                RESULT_KEY_CANCELLED to cancelled,
+                RESULT_KEY_EXIT_DISCARD to exitDiscard
             )
         )
     }
@@ -571,24 +629,18 @@ class DelayedUnlockDialogFragment : DialogFragment() {
         context: Context,
         status: DelayedUnlockEvaluator.DelayedUnlockStatus
     ): String = when (status) {
-        is DelayedUnlockEvaluator.DelayedUnlockStatus.Idle -> {
-            context.getString(
-                R.string.gate_delayed_unlock_idle_body,
-                formatDuration(context, TimeUnit.HOURS.toMillis(status.delayHours.toLong()))
-            )
-        }
-        is DelayedUnlockEvaluator.DelayedUnlockStatus.Pending -> {
-            context.getString(
-                R.string.gate_delayed_unlock_pending_body,
-                formatDuration(context, status.remainingMs)
-            )
-        }
-        is DelayedUnlockEvaluator.DelayedUnlockStatus.Ready -> {
-            context.getString(
-                R.string.gate_delayed_unlock_ready_body,
-                formatDuration(context, status.expiresInMs)
-            )
-        }
+        is DelayedUnlockEvaluator.DelayedUnlockStatus.Idle -> context.getString(
+            R.string.gate_delayed_unlock_idle_body,
+            formatDuration(context, TimeUnit.HOURS.toMillis(status.delayHours.toLong()))
+        )
+        is DelayedUnlockEvaluator.DelayedUnlockStatus.Pending -> context.getString(
+            R.string.gate_delayed_unlock_pending_eta_body,
+            LockTargetLabelResolver.formatUnlockEta(context, status.remainingMs),
+            formatDuration(context, status.remainingMs)
+        )
+        is DelayedUnlockEvaluator.DelayedUnlockStatus.Ready -> context.getString(
+            R.string.gate_delayed_unlock_ready_persistent_body
+        )
         DelayedUnlockEvaluator.DelayedUnlockStatus.Disabled -> ""
     }
 
@@ -617,6 +669,7 @@ class DelayedUnlockDialogFragment : DialogFragment() {
         const val RESULT_KEY_STARTED = "started"
         const val RESULT_KEY_READY = "ready"
         const val RESULT_KEY_CANCELLED = "cancelled"
+        const val RESULT_KEY_EXIT_DISCARD = "exit_discard"
 
         fun newInstance(
             requestKey: String,

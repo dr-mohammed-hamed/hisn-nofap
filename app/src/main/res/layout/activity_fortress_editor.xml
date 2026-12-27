@@ -31,6 +31,10 @@
             android:paddingTop="4dp"
             android:paddingBottom="24dp">
 
+            <include
+                android:id="@+id/bannerLockStatus"
+                layout="@layout/view_hisn_lock_status_banner" />
+
             <!-- Live Impact Summary Pill -->
             <com.google.android.material.card.MaterialCardView
                 style="@style/Widget.Hisn.Card.Subtle"

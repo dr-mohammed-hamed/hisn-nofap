@@ -625,12 +625,20 @@ class CurfewSettingsActivity : AppCompatActivity() {
             return
         }
         if (!isRemote) {
+            val draft = viewBinder.buildMergedPolicy(initialPolicy, initialPolicy)
+            val rawWeakened = PolicyWeakeningDiffEvaluator.evaluateCurfew(initialPolicy, draft)
             val weakened = computeUnverifiedWeakenedTargets()
-            if (weakened.isNotEmpty()) {
+            val strengthened = PolicyWeakeningDiffEvaluator.evaluateCurfew(draft, initialPolicy) - rawWeakened
+            if (weakened.isNotEmpty() || strengthened.isNotEmpty()) {
                 optionLockHelper.interceptSaveWithWeakeningDiff(
                     weakenedTargetIds = weakened,
                     section = SelfControlSection.CURFEW,
-                    requestKey = REQ_UNLOCK_CURFEW_SAVE
+                    requestKey = REQ_UNLOCK_CURFEW_SAVE,
+                    strengthenedTargetIds = strengthened,
+                    onExitRequested = {
+                        backPressedCallback.isEnabled = false
+                        finish()
+                    }
                 ) {
                     executePerformSaveChanges()
                 }

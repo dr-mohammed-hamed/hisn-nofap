@@ -100,11 +100,12 @@ class OptionLockRegistryTest {
             )
         )
         // Cannot inflate accumulatedElapsedMs while online
+        val initialTimeLock = requireNotNull(initialRule.timeLockConfig)
         assertFalse(
             reg.setRule(
                 target,
                 initialRule.copy(
-                    timeLockConfig = initialRule.timeLockConfig!!.copy(accumulatedElapsedMs = twoHours - 1_000L)
+                    timeLockConfig = initialTimeLock.copy(accumulatedElapsedMs = twoHours - 1_000L)
                 )
             )
         )
@@ -137,7 +138,7 @@ class OptionLockRegistryTest {
         isTrusted = true
         nowTrustedMs = 5_000_000_000L
         assertTrue(reg.purgeExpiredTimeLocks())
-        val anchored = reg.getRule(target).delayedUnlockConfig!!
+        val anchored = requireNotNull(reg.getRule(target).delayedUnlockConfig)
         assertFalse(anchored.isOfflineMonotonic)
         assertTrue(anchored.requestedAtTrustedMs > 0L)
     }
@@ -218,7 +219,7 @@ class OptionLockRegistryTest {
 
         // 1. Activate online Time-Lock Vault, then go offline and try shortening unlockAtTrustedMs
         assertTrue(reg.extendTimeLock(targetOnline, nowTrustedMs + twoHours, twoHours))
-        val originalUnlockAt = reg.getRule(targetOnline).timeLockConfig!!.unlockAtTrustedMs
+        val originalUnlockAt = requireNotNull(reg.getRule(targetOnline).timeLockConfig).unlockAtTrustedMs
         isTrusted = false
         assertFalse(
             reg.setRule(
@@ -235,7 +236,7 @@ class OptionLockRegistryTest {
                 )
             )
         )
-        assertEquals(originalUnlockAt, reg.getRule(targetOnline).timeLockConfig!!.unlockAtTrustedMs)
+        assertEquals(originalUnlockAt, requireNotNull(reg.getRule(targetOnline).timeLockConfig).unlockAtTrustedMs)
 
         // 2. Activate offline monotonic Time-Lock Vault and try inflating accumulatedElapsedMs
         val targetOffline = LockTargetIds.CURFEW_MASTER
@@ -252,6 +253,106 @@ class OptionLockRegistryTest {
                         isOfflineMonotonic = true,
                         accumulatedElapsedMs = twoHours
                     )
+                )
+            )
+        )
+    }
+
+    @Test
+    fun delayedUnlockRemainsReadyAcrossPurgeUntilConsumedOrCancelled() {
+        val reg = createRegistry()
+        val target = LockTargetIds.WEB_SITE_RULES
+        assertTrue(
+            reg.setRule(
+                target,
+                TargetLockRule(
+                    activeLocks = setOf(SelfControlLockType.DELAYED_UNLOCK),
+                    delayedUnlockConfig = DelayedUnlockConfig(delayHours = 1)
+                )
+            )
+        )
+        assertTrue(reg.requestDelayedUnlock(target))
+        nowTrustedMs += TimeUnit.DAYS.toMillis(3)
+        assertEquals(
+            DelayedUnlockEvaluator.DelayedUnlockStatus.Ready(Long.MAX_VALUE),
+            reg.getDelayedUnlockStatus(target)
+        )
+
+        reg.purgeExpiredTimeLocks()
+        assertEquals(
+            DelayedUnlockEvaluator.DelayedUnlockStatus.Ready(Long.MAX_VALUE),
+            reg.getDelayedUnlockStatus(target)
+        )
+
+        reg.cancelDelayedUnlock(target)
+        assertTrue(reg.getDelayedUnlockStatus(target) is DelayedUnlockEvaluator.DelayedUnlockStatus.Idle)
+
+        assertTrue(reg.requestDelayedUnlock(target))
+        nowTrustedMs += TimeUnit.HOURS.toMillis(2)
+        assertEquals(
+            DelayedUnlockEvaluator.DelayedUnlockStatus.Ready(Long.MAX_VALUE),
+            reg.getDelayedUnlockStatus(target)
+        )
+        assertTrue(reg.consumeDelayedUnlockIfReady(target))
+        assertTrue(reg.getDelayedUnlockStatus(target) is DelayedUnlockEvaluator.DelayedUnlockStatus.Idle)
+    }
+
+    @Test
+    fun activeTimeLockBlocksShorteningIdleDelayAndChangingWillpowerWindow() {
+        val reg = createRegistry()
+        val target = LockTargetIds.WEB_DNS
+        val twoHours = TimeUnit.HOURS.toMillis(2)
+        val baseTimeLock = TimeLockVaultConfig(
+            unlockAtTrustedMs = nowTrustedMs + twoHours,
+            durationMs = twoHours
+        )
+        val baseWillpower = com.drmohammed.antiporn.ui.control.gate.model.WillpowerWindowConfig(
+            allowedDays = setOf(java.util.Calendar.FRIDAY),
+            startMinuteOfDay = 60,
+            endMinuteOfDay = 120
+        )
+        val initial = TargetLockRule(
+            activeLocks = setOf(
+                SelfControlLockType.TIME_LOCK_VAULT,
+                SelfControlLockType.DELAYED_UNLOCK,
+                SelfControlLockType.WILLPOWER_WINDOW
+            ),
+            timeLockConfig = baseTimeLock,
+            delayedUnlockConfig = DelayedUnlockConfig(delayHours = 72),
+            customWillpowerConfig = baseWillpower
+        )
+        assertTrue(reg.setRule(target, initial))
+
+        // Shortening Idle DELAYED_UNLOCK must be rejected while Time-Lock is active
+        assertFalse(
+            reg.setRule(
+                target,
+                initial.copy(delayedUnlockConfig = DelayedUnlockConfig(delayHours = 1))
+            )
+        )
+        // Lengthening Idle DELAYED_UNLOCK is allowed
+        assertTrue(
+            reg.setRule(
+                target,
+                initial.copy(delayedUnlockConfig = DelayedUnlockConfig(delayHours = 96))
+            )
+        )
+        // Widening or clearing WILLPOWER_WINDOW must be rejected while Time-Lock is active
+        assertFalse(
+            reg.setRule(
+                target,
+                initial.copy(
+                    delayedUnlockConfig = DelayedUnlockConfig(delayHours = 96),
+                    customWillpowerConfig = null
+                )
+            )
+        )
+        assertFalse(
+            reg.setRule(
+                target,
+                initial.copy(
+                    delayedUnlockConfig = DelayedUnlockConfig(delayHours = 96),
+                    customWillpowerConfig = baseWillpower.copy(endMinuteOfDay = 1439)
                 )
             )
         )

@@ -32,7 +32,8 @@ class SelfControlGuard(
         val scannedQrToken: String? = null,
         val isEmergencyBypass: Boolean = false,
         val isQrEmergencyBypass: Boolean = false,
-        val payload: String? = null
+        val payload: String? = null,
+        val exitScreenRequested: Boolean = false
     )
 
     internal data class PendingFlow(
@@ -393,7 +394,14 @@ class SelfControlGuard(
                     onResult = onResult
                 )
             } else {
-                onResult(UnlockResult(granted = false, payload = flow.payload))
+                val exitDiscard = !isGuardian && bundle.getBoolean(DelayedUnlockDialogFragment.RESULT_KEY_EXIT_DISCARD, false)
+                onResult(
+                    UnlockResult(
+                        granted = false,
+                        payload = flow.payload,
+                        exitScreenRequested = exitDiscard
+                    )
+                )
             }
         }
         if (showDialog) {

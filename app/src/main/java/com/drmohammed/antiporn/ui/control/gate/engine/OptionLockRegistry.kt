@@ -63,6 +63,13 @@ class OptionLockRegistry internal constructor(
         loadRulesLocked().filterValues { it.isLocked }.keys.toSet()
     }
 
+    fun getTargetIdsWithDelayedUnlock(): Set<String> = synchronized(guard) {
+        loadRulesLocked()
+            .filterValues { SelfControlLockType.DELAYED_UNLOCK in it.activeLocks }
+            .keys
+            .toSet()
+    }
+
     fun getAllUsedLockTypes(): Set<SelfControlLockType> = synchronized(guard) {
         loadRulesLocked().values.flatMapTo(mutableSetOf()) { it.activeLocks }
     }
@@ -180,6 +187,18 @@ class OptionLockRegistry internal constructor(
             }
             if (rule.combinationMode != existing.combinationMode && existing.combinationMode == LockCombinationMode.ALL_REQUIRED) {
                 // Hard Override: never weaken combination mode while Time-Lock is active
+                return@synchronized false
+            }
+            val existingDelay = existing.delayedUnlockConfig
+            val nextDelay = rule.delayedUnlockConfig
+            if (SelfControlLockType.DELAYED_UNLOCK in existing.activeLocks && existingDelay != null) {
+                if (nextDelay == null || nextDelay.delayHours < existingDelay.delayHours) {
+                    return@synchronized false
+                }
+            }
+            if (SelfControlLockType.WILLPOWER_WINDOW in existing.activeLocks &&
+                rule.customWillpowerConfig != existing.customWillpowerConfig
+            ) {
                 return@synchronized false
             }
         }
@@ -479,7 +498,7 @@ class OptionLockRegistry internal constructor(
                 }
             }
 
-            // Reset expired Delayed Unlock ready windows back to Idle, anchor offline countdowns to trusted time, and checkpoint
+            // Delayed Unlock stays Ready persistently until consumed or cancelled; only clean malformed Idle configs and anchor offline timers
             if (SelfControlLockType.DELAYED_UNLOCK in rule.activeLocks) {
                 val cfg = rule.delayedUnlockConfig
                 if (cfg != null && cfg.isPending) {

@@ -7,7 +7,7 @@ import java.util.concurrent.TimeUnit
 /**
  * Pure stateless evaluator for per-target [DelayedUnlockConfig] ("التأخير الزمني").
  * Handles trusted online time, offline monotonic elapsed time, reboot checkpoints,
- * and the finite 2-hour Ready window after the countdown finishes.
+ * and persistent Ready state until explicitly consumed or cancelled.
  */
 class DelayedUnlockEvaluator {
 
@@ -15,7 +15,7 @@ class DelayedUnlockEvaluator {
         data object Disabled : DelayedUnlockStatus
         data class Idle(val delayHours: Int) : DelayedUnlockStatus
         data class Pending(val remainingMs: Long, val delayHours: Int) : DelayedUnlockStatus
-        data class Ready(val expiresInMs: Long) : DelayedUnlockStatus
+        data class Ready(val expiresInMs: Long = Long.MAX_VALUE) : DelayedUnlockStatus
     }
 
     fun evaluate(
@@ -33,14 +33,9 @@ class DelayedUnlockEvaluator {
             DelayedUnlockBounds.MAX_HOURS
         )
 
-        // Check if an explicit ready window was persisted previously
+        // Preserve previously persisted ready state persistently (no 2-hour expiry trap)
         if (config.readyWindowExpiresAtTrustedMs > 0L || config.readyWindowExpiresAtElapsedMs > 0L) {
-            val readyRemaining = evaluatePersistedReadyWindow(config, nowTrustedMs, isTrusted, nowElapsedMs)
-            return if (readyRemaining > 0L) {
-                DelayedUnlockStatus.Ready(readyRemaining.coerceAtMost(DelayedUnlockBounds.READY_WINDOW_MS))
-            } else {
-                DelayedUnlockStatus.Idle(boundedHours)
-            }
+            return DelayedUnlockStatus.Ready(expiresInMs = Long.MAX_VALUE)
         }
 
         if (!config.isPending) {
@@ -66,31 +61,8 @@ class DelayedUnlockEvaluator {
             return DelayedUnlockStatus.Pending(remainingMs = remainingMs, delayHours = boundedHours)
         }
 
-        // Countdown completed -> check whether we are still inside the 2-hour Ready window
-        val overtimeMs = (elapsedMs - totalDelayMs).coerceAtLeast(0L)
-        val readyRemainingMs = DelayedUnlockBounds.READY_WINDOW_MS - overtimeMs
-        return if (readyRemainingMs > 0L) {
-            DelayedUnlockStatus.Ready(readyRemainingMs.coerceAtMost(DelayedUnlockBounds.READY_WINDOW_MS))
-        } else {
-            DelayedUnlockStatus.Idle(boundedHours)
-        }
-    }
-
-    private fun evaluatePersistedReadyWindow(
-        config: DelayedUnlockConfig,
-        nowTrustedMs: Long,
-        isTrusted: Boolean,
-        nowElapsedMs: Long
-    ): Long {
-        if (!config.isOfflineMonotonic && isTrusted && nowTrustedMs > 0L && config.readyWindowExpiresAtTrustedMs > 0L) {
-            return (config.readyWindowExpiresAtTrustedMs - nowTrustedMs).coerceAtLeast(0L)
-        }
-        if (config.readyWindowExpiresAtElapsedMs > 0L && nowElapsedMs > 0L) {
-            val remaining = config.readyWindowExpiresAtElapsedMs - nowElapsedMs
-            // Guard against reboot clock wrap producing an inflated or negative delta
-            return if (remaining in 1..DelayedUnlockBounds.READY_WINDOW_MS) remaining else 0L
-        }
-        return 0L
+        // Countdown completed -> remains Ready persistently until explicitly consumed or cancelled
+        return DelayedUnlockStatus.Ready(expiresInMs = Long.MAX_VALUE)
     }
 }
 

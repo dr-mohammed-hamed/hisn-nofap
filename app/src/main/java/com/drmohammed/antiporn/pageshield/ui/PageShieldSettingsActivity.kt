@@ -349,7 +349,11 @@ class PageShieldSettingsActivity : AppCompatActivity() {
         optionLockHelper.interceptSaveWithWeakeningDiff(
             weakenedTargetIds = weakened,
             section = SelfControlSection.PAGE_SHIELD,
-            requestKey = REQ_UNLOCK_PAGE_SHIELD_SAVE
+            requestKey = REQ_UNLOCK_PAGE_SHIELD_SAVE,
+            onExitRequested = {
+                backPressedCallback.isEnabled = false
+                finish()
+            }
         ) {
             binding.btnSavePageShieldSettings.isEnabled = false
             viewModel.saveSettings()

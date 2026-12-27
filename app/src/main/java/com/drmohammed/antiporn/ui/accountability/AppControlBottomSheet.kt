@@ -192,7 +192,8 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
                         optionLockHelper.interceptSaveWithWeakeningDiff(
                             weakenedTargetIds = requiredTargets,
                             section = SelfControlSection.APP_MANAGER,
-                            requestKey = "req_sheet_unsuspend_${overview.packageName}"
+                            requestKey = "req_sheet_unsuspend_${overview.packageName}",
+                            onExitRequested = { dismissAllowingStateLoss() }
                         ) {
                             allow()
                         }
@@ -428,7 +429,11 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
                 weakenedTargetIds = lockedTargets,
                 section = SelfControlSection.APP_MANAGER,
                 requestKey = "req_sheet_cooldown_$targetPackageName",
-                onDenied = { pendingCooldownMinutes = null }
+                onDenied = { pendingCooldownMinutes = null },
+                onExitRequested = {
+                    pendingCooldownMinutes = null
+                    dismissAllowingStateLoss()
+                }
             ) {
                 pendingCooldownMinutes = null
                 viewModel.commitLocalSessionCooldownMinutes(mins, ::showInstantSaveFeedback)

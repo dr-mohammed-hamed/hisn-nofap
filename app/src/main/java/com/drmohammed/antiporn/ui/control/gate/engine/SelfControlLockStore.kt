@@ -37,7 +37,9 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
     payloadSigner: LockPayloadSigner = NoOpLockPayloadSigner,
     onRegistryTamper: (String) -> Unit = {},
     private val isDeviceOwnerProvider: () -> Boolean = { true },
-    @Volatile var guardianApprovalGrantStore: GuardianApprovalGrantStore? = null
+    @Volatile var guardianApprovalGrantStore: GuardianApprovalGrantStore? = null,
+    private val onDelayedUnlockScheduled: (targetId: String, remainingMs: Long) -> Unit = { _, _ -> },
+    private val onDelayedUnlockCancelled: (targetId: String) -> Unit = {}
 ) {
     constructor(context: Context) : this(context, SelfControlLockPrefs(context))
 
@@ -73,6 +75,19 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
         isDeviceOwnerProvider = {
             com.drmohammed.antiporn.core.engine.ProtectionEngine.isDeviceOwner(
                 context.applicationContext ?: context
+            )
+        },
+        onDelayedUnlockScheduled = { targetId, remainingMs ->
+            DelayedUnlockNotificationScheduler.schedule(
+                context.applicationContext ?: context,
+                targetId,
+                remainingMs
+            )
+        },
+        onDelayedUnlockCancelled = { targetId ->
+            DelayedUnlockNotificationScheduler.cancel(
+                context.applicationContext ?: context,
+                targetId
             )
         }
     )
@@ -219,28 +234,40 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
 
     fun setRuleFor(targetId: String, rule: TargetLockRule): Boolean {
         if (!isDeviceOwnerProvider()) return false
+        var cancelDelayedNotification = false
         val saved = synchronized(lockSetGuard) {
             ensureMigrated()
+            val hadDelayed = SelfControlLockType.DELAYED_UNLOCK in optionLockRegistry.getRule(targetId).activeLocks
             val ok = optionLockRegistry.setRule(targetId, rule)
             if (ok) {
                 prefs.edit().putBoolean(LockV2ToV3Migrator.KEY_V3_AUTHORITATIVE, true).commit()
+                cancelDelayedNotification = hadDelayed && SelfControlLockType.DELAYED_UNLOCK !in rule.activeLocks
             }
             ok
         }
-        if (saved) notifyStateMutated()
+        if (saved) {
+            if (cancelDelayedNotification) onDelayedUnlockCancelled(targetId)
+            notifyStateMutated()
+        }
         return saved
     }
 
     fun removeRuleFor(targetId: String): Boolean {
+        var cancelDelayedNotification = false
         val removed = synchronized(lockSetGuard) {
             ensureMigrated()
+            val hadDelayed = SelfControlLockType.DELAYED_UNLOCK in optionLockRegistry.getRule(targetId).activeLocks
             val ok = optionLockRegistry.removeRule(targetId)
             if (ok) {
                 prefs.edit().putBoolean(LockV2ToV3Migrator.KEY_V3_AUTHORITATIVE, true).commit()
+                cancelDelayedNotification = hadDelayed
             }
             ok
         }
-        if (removed) notifyStateMutated()
+        if (removed) {
+            if (cancelDelayedNotification) onDelayedUnlockCancelled(targetId)
+            notifyStateMutated()
+        }
         return removed
     }
 
@@ -354,23 +381,44 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
 
     fun requestDelayedUnlock(targetId: String): Boolean {
         if (!isDeviceOwnerProvider()) return false
-        ensureMigrated()
-        return optionLockRegistry.requestDelayedUnlock(targetId).also { requested ->
-            if (requested) notifyStateMutated()
+        var pendingRemainingMs: Long? = null
+        val requested = synchronized(lockSetGuard) {
+            ensureMigrated()
+            val ok = optionLockRegistry.requestDelayedUnlock(targetId)
+            if (ok) {
+                val status = optionLockRegistry.getDelayedUnlockStatus(targetId)
+                if (status is DelayedUnlockEvaluator.DelayedUnlockStatus.Pending) {
+                    pendingRemainingMs = status.remainingMs
+                }
+            }
+            ok
         }
+        if (requested) {
+            pendingRemainingMs?.let { onDelayedUnlockScheduled(targetId, it) }
+            notifyStateMutated()
+        }
+        return requested
     }
 
     fun cancelDelayedUnlock(targetId: String) {
-        ensureMigrated()
-        optionLockRegistry.cancelDelayedUnlock(targetId)
+        synchronized(lockSetGuard) {
+            ensureMigrated()
+            optionLockRegistry.cancelDelayedUnlock(targetId)
+        }
+        onDelayedUnlockCancelled(targetId)
         notifyStateMutated()
     }
 
     fun consumeDelayedUnlockIfReady(targetId: String): Boolean {
-        ensureMigrated()
-        return optionLockRegistry.consumeDelayedUnlockIfReady(targetId).also { consumed ->
-            if (consumed) notifyStateMutated()
+        val consumed = synchronized(lockSetGuard) {
+            ensureMigrated()
+            optionLockRegistry.consumeDelayedUnlockIfReady(targetId)
         }
+        if (consumed) {
+            onDelayedUnlockCancelled(targetId)
+            notifyStateMutated()
+        }
+        return consumed
     }
 
     fun getDelayedUnlockStatus(targetId: String): DelayedUnlockEvaluator.DelayedUnlockStatus {
@@ -435,6 +483,7 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
 
     fun trySetLockEnabled(type: SelfControlLockType, enabled: Boolean): Boolean {
         if (enabled && !isDeviceOwnerProvider()) return false
+        var cancelledDelayedTargets: Set<String> = emptySet()
         val changed = synchronized(lockSetGuard) {
             ensureMigrated()
             if (!enabled && type == SelfControlLockType.GUARDIAN_APPROVAL) {
@@ -444,6 +493,11 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
                 (isTimeLockCurrentlyLockedLocked() || optionLockRegistry.hasAnyActiveTimeLock())
             ) {
                 return@synchronized false
+            }
+            val beforeDelayed = if (!enabled && type == SelfControlLockType.DELAYED_UNLOCK) {
+                optionLockRegistry.getTargetIdsWithDelayedUnlock()
+            } else {
+                emptySet()
             }
             val updated = getV2ActiveLocksLocked().toMutableSet()
             if (enabled) updated.add(type) else updated.remove(type)
@@ -455,13 +509,20 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
                     type = type,
                     preserveTimeLocked = isV3AuthoritativeLocked()
                 )
+                if (beforeDelayed.isNotEmpty()) {
+                    val afterDelayed = optionLockRegistry.getTargetIdsWithDelayedUnlock()
+                    cancelledDelayedTargets = beforeDelayed - afterDelayed
+                }
             }
             if (type == SelfControlLockType.QR_CODE) {
                 qrManagerProvider()?.setQrLockEnabled(enabled)
             }
             true
         }
-        if (changed) notifyStateMutated()
+        if (changed) {
+            cancelledDelayedTargets.forEach(onDelayedUnlockCancelled)
+            notifyStateMutated()
+        }
         return changed
     }
 
@@ -815,9 +876,13 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
      */
     fun forceClearLock(type: SelfControlLockType): Boolean {
         ensureMigrated()
+        var cancelledDelayedTargets: Set<String> = emptySet()
         val wasActive = synchronized(lockSetGuard) {
             val currentActive = getV2ActiveLocksLocked()
             val v2WasActive = currentActive.contains(type)
+            if (type == SelfControlLockType.DELAYED_UNLOCK) {
+                cancelledDelayedTargets = optionLockRegistry.getTargetIdsWithDelayedUnlock()
+            }
             credentialsEpoch.incrementAndGet()
             accessGrantCoordinator.revokeAllLocked()
             val updated = currentActive.toMutableSet().apply { remove(type) }
@@ -852,13 +917,16 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
             }
             v2WasActive || v3WasActive
         }
+        cancelledDelayedTargets.forEach(onDelayedUnlockCancelled)
         notifyStateMutated()
         return wasActive
     }
 
     fun clearAllLocks() {
         ensureMigrated()
+        val cancelledDelayedTargets: Set<String>
         synchronized(lockSetGuard) {
+            cancelledDelayedTargets = optionLockRegistry.getTargetIdsWithDelayedUnlock()
             credentialsEpoch.incrementAndGet()
             accessGrantCoordinator.revokeAllLocked()
             optionLockRegistry.clearAll()
@@ -877,6 +945,7 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
             qrManagerProvider()?.completeEmergencyUnlock()
             guardianApprovalGrantStore?.clearAll()
         }
+        cancelledDelayedTargets.forEach(onDelayedUnlockCancelled)
         notifyStateMutated()
     }
 

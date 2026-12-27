@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="?attr/colorSurface"
+    android:orientation="vertical"
+    android:paddingHorizontal="@dimen/hisn_space_md"
+    android:paddingTop="@dimen/hisn_space_sm"
+    android:paddingBottom="@dimen/hisn_space_lg">
+
+    <View style="@style/Widget.Hisn.BottomSheet.Handle" />
+
+    <LinearLayout
+        android:id="@+id/containerBlockedStepBadge"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="@dimen/hisn_space_xs"
+        android:orientation="horizontal"
+        android:visibility="gone"
+        tools:visibility="visible" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:baselineAligned="false"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingBottom="@dimen/hisn_space_sm">
+
+        <FrameLayout
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:background="@drawable/bg_circle_soft"
+            android:backgroundTint="?attr/colorCautionContainer">
+
+            <ImageView
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:layout_gravity="center"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_lock_hourglass"
+                app:tint="?attr/colorCaution" />
+        </FrameLayout>
+
+        <TextView
+            android:id="@+id/tvBlockedTitle"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="12dp"
+            android:layout_weight="1"
+            android:text="@string/gate_blocked_conditions_title"
+            android:textAlignment="viewStart"
+            android:textAppearance="@style/TextAppearance.Hisn.TitleLarge"
+            android:textColor="?attr/colorOnSurface" />
+    </LinearLayout>
+
+    <androidx.core.widget.NestedScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+        <com.google.android.material.card.MaterialCardView
+            style="@style/Widget.Hisn.Card.StatusWarning"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp">
+
+            <TextView
+                android:id="@+id/tvBlockedMessage"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:padding="@dimen/hisn_space_md"
+                android:textAlignment="viewStart"
+                android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
+                android:textColor="?attr/colorOnCautionContainer"
+                tools:text="لا يمكن فتح هذا القفل الآن." />
+        </com.google.android.material.card.MaterialCardView>
+    </androidx.core.widget.NestedScrollView>
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnBlockedPrimary"
+        style="@style/Widget.Hisn.Button.Primary"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/hisn_space_md"
+        android:text="@android:string/ok" />
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnBlockedSecondary"
+        style="@style/Widget.Hisn.Button.Tonal"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/hisn_space_xs"
+        android:visibility="gone"
+        tools:text="مزامنة الوقت الآن"
+        tools:visibility="visible" />
+</LinearLayout>

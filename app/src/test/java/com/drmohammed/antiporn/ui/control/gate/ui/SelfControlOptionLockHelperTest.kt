@@ -64,7 +64,7 @@ class SelfControlOptionLockHelperTest {
             exportedFlowPayloads[requestKey] = token
         }
 
-        fun resolve(requestKey: String, granted: Boolean) {
+        fun resolve(requestKey: String, granted: Boolean, exitScreenRequested: Boolean = false) {
             val req = requireNotNull(activeRequests.remove(requestKey)) {
                 "No active unlock request for key=$requestKey"
             }
@@ -72,7 +72,12 @@ class SelfControlOptionLockHelperTest {
             if (granted) {
                 store.grantVerifiedTargetAccess(req.targetId, setOf(SelfControlLockType.QR_CODE))
             }
-            req.onResult(SelfControlGuard.UnlockResult(granted = granted))
+            req.onResult(
+                SelfControlGuard.UnlockResult(
+                    granted = granted,
+                    exitScreenRequested = exitScreenRequested
+                )
+            )
         }
     }
 
@@ -414,16 +419,16 @@ class SelfControlOptionLockHelperTest {
     }
 
     @Test
-    fun resolveUnlockedPresentation_subScreenUnlocked_usesFaintIconWithoutLabel() {
+    fun resolveUnlockedPresentation_subScreenUnlocked_usesSubtleBorderAndHigherAlphaWithoutLabel() {
         val subScreenUnlocked = HisnLockPillView.resolveUnlockedPresentation(
             hideWhenUnlocked = false,
             showUnlockedLabel = false,
             isCompactIconOnly = false
         )
         assertTrue(subScreenUnlocked.isVisible)
-        assertFalse(subScreenUnlocked.showBorder)
+        assertTrue(subScreenUnlocked.showBorder)
         assertEquals(HisnLockPillView.UNLOCKED_ICON_SIZE_DP, subScreenUnlocked.iconSizeDp)
-        assertEquals(0.50f, subScreenUnlocked.iconAlpha, 0.001f)
+        assertEquals(0.78f, subScreenUnlocked.iconAlpha, 0.001f)
         assertFalse(subScreenUnlocked.showLabel)
     }
 
@@ -692,5 +697,86 @@ class SelfControlOptionLockHelperTest {
         driver.resolve("req_save_summary_step_1", granted = false)
         assertEquals(0, saveAllowed)
         assertEquals(1, deniedCount)
+    }
+
+    @Test
+    fun strengthenedUnlockedTargetSavesImmediatelyWithoutPrompt() {
+        val driver = FakeGuardDriver(store)
+        val helper = SelfControlOptionLockHelper(
+            activity = null,
+            fragmentManager = null,
+            lifecycleOwner = null,
+            lockStore = store,
+            isSectionPermittedCheck = { true },
+            onSectionDenied = {},
+            requestTargetUnlock = { key, target, section, cb ->
+                driver.requestUnlock(key, target, section, cb)
+            },
+            exportGuardPendingFlow = { driver.exportPendingFlow(it) },
+            reattachGuardPendingUnlock = { key, flow, cb -> driver.reattachPendingUnlock(key, flow, cb) }
+        )
+
+        var saveAllowed = 0
+        helper.interceptSaveWithWeakeningDiff(
+            weakenedTargetIds = emptySet(),
+            section = SelfControlSection.FORTRESSES,
+            requestKey = "req_strengthen_unlocked",
+            strengthenedTargetIds = setOf(LockTargetIds.FORTRESS_EMERGENCY)
+        ) { saveAllowed++ }
+
+        assertEquals(1, saveAllowed)
+        assertTrue(driver.launchedRequestKeys.isEmpty())
+    }
+
+    @Test
+    fun exitScreenRequestedPropagatesAcrossRotationViaDurableExitHandler() {
+        val target = LockTargetIds.FORTRESS_EMERGENCY
+        assertTrue(store.setRuleFor(target, TargetLockRule(activeLocks = setOf(SelfControlLockType.QR_CODE))))
+
+        val driver = FakeGuardDriver(store)
+        val firstHelper = SelfControlOptionLockHelper(
+            activity = null,
+            fragmentManager = null,
+            lifecycleOwner = null,
+            lockStore = store,
+            isSectionPermittedCheck = { true },
+            onSectionDenied = {},
+            requestTargetUnlock = { key, t, section, cb -> driver.requestUnlock(key, t, section, cb) },
+            exportGuardPendingFlow = { driver.exportPendingFlow(it) },
+            reattachGuardPendingUnlock = { key, flow, cb -> driver.reattachPendingUnlock(key, flow, cb) }
+        )
+
+        var exitCalls = 0
+        var deniedCalls = 0
+        firstHelper.interceptSaveWithWeakeningDiff(
+            weakenedTargetIds = setOf(target),
+            section = SelfControlSection.FORTRESSES,
+            requestKey = "req_exit_chain",
+            onDenied = { deniedCalls++ },
+            onExitRequested = { exitCalls++ }
+        ) {}
+
+        val saved = InMemoryPendingStateStore()
+        firstHelper.exportPendingUnlocksTo(saved)
+
+        val recreatedHelper = SelfControlOptionLockHelper(
+            activity = null,
+            fragmentManager = null,
+            lifecycleOwner = null,
+            lockStore = store,
+            isSectionPermittedCheck = { true },
+            onSectionDenied = {},
+            requestTargetUnlock = { key, t, section, cb -> driver.requestUnlock(key, t, section, cb) },
+            exportGuardPendingFlow = { driver.exportPendingFlow(it) },
+            reattachGuardPendingUnlock = { key, flow, cb -> driver.reattachPendingUnlock(key, flow, cb) }
+        )
+        recreatedHelper.registerSaveChainHandler("req_exit_chain", SelfControlSection.FORTRESSES) {}
+        recreatedHelper.registerSaveChainDeniedHandler("req_exit_chain") { deniedCalls++ }
+        recreatedHelper.registerSaveChainExitHandler("req_exit_chain") { exitCalls++ }
+        recreatedHelper.reattachPendingUnlocksFrom(saved)
+
+        driver.resolve("req_exit_chain_step_0", granted = false, exitScreenRequested = true)
+        assertEquals(1, exitCalls)
+        assertEquals(0, deniedCalls)
     }
 }

@@ -603,4 +603,18 @@ class PolicyWeakeningDiffEvaluatorTest {
         // Turning "Prevent" ON (preventChecked=true) -> stored allowFlag=false -> strengthening (no weakening)
         assertTrue(PolicyWeakeningDiffEvaluator.evaluateOtherSettings(weakenedDraft, protectedBase).isEmpty())
     }
+
+    @Test
+    fun strengthenedTargetsDetectsFortressDurationIncreaseAndIgnoresWeakening() {
+        val baseEmergency = FortressProfile.defaultEmergency().copy(durationMinutes = 60)
+        val longerEmergency = baseEmergency.copy(durationMinutes = 240)
+        val basePolicy = DevicePolicyBundle(fortressesConfig = FortressesConfig.default().upsert(baseEmergency))
+        val strongerPolicy = DevicePolicyBundle(fortressesConfig = FortressesConfig.default().upsert(longerEmergency))
+
+        assertEquals(
+            setOf(LockTargetIds.FORTRESS_EMERGENCY),
+            PolicyWeakeningDiffEvaluator.strengthenedTargets(basePolicy, strongerPolicy)
+        )
+        assertTrue(PolicyWeakeningDiffEvaluator.strengthenedTargets(strongerPolicy, basePolicy).isEmpty())
+    }
 }

@@ -206,9 +206,10 @@ internal class WordShieldLockCoordinator(
         }
         val initial = viewModel.getInitialConfig()
         val current = viewModel.uiState.value.config.normalized()
-        val weakened = initial?.let {
-            PolicyWeakeningDiffEvaluator.evaluateWordShield(it, current).toMutableSet()
-        } ?: mutableSetOf()
+        val rawWeakened = initial?.let {
+            PolicyWeakeningDiffEvaluator.evaluateWordShield(it, current)
+        } ?: emptySet()
+        val weakened = rawWeakened.toMutableSet()
         weakened.removeAll(authorizedInDraft)
         val wordsSnapshot = authorizedWordsSnapshot
         if (LockTargetIds.WS_WORDS in weakened && wordsSnapshot != null &&
@@ -216,14 +217,19 @@ internal class WordShieldLockCoordinator(
         ) {
             weakened.remove(LockTargetIds.WS_WORDS)
         }
-        if (weakened.isEmpty()) {
+        val strengthened = initial?.let {
+            PolicyWeakeningDiffEvaluator.evaluateWordShield(current, it) - rawWeakened
+        } ?: emptySet()
+        if (weakened.isEmpty() && strengthened.isEmpty()) {
             onProceedSave()
             return
         }
         optionLockHelper.interceptSaveWithWeakeningDiff(
-            weakened,
-            SelfControlSection.WORD_SHIELD,
-            REQ_UNLOCK_WS_SAVE
+            weakenedTargetIds = weakened,
+            section = SelfControlSection.WORD_SHIELD,
+            requestKey = REQ_UNLOCK_WS_SAVE,
+            strengthenedTargetIds = strengthened,
+            onExitRequested = { activity.finish() }
         ) {
             onProceedSave()
         }

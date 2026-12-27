@@ -122,16 +122,25 @@ internal class OptionLockInspectViewBinder(
             DelayedUnlockEvaluator.DelayedUnlockStatus.Disabled
         }
 
-        val hideManageOrRemove = hasActiveTimeLock || isGuardianControlled ||
+        val isGuardianLocked = isGuardianControlled ||
             (effectivePolicy?.isSupervised == true &&
                 (SelfControlLockType.GUARDIAN_APPROVAL in rule.activeLocks ||
                     effectivePolicy.guardianLockModeFor(targetId) != null))
 
         binding.cardInspectTimeLockNote.isVisible = hasActiveTimeLock
         binding.btnInspectExtendTimeLock.isVisible = hasActiveTimeLock
-        binding.btnInspectCancelDelay.isVisible = delayStatus is DelayedUnlockEvaluator.DelayedUnlockStatus.Pending
+        binding.btnInspectCancelDelay.isVisible =
+            delayStatus is DelayedUnlockEvaluator.DelayedUnlockStatus.Pending ||
+            delayStatus is DelayedUnlockEvaluator.DelayedUnlockStatus.Ready
         binding.btnInspectStartDelay.isVisible = delayStatus is DelayedUnlockEvaluator.DelayedUnlockStatus.Idle
-        binding.btnInspectManageOrRemove.isVisible = !hideManageOrRemove
+        binding.btnInspectManageOrRemove.isVisible = !isGuardianLocked
+        binding.btnInspectManageOrRemove.setText(
+            if (hasActiveTimeLock && !isGuardianLocked) {
+                R.string.lock_inspect_strengthen_only
+            } else {
+                R.string.lock_sheet_btn_manage_or_remove
+            }
+        )
     }
 
     private fun resolveInspectDetailForLock(
@@ -158,7 +167,8 @@ internal class OptionLockInspectViewBinder(
                 val status = timeLockEvaluator.evaluate(cfg, nowTrusted, isTrusted, nowElapsed)
                 if (status.isLocked) {
                     context.getString(
-                        R.string.lock_sheet_inspect_timelock_remaining,
+                        R.string.lock_sheet_inspect_timelock_eta,
+                        LockTargetLabelResolver.formatUnlockEta(context, status.remainingMs),
                         LockTargetLabelResolver.formatReadableDuration(context, status.remainingMs)
                     )
                 } else {
@@ -172,12 +182,12 @@ internal class OptionLockInspectViewBinder(
                         LockTargetLabelResolver.formatReadableDuration(context, TimeUnit.HOURS.toMillis(s.delayHours.toLong()))
                     )
                     is DelayedUnlockEvaluator.DelayedUnlockStatus.Pending -> context.getString(
-                        R.string.lock_sheet_inspect_delay_pending,
+                        R.string.lock_sheet_inspect_delay_pending_eta,
+                        LockTargetLabelResolver.formatUnlockEta(context, s.remainingMs),
                         LockTargetLabelResolver.formatReadableDuration(context, s.remainingMs)
                     )
                     is DelayedUnlockEvaluator.DelayedUnlockStatus.Ready -> context.getString(
-                        R.string.lock_sheet_inspect_delay_ready,
-                        LockTargetLabelResolver.formatReadableDuration(context, s.expiresInMs)
+                        R.string.lock_inspect_delay_ready_persistent
                     )
                     DelayedUnlockEvaluator.DelayedUnlockStatus.Disabled -> null
                 }

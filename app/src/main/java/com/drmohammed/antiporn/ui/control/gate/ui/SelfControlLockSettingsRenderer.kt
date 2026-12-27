@@ -46,6 +46,9 @@ internal object SelfControlLockSettingsRenderer {
         binding.btnVaultTabKeys.text = resources.getString(R.string.vault_tab_keys, configuredKeysCount)
         binding.btnVaultTabEmergency.setText(R.string.vault_tab_emergency)
 
+        // Live Action Strip (Pending / Ready Delayed Unlocks)
+        renderLiveTimersStrip(context, binding, resources, state, lockStore, onActiveTargetClicked)
+
         // Active locks list
         val hasLockedTargets = state.lockedTargetIds.isNotEmpty()
         binding.tvActiveLocksEmpty.isVisible = !hasLockedTargets
@@ -169,39 +172,6 @@ internal object SelfControlLockSettingsRenderer {
             state.lockTypeUsageCounts[SelfControlLockType.WILLPOWER_WINDOW] ?: 0
         )
 
-        // Built-in Conditions usage counts
-        val tlCount = state.lockTypeUsageCounts[SelfControlLockType.TIME_LOCK_VAULT] ?: 0
-        binding.tvTimeLockUsage.text = if (tlCount > 0) {
-            resources.getString(R.string.lock_vault_used_by_count, tlCount)
-        } else {
-            resources.getString(R.string.lock_vault_timelock_vault_desc)
-        }
-        val dlCount = state.lockTypeUsageCounts[SelfControlLockType.DELAYED_UNLOCK] ?: 0
-        binding.tvDelayedUnlockUsage.text = if (dlCount > 0) {
-            resources.getString(R.string.lock_vault_used_by_count, dlCount)
-        } else {
-            resources.getString(R.string.lock_vault_delay_vault_desc)
-        }
-        val chargerCount = state.lockTypeUsageCounts[SelfControlLockType.CHARGER] ?: 0
-        val chargerState = resources.getString(
-            if (state.isChargingNow) R.string.lock_charger_plugged else R.string.lock_charger_unplugged
-        )
-        binding.tvChargerSummary.text = if (chargerCount > 0) {
-            resources.getString(
-                R.string.lock_vault_charger_summary_with_usage_fmt,
-                chargerState,
-                resources.getString(R.string.lock_vault_used_by_count, chargerCount)
-            )
-        } else {
-            chargerState
-        }
-        val paraCount = state.lockTypeUsageCounts[SelfControlLockType.MOTIVATIONAL_PARAGRAPH] ?: 0
-        binding.tvParagraphUsage.text = if (paraCount > 0) {
-            resources.getString(R.string.lock_vault_used_by_count, paraCount)
-        } else {
-            resources.getString(R.string.lock_vault_paragraph_vault_desc)
-        }
-
         // Emergency Delay Presets
         binding.tvEmergencyDelayCurrent.text = resources.getString(
             R.string.lock_emergency_delay_current,
@@ -242,6 +212,57 @@ internal object SelfControlLockSettingsRenderer {
             0 -> resources.getString(R.string.lock_vault_subtitle_empty)
             1 -> parts[0]
             else -> resources.getString(R.string.lock_vault_subtitle_counts, parts[0], parts[1])
+        }
+    }
+
+    private fun renderLiveTimersStrip(
+        context: Context,
+        binding: ActivitySelfControlLockSettingsBinding,
+        resources: Resources,
+        state: LockSettingsUiState,
+        lockStore: SelfControlLockStore,
+        onActiveTargetClicked: (targetId: String, title: String) -> Unit
+    ) {
+        val entries = mutableListOf<Triple<String, String, String>>()
+        state.lockedTargetIds.forEach { targetId ->
+            val rule = lockStore.getRuleFor(targetId)
+            if (SelfControlLockType.DELAYED_UNLOCK in rule.activeLocks) {
+                when (val s = lockStore.getDelayedUnlockStatus(targetId)) {
+                    is com.drmohammed.antiporn.ui.control.gate.engine.DelayedUnlockEvaluator.DelayedUnlockStatus.Ready -> {
+                        val title = LockTargetLabelResolver.resolveTargetLabel(context, targetId)
+                        entries += Triple(
+                            targetId,
+                            title,
+                            resources.getString(R.string.lock_vault_live_timer_ready)
+                        )
+                    }
+                    is com.drmohammed.antiporn.ui.control.gate.engine.DelayedUnlockEvaluator.DelayedUnlockStatus.Pending -> {
+                        val title = LockTargetLabelResolver.resolveTargetLabel(context, targetId)
+                        entries += Triple(
+                            targetId,
+                            title,
+                            LockTargetLabelResolver.formatUnlockEta(context, s.remainingMs)
+                        )
+                    }
+                    else -> Unit
+                }
+            }
+        }
+        binding.layoutLiveTimersList.removeAllViews()
+        binding.cardLiveTimersStrip.isVisible = entries.isNotEmpty()
+        if (entries.isEmpty()) return
+
+        val inflater = android.view.LayoutInflater.from(context)
+        entries.forEach { (targetId, title, statusText) ->
+            val rowBinding = com.drmohammed.antiporn.databinding.ItemVaultLiveTimerRowBinding.inflate(
+                inflater,
+                binding.layoutLiveTimersList,
+                false
+            )
+            rowBinding.tvLiveTimerLabel.text = title
+            rowBinding.tvLiveTimerStatus.text = statusText
+            rowBinding.root.setOnClickListener { onActiveTargetClicked(targetId, title) }
+            binding.layoutLiveTimersList.addView(rowBinding.root)
         }
     }
 

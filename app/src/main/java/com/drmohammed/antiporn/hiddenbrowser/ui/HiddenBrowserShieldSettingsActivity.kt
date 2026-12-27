@@ -336,11 +336,12 @@ class HiddenBrowserShieldSettingsActivity : AppCompatActivity() {
         }
         val initial = viewModel.getInitialConfig()
         val current = viewModel.uiState.value.config.normalized()
-        val weakened = if (initial != null) {
-            PolicyWeakeningDiffEvaluator.evaluateHiddenBrowser(initial, current).toMutableSet()
+        val rawWeakened = if (initial != null) {
+            PolicyWeakeningDiffEvaluator.evaluateHiddenBrowser(initial, current)
         } else {
-            mutableSetOf()
+            emptySet()
         }
+        val weakened = rawWeakened.toMutableSet()
         weakened.removeAll(authorizedInDraft)
         val appsSnapshot = authorizedAppsSnapshot
         if (LockTargetIds.HB_APPS in weakened &&
@@ -353,7 +354,12 @@ class HiddenBrowserShieldSettingsActivity : AppCompatActivity() {
         ) {
             weakened.remove(LockTargetIds.HB_APPS)
         }
-        if (weakened.isEmpty()) {
+        val strengthened = if (initial != null) {
+            PolicyWeakeningDiffEvaluator.evaluateHiddenBrowser(current, initial) - rawWeakened
+        } else {
+            emptySet()
+        }
+        if (weakened.isEmpty() && strengthened.isEmpty()) {
             binding.btnSaveHiddenBrowserSettings.isEnabled = false
             viewModel.saveSettings()
             return
@@ -361,7 +367,12 @@ class HiddenBrowserShieldSettingsActivity : AppCompatActivity() {
         optionLockHelper.interceptSaveWithWeakeningDiff(
             weakenedTargetIds = weakened,
             section = SelfControlSection.HIDDEN_BROWSER_SHIELD,
-            requestKey = REQ_UNLOCK_HB_SAVE
+            requestKey = REQ_UNLOCK_HB_SAVE,
+            strengthenedTargetIds = strengthened,
+            onExitRequested = {
+                backPressedCallback.isEnabled = false
+                finish()
+            }
         ) {
             binding.btnSaveHiddenBrowserSettings.isEnabled = false
             viewModel.saveSettings()

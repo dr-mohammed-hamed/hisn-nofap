@@ -91,6 +91,34 @@ class SelfControlLockSettingsActivity : AppCompatActivity() {
 
         binding.toolbar.setNavigationOnClickListener { finish() }
         binding.cardNfcLock.isVisible = NfcHardwareHelper.isNfcSupported(this)
+        binding.btnAddNewLock.setOnClickListener {
+            HisnHaptics.confirm(it)
+            if (!com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.requireDeviceOwnerOrPrompt(this)) {
+                return@setOnClickListener
+            }
+            supportFragmentManager.showSafely(LockTargetPickerBottomSheet.TAG) {
+                LockTargetPickerBottomSheet.newInstance()
+            }
+        }
+        supportFragmentManager.setFragmentResultListener(
+            LockTargetPickerBottomSheet.DEFAULT_REQUEST_KEY,
+            this
+        ) { _, bundle ->
+            if (!com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.requireDeviceOwnerOrPrompt(this)) {
+                return@setFragmentResultListener
+            }
+            val targetId = bundle.getString(LockTargetPickerBottomSheet.RESULT_KEY_SELECTED_TARGET_ID)
+                ?.takeIf { it.isNotBlank() } ?: return@setFragmentResultListener
+            val title = bundle.getString(LockTargetPickerBottomSheet.RESULT_KEY_SELECTED_TITLE)
+                ?.takeIf { it.isNotBlank() } ?: LockTargetLabelResolver.resolveTargetLabel(this, targetId)
+            supportFragmentManager.showSafely("${OptionLockConfigBottomSheet.TAG}_$targetId") {
+                OptionLockConfigBottomSheet.newInstance(
+                    targetId = targetId,
+                    title = title,
+                    requestKey = REQ_LOCK_TARGET_CHANGED
+                )
+            }
+        }
 
         setupEmergencyPresetChips()
         setupVaultTabs()
@@ -301,7 +329,11 @@ class SelfControlLockSettingsActivity : AppCompatActivity() {
                 val nowTrusted = TrustedTimeProvider.currentTimeMillis(applicationContext)
                 val isTrusted = TrustedTimeProvider.isTrusted() && nowTrusted > 0L
                 if (!isTrusted) {
-                    Toast.makeText(this, R.string.gate_condition_trusted_time_required, Toast.LENGTH_LONG).show()
+                    com.drmohammed.antiporn.ui.common.HisnFeedback.show(
+                        binding.root,
+                        R.string.gate_condition_trusted_time_required,
+                        com.drmohammed.antiporn.ui.common.HisnFeedback.Severity.WARNING
+                    )
                     return
                 }
                 val status = WillpowerWindowEvaluator().evaluate(
@@ -312,11 +344,11 @@ class SelfControlLockSettingsActivity : AppCompatActivity() {
                     action()
                 } else {
                     val remaining = LockTargetLabelResolver.formatReadableDuration(this, status.nextOpenInMs)
-                    Toast.makeText(
-                        this,
+                    com.drmohammed.antiporn.ui.common.HisnFeedback.show(
+                        binding.root,
                         getString(R.string.gate_condition_willpower_closed, remaining),
-                        Toast.LENGTH_LONG
-                    ).show()
+                        com.drmohammed.antiporn.ui.common.HisnFeedback.Severity.WARNING
+                    )
                 }
             }
             SelfControlLockType.QR_CODE -> {
@@ -328,7 +360,11 @@ class SelfControlLockSettingsActivity : AppCompatActivity() {
                 }
                 if (shown) {
                     pendingKeyAction = actionTag
-                    Toast.makeText(this, R.string.lock_vault_key_change_auth_required, Toast.LENGTH_SHORT).show()
+                    com.drmohammed.antiporn.ui.common.HisnFeedback.show(
+                        binding.root,
+                        R.string.lock_vault_key_change_auth_required,
+                        com.drmohammed.antiporn.ui.common.HisnFeedback.Severity.WARNING
+                    )
                 }
             }
             SelfControlLockType.NFC_TAG -> {
@@ -341,7 +377,11 @@ class SelfControlLockSettingsActivity : AppCompatActivity() {
                 }
                 if (shown) {
                     pendingKeyAction = actionTag
-                    Toast.makeText(this, R.string.lock_vault_key_change_auth_required, Toast.LENGTH_SHORT).show()
+                    com.drmohammed.antiporn.ui.common.HisnFeedback.show(
+                        binding.root,
+                        R.string.lock_vault_key_change_auth_required,
+                        com.drmohammed.antiporn.ui.common.HisnFeedback.Severity.WARNING
+                    )
                 }
             }
             SelfControlLockType.RANDOM_SECRET_CODE -> {
@@ -353,7 +393,11 @@ class SelfControlLockSettingsActivity : AppCompatActivity() {
                 }
                 if (shown) {
                     pendingKeyAction = actionTag
-                    Toast.makeText(this, R.string.lock_vault_key_change_auth_required, Toast.LENGTH_SHORT).show()
+                    com.drmohammed.antiporn.ui.common.HisnFeedback.show(
+                        binding.root,
+                        R.string.lock_vault_key_change_auth_required,
+                        com.drmohammed.antiporn.ui.common.HisnFeedback.Severity.WARNING
+                    )
                 }
             }
             else -> action()

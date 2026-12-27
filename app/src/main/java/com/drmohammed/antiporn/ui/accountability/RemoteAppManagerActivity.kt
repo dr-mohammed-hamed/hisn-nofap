@@ -643,7 +643,11 @@ class RemoteAppManagerActivity : AppCompatActivity() {
         optionLockHelper.interceptSaveWithWeakeningDiff(
             weakenedTargetIds = weakened,
             section = SelfControlSection.APP_MANAGER,
-            requestKey = REQ_UNLOCK_SAVE
+            requestKey = REQ_UNLOCK_SAVE,
+            onExitRequested = {
+                backPressedCallback.isEnabled = false
+                finish()
+            }
         ) {
             viewModel.saveChanges()
         }

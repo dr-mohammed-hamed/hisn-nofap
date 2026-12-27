@@ -709,4 +709,80 @@ class SelfControlLockStoreTest {
         assertTrue(store.removeRuleFor(LockTargetIds.PAGE_CURFEW))
         assertFalse(store.isTargetLocked(LockTargetIds.PAGE_CURFEW))
     }
+
+    @Test
+    fun delayedUnlockLifecycleInvokesNotificationCallbacksSafely() {
+        val scheduled = mutableListOf<Pair<String, Long>>()
+        val cancelled = mutableListOf<String>()
+        val store = SelfControlLockStore(
+            prefs = storePrefs,
+            qrManagerProvider = { qrManager },
+            legacyPrefs = legacyPrefs,
+            legacyRawPrefsProvider = { legacyRawPrefs },
+            trustedTimeProvider = { trustedTimeMs },
+            isTrustedTimeProvider = { isTrusted },
+            elapsedRealtimeProvider = { elapsedMs },
+            onDelayedUnlockScheduled = { id, rem -> scheduled += id to rem },
+            onDelayedUnlockCancelled = { id -> cancelled += id }
+        )
+
+        val target = LockTargetIds.FORTRESS_EMERGENCY
+        assertTrue(
+            store.setRuleFor(
+                target,
+                TargetLockRule(
+                    activeLocks = setOf(SelfControlLockType.DELAYED_UNLOCK),
+                    delayedUnlockConfig = com.drmohammed.antiporn.ui.control.gate.model.DelayedUnlockConfig(delayHours = 2)
+                )
+            )
+        )
+        assertTrue(store.requestDelayedUnlock(target))
+        assertEquals(1, scheduled.size)
+        assertEquals(target, scheduled.first().first)
+        assertTrue(scheduled.first().second > 0L)
+
+        store.cancelDelayedUnlock(target)
+        assertEquals(listOf(target), cancelled)
+
+        assertTrue(store.requestDelayedUnlock(target))
+        trustedTimeMs += 2L * 3_600_000L
+        assertTrue(store.consumeDelayedUnlockIfReady(target))
+        assertEquals(listOf(target, target), cancelled)
+
+        // Removing rule or replacing without DELAYED_UNLOCK must cancel scheduled work
+        assertTrue(store.requestDelayedUnlock(target))
+        assertTrue(
+            store.setRuleFor(
+                target,
+                TargetLockRule(activeLocks = setOf(SelfControlLockType.CHARGER))
+            )
+        )
+        assertEquals(3, cancelled.size)
+
+        assertTrue(
+            store.setRuleFor(
+                target,
+                TargetLockRule(
+                    activeLocks = setOf(SelfControlLockType.DELAYED_UNLOCK),
+                    delayedUnlockConfig = com.drmohammed.antiporn.ui.control.gate.model.DelayedUnlockConfig(delayHours = 2)
+                )
+            )
+        )
+        assertTrue(store.requestDelayedUnlock(target))
+        assertTrue(store.removeRuleFor(target))
+        assertEquals(4, cancelled.size)
+
+        assertTrue(
+            store.setRuleFor(
+                target,
+                TargetLockRule(
+                    activeLocks = setOf(SelfControlLockType.DELAYED_UNLOCK),
+                    delayedUnlockConfig = com.drmohammed.antiporn.ui.control.gate.model.DelayedUnlockConfig(delayHours = 2)
+                )
+            )
+        )
+        assertTrue(store.requestDelayedUnlock(target))
+        store.clearAllLocks()
+        assertEquals(5, cancelled.size)
+    }
 }

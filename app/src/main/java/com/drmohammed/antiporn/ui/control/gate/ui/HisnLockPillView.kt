@@ -632,9 +632,9 @@ class HisnLockPillView @JvmOverloads constructor(
             } else {
                 UnlockedPresentation(
                     isVisible = true,
-                    showBorder = false,
+                    showBorder = true,
                     iconSizeDp = UNLOCKED_ICON_SIZE_DP,
-                    iconAlpha = 0.50f,
+                    iconAlpha = 0.78f,
                     showLabel = false
                 )
             }

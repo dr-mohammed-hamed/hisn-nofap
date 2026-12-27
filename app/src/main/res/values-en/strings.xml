@@ -2928,8 +2928,6 @@
     <string name="gate_sync_time_failed">Could not sync time — check your internet connection</string>
     <string name="gate_delayed_unlock_title">Delayed Unlock Active</string>
     <string name="gate_delayed_unlock_idle_body">Editing this setting requires starting a %1$s waiting period. The setting will not change until the timer finishes.</string>
-    <string name="gate_delayed_unlock_pending_body">Your unlock request is counting down.\nRemaining: %1$s</string>
-    <string name="gate_delayed_unlock_ready_body">The waiting period is complete! You can edit now.\nWindow expires in: %1$s</string>
     <string name="gate_delayed_unlock_start_action">Start Countdown</string>
     <string name="gate_delayed_unlock_cancel_action">Cancel Request</string>
     <string name="gate_delayed_unlock_continue_action">Continue Editing</string>
@@ -2972,15 +2970,11 @@
     <string name="lock_vault_active_locks_title">Active Locks</string>
     <string name="lock_vault_active_locks_empty">No pages or options are locked right now. Tap the lock pill next to any page or option to lock it.</string>
     <string name="lock_vault_reusable_keys_header">Reusable Keys</string>
-    <string name="lock_vault_builtin_rules_header">Built-in Conditions</string>
     <string name="lock_vault_used_by_count">Used by %1$d lock(s)</string>
     <string name="lock_vault_unused">Not used currently</string>
     <string name="lock_vault_qr_ready">QR code ready to use</string>
     <string name="lock_vault_qr_pending_verification">Created · Pending confirmation</string>
     <string name="lock_vault_qr_not_configured">No QR code created yet</string>
-    <string name="lock_vault_timelock_vault_desc">Pick the lock duration directly when locking any page or option.</string>
-    <string name="lock_vault_delay_vault_desc">Pick the waiting period directly when locking any page or option.</string>
-    <string name="lock_vault_paragraph_vault_desc">Type the entire reflection to unlock.</string>
     <string name="lock_vault_action_setup">Set up</string>
     <string name="lock_vault_action_continue_setup">Continue setup</string>
     <string name="lock_vault_action_change">Change</string>
@@ -2992,7 +2986,6 @@
     <string name="lock_vault_emergency_delay_desc">Fallback waiting period for QR, NFC, and secret code if a key is lost.</string>
     <string name="lock_vault_summary_hint">Set up your keys here to reuse them across individual pages and options.</string>
     <string name="lock_vault_willpower_summary_fmt">%1$s • %2$s – %3$s</string>
-    <string name="lock_vault_charger_summary_with_usage_fmt">%1$s • %2$s</string>
 
     <!-- Option Lock Config Bottom Sheet -->
     <string name="lock_sheet_subtitle">You can always strengthen protection. Weakening it requires unlocking.</string>
@@ -3012,7 +3005,6 @@
     <string name="lock_sheet_advisory_lock_same">Lock them with same rule</string>
     <string name="lock_sheet_advisory_applied">Locked %1$d companion option(s) with the same rule.</string>
     <string name="lock_sheet_btn_save">Save Lock</string>
-    <string name="lock_sheet_btn_save_no_changes">Remove Lock</string>
     <string name="lock_sheet_btn_remove">Remove Lock Permanently</string>
     <string name="lock_sheet_btn_manage_or_remove">Manage or Remove Lock</string>
     <string name="lock_sheet_btn_cancel_delay">Changed my mind — Cancel request</string>
@@ -3023,10 +3015,7 @@
     <string name="lock_sheet_inspect_title">Active Lock Details</string>
     <string name="lock_sheet_inspect_mode_and">Mode: All locks required together</string>
     <string name="lock_sheet_inspect_mode_or">Mode: Passing any one lock is enough</string>
-    <string name="lock_sheet_inspect_timelock_remaining">Time-Lock remaining: %1$s</string>
     <string name="lock_sheet_inspect_delay_idle">Delayed Unlock: ready to start (%1$s)</string>
-    <string name="lock_sheet_inspect_delay_pending">Delayed Unlock: counting down — %1$s left</string>
-    <string name="lock_sheet_inspect_delay_ready">Delayed Unlock: ready now (%1$s)</string>
     <string name="lock_sheet_inspect_emergency_pending">Emergency recovery pending (%1$s) — %2$s left</string>
     <string name="lock_sheet_delay_cancelled_toast">Unlock request cancelled.</string>
     <string name="lock_sheet_delay_started_toast">Unlock countdown started.</string>
@@ -4196,4 +4185,45 @@
     </plurals>
     <string name="app_groups_entry_title">App groups</string>
     <string name="app_groups_local_only_subtitle">Grouped time limits · On this device only</string>
+    <string name="gate_delayed_unlock_ready_persistent_body">Wait period completed. The lock is ready — proceed to apply your change, or cancel the request to keep protection active.</string>
+    <string name="lock_inspect_delay_ready_persistent">Delayed unlock is ready — edit now or cancel the request</string>
+    <string name="notif_delayed_unlock_ready_title">Lock ready to edit</string>
+    <string name="notif_delayed_unlock_ready_body">The wait period for %1$s has ended. Open Hisn to edit now or cancel the request.</string>
+    <string name="lock_strengthen_confirm_title">Tighten locked setting</string>
+    <string name="lock_strengthen_confirm_msg">Tighter protection will apply immediately to: %1$s.\n\nReverting this later will require passing the active lock. Continue?</string>
+    <string name="lock_strengthen_confirm_positive">Confirm</string>
+    <string name="lock_eta_today">Today %1$s</string>
+    <string name="lock_eta_tomorrow">Tomorrow %1$s</string>
+    <string name="lock_banner_delay_pending">Weakening this setting is locked by Delayed Unlock — ready %1$s (%2$s left). You can only strengthen protection right now.</string>
+    <string name="lock_banner_delay_ready">Delayed Unlock is ready — edit and save now, or cancel the request to keep protection locked.</string>
+    <string name="lock_banner_timelock_active">Time-Lock Vault is active until %1$s (%2$s left) — this setting cannot be weakened before the timer ends.</string>
+    <string name="gate_delayed_unlock_pending_eta_body">Countdown is running.\nReady: %1$s (%2$s remaining)\n\nThe countdown will continue in the background even if you leave this screen.</string>
+    <string name="gate_delayed_unlock_understood_exit">Got it, go back</string>
+    <string name="lock_quick_presets_title">Choose a quick protection level</string>
+    <string name="lock_preset_gentle_title">Quick cool-down</string>
+    <string name="lock_preset_gentle_desc">Mindful typing challenge (prevents impulsive clicks)</string>
+    <string name="lock_preset_balanced_title">Reflection delay (Most popular)</string>
+    <string name="lock_preset_balanced_desc">24-hour delayed unlock (protects during weak moments)</string>
+    <string name="lock_preset_strict_title">Strict commitment</string>
+    <string name="lock_preset_strict_desc">7-day Time-Lock Vault (fully locked until timer ends)</string>
+    <string name="lock_category_time_and_delay">Time &amp; Delay Locks</string>
+    <string name="lock_category_external_keys">External Keys</string>
+    <string name="lock_category_extra_conditions">Additional Conditions</string>
+    <string name="lock_inspect_strengthen_only">Add another lock (strengthen)</string>
+    <string name="lock_sheet_inspect_timelock_eta">Unlocks %1$s (%2$s left)</string>
+    <string name="lock_sheet_inspect_delay_pending_eta">Ready %1$s (%2$s left)</string>
+    <string name="lock_vault_live_timers_title">Active delay timers</string>
+    <string name="lock_vault_live_timer_ready">Ready to edit now</string>
+    <string name="lock_vault_add_new_lock_cta">+ Lock a new section or option</string>
+    <string name="lock_picker_sheet_title">Choose a section or option to lock</string>
+    <string name="lock_picker_sheet_subtitle">Tap any item to configure its lock right away.</string>
+    <string name="lock_picker_group_pages">Main sections</string>
+    <string name="lock_picker_group_options">Key protection options</string>
+    <string name="lock_eta_date_time_fmt">%1$s • %2$s</string>
+    <plurals name="lock_chain_preview_title">
+        <item quantity="one">Unlock %1$d protected item</item>
+        <item quantity="other">Unlock %1$d protected items</item>
+    </plurals>
+    <string name="lock_chain_preview_msg">%1$s\n\nThey will be verified one by one to save your changes.</string>
+    <string name="lock_chain_preview_positive">Start verification</string>
 </resources>

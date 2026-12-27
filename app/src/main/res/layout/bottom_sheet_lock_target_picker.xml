@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="?attr/colorSurface"
+    android:orientation="vertical"
+    android:paddingTop="@dimen/hisn_space_sm">
+
+    <View style="@style/Widget.Hisn.BottomSheet.Handle" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingHorizontal="@dimen/hisn_space_md"
+        android:paddingBottom="4dp"
+        android:text="@string/lock_picker_sheet_title"
+        android:textAlignment="viewStart"
+        android:textAppearance="@style/TextAppearance.Hisn.TitleLarge"
+        android:textColor="?attr/colorOnSurface" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingHorizontal="@dimen/hisn_space_md"
+        android:paddingBottom="@dimen/hisn_space_sm"
+        android:text="@string/lock_picker_sheet_subtitle"
+        android:textAlignment="viewStart"
+        android:textAppearance="@style/TextAppearance.Hisn.Caption"
+        android:textColor="?attr/colorOnSurfaceVariant" />
+
+    <androidx.core.widget.NestedScrollView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:clipToPadding="false"
+        android:paddingHorizontal="@dimen/hisn_space_md"
+        android:paddingBottom="@dimen/hisn_space_lg">
+
+        <LinearLayout
+            android:id="@+id/layoutTargetPickerList"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical" />
+    </androidx.core.widget.NestedScrollView>
+</LinearLayout>

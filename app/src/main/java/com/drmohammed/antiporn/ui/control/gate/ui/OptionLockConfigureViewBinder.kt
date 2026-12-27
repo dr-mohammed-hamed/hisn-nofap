@@ -53,19 +53,27 @@ internal class OptionLockConfigureViewBinder(
         val hasExistingLock: Boolean,
         val hasActiveTimeLock: Boolean,
         val isSupervised: Boolean = false,
-        val isGuardianApprovalLockedByPolicyOrExisting: Boolean = false
+        val isGuardianApprovalLockedByPolicyOrExisting: Boolean = false,
+        val existingActiveLocks: Set<SelfControlLockType> = emptySet(),
+        val minAllowedDelayHours: Int = 0
     )
 
-    private val orderedLockTypes: List<SelfControlLockType> = listOf(
-        SelfControlLockType.TIME_LOCK_VAULT,
-        SelfControlLockType.DELAYED_UNLOCK,
-        SelfControlLockType.WILLPOWER_WINDOW,
-        SelfControlLockType.CHARGER,
-        SelfControlLockType.MOTIVATIONAL_PARAGRAPH,
-        SelfControlLockType.RANDOM_SECRET_CODE,
-        SelfControlLockType.NFC_TAG,
-        SelfControlLockType.QR_CODE,
-        SelfControlLockType.GUARDIAN_APPROVAL
+    private val lockCategoryGroups: List<Pair<Int, List<SelfControlLockType>>> = listOf(
+        R.string.lock_category_time_and_delay to listOf(
+            SelfControlLockType.DELAYED_UNLOCK,
+            SelfControlLockType.TIME_LOCK_VAULT,
+            SelfControlLockType.WILLPOWER_WINDOW
+        ),
+        R.string.lock_category_external_keys to listOf(
+            SelfControlLockType.QR_CODE,
+            SelfControlLockType.NFC_TAG,
+            SelfControlLockType.RANDOM_SECRET_CODE
+        ),
+        R.string.lock_category_extra_conditions to listOf(
+            SelfControlLockType.MOTIVATIONAL_PARAGRAPH,
+            SelfControlLockType.CHARGER,
+            SelfControlLockType.GUARDIAN_APPROVAL
+        )
     )
 
     fun render(
@@ -75,26 +83,78 @@ internal class OptionLockConfigureViewBinder(
         callbacks: Callbacks
     ) {
         val hasNfcHardware = NfcHardwareHelper.isNfcSupported(context)
+        binding.layoutQuickPresets.isVisible =
+            !draft.hasActiveTimeLock && !draft.isGuardianApprovalLockedByPolicyOrExisting
+        stylePresetCard(
+            binding.cardPresetGentle,
+            isSelected = draft.selectedLocks == setOf(SelfControlLockType.MOTIVATIONAL_PARAGRAPH)
+        )
+        stylePresetCard(
+            binding.cardPresetBalanced,
+            isSelected = draft.selectedLocks == setOf(SelfControlLockType.DELAYED_UNLOCK) &&
+                draft.selectedDelayHours == 24
+        )
+        stylePresetCard(
+            binding.cardPresetStrict,
+            isSelected = draft.selectedLocks == setOf(SelfControlLockType.TIME_LOCK_VAULT) &&
+                draft.selectedTimeLockHours == 168
+        )
+
+        val dp = context.resources.displayMetrics.density
         binding.layoutLockTypeRows.removeAllViews()
-        orderedLockTypes.forEach { type ->
-            if (type == SelfControlLockType.NFC_TAG && !hasNfcHardware) return@forEach
-            if (type == SelfControlLockType.GUARDIAN_APPROVAL && !draft.isSupervised) return@forEach
-            binding.layoutLockTypeRows.addView(buildLockOptionCard(context, type, draft, callbacks))
+        lockCategoryGroups.forEachIndexed { index, (headerRes, types) ->
+            val visibleTypes = types.filter { type ->
+                when (type) {
+                    SelfControlLockType.NFC_TAG -> hasNfcHardware
+                    SelfControlLockType.GUARDIAN_APPROVAL -> draft.isSupervised
+                    else -> true
+                }
+            }
+            if (visibleTypes.isEmpty()) return@forEachIndexed
+            val header = TextView(context).apply {
+                text = context.getString(headerRes)
+                TextViewCompat.setTextAppearance(this, R.style.TextAppearance_Hisn_LabelMedium)
+                setTextColor(MaterialColors.getColor(this, androidx.appcompat.R.attr.colorPrimary))
+                textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    topMargin = if (index == 0) 0 else (10 * dp).toInt()
+                    bottomMargin = (6 * dp).toInt()
+                }
+            }
+            binding.layoutLockTypeRows.addView(header)
+            visibleTypes.forEach { type ->
+                binding.layoutLockTypeRows.addView(buildLockOptionCard(context, type, draft, callbacks))
+            }
         }
 
         updateSmartAdvisoryCard(context, binding, draft)
 
-        binding.btnSheetSave.setText(
-            if (draft.selectedLocks.isEmpty() && draft.hasExistingLock) {
-                R.string.lock_sheet_btn_save_no_changes
-            } else {
-                R.string.lock_sheet_btn_save
-            }
-        )
+        val showOnlyRemove = draft.selectedLocks.isEmpty() && draft.hasExistingLock &&
+            !draft.hasActiveTimeLock && !draft.isGuardianApprovalLockedByPolicyOrExisting
+        binding.btnSheetSave.isVisible = !showOnlyRemove
+        binding.btnSheetSave.setText(R.string.lock_sheet_btn_save)
         binding.btnSheetRemove.isVisible =
             draft.hasExistingLock &&
                 !draft.hasActiveTimeLock &&
                 !draft.isGuardianApprovalLockedByPolicyOrExisting
+    }
+
+    private fun stylePresetCard(card: MaterialCardView, isSelected: Boolean) {
+        val dp = card.resources.displayMetrics.density
+        card.strokeColor = MaterialColors.getColor(
+            card,
+            if (isSelected) androidx.appcompat.R.attr.colorPrimary else com.google.android.material.R.attr.colorOutlineVariant
+        )
+        card.strokeWidth = ((if (isSelected) 1.5f else 1f) * dp).toInt()
+        card.setCardBackgroundColor(
+            MaterialColors.getColor(
+                card,
+                if (isSelected) com.google.android.material.R.attr.colorPrimaryContainer else com.google.android.material.R.attr.colorSurfaceContainerLow
+            )
+        )
     }
 
     fun isCredentialReady(type: SelfControlLockType): Boolean = when (type) {
@@ -113,7 +173,9 @@ internal class OptionLockConfigureViewBinder(
         val dp = context.resources.displayMetrics.density
         val isGuardianImmutable = type == SelfControlLockType.GUARDIAN_APPROVAL &&
             draft.isGuardianApprovalLockedByPolicyOrExisting
-        val isSelected = isGuardianImmutable || type in draft.selectedLocks
+        val isTimeLockImmutable = draft.hasActiveTimeLock && type in draft.existingActiveLocks
+        val isImmutable = isGuardianImmutable || isTimeLockImmutable
+        val isSelected = isImmutable || type in draft.selectedLocks
         val isCredentialReady = isCredentialReady(type)
 
         val card = MaterialCardView(context).apply {
@@ -194,10 +256,10 @@ internal class OptionLockConfigureViewBinder(
 
         val checkBox = MaterialCheckBox(context).apply {
             isChecked = isSelected
-            isEnabled = !isGuardianImmutable
+            isEnabled = !isImmutable
             minWidth = 0
             minHeight = 0
-            if (isGuardianImmutable) {
+            if (isImmutable) {
                 setOnClickListener(null)
             } else {
                 setOnClickListener {
@@ -209,7 +271,7 @@ internal class OptionLockConfigureViewBinder(
         headerRow.addView(iconCircle)
         headerRow.addView(textCol)
         headerRow.addView(checkBox)
-        if (isGuardianImmutable) {
+        if (isImmutable) {
             headerRow.isClickable = false
             headerRow.setOnClickListener(null)
         } else {
@@ -273,7 +335,9 @@ internal class OptionLockConfigureViewBinder(
                         text = SelfControlLockSettingsRenderer.formatHoursLabel(context.resources, hours)
                         isCheckable = true
                         isChecked = draft.selectedDelayHours == hours
+                        isEnabled = !draft.hasActiveTimeLock || hours >= draft.minAllowedDelayHours
                         setOnClickListener {
+                            if (!isEnabled) return@setOnClickListener
                             HisnHaptics.toggle(this)
                             callbacks.onDelayHoursSelected(hours)
                         }
@@ -283,7 +347,9 @@ internal class OptionLockConfigureViewBinder(
                 parent.addView(chipGroup)
             }
 
-            SelfControlLockType.WILLPOWER_WINDOW -> if (isSelected) {
+            SelfControlLockType.WILLPOWER_WINDOW -> if (isSelected &&
+                !(draft.hasActiveTimeLock && SelfControlLockType.WILLPOWER_WINDOW in draft.existingActiveLocks)
+            ) {
                 val btn = MaterialButton(context, null, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
                     text = context.getString(R.string.lock_sheet_customize_window)
                     minHeight = (44 * dp).toInt()

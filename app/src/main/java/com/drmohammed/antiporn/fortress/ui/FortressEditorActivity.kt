@@ -232,6 +232,14 @@ class FortressEditorActivity : AppCompatActivity() {
         updateSaveBarState()
         if (!isRemote) {
             optionLockHelper.observeLockStoreUpdates()
+            existingProfile?.let { existing ->
+                com.drmohammed.antiporn.ui.control.gate.ui.LockStatusBannerBinder(
+                    context = this,
+                    binding = binding.bannerLockStatus,
+                    lockStore = lockStore,
+                    lifecycleOwner = this
+                ).bind(fortressTargetId(existing))
+            }
             optionLockHelper.registerSaveChainHandler(
                 REQ_UNLOCK_FORTRESS_SAVE,
                 SelfControlSection.FORTRESSES
@@ -241,6 +249,10 @@ class FortressEditorActivity : AppCompatActivity() {
                     transform = { config -> config.upsert(rebuilt) },
                     successToastRes = R.string.fortress_toast_saved
                 )
+            }
+            optionLockHelper.registerSaveChainExitHandler(REQ_UNLOCK_FORTRESS_SAVE) {
+                backPressedCallback.isEnabled = false
+                finish()
             }
             existingProfile?.let { existing ->
                 optionLockHelper.registerSingleUnlockHandler(
@@ -478,12 +490,20 @@ class FortressEditorActivity : AppCompatActivity() {
             val targetId = fortressTargetId(existing)
             val draftConfig = initialPolicy.fortressesConfig.upsert(profile)
             val weakened = PolicyWeakeningDiffEvaluator.evaluateFortresses(initialPolicy.fortressesConfig, draftConfig)
+            val strengthened = PolicyWeakeningDiffEvaluator.evaluateFortresses(draftConfig, initialPolicy.fortressesConfig) - weakened
             val livePolicy = PolicyRepository.getInstance(applicationContext).getCurrentPolicy()
-            if (targetId in weakened && lockStore.isTargetEffectivelyLocked(targetId, livePolicy)) {
+            val needsWeakeningGate = targetId in weakened && lockStore.isTargetEffectivelyLocked(targetId, livePolicy)
+            val needsStrengthenConfirm = targetId in strengthened && lockStore.isTargetEffectivelyLocked(targetId, livePolicy)
+            if (needsWeakeningGate || needsStrengthenConfirm) {
                 optionLockHelper.interceptSaveWithWeakeningDiff(
-                    weakenedTargetIds = setOf(targetId),
+                    weakenedTargetIds = if (targetId in weakened) setOf(targetId) else emptySet(),
                     section = SelfControlSection.FORTRESSES,
-                    requestKey = REQ_UNLOCK_FORTRESS_SAVE
+                    requestKey = REQ_UNLOCK_FORTRESS_SAVE,
+                    strengthenedTargetIds = if (targetId in strengthened) setOf(targetId) else emptySet(),
+                    onExitRequested = {
+                        backPressedCallback.isEnabled = false
+                        finish()
+                    }
                 ) {
                     persistConfigMutation(
                         transform = { config -> config.upsert(profile) },

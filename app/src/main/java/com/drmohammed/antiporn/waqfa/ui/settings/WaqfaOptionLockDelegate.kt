@@ -220,7 +220,8 @@ internal class WaqfaOptionLockDelegate(
             onAllAllowed()
             return
         }
-        val weakened = PolicyWeakeningDiffEvaluator.evaluateWaqfa(initialConfig, currentConfig).toMutableSet()
+        val rawWeakened = PolicyWeakeningDiffEvaluator.evaluateWaqfa(initialConfig, currentConfig)
+        val weakened = rawWeakened.toMutableSet()
         weakened.removeAll(authorizedInDraft)
         val appsSnapshot = authorizedAppsSnapshot
         if (LockTargetIds.WAQFA_APPS in weakened &&
@@ -229,7 +230,8 @@ internal class WaqfaOptionLockDelegate(
         ) {
             weakened.remove(LockTargetIds.WAQFA_APPS)
         }
-        if (weakened.isEmpty()) {
+        val strengthened = PolicyWeakeningDiffEvaluator.evaluateWaqfa(currentConfig, initialConfig) - rawWeakened
+        if (weakened.isEmpty() && strengthened.isEmpty()) {
             onAllAllowed()
             return
         }
@@ -239,6 +241,8 @@ internal class WaqfaOptionLockDelegate(
             section = SelfControlSection.WAQFA,
             requestKey = REQ_UNLOCK_WAQFA_SAVE,
             targetChangeSummaries = summaries,
+            strengthenedTargetIds = strengthened,
+            onExitRequested = { activity.finish() },
             onAllAllowed = onAllAllowed
         )
     }

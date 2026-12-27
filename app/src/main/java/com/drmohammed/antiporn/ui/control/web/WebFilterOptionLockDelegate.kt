@@ -229,8 +229,9 @@ internal class WebFilterOptionLockDelegate(
             onAllAllowed()
             return
         }
-        val weakened = computeUnverifiedWeakenedTargets(state)
-        if (weakened.isEmpty()) {
+        val (weakened, rawWeakened) = computeUnverifiedAndRawWeakenedTargets(state)
+        val strengthened = computeStrengthenedTargets(state, rawWeakened)
+        if (weakened.isEmpty() && strengthened.isEmpty()) {
             onAllAllowed()
             return
         }
@@ -240,6 +241,8 @@ internal class WebFilterOptionLockDelegate(
             section = SelfControlSection.WEB_FILTER,
             requestKey = REQ_UNLOCK_WEB_SAVE,
             targetChangeSummaries = summaries,
+            strengthenedTargetIds = strengthened,
+            onExitRequested = { activity.finish() },
             onAllAllowed = onAllAllowed
         )
     }
@@ -277,7 +280,7 @@ internal class WebFilterOptionLockDelegate(
         authorizedSiteRulesSnapshot = null
     }
 
-    private fun computeUnverifiedWeakenedTargets(state: WebFilterUiState): Set<String> {
+    private fun computeStrengthenedTargets(state: WebFilterUiState, weakened: Set<String>): Set<String> {
         val cleanInitialDns = state.initialPolicy.dnsHost.trim().ifBlank { DevicePolicyBundle.CLOUDFLARE_FAMILY_DNS_HOST }
         val cleanDraftDns = state.dnsHost.trim().ifBlank { DevicePolicyBundle.CLOUDFLARE_FAMILY_DNS_HOST }
         val baseline = state.initialPolicy.copy(
@@ -298,7 +301,35 @@ internal class WebFilterOptionLockDelegate(
             browserFilterMode = state.computeBrowserFilterMode(),
             unmanagedBrowserGuardConfig = state.unmanagedBrowserGuardConfig.normalized()
         )
-        val weakened = PolicyWeakeningDiffEvaluator.evaluateWebFilter(baseline, draft).toMutableSet()
+        return PolicyWeakeningDiffEvaluator.evaluateWebFilter(draft, baseline) - weakened
+    }
+
+    private fun computeUnverifiedWeakenedTargets(state: WebFilterUiState): Set<String> =
+        computeUnverifiedAndRawWeakenedTargets(state).first
+
+    private fun computeUnverifiedAndRawWeakenedTargets(state: WebFilterUiState): Pair<Set<String>, Set<String>> {
+        val cleanInitialDns = state.initialPolicy.dnsHost.trim().ifBlank { DevicePolicyBundle.CLOUDFLARE_FAMILY_DNS_HOST }
+        val cleanDraftDns = state.dnsHost.trim().ifBlank { DevicePolicyBundle.CLOUDFLARE_FAMILY_DNS_HOST }
+        val baseline = state.initialPolicy.copy(
+            dnsHost = cleanInitialDns,
+            isAdBlockingEnabled = state.initialPolicy.isFullSystemFilteringEnabled && state.initialPolicy.isAdBlockingEnabled
+        )
+        val draft = baseline.copy(
+            dnsHost = cleanDraftDns,
+            isIncognitoBlocked = state.isIncognitoBlocked,
+            isYouTubeRestrictedModeEnabled = state.isYouTubeRestricted,
+            isForceGoogleSearchEnabled = state.isForceGoogleSearchEnabled,
+            isFullSystemFilteringEnabled = state.isFullSystemFiltering,
+            isAdBlockingEnabled = state.isFullSystemFiltering && state.isAdBlocking,
+            isLocalVpnFallbackEnabled = state.isLocalVpnFallbackEnabled,
+            isBlockExternalVpnEnabled = state.isBlockExternalVpn,
+            customBlockedUrls = state.blockedUrls,
+            customAllowedUrls = state.allowedUrls,
+            browserFilterMode = state.computeBrowserFilterMode(),
+            unmanagedBrowserGuardConfig = state.unmanagedBrowserGuardConfig.normalized()
+        )
+        val rawWeakened = PolicyWeakeningDiffEvaluator.evaluateWebFilter(baseline, draft)
+        val weakened = rawWeakened.toMutableSet()
         weakened.removeAll(authorizedInDraft)
         if (LockTargetIds.WEB_DNS in weakened && authorizedDnsHost == cleanDraftDns.lowercase(Locale.ROOT)) {
             weakened.remove(LockTargetIds.WEB_DNS)
@@ -306,7 +337,7 @@ internal class WebFilterOptionLockDelegate(
         if (LockTargetIds.WEB_SITE_RULES in weakened && authorizedSiteRulesSnapshot == (state.blockedUrls to state.allowedUrls)) {
             weakened.remove(LockTargetIds.WEB_SITE_RULES)
         }
-        return weakened
+        return weakened to rawWeakened
     }
 
     companion object {

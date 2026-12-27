@@ -198,7 +198,8 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
         val onAllAllowed: () -> Unit,
         val onDenied: (() -> Unit)? = null,
         var currentStepIndex: Int = 0,
-        val targetChangeSummaries: Map<String, String> = emptyMap()
+        val targetChangeSummaries: Map<String, String> = emptyMap(),
+        val onExitRequested: (() -> Unit)? = null
     )
 
     private val attachedPills = mutableListOf<AttachedPill>()
@@ -209,6 +210,9 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
     private val durableSingleDeniedHandlers = mutableMapOf<String, () -> Unit>()
     private val durableChainHandlers = mutableMapOf<String, Pair<SelfControlSection, () -> Unit>>()
     private val durableChainDeniedHandlers = mutableMapOf<String, () -> Unit>()
+    private val durableChainExitHandlers = mutableMapOf<String, () -> Unit>()
+    private val pendingPreviewMeta = mutableMapOf<String, Pair<List<String>, SelfControlSection>>()
+    private val pendingPreviewSummaries = mutableMapOf<String, Map<String, String>>()
     private val guardianApprovalEvaluator = GuardianApprovalEvaluator()
     private var lockStoreObserverJob: Job? = null
     private var guardianGrantObserverJob: Job? = null
@@ -261,6 +265,10 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
         durableChainDeniedHandlers[requestKey] = onDenied
     }
 
+    fun registerSaveChainExitHandler(requestKey: String, onExitRequested: () -> Unit) {
+        durableChainExitHandlers[requestKey] = onExitRequested
+    }
+
     fun attachTargetLockPill(
         pill: HisnLockPillView,
         targetId: String,
@@ -303,37 +311,10 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
                 onRuleChanged?.invoke()
             }
         }
-        val approvalRequestKey = "req_guardian_approval_$targetId"
         val directUnlockKey = "req_guardian_direct_$targetId"
         registerSingleUnlockHandler(directUnlockKey, targetId) {
             showGuardianApprovalOnceSaveReminder()
             refreshAllAttachedPills()
-        }
-        fm.setFragmentResultListener(approvalRequestKey, owner) { _, bundle ->
-            if (bundle.getBoolean(GuardianLockedInfoDialogFragment.RESULT_REQUEST_APPROVAL, false)) {
-                val requestedTarget = bundle.getString(GuardianLockedInfoDialogFragment.EXTRA_TARGET_ID)
-                    ?.takeIf { it.isNotBlank() }
-                    ?: targetId
-                val reqKey = "req_guardian_direct_$requestedTarget"
-                val onGranted = {
-                    showGuardianApprovalOnceSaveReminder()
-                    refreshAllAttachedPills()
-                }
-                registerSingleUnlockHandler(reqKey, requestedTarget, onGranted)
-                pendingSingleCallbacks[reqKey] = requestedTarget to onGranted
-                requestTargetUnlock(
-                    reqKey,
-                    requestedTarget,
-                    section
-                ) { result ->
-                    pendingSingleCallbacks.remove(reqKey)
-                    if (result.granted) {
-                        lockStore.consumeVerifiedTargetAccess(requestedTarget)
-                        onGranted()
-                    }
-                    refreshAllAttachedPills()
-                }
-            }
         }
         if (isGuardianLocked) {
             pill.isClickable = true
@@ -376,10 +357,9 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
                     else ->
                         GuardianLockedInfoDialogFragment.MODE_APPROVAL_IDLE
                 }
-                val dialogRequestKey = if (statusMode == GuardianLockedInfoDialogFragment.MODE_APPROVAL_IDLE) {
-                    approvalRequestKey
-                } else {
-                    null
+                if (statusMode == GuardianLockedInfoDialogFragment.MODE_APPROVAL_IDLE) {
+                    launchDirectGuardianUnlock(targetId, section)
+                    return@setOnClickListener
                 }
                 fm.showSafely("${GuardianLockedInfoDialogFragment.TAG}_$targetId") {
                     GuardianLockedInfoDialogFragment.newInstance(
@@ -387,7 +367,7 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
                         title = title,
                         isHardLocked = statusMode == GuardianLockedInfoDialogFragment.MODE_HARD_LOCKED,
                         statusMode = statusMode,
-                        requestKey = dialogRequestKey
+                        requestKey = null
                     )
                 }
                 return@setOnClickListener
@@ -410,6 +390,30 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
                     requestKey = resultKey
                 )
             }
+        }
+    }
+
+    private fun launchDirectGuardianUnlock(targetId: String, section: SelfControlSection) {
+        val reqKey = "req_guardian_direct_$targetId"
+        val onGranted = {
+            showGuardianApprovalOnceSaveReminder()
+            refreshAllAttachedPills()
+        }
+        registerSingleUnlockHandler(reqKey, targetId, onGranted)
+        pendingSingleCallbacks[reqKey] = targetId to onGranted
+        requestTargetUnlock(
+            reqKey,
+            targetId,
+            section
+        ) { result ->
+            pendingSingleCallbacks.remove(reqKey)
+            if (result.granted) {
+                lockStore.consumeVerifiedTargetAccess(targetId)
+                onGranted()
+            } else {
+                lockStore.consumeVerifiedTargetAccess(targetId)
+            }
+            refreshAllAttachedPills()
         }
     }
 
@@ -545,7 +549,9 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
         section: SelfControlSection,
         requestKey: String,
         targetChangeSummaries: Map<String, String> = emptyMap(),
+        strengthenedTargetIds: Set<String> = emptySet(),
         onDenied: (() -> Unit)? = null,
+        onExitRequested: (() -> Unit)? = null,
         onAllAllowed: () -> Unit
     ) {
         if (pendingChains.containsKey(requestKey)) {
@@ -561,7 +567,44 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
         val lockedTargets = weakenedTargetIds
             .filter { lockStore.isTargetEffectivelyLocked(it, currentPolicy) }
             .distinct()
+        val lockedStrengthened = strengthenedTargetIds
+            .filter { lockStore.isTargetEffectivelyLocked(it, currentPolicy) }
+            .distinct()
         if (lockedTargets.isEmpty()) {
+            if (lockedStrengthened.isNotEmpty()) {
+                val act = activity
+                val fm = fragmentManager
+                val owner = lifecycleOwner
+                if (act != null && fm != null && owner != null) {
+                    val confirmKey = "$REQ_CONFIRM_STRENGTHEN_PREFIX$requestKey"
+                    val labels = lockedStrengthened.joinToString("، ") {
+                        LockTargetLabelResolver.resolveTargetLabel(act, it, currentPolicy)
+                    }
+                    fm.setFragmentResultListener(confirmKey, owner) { _, bundle ->
+                        fm.clearFragmentResultListener(confirmKey)
+                        val btn = bundle.getString(com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment.RESULT_BUTTON)
+                        if (btn == com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment.BUTTON_POSITIVE) {
+                            onAllAllowed()
+                        } else {
+                            onDenied?.invoke()
+                        }
+                    }
+                    val shown = fm.showSafely(confirmKey) {
+                        com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment.newInstance(
+                            requestKey = confirmKey,
+                            titleText = act.getString(R.string.lock_strengthen_confirm_title),
+                            messageText = act.getString(R.string.lock_strengthen_confirm_msg, labels),
+                            positiveText = act.getString(R.string.lock_strengthen_confirm_positive),
+                            negativeRes = android.R.string.cancel
+                        )
+                    }
+                    if (!shown) {
+                        fm.clearFragmentResultListener(confirmKey)
+                        onDenied?.invoke()
+                    }
+                    return
+                }
+            }
             onAllAllowed()
             return
         }
@@ -572,9 +615,54 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
             section = section,
             onAllAllowed = onAllAllowed,
             onDenied = onDenied,
-            targetChangeSummaries = filteredSummaries
+            targetChangeSummaries = filteredSummaries,
+            onExitRequested = onExitRequested
         )
         pendingChains[requestKey] = chain
+        val act = activity
+        val fm = fragmentManager
+        val owner = lifecycleOwner
+        if (lockedTargets.size >= 2 && act != null && fm != null && owner != null) {
+            val previewKey = "$REQ_CHAIN_PREVIEW_PREFIX$requestKey"
+            val bullets = lockedTargets.joinToString("\n") {
+                "• ${LockTargetLabelResolver.resolveTargetLabel(act, it, currentPolicy)}"
+            }
+            pendingPreviewMeta[requestKey] = lockedTargets to section
+            pendingPreviewSummaries[requestKey] = filteredSummaries
+            fm.setFragmentResultListener(previewKey, owner) { _, bundle ->
+                fm.clearFragmentResultListener(previewKey)
+                pendingPreviewMeta.remove(requestKey)
+                pendingPreviewSummaries.remove(requestKey)
+                val btn = bundle.getString(com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment.RESULT_BUTTON)
+                if (btn == com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment.BUTTON_POSITIVE) {
+                    runNextInChain(chain, lockedTargets, index = 0)
+                } else {
+                    pendingChains.remove(chain.requestKey)
+                    chain.onDenied?.invoke()
+                }
+            }
+            val shown = fm.showSafely(previewKey) {
+                com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment.newInstance(
+                    requestKey = previewKey,
+                    titleText = act.resources.getQuantityString(
+                        R.plurals.lock_chain_preview_title,
+                        lockedTargets.size,
+                        lockedTargets.size
+                    ),
+                    messageText = act.getString(R.string.lock_chain_preview_msg, bullets),
+                    positiveText = act.getString(R.string.lock_chain_preview_positive),
+                    negativeRes = android.R.string.cancel
+                )
+            }
+            if (!shown) {
+                fm.clearFragmentResultListener(previewKey)
+                pendingPreviewMeta.remove(requestKey)
+                pendingPreviewSummaries.remove(requestKey)
+                pendingChains.remove(chain.requestKey)
+                chain.onDenied?.invoke()
+            }
+            return
+        }
         runNextInChain(chain, lockedTargets, index = 0)
     }
 
@@ -601,7 +689,11 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
             } else {
                 pendingChains.remove(chain.requestKey)
                 allTargets.forEach { lockStore.consumeVerifiedTargetAccess(it) }
-                chain.onDenied?.invoke()
+                if (result.exitScreenRequested && chain.onExitRequested != null) {
+                    chain.onExitRequested.invoke()
+                } else {
+                    chain.onDenied?.invoke()
+                }
             }
         }
         val withStep = requestTargetUnlockWithStep
@@ -622,6 +714,22 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
             exportGuardPendingFlow(key)?.let {
                 outState.putFlow("$KEY_SINGLE_PREFIX$key", it)
                 outState.putString("$KEY_SINGLE_TARGET_PREFIX$key", targetAndCallback.first)
+            }
+        }
+        pendingPreviewMeta.forEach { (reqKey, meta) ->
+            val previewKey = "$REQ_CHAIN_PREVIEW_PREFIX$reqKey"
+            if (fragmentManager?.findFragmentByTag(previewKey) != null) {
+                outState.putStringList("$KEY_PREVIEW_TARGETS_PREFIX$reqKey", meta.first)
+                outState.putString("$KEY_PREVIEW_SECTION_PREFIX$reqKey", meta.second.name)
+                pendingPreviewSummaries[reqKey]?.forEach { (targetId, summary) ->
+                    outState.putString("$KEY_CHAIN_SUMMARY_PREFIX${reqKey}__$targetId", summary)
+                }
+            }
+        }
+        durableChainHandlers.keys.forEach { reqKey ->
+            val confirmKey = "$REQ_CONFIRM_STRENGTHEN_PREFIX$reqKey"
+            if (fragmentManager?.findFragmentByTag(confirmKey) != null) {
+                outState.putString("$KEY_CONFIRM_STRENGTHEN_PREFIX$reqKey", reqKey)
             }
         }
         pendingChains.values.forEach { chain ->
@@ -707,7 +815,8 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
                             onAllAllowed = durable.second,
                             onDenied = durableChainDeniedHandlers[reqKey],
                             currentStepIndex = safeIdx,
-                            targetChangeSummaries = restoredSummaries
+                            targetChangeSummaries = restoredSummaries,
+                            onExitRequested = durableChainExitHandlers[reqKey]
                         ).also { pendingChains[reqKey] = it }
                     }
                     val safeIdx = idx.coerceIn(0, chain.remainingTargetIds.lastIndex)
@@ -718,7 +827,71 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
                         } else {
                             pendingChains.remove(chain.requestKey)
                             chain.remainingTargetIds.forEach { lockStore.consumeVerifiedTargetAccess(it) }
+                            if (result.exitScreenRequested && chain.onExitRequested != null) {
+                                chain.onExitRequested.invoke()
+                            } else {
+                                chain.onDenied?.invoke()
+                            }
+                        }
+                    }
+                }
+                bundleKey.startsWith(KEY_PREVIEW_TARGETS_PREFIX) -> {
+                    val reqKey = bundleKey.removePrefix(KEY_PREVIEW_TARGETS_PREFIX)
+                    val durable = durableChainHandlers[reqKey] ?: return@forEach
+                    val targets = savedInstanceState.getStringList(bundleKey)
+                        ?.toList()
+                        ?.takeIf { it.isNotEmpty() }
+                        ?: return@forEach
+                    val fm = fragmentManager ?: return@forEach
+                    val owner = lifecycleOwner ?: return@forEach
+                    val section = savedInstanceState.getString("$KEY_PREVIEW_SECTION_PREFIX$reqKey")
+                        ?.let { runCatching { SelfControlSection.valueOf(it) }.getOrNull() }
+                        ?: durable.first
+                    val restoredSummaries = buildMap {
+                        targets.forEach { targetId ->
+                            savedInstanceState.getString("$KEY_CHAIN_SUMMARY_PREFIX${reqKey}__$targetId")
+                                ?.takeIf { it.isNotBlank() }
+                                ?.let { put(targetId, it) }
+                        }
+                    }
+                    val chain = PendingChain(
+                        requestKey = reqKey,
+                        remainingTargetIds = targets,
+                        section = section,
+                        onAllAllowed = durable.second,
+                        onDenied = durableChainDeniedHandlers[reqKey],
+                        targetChangeSummaries = restoredSummaries,
+                        onExitRequested = durableChainExitHandlers[reqKey]
+                    ).also { pendingChains[reqKey] = it }
+                    pendingPreviewMeta[reqKey] = targets to section
+                    pendingPreviewSummaries[reqKey] = restoredSummaries
+                    val previewKey = "$REQ_CHAIN_PREVIEW_PREFIX$reqKey"
+                    fm.setFragmentResultListener(previewKey, owner) { _, bundle ->
+                        fm.clearFragmentResultListener(previewKey)
+                        pendingPreviewMeta.remove(reqKey)
+                        pendingPreviewSummaries.remove(reqKey)
+                        val btn = bundle.getString(com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment.RESULT_BUTTON)
+                        if (btn == com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment.BUTTON_POSITIVE) {
+                            runNextInChain(chain, targets, index = 0)
+                        } else {
+                            pendingChains.remove(chain.requestKey)
                             chain.onDenied?.invoke()
+                        }
+                    }
+                }
+                bundleKey.startsWith(KEY_CONFIRM_STRENGTHEN_PREFIX) -> {
+                    val reqKey = bundleKey.removePrefix(KEY_CONFIRM_STRENGTHEN_PREFIX)
+                    val durable = durableChainHandlers[reqKey] ?: return@forEach
+                    val fm = fragmentManager ?: return@forEach
+                    val owner = lifecycleOwner ?: return@forEach
+                    val confirmKey = "$REQ_CONFIRM_STRENGTHEN_PREFIX$reqKey"
+                    fm.setFragmentResultListener(confirmKey, owner) { _, bundle ->
+                        fm.clearFragmentResultListener(confirmKey)
+                        val btn = bundle.getString(com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment.RESULT_BUTTON)
+                        if (btn == com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment.BUTTON_POSITIVE) {
+                            durable.second.invoke()
+                        } else {
+                            durableChainDeniedHandlers[reqKey]?.invoke()
                         }
                     }
                 }
@@ -728,6 +901,8 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
 
     companion object {
         internal const val TAG_TOOLBAR_PILL = "hisn_toolbar_page_lock_pill"
+        private const val REQ_CONFIRM_STRENGTHEN_PREFIX = "req_confirm_strengthen_"
+        private const val REQ_CHAIN_PREVIEW_PREFIX = "req_chain_preview_"
         private const val KEY_SINGLE_PREFIX = "hisn_opt_lock_single_"
         private const val KEY_SINGLE_TARGET_PREFIX = "hisn_opt_lock_single_target_"
         private const val KEY_CHAIN_PREFIX = "hisn_opt_lock_chain_"
@@ -735,5 +910,8 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
         private const val KEY_CHAIN_SECTION_PREFIX = "hisn_opt_lock_chain_section_"
         private const val KEY_CHAIN_STEP_INDEX_PREFIX = "hisn_opt_lock_chain_step_index_"
         private const val KEY_CHAIN_SUMMARY_PREFIX = "hisn_opt_lock_chain_summary_"
+        private const val KEY_PREVIEW_TARGETS_PREFIX = "hisn_opt_lock_preview_targets_"
+        private const val KEY_PREVIEW_SECTION_PREFIX = "hisn_opt_lock_preview_section_"
+        private const val KEY_CONFIRM_STRENGTHEN_PREFIX = "hisn_opt_lock_confirm_strengthen_"
     }
 }

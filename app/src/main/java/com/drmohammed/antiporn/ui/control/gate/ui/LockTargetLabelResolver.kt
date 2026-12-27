@@ -287,4 +287,37 @@ object LockTargetLabelResolver {
             else -> context.getString(R.string.gate_duration_mins, mins.coerceAtLeast(1))
         }
     }
+
+    fun formatUnlockEta(
+        context: Context,
+        remainingMs: Long,
+        nowWallMs: Long = System.currentTimeMillis()
+    ): String {
+        val safeRemaining = remainingMs.coerceAtLeast(0L)
+        val targetMs = if (safeRemaining > Long.MAX_VALUE - nowWallMs) {
+            Long.MAX_VALUE
+        } else {
+            nowWallMs + safeRemaining
+        }
+        val timeStr = android.text.format.DateFormat.getTimeFormat(context)
+            .format(java.util.Date(targetMs))
+        val nowCal = java.util.Calendar.getInstance().apply { timeInMillis = nowWallMs }
+        val targetCal = java.util.Calendar.getInstance().apply { timeInMillis = targetMs }
+        val sameDay = nowCal.get(java.util.Calendar.YEAR) == targetCal.get(java.util.Calendar.YEAR) &&
+            nowCal.get(java.util.Calendar.DAY_OF_YEAR) == targetCal.get(java.util.Calendar.DAY_OF_YEAR)
+        val tomorrowCal = (nowCal.clone() as java.util.Calendar).apply {
+            add(java.util.Calendar.DAY_OF_YEAR, 1)
+        }
+        val isTomorrow = tomorrowCal.get(java.util.Calendar.YEAR) == targetCal.get(java.util.Calendar.YEAR) &&
+            tomorrowCal.get(java.util.Calendar.DAY_OF_YEAR) == targetCal.get(java.util.Calendar.DAY_OF_YEAR)
+        return when {
+            sameDay -> context.getString(R.string.lock_eta_today, timeStr)
+            isTomorrow -> context.getString(R.string.lock_eta_tomorrow, timeStr)
+            else -> {
+                val dateStr = android.text.format.DateFormat.getMediumDateFormat(context)
+                    .format(java.util.Date(targetMs))
+                context.getString(R.string.lock_eta_date_time_fmt, dateStr, timeStr)
+            }
+        }
+    }
 }

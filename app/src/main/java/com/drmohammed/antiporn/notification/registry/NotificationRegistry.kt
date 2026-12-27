@@ -250,4 +250,7 @@ object NotificationRegistry {
     /** Base ID for Ward notifications on Guardian lock-unlock decisions (10500..10999). */
     const val EVENT_WARD_LOCK_UNLOCK_DECISION_ID = 10500
 
+    /** Base ID for local alerts when a self-control Delayed Unlock countdown becomes Ready (11000..11499). */
+    const val EVENT_DELAYED_UNLOCK_READY_BASE_ID = 11000
+
 }

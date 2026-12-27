@@ -9,7 +9,7 @@
  3. **Strict RTL Logical Props**: Use `Start`/`End` (`paddingStart`, `layout_marginEnd`, `textAlignment="viewStart"`); NEVER use `Left`/`Right`. Force `android:textDirection="ltr"` on URLs, domains, and phone/code inputs.
  4. **Anti-Truncation (`360dp–390dp`)**: Wrap flexible Arabic text in `0dp` + `layout_weight="1"` or `ConstraintLayout` `0dp` + `app:layout_constrainedWidth="true"` + `maxLines` + `ellipsize="end"`. Use `Flow` for multi-badge rows.
  5. **XML + ViewBinding Mandatory**: Build all new/refactored UI in XML with ViewBinding; NEVER construct screens or cards programmatically in Kotlin (exception: `createGateStepBadgeView` inside dialog builders).
- 6. **Lock Pill Visibility Contract**: Primary hubs pass `hideWhenUnlocked = true`; sub-screen option rows pass `hideWhenUnlocked = false` (`18dp`, `0.50f` alpha, no border); toolbar page locks use `bindToolbarPageLock` (`showUnlockedLabel = true`, `14dp`, `0.65f` alpha).
+ 6. **Lock Pill Visibility Contract**: Primary hubs pass `hideWhenUnlocked = true`; sub-screen option rows pass `hideWhenUnlocked = false` (`18dp`, `0.78f` alpha, `1dp` border); toolbar page locks use `bindToolbarPageLock` (`showUnlockedLabel = true`, `14dp`, `0.65f` alpha).
  7. **Save & Interception Law**: Simple local toggles save immediately with `interceptWeakeningAction` (Pre-change guard). Complex local forms or `isRemote = true` screens use a draft + Smart Sticky Save Bar (`isVisible = dirty`) + `OnBackPressedCallback` unsaved guard + `قفل %1$d من %2$d` chain progress.
  8. **Curiosity-Footgun & Polarity (80/20)**: Keep developer diagnostics and niche options collapsed/gated. Never invert persisted DB/Firestore flags—invert UI-only via `OtherSettingsUiPolarity` (`ON = منع / Protected`).
  9. **Off-Main-Thread & Binder Safety**: Compute hub summaries and lock/policy I/O on `Dispatchers.IO`/`Dispatchers.Default`. Pass remote `DevicePolicyBundle` via `RemotePolicyHandoffCache` (`EXTRA_POLICY_HANDOFF_TOKEN`, 48K-char inline cap) and use `EXTRA_IS_REMOTE`.
@@ -126,7 +126,7 @@ All styles inherit `Base.TextAppearance.Hisn` (`@font/hisn_font_primary` -> Taja
 | Surface Type | `hideWhenUnlocked` | `showUnlockedLabel` | Visible? | Border | Icon Size | Icon Alpha | Label |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | Primary Hubs (`SelfControlFragment`, `GuardianPolicyTilesViewBinder`) | `true` | any | **No** (`GONE`) | No | `18dp` | `0.50f` | No |
-| Sub-Screen Option Rows (`RemoteAppManagerActivity`, `AppControlBottomSheet`, `CurfewSettingsActivity`, `FortressEditorActivity`, `AppGroupsActivity`) | `false` | `false` | **Yes** | No | `18dp` | `0.50f` | No |
+| Sub-Screen Option Rows (`RemoteAppManagerActivity`, `AppControlBottomSheet`, `CurfewSettingsActivity`, `FortressEditorActivity`, `AppGroupsActivity`) | `false` | `false` | **Yes** | Yes (`1dp`) | `18dp` | `0.78f` | No |
 | Toolbar Page Lock (`SelfControlOptionLockHelper.bindToolbarPageLock`) | `false` | `true` | **Yes** | Yes (`1dp`) | `14dp` | `0.65f` | Yes (`!isCompactIconOnly`) |
 
 #### `LockBadgeState` Precedence & Visual Mapping (`SelfControlLockModels.kt:271–284`)

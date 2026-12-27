@@ -192,9 +192,10 @@ internal class OtherSettingsOptionLockDelegate(
             onAllAllowed()
             return
         }
-        val weakened = PolicyWeakeningDiffEvaluator.evaluateOtherSettings(initialPolicy, draftPolicy).toMutableSet()
-        weakened.removeAll(authorizedInDraft)
-        if (weakened.isEmpty()) {
+        val rawWeakened = PolicyWeakeningDiffEvaluator.evaluateOtherSettings(initialPolicy, draftPolicy)
+        val weakened = rawWeakened.toMutableSet().apply { removeAll(authorizedInDraft) }
+        val strengthened = PolicyWeakeningDiffEvaluator.evaluateOtherSettings(draftPolicy, initialPolicy) - rawWeakened
+        if (weakened.isEmpty() && strengthened.isEmpty()) {
             onAllAllowed()
             return
         }
@@ -202,6 +203,8 @@ internal class OtherSettingsOptionLockDelegate(
             weakenedTargetIds = weakened,
             section = SelfControlSection.OTHER_SETTINGS,
             requestKey = REQ_UNLOCK_OTHER_SAVE,
+            strengthenedTargetIds = strengthened,
+            onExitRequested = { activity.finish() },
             onAllAllowed = onAllAllowed
         )
     }

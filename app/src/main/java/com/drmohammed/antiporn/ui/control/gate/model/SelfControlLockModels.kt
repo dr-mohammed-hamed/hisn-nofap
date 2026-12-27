@@ -99,7 +99,6 @@ object DelayedUnlockBounds {
     const val MAX_HOURS = 168 // 7 days
     const val DEFAULT_HOURS = 24
     val PRESET_HOURS: List<Int> = listOf(1, 3, 6, 12, 24, 48, 72, 168)
-    const val READY_WINDOW_MS = 2 * 60 * 60_000L // 2 hours
 }
 
 data class DelayedUnlockConfig(
