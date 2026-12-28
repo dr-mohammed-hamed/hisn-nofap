@@ -1,5 +1,6 @@
 package com.drmohammed.antiporn.ui.control.web
 
+import android.content.res.ColorStateList
 import android.view.View
 import androidx.core.view.isVisible
 import androidx.lifecycle.lifecycleScope
@@ -77,15 +78,13 @@ internal class WebFilterSettingsRenderer(
         tvDnsActiveHost.visibility = if (state.selectedDnsPreset == DnsPreset.CUSTOM) View.VISIBLE else View.GONE
         cardDnsAdblockBadge.isVisible = state.showDnsAdblockBadge
 
-        val scopeRes = if (state.isFullSystemFiltering) R.string.web_scope_badge_all_device else R.string.web_scope_badge_browsers
-        tvWebsiteRulesScopeBadge.setText(scopeRes)
-
         isProgrammaticUiUpdate = true
         try {
             switchBlockExternalVpn.isChecked = state.isBlockExternalVpn
             switchBlockIncognito.isChecked = state.isIncognitoBlocked
             switchYouTubeRestricted.isChecked = state.isYouTubeRestricted
             switchForceGoogleSearch.isChecked = state.isForceGoogleSearchEnabled
+            switchWhitelistOnlyMode.isChecked = state.isWhitelistOnlyMode
             switchFullSystemFilter.isChecked = state.isFullSystemFiltering
             switchBlockAds.isChecked = state.isAdBlocking
             switchLocalVpnFallback.isChecked = state.isLocalVpnFallbackEnabled
@@ -93,22 +92,27 @@ internal class WebFilterSettingsRenderer(
             isProgrammaticUiUpdate = false
         }
 
-        tvSiteModeStatusLabel.setText(
-            if (state.isWhitelistOnlyMode) R.string.web_sites_active_whitelist_label
-            else R.string.web_sites_active_blocklist_label
+        val isWhitelist = state.isWhitelistOnlyMode
+        tvWebsiteRulesTitle.setText(
+            if (isWhitelist) R.string.web_sites_card_title_whitelist_active
+            else R.string.web_sites_card_title_blocked
         )
-        cardActiveWhitelistBadge.isVisible = state.isWhitelistOnlyMode
-        btnSwitchToWhitelistMode.setText(
-            if (state.isWhitelistOnlyMode) R.string.web_sites_btn_back_to_blocklist
-            else R.string.web_whitelist_switch_cta
+        val iconTintAttr = if (isWhitelist) R.attr.colorCaution else androidx.appcompat.R.attr.colorPrimary
+        ivWebsiteRulesIcon.imageTintList = ColorStateList.valueOf(
+            MaterialColors.getColor(root, iconTintAttr)
         )
-        tvWhitelistSwitchHint.isVisible = !state.isWhitelistOnlyMode
-
-        tvWebsitesSummary.text = if (state.isWhitelistOnlyMode) {
-            activity.getString(R.string.web_sites_summary_allowed_only, state.allowedUrls.size)
+        val baseSummary = if (isWhitelist) {
+            if (state.allowedUrls.isEmpty()) activity.getString(R.string.web_sites_card_empty_allowed)
+            else activity.resources.getQuantityString(R.plurals.web_sites_summary_allowed_plural, state.allowedUrls.size, state.allowedUrls.size)
         } else {
-            activity.getString(R.string.web_sites_summary_blocked_only, state.blockedUrls.size)
+            if (state.blockedUrls.isEmpty()) activity.getString(R.string.web_sites_card_empty_blocked)
+            else activity.resources.getQuantityString(R.plurals.web_sites_summary_blocked_plural, state.blockedUrls.size, state.blockedUrls.size)
         }
+        val scopeLabel = activity.getString(
+            if (state.isFullSystemFiltering) R.string.web_scope_badge_all_device else R.string.web_scope_badge_browsers
+        )
+        tvWebsitesSummary.text = "$baseSummary · $scopeLabel"
+        btnManageWhitelistSites.isVisible = isWhitelist
         layoutWhitelistWarning.visibility = if (state.showWhitelistFullSystemWarning) View.VISIBLE else View.GONE
         layoutUnaffiliatedWarning.visibility = if (state.showUnaffiliatedLocalWarning) View.VISIBLE else View.GONE
         layoutBlockAdsRow.visibility = if (state.showBlockAdsToggle) View.VISIBLE else View.GONE
@@ -131,9 +135,9 @@ internal class WebFilterSettingsRenderer(
         }
         listOf(
             layoutDnsSummaryRow, btnChangeDns, switchBlockExternalVpn, switchBlockIncognito,
-            switchYouTubeRestricted, switchForceGoogleSearch, btnSwitchToWhitelistMode,
-            btnManageWebsites, btnDisableFullSystemFromWarning, switchFullSystemFilter,
-            switchBlockAds, switchLocalVpnFallback, btnResolveSecondaryProfile,
+            switchYouTubeRestricted, switchForceGoogleSearch, cardWebsiteRules,
+            switchWhitelistOnlyMode, btnManageWhitelistSites, btnDisableFullSystemFromWarning,
+            switchFullSystemFilter, switchBlockAds, switchLocalVpnFallback, btnResolveSecondaryProfile,
             btnManageInstalledBrowsers, includeHiddenBrowserSummary.root
         ).forEach { it.isEnabled = !state.isSaving }
     }

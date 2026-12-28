@@ -2063,6 +2063,35 @@
     <string name="web_sites_summary_format">%1$d محظور • %2$d مسموح</string>
     <string name="web_sites_summary_blocked_only">%1$d مواقع محظورة</string>
     <string name="web_sites_summary_allowed_only">يُسمح بـ %1$d موقع فقط (وباقي المواقع محظورة)</string>
+    <string name="web_sites_card_title_blocked">المواقع المحظورة</string>
+    <string name="web_sites_card_title_whitelist_active">وضع القائمة البيضاء مفعّل</string>
+    <string name="web_sites_card_empty_blocked">لا توجد مواقع محظورة بعد · اضغط للإضافة</string>
+    <string name="web_sites_card_empty_allowed">لم تُحدد مواقع مسموحة بعد · اضغط للإضافة</string>
+    <string name="web_advanced_whitelist_title">وضع القائمة البيضاء الصارم</string>
+    <string name="web_advanced_whitelist_desc">يقطع الإنترنت عن جميع المواقع ويسمح فقط بالمواقع التي تضيفها في القائمة المسموحة.</string>
+    <string name="web_advanced_whitelist_btn_manage">إدارة المواقع المسموحة</string>
+    <string name="website_rules_btn_paste">لصق</string>
+    <string name="website_rules_clipboard_empty">الحافظة فارغة — انسخ رابط موقع ثم اضغط «لصق».</string>
+    <string name="website_rules_clipboard_no_url">لم يتم العثور على رابط موقع صالح في الحافظة.</string>
+    <string name="website_rules_more_options_cd">خيارات إضافية</string>
+    <string name="website_rules_title_with_count">%1$s (%2$d)</string>
+
+    <plurals name="web_sites_summary_blocked_plural">
+        <item quantity="zero">لا توجد مواقع محظورة بعد</item>
+        <item quantity="one">موقع واحد محظور</item>
+        <item quantity="two">موقعان محظوران</item>
+        <item quantity="few">%d مواقع محظورة</item>
+        <item quantity="many">%d موقعاً محظوراً</item>
+        <item quantity="other">%d موقع محظور</item>
+    </plurals>
+    <plurals name="web_sites_summary_allowed_plural">
+        <item quantity="zero">لا توجد مواقع مسموحة بعد</item>
+        <item quantity="one">يُسمح بموقع واحد فقط</item>
+        <item quantity="two">يُسمح بموقعين فقط</item>
+        <item quantity="few">يُسمح بـ %d مواقع فقط</item>
+        <item quantity="many">يُسمح بـ %d موقعاً فقط</item>
+        <item quantity="other">يُسمح بـ %d موقع فقط</item>
+    </plurals>
     <string name="web_sites_btn_manage">إدارة القائمة</string>
     <string name="web_whitelist_inline_warning">تشغيل وضع الدراسة مع فلترة كامل الجهاز قد يمنع اتصالات بعض التطبيقات. يُنصح بإيقاف فلترة كامل الجهاز.</string>
     <string name="web_whitelist_btn_disable_full">إيقاف فلترة النظام</string>

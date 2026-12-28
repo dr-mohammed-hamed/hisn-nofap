@@ -76,9 +76,14 @@ internal class WebFilterSettingsListenersBinder(
         bindSimpleProtectionSwitch(switchYouTubeRestricted, LockTargetIds.WEB_YOUTUBE_RESTRICTED, REQ_UNLOCK_WEB_YOUTUBE, viewModel::setYouTubeRestricted)
         bindSimpleProtectionSwitch(switchForceGoogleSearch, LockTargetIds.WEB_FORCE_GOOGLE, REQ_UNLOCK_WEB_FORCE_GOOGLE, viewModel::setForceGoogleSearchEnabled)
 
-        btnSwitchToWhitelistMode.setOnClickListener {
-            val state = viewModel.uiState.value
-            if (!state.isWhitelistOnlyMode) {
+        val openRulesSheet = View.OnClickListener { openWebsiteRulesSheet() }
+        cardWebsiteRules.setOnClickListener(openRulesSheet)
+        btnManageWhitelistSites.setOnClickListener(openRulesSheet)
+
+        switchWhitelistOnlyMode.setOnCheckedChangeListener { _, isChecked ->
+            if (renderer.isProgrammaticUiUpdate) return@setOnCheckedChangeListener
+            if (isChecked) {
+                renderer.setSwitchCheckedSilently(switchWhitelistOnlyMode, false)
                 activity.supportFragmentManager.showSafely(TAG_CONFIRM_SWITCH_WHITELIST) {
                     ConfirmActionDialogFragment.newInstance(
                         requestKey = REQ_CONFIRM_SWITCH_WHITELIST,
@@ -88,32 +93,10 @@ internal class WebFilterSettingsListenersBinder(
                         negativeRes = R.string.btn_cancel
                     )
                 }
-                return@setOnClickListener
+                return@setOnCheckedChangeListener
             }
-            if (!state.isRemote &&
-                LockTargetIds.WEB_SITE_MODE !in lockDelegate.authorizedInDraft &&
-                lockDelegate.isLocalTargetLocked(LockTargetIds.WEB_SITE_MODE)
-            ) {
-                lockDelegate.interceptAction(LockTargetIds.WEB_SITE_MODE, REQ_UNLOCK_WEB_SITE_MODE) {
-                    lockDelegate.authorizedInDraft += LockTargetIds.WEB_SITE_MODE
-                    viewModel.setWhitelistOnlyMode(false, promptIfEmpty = false)
-                }
-                return@setOnClickListener
-            }
-            viewModel.setWhitelistOnlyMode(false, promptIfEmpty = false)
-        }
-
-        btnManageWebsites.setOnClickListener {
-            activity.supportFragmentManager.showSafely(WebsiteRulesBottomSheet.TAG) {
-                val s = viewModel.uiState.value
-                WebsiteRulesBottomSheet.newInstance(
-                    blockedUrls = s.blockedUrls,
-                    allowedUrls = s.allowedUrls,
-                    initialTabIsAllowed = s.isWhitelistOnlyMode,
-                    isWhitelistMode = s.isWhitelistOnlyMode,
-                    isFullSystemFiltering = s.isFullSystemFiltering,
-                    isRemote = s.isRemote
-                )
+            handleSwitchWeakening(switchWhitelistOnlyMode, LockTargetIds.WEB_SITE_MODE, REQ_UNLOCK_WEB_SITE_MODE) {
+                viewModel.setWhitelistOnlyMode(false, promptIfEmpty = false)
             }
         }
         headerAdvancedSettings.setOnClickListener { viewModel.toggleAdvancedExpanded() }
@@ -214,6 +197,19 @@ internal class WebFilterSettingsListenersBinder(
             val state = viewModel.uiState.value
             if (!state.isRemote && !DeviceOwnerSaveGate.requireDeviceOwnerOrPrompt(activity)) return@setOnClickListener
             lockDelegate.interceptSaveIfWeakened(state) { viewModel.saveChanges() }
+        }
+    }
+
+    private fun openWebsiteRulesSheet() {
+        activity.supportFragmentManager.showSafely(WebsiteRulesBottomSheet.TAG) {
+            val s = viewModel.uiState.value
+            WebsiteRulesBottomSheet.newInstance(
+                blockedUrls = s.blockedUrls,
+                allowedUrls = s.allowedUrls,
+                initialTabIsAllowed = s.isWhitelistOnlyMode,
+                isWhitelistMode = s.isWhitelistOnlyMode,
+                isRemote = s.isRemote
+            )
         }
     }
 

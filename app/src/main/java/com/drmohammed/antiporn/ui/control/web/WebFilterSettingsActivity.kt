@@ -307,7 +307,7 @@ class WebFilterSettingsActivity : AppCompatActivity() {
                 val s = viewModel.uiState.value
                 WebsiteRulesBottomSheet.newInstance(
                     blockedUrls = s.blockedUrls, allowedUrls = s.allowedUrls, initialTabIsAllowed = true,
-                    isWhitelistMode = true, isFullSystemFiltering = s.isFullSystemFiltering, isRemote = s.isRemote
+                    isWhitelistMode = true, isRemote = s.isRemote
                 )
             }
         }

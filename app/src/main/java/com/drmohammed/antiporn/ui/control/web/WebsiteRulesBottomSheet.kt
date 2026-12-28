@@ -1,10 +1,13 @@
 package com.drmohammed.antiporn.ui.control.web
 
+import android.content.ClipboardManager
+import android.content.Context
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
+import androidx.appcompat.widget.PopupMenu
 import androidx.core.view.isVisible
 import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
@@ -52,7 +55,6 @@ class WebsiteRulesBottomSheet : BottomSheetDialogFragment() {
 
     private var isWhitelistMode: Boolean = false
     private var isViewingExceptions: Boolean = false
-    private var isFullSystemFiltering: Boolean = false
     private var isRemote: Boolean = false
     private var sessionWeakeningAuthorized: Boolean = false
     private var searchQuery: String = ""
@@ -73,7 +75,6 @@ class WebsiteRulesBottomSheet : BottomSheetDialogFragment() {
             if (_binding != null && compactForIme) {
                 binding.btnDoneWebsites.isVisible = !imeVisible
                 binding.layoutQuickAddPresets.isVisible = !imeVisible && !isEditingAllowed
-                binding.layoutSecondaryActions.isVisible = !imeVisible
             }
         }
 
@@ -138,7 +139,6 @@ class WebsiteRulesBottomSheet : BottomSheetDialogFragment() {
         val initialAllowed = arguments?.getBoolean(KEY_INITIAL_TAB_ALLOWED, false) ?: false
         isViewingExceptions = !isWhitelistMode &&
             (savedInstanceState?.getBoolean(KEY_IS_VIEWING_EXCEPTIONS, false) ?: initialAllowed)
-        isFullSystemFiltering = src?.getBoolean(KEY_IS_FULL_SYSTEM, false) ?: false
         isRemote = src?.getBoolean(KEY_IS_REMOTE, false) ?: false
         sessionWeakeningAuthorized = savedInstanceState?.getBoolean(KEY_SESSION_WEAKENING_AUTHORIZED, false) ?: false
         searchQuery = savedInstanceState?.getString(KEY_SEARCH_QUERY).orEmpty()
@@ -154,7 +154,6 @@ class WebsiteRulesBottomSheet : BottomSheetDialogFragment() {
         outState.putStringArrayList(KEY_EXPANDED_GROUPS, ArrayList(expandedGroupIds))
         outState.putBoolean(KEY_IS_WHITELIST_MODE, isWhitelistMode)
         outState.putBoolean(KEY_IS_VIEWING_EXCEPTIONS, isViewingExceptions)
-        outState.putBoolean(KEY_IS_FULL_SYSTEM, isFullSystemFiltering)
         outState.putBoolean(KEY_IS_REMOTE, isRemote)
         outState.putBoolean(KEY_SESSION_WEAKENING_AUTHORIZED, sessionWeakeningAuthorized)
         outState.putString(KEY_SEARCH_QUERY, searchQuery)
@@ -170,6 +169,7 @@ class WebsiteRulesBottomSheet : BottomSheetDialogFragment() {
         binding.etWebsiteOmnibar.doAfterTextChanged { editable ->
             searchQuery = editable?.toString().orEmpty()
             binding.tilWebsiteOmnibar.error = null
+            updateOmnibarActionButton()
             refreshList()
         }
 
@@ -177,7 +177,13 @@ class WebsiteRulesBottomSheet : BottomSheetDialogFragment() {
             (actionId == EditorInfo.IME_ACTION_DONE).also { if (it) handleOmnibarAdd() }
         }
 
-        binding.btnInlineAddWebsite.setOnClickListener { handleOmnibarAdd() }
+        binding.btnOmnibarAction.setOnClickListener {
+            if (searchQuery.isBlank()) {
+                handlePasteAndAddFromClipboard()
+            } else {
+                handleOmnibarAdd()
+            }
+        }
 
         binding.btnClearWebsiteSearch.setOnClickListener {
             binding.etWebsiteOmnibar.setText("")
@@ -185,17 +191,9 @@ class WebsiteRulesBottomSheet : BottomSheetDialogFragment() {
 
         presetChips().forEach { (chip, preset) -> bindPresetChip(chip, preset) }
 
-        binding.btnCreateGroup.setOnClickListener {
-            HisnHaptics.toggle(it)
-            childFragmentManager.showSafely(CreateWebsiteGroupDialogFragment.TAG) {
-                CreateWebsiteGroupDialogFragment.newInstance(isAllowed = isEditingAllowed)
-            }
-        }
-
-        binding.btnOpenExceptions.setOnClickListener {
-            HisnHaptics.toggle(it)
-            isViewingExceptions = true
-            refreshUi()
+        binding.btnWebsiteRulesMore.setOnClickListener { anchor ->
+            HisnHaptics.toggle(anchor)
+            showOverflowMenu(anchor)
         }
 
         binding.btnDoneWebsites.setOnClickListener {
@@ -281,6 +279,69 @@ class WebsiteRulesBottomSheet : BottomSheetDialogFragment() {
         }
     }
 
+    private fun updateOmnibarActionButton() {
+        if (searchQuery.isBlank()) {
+            binding.btnOmnibarAction.setText(R.string.website_rules_btn_paste)
+            binding.btnOmnibarAction.setIconResource(R.drawable.ic_copy)
+        } else {
+            binding.btnOmnibarAction.setText(R.string.website_rules_btn_add_inline)
+            binding.btnOmnibarAction.setIconResource(R.drawable.ic_add_circle)
+        }
+    }
+
+    private fun showOverflowMenu(anchor: View) {
+        val menu = PopupMenu(requireContext(), anchor)
+        menu.menu.add(0, MENU_ID_CREATE_GROUP, 0, R.string.website_rules_btn_add_group)
+        if (!isWhitelistMode && !isViewingExceptions) {
+            val exceptionsLabel = if (allowedUrls.isNotEmpty()) {
+                getString(R.string.website_rules_btn_exceptions, allowedUrls.size)
+            } else {
+                getString(R.string.website_rules_btn_allow_exception)
+            }
+            menu.menu.add(0, MENU_ID_OPEN_EXCEPTIONS, 1, exceptionsLabel)
+        }
+        menu.setOnMenuItemClickListener { item ->
+            when (item.itemId) {
+                MENU_ID_CREATE_GROUP -> {
+                    childFragmentManager.showSafely(CreateWebsiteGroupDialogFragment.TAG) {
+                        CreateWebsiteGroupDialogFragment.newInstance(isAllowed = isEditingAllowed)
+                    }
+                    true
+                }
+                MENU_ID_OPEN_EXCEPTIONS -> {
+                    isViewingExceptions = true
+                    refreshUi()
+                    true
+                }
+                else -> false
+            }
+        }
+        menu.show()
+    }
+
+    private fun handlePasteAndAddFromClipboard() {
+        val clipboard = requireContext().getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        val clipText = clipboard?.primaryClip
+            ?.takeIf { it.itemCount > 0 }
+            ?.getItemAt(0)
+            ?.coerceToText(requireContext())
+            ?.toString()
+            ?.trim()
+            .orEmpty()
+        if (clipText.isEmpty()) {
+            HisnFeedback.show(binding.root, R.string.website_rules_clipboard_empty, Severity.INFO, anchorView = binding.btnDoneWebsites)
+            return
+        }
+        val tokens = WebsiteRulesListBuilder.tokenizeInput(clipText)
+        val (valid, _) = WebsiteRulesListBuilder.sanitizeTokens(tokens, isEditingAllowed)
+        if (valid.isEmpty()) {
+            HisnFeedback.show(binding.root, R.string.website_rules_clipboard_no_url, Severity.WARNING, anchorView = binding.btnDoneWebsites)
+            HisnHaptics.reject(binding.root)
+            return
+        }
+        addSanitizedDomains(valid = valid, invalid = emptyList(), fromClipboard = true)
+    }
+
     private fun handleOmnibarAdd() {
         val raw = binding.etWebsiteOmnibar.text?.toString()?.trim().orEmpty()
         if (raw.isEmpty()) return
@@ -292,19 +353,27 @@ class WebsiteRulesBottomSheet : BottomSheetDialogFragment() {
             HisnHaptics.reject(binding.root)
             return
         }
+        addSanitizedDomains(valid = valid, invalid = invalid)
+    }
 
+    private fun addSanitizedDomains(valid: List<String>, invalid: List<String>, fromClipboard: Boolean = false) {
         val targetSet = if (isEditingAllowed) allowedUrls else blockedUrls
         val oppositeSet = if (isEditingAllowed) blockedUrls else allowedUrls
         val newlyAdded = valid.filter { !targetSet.contains(it) }
         if (newlyAdded.isEmpty()) {
-            binding.tilWebsiteOmnibar.error = getString(R.string.browser_filter_error_duplicate_url)
+            if (fromClipboard) {
+                HisnFeedback.show(binding.root, R.string.browser_filter_error_duplicate_url, Severity.INFO, anchorView = binding.btnDoneWebsites)
+            } else {
+                binding.tilWebsiteOmnibar.error = getString(R.string.browser_filter_error_duplicate_url)
+            }
             HisnHaptics.reject(binding.root)
             return
         }
 
-        val applyAdd = {
+        val applyAdd = applyAdd@{
             targetSet.addAll(newlyAdded)
             oppositeSet.removeAll(newlyAdded.toSet())
+            if (_binding == null) return@applyAdd
             if (invalid.isNotEmpty()) {
                 val remainingInvalid = invalid.joinToString(" ")
                 binding.etWebsiteOmnibar.setText(remainingInvalid)
@@ -433,22 +502,18 @@ class WebsiteRulesBottomSheet : BottomSheetDialogFragment() {
         binding.tvExceptionsSubtitle.isVisible = isViewingExceptions
         binding.cardAllowOnlyWarning.isVisible = isWhitelistMode
         binding.layoutQuickAddPresets.isVisible = !isEditingAllowed
-        binding.btnOpenExceptions.isVisible = !isWhitelistMode && !isViewingExceptions
 
         val titleRes = when {
             isWhitelistMode -> R.string.website_rules_title_allow_only
             isViewingExceptions -> R.string.website_rules_title_exceptions
             else -> R.string.website_rules_title
         }
-        binding.tvSheetTitle.setText(titleRes)
-        binding.tvSheetScopeBadge.setText(if (isFullSystemFiltering) R.string.web_scope_badge_all_device else R.string.web_scope_badge_browsers)
-        binding.tvSheetCountBadge.text = activeSet.size.toString()
-
-        if (!isWhitelistMode && !isViewingExceptions) {
-            binding.btnOpenExceptions.text = if (allowedUrls.isNotEmpty()) {
-                getString(R.string.website_rules_btn_exceptions, allowedUrls.size)
-            } else getString(R.string.website_rules_btn_allow_exception)
+        binding.tvSheetTitle.text = if (activeSet.isEmpty()) {
+            getString(titleRes)
+        } else {
+            getString(R.string.website_rules_title_with_count, getString(titleRes), activeSet.size)
         }
+        updateOmnibarActionButton()
 
         isProgrammaticChipUpdate = true
         presetChips().forEach { (chip, preset) -> chip.isChecked = preset.isActiveIn(blockedUrls) }
@@ -489,6 +554,9 @@ class WebsiteRulesBottomSheet : BottomSheetDialogFragment() {
         const val RESULT_ALLOWED_URLS = "result_allowed_urls"
         const val RESULT_WEAKENING_AUTHORIZED = "result_weakening_authorized"
 
+        private const val MENU_ID_CREATE_GROUP = 1
+        private const val MENU_ID_OPEN_EXCEPTIONS = 2
+
         private const val REQ_UNLOCK_DELETE_DOMAIN = "req_wf_rules_unlock_del_domain"
         private const val REQ_UNLOCK_DELETE_GROUP = "req_wf_rules_unlock_del_group"
         private const val REQ_UNLOCK_REMOVE_PRESET = "req_wf_rules_unlock_rm_preset"
@@ -499,7 +567,6 @@ class WebsiteRulesBottomSheet : BottomSheetDialogFragment() {
         private const val KEY_ALLOWED_URLS = "key_allowed_urls"
         private const val KEY_INITIAL_TAB_ALLOWED = "key_initial_tab_allowed"
         private const val KEY_IS_WHITELIST_MODE = "key_is_whitelist_mode"
-        private const val KEY_IS_FULL_SYSTEM = "key_is_full_system"
         private const val KEY_IS_REMOTE = "key_is_remote"
         private const val KEY_SESSION_WEAKENING_AUTHORIZED = "key_session_weakening_authorized"
         private const val KEY_EXPANDED_GROUPS = "key_expanded_groups"
@@ -511,7 +578,6 @@ class WebsiteRulesBottomSheet : BottomSheetDialogFragment() {
             allowedUrls: Set<String>,
             initialTabIsAllowed: Boolean = false,
             isWhitelistMode: Boolean = initialTabIsAllowed,
-            isFullSystemFiltering: Boolean = false,
             isRemote: Boolean = false
         ): WebsiteRulesBottomSheet = WebsiteRulesBottomSheet().apply {
             arguments = Bundle().apply {
@@ -519,7 +585,6 @@ class WebsiteRulesBottomSheet : BottomSheetDialogFragment() {
                 putStringArrayList(KEY_ALLOWED_URLS, ArrayList(allowedUrls))
                 putBoolean(KEY_INITIAL_TAB_ALLOWED, initialTabIsAllowed)
                 putBoolean(KEY_IS_WHITELIST_MODE, isWhitelistMode)
-                putBoolean(KEY_IS_FULL_SYSTEM, isFullSystemFiltering)
                 putBoolean(KEY_IS_REMOTE, isRemote)
             }
         }

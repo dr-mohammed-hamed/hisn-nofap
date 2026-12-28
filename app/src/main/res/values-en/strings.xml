@@ -1761,6 +1761,27 @@
     <string name="web_sites_summary_format">%1$d blocked • %2$d allowed</string>
     <string name="web_sites_summary_blocked_only">%1$d blocked sites</string>
     <string name="web_sites_summary_allowed_only">Only %1$d sites allowed (all others blocked)</string>
+    <string name="web_sites_card_title_blocked">Blocked Websites</string>
+    <string name="web_sites_card_title_whitelist_active">Whitelist Mode Active</string>
+    <string name="web_sites_card_empty_blocked">No blocked websites yet · Tap to add</string>
+    <string name="web_sites_card_empty_allowed">No allowed websites set yet · Tap to add</string>
+    <string name="web_advanced_whitelist_title">Strict Whitelist Mode</string>
+    <string name="web_advanced_whitelist_desc">Blocks internet access to all websites except the ones you add to the allowed list.</string>
+    <string name="web_advanced_whitelist_btn_manage">Manage Allowed Websites</string>
+    <string name="website_rules_btn_paste">Paste</string>
+    <string name="website_rules_clipboard_empty">Clipboard is empty — copy a website URL then tap Paste.</string>
+    <string name="website_rules_clipboard_no_url">No valid website URL found in clipboard.</string>
+    <string name="website_rules_more_options_cd">More options</string>
+    <string name="website_rules_title_with_count">%1$s (%2$d)</string>
+
+    <plurals name="web_sites_summary_blocked_plural">
+        <item quantity="one">%d blocked website</item>
+        <item quantity="other">%d blocked websites</item>
+    </plurals>
+    <plurals name="web_sites_summary_allowed_plural">
+        <item quantity="one">Only %d website allowed</item>
+        <item quantity="other">Only %d websites allowed</item>
+    </plurals>
     <string name="web_sites_btn_manage">Manage List</string>
     <string name="web_whitelist_inline_warning">Study Mode with full-system VPN may block background apps. Disabling full-system filtering is recommended.</string>
     <string name="web_whitelist_btn_disable_full">Disable System Filter</string>

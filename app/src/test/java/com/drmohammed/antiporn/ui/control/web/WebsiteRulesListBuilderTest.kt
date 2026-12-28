@@ -149,4 +149,13 @@ class WebsiteRulesListBuilderTest {
         assertEquals(null, WebsiteRulesAdapter.resolveBrandMonogram("myx.com"))
         assertEquals(null, WebsiteRulesAdapter.resolveBrandMonogram("evil-facebook.com"))
     }
+
+    @Test
+    fun `sanitizeTokens_extractsCleanDomainFromCopiedUrlWithQueryAndWhitespace`() {
+        val tokens = WebsiteRulesListBuilder.tokenizeInput("  https://m.example.com/watch?v=123&t=10s  ")
+        val (valid, invalid) = WebsiteRulesListBuilder.sanitizeTokens(tokens, isAllowed = false)
+        assertTrue(valid.isNotEmpty())
+        assertTrue(valid.first().startsWith("m.example.com"))
+        assertTrue(invalid.isEmpty())
+    }
 }
