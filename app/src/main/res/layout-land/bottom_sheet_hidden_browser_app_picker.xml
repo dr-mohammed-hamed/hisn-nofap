@@ -66,7 +66,7 @@
             app:boxCornerRadiusTopStart="12dp"
             app:boxStrokeColor="?attr/colorPrimary"
             app:hintTextColor="?attr/colorOnSurfaceVariant"
-            app:startIconDrawable="@android:drawable/ic_menu_search"
+            app:startIconDrawable="@drawable/ic_search"
             app:startIconTint="?attr/colorOnSurfaceVariant">
 
             <com.google.android.material.textfield.TextInputEditText
@@ -107,7 +107,7 @@
                 android:layout_marginEnd="8dp"
                 android:contentDescription="@null"
                 android:src="@drawable/ic_warning_amber"
-                app:tint="@color/shield_amber_calm" />
+                app:tint="?attr/colorCaution" />
 
             <TextView
                 android:layout_width="0dp"
@@ -145,19 +145,39 @@
         android:paddingVertical="4dp"
         tools:listitem="@layout/item_waqfa_app_picker" />
 
-    <!-- Confirm Button -->
-    <com.google.android.material.button.MaterialButton
-        android:id="@+id/btnConfirmSelection"
-        style="@style/Widget.Hisn.Button.Primary"
+    <!-- Bottom Action Row -->
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginHorizontal="16dp"
+        android:layout_marginHorizontal="@dimen/hisn_space_md"
         android:layout_marginTop="6dp"
-        android:minHeight="48dp"
-        android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
-        android:textColor="?attr/colorOnPrimary"
-        app:backgroundTint="?attr/colorPrimary"
-        app:cornerRadius="14dp"
-        tools:text="@string/hidden_browser_picker_confirm_count" />
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnSelectRecommended"
+            style="@style/Widget.Hisn.Button.Tonal"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="@dimen/hisn_space_xs"
+            android:minHeight="@dimen/hisn_touch_min"
+            android:visibility="gone"
+            app:cornerRadius="@dimen/hisn_radius_sm"
+            tools:text="اختيار المقترحة (4)"
+            tools:visibility="visible" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnConfirmSelection"
+            style="@style/Widget.Hisn.Button.Primary"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:minHeight="@dimen/hisn_touch_min"
+            android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+            android:textColor="?attr/colorOnPrimary"
+            app:backgroundTint="?attr/colorPrimary"
+            app:cornerRadius="14dp"
+            tools:text="@string/hidden_browser_picker_confirm_count" />
+    </LinearLayout>
 
 </LinearLayout>

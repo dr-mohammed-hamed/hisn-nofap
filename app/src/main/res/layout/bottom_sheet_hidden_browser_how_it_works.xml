@@ -1,0 +1,216 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="?attr/colorSurfaceContainer"
+    android:orientation="vertical"
+    android:paddingBottom="@dimen/hisn_space_lg">
+
+    <!-- Drag Handle -->
+    <View
+        android:layout_width="40dp"
+        android:layout_height="4dp"
+        android:layout_gravity="center_horizontal"
+        android:layout_marginTop="@dimen/hisn_space_sm"
+        android:layout_marginBottom="@dimen/hisn_space_md"
+        android:background="?attr/colorOutlineVariant" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingHorizontal="@dimen/hisn_space_lg"
+        android:text="@string/hidden_browser_how_it_works_title"
+        android:textAlignment="viewStart"
+        android:textAppearance="@style/TextAppearance.Hisn.TitleLarge"
+        android:textColor="?attr/colorOnSurface" />
+
+    <!-- Step 1 -->
+    <com.google.android.material.card.MaterialCardView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginHorizontal="@dimen/hisn_space_lg"
+        android:layout_marginTop="@dimen/hisn_space_md"
+        app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
+        app:cardCornerRadius="@dimen/hisn_radius_sm"
+        app:cardElevation="0dp"
+        app:strokeWidth="0dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="top"
+            android:orientation="horizontal"
+            android:padding="@dimen/hisn_space_sm">
+
+            <FrameLayout
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_marginEnd="@dimen/hisn_space_sm"
+                android:background="@drawable/bg_shield_icon_circle">
+
+                <ImageView
+                    android:layout_width="@dimen/hisn_icon_md"
+                    android:layout_height="@dimen/hisn_icon_md"
+                    android:layout_gravity="center"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_shield_incognito"
+                    app:tint="?attr/colorCaution" />
+            </FrameLayout>
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/hidden_browser_how_it_works_step1_title"
+                    android:textAlignment="viewStart"
+                    android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                    android:textColor="?attr/colorOnSurface" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/hisn_space_xxs"
+                    android:text="@string/hidden_browser_how_it_works_step1_desc"
+                    android:textAlignment="viewStart"
+                    android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+                    android:textColor="?attr/colorOnSurfaceVariant" />
+            </LinearLayout>
+        </LinearLayout>
+    </com.google.android.material.card.MaterialCardView>
+
+    <!-- Step 2 -->
+    <com.google.android.material.card.MaterialCardView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginHorizontal="@dimen/hisn_space_lg"
+        android:layout_marginTop="@dimen/hisn_space_xs"
+        app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
+        app:cardCornerRadius="@dimen/hisn_radius_sm"
+        app:cardElevation="0dp"
+        app:strokeWidth="0dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="top"
+            android:orientation="horizontal"
+            android:padding="@dimen/hisn_space_sm">
+
+            <FrameLayout
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_marginEnd="@dimen/hisn_space_sm"
+                android:background="@drawable/bg_shield_icon_circle">
+
+                <ImageView
+                    android:layout_width="@dimen/hisn_icon_md"
+                    android:layout_height="@dimen/hisn_icon_md"
+                    android:layout_gravity="center"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_shield_page"
+                    app:tint="?attr/colorPrimary" />
+            </FrameLayout>
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/hidden_browser_how_it_works_step2_title"
+                    android:textAlignment="viewStart"
+                    android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                    android:textColor="?attr/colorOnSurface" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/hisn_space_xxs"
+                    android:text="@string/hidden_browser_how_it_works_step2_desc"
+                    android:textAlignment="viewStart"
+                    android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+                    android:textColor="?attr/colorOnSurfaceVariant" />
+            </LinearLayout>
+        </LinearLayout>
+    </com.google.android.material.card.MaterialCardView>
+
+    <!-- Step 3 -->
+    <com.google.android.material.card.MaterialCardView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginHorizontal="@dimen/hisn_space_lg"
+        android:layout_marginTop="@dimen/hisn_space_xs"
+        app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
+        app:cardCornerRadius="@dimen/hisn_radius_sm"
+        app:cardElevation="0dp"
+        app:strokeWidth="0dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="top"
+            android:orientation="horizontal"
+            android:padding="@dimen/hisn_space_sm">
+
+            <FrameLayout
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_marginEnd="@dimen/hisn_space_sm"
+                android:background="@drawable/bg_shield_icon_circle">
+
+                <ImageView
+                    android:layout_width="@dimen/hisn_icon_md"
+                    android:layout_height="@dimen/hisn_icon_md"
+                    android:layout_gravity="center"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_apps"
+                    app:tint="?attr/colorSuccess" />
+            </FrameLayout>
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/hidden_browser_how_it_works_step3_title"
+                    android:textAlignment="viewStart"
+                    android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                    android:textColor="?attr/colorOnSurface" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/hisn_space_xxs"
+                    android:text="@string/hidden_browser_how_it_works_step3_desc"
+                    android:textAlignment="viewStart"
+                    android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+                    android:textColor="?attr/colorOnSurfaceVariant" />
+            </LinearLayout>
+        </LinearLayout>
+    </com.google.android.material.card.MaterialCardView>
+
+    <!-- Got It CTA -->
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnGotIt"
+        style="@style/Widget.Hisn.Button.Primary"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginHorizontal="@dimen/hisn_space_lg"
+        android:layout_marginTop="@dimen/hisn_space_lg"
+        android:minHeight="@dimen/hisn_touch_min"
+        android:text="@string/hidden_browser_how_it_works_got_it" />
+</LinearLayout>

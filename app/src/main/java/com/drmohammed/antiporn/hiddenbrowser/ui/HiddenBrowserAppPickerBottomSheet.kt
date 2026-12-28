@@ -100,6 +100,7 @@ class HiddenBrowserAppPickerBottomSheet : BottomSheetDialogFragment() {
         applyBottomSheetInsets(view, includeIme = true) { imeVisible ->
             if (_binding != null && compactForIme) {
                 binding.btnConfirmSelection.isVisible = !imeVisible
+                binding.btnSelectRecommended.isVisible = !imeVisible && hasUnselectedRecommended()
             }
         }
 
@@ -110,6 +111,27 @@ class HiddenBrowserAppPickerBottomSheet : BottomSheetDialogFragment() {
         binding.rvApps.layoutManager = LinearLayoutManager(requireContext())
         binding.rvApps.adapter = adapter
         binding.etSearchApp.doAfterTextChanged { filterApps(it?.toString().orEmpty()) }
+        binding.btnSelectRecommended.setOnClickListener {
+            var changed = false
+            allApps.forEach { item ->
+                if (item.isRecommended &&
+                    !item.isSelected &&
+                    !HiddenBrowserAppCatalog.isHybridWarningApp(item.packageName)
+                ) {
+                    item.isSelected = true
+                    changed = true
+                }
+            }
+            if (changed) {
+                visibleRows.forEachIndexed { index, row ->
+                    if (row is PickerRow.App && row.item.isRecommended && row.item.isSelected) {
+                        adapter.notifyItemChanged(index, PAYLOAD_CHECKBOX)
+                    }
+                }
+                updateConfirmButton()
+                updateRecommendedButton()
+            }
+        }
         binding.btnConfirmSelection.isEnabled = false
         binding.btnConfirmSelection.setOnClickListener {
             binding.btnConfirmSelection.isEnabled = false
@@ -148,6 +170,7 @@ class HiddenBrowserAppPickerBottomSheet : BottomSheetDialogFragment() {
         val rowIndex = visibleRows.indexOfFirst { it is PickerRow.App && it.item.packageName == item.packageName }
         if (rowIndex != -1) adapter.notifyItemChanged(rowIndex, PAYLOAD_CHECKBOX)
         updateConfirmButton()
+        updateRecommendedButton()
     }
 
     private fun loadApps() {
@@ -190,6 +213,7 @@ class HiddenBrowserAppPickerBottomSheet : BottomSheetDialogFragment() {
                         filterApps(binding.etSearchApp.text?.toString().orEmpty())
                         binding.btnConfirmSelection.isEnabled = true
                         updateConfirmButton()
+                        updateRecommendedButton()
                     }
                 }
             } catch (e: Exception) {
@@ -305,6 +329,28 @@ class HiddenBrowserAppPickerBottomSheet : BottomSheetDialogFragment() {
             R.string.hidden_browser_picker_confirm_count,
             allApps.count { it.isSelected }
         )
+    }
+
+    private fun hasUnselectedRecommended(): Boolean =
+        allApps.any {
+            it.isRecommended &&
+                !it.isSelected &&
+                !HiddenBrowserAppCatalog.isHybridWarningApp(it.packageName)
+        }
+
+    private fun updateRecommendedButton() {
+        val unselectedRecommended = allApps.count {
+            it.isRecommended &&
+                !it.isSelected &&
+                !HiddenBrowserAppCatalog.isHybridWarningApp(it.packageName)
+        }
+        binding.btnSelectRecommended.isVisible = unselectedRecommended > 0
+        if (unselectedRecommended > 0) {
+            binding.btnSelectRecommended.text = getString(
+                R.string.hidden_browser_picker_select_recommended,
+                unselectedRecommended
+            )
+        }
     }
 
     override fun onDestroyView() {

@@ -227,24 +227,6 @@ class HiddenBrowserShieldSettingsViewModel(
         resolveAppDisplayNames(selectedPackages)
     }
 
-    fun setAppBlockMode(packageName: String, mode: HiddenBrowserBlockMode) {
-        _uiState.update { current ->
-            if (!current.config.appRules.containsKey(packageName)) return@update current
-            val updatedRules = LinkedHashMap(current.config.appRules)
-            updatedRules[packageName] = mode
-            current.copy(config = current.config.copy(appRules = updatedRules))
-        }
-    }
-
-    fun removeApp(packageName: String) {
-        _uiState.update { current ->
-            if (!current.config.appRules.containsKey(packageName)) return@update current
-            val updatedRules = LinkedHashMap(current.config.appRules)
-            updatedRules.remove(packageName)
-            current.copy(config = current.config.copy(appRules = updatedRules))
-        }
-    }
-
     fun setReaction(reaction: HiddenBrowserReaction) {
         _uiState.update {
             it.copy(

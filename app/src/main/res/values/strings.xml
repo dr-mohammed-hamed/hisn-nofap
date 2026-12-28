@@ -1805,15 +1805,15 @@
     <string name="hidden_browser_notif_frozen_msg">%1$s متوقف لمدة %2$d د.</string>
     <string name="hidden_browser_notif_unfrozen_title">التطبيق متاح الآن</string>
     <string name="hidden_browser_notif_unfrozen_msg">أصبح %1$s جاهزاً للاستخدام.</string>
-    <string name="hidden_browser_closed_toast">تم إغلاق المتصفح الداخلي بواسطة درع المتصفحات المخفية</string>
-    <string name="hidden_browser_engine_status_active">محرك درع المتصفحات المخفية نشط (خدمة الوصول تعمل)</string>
-    <string name="hidden_browser_engine_status_active_toast">خدمة الوصول نشطة ودرع المتصفحات المخفية يعمل بأعلى كفاءة</string>
+    <string name="hidden_browser_closed_toast">تم إغلاق المتصفح الداخلي</string>
+    <string name="hidden_browser_engine_status_active">محرك درع المتصفح الداخلي نشط (خدمة الوصول تعمل)</string>
+    <string name="hidden_browser_engine_status_active_toast">درع المتصفح الداخلي يعمل بشكل طبيعي</string>
     <string name="hidden_browser_shield_title">درع المتصفح الداخلي</string>
-    <string name="hidden_browser_shield_active_desc">نشط لحماية %d تطبيق من المتصفحات المخفية</string>
-    <string name="shield_name_hidden_browser">درع المتصفحات المخفية</string>
-    <string name="hidden_browser_guardian_card_title">درع المتصفحات المخفية (عن بُعد)</string>
-    <string name="hidden_browser_master_switch">حماية الروابط داخل التطبيقات</string>
-    <string name="hidden_browser_master_switch_desc">حجب المتصفح الداخلي والروابط الخارجية داخل التطبيقات المختارة لمنع تجاوز الحماية.</string>
+    <string name="hidden_browser_shield_active_desc">نشط لحماية %d تطبيق من فتح الروابط داخلياً</string>
+    <string name="shield_name_hidden_browser">درع المتصفح الداخلي</string>
+    <string name="hidden_browser_guardian_card_title">درع المتصفح الداخلي (عن بُعد)</string>
+    <string name="hidden_browser_master_switch">تفعيل درع المتصفح الداخلي</string>
+    <string name="hidden_browser_master_switch_desc">يغلق الروابط داخل التطبيقات المختارة لمنع التحايل على حجب المتصفحات.</string>
     <string name="hidden_browser_apps_header">التطبيقات المستهدفة</string>
     <string name="hidden_browser_apps_desc">اختر التطبيقات التي تريد منع فتح الروابط أو المتصفحات المخفية بداخلها، وحدد نوع الحجب لكل تطبيق.</string>
     <string name="hidden_browser_select_apps_btn">اختيار التطبيقات</string>
@@ -1821,13 +1821,13 @@
     <string name="hidden_browser_apps_count">(%d)</string>
     <string name="hidden_browser_mode_both">الكل</string>
     <string name="hidden_browser_remove_app_cd">إزالة التطبيق</string>
-    <string name="hidden_browser_reaction_header">الإجراء عند اكتشاف متصفح مخفي</string>
-    <string name="hidden_browser_reaction_close_only">إغلاق المتصفح الداخلي فقط (موصى به)</string>
-    <string name="hidden_browser_reaction_exit_and_freeze">الخروج وتجميد التطبيق مؤقتاً</string>
-    <string name="hidden_browser_reaction_apply_fortress">تطبيق ملف الحصن فوراً</string>
+    <string name="hidden_browser_reaction_header">عند فتح رابط داخلي</string>
+    <string name="hidden_browser_reaction_close_only">إغلاق الصفحة فقط</string>
+    <string name="hidden_browser_reaction_exit_and_freeze">خروج وتجميد التطبيق مؤقتاً</string>
+    <string name="hidden_browser_reaction_apply_fortress">تفعيل حصن فوري</string>
     <string name="hidden_browser_save_btn">حفظ التغييرات</string>
-    <string name="hidden_browser_saved_toast">تم حفظ إعدادات درع المتصفحات المخفية بنجاح</string>
-    <string name="hidden_browser_save_failed_toast">فشل حفظ إعدادات درع المتصفحات المخفية</string>
+    <string name="hidden_browser_saved_toast">تم حفظ إعدادات درع المتصفح الداخلي</string>
+    <string name="hidden_browser_save_failed_toast">تعذر حفظ إعدادات درع المتصفح الداخلي</string>
     <string name="hidden_browser_picker_title">اختر التطبيقات المستهدفة</string>
     <string name="hidden_browser_picker_desc">حدد التطبيقات التي تفتح روابط عبر متصفح داخلي.</string>
     <string name="hidden_browser_picker_warning_banner">تنبيه: تجنّب تحديد تطبيقات البنوك أو التسوق الهجينة أو البريد الإلكتروني التي تعتمد في واجهتها الأساسية على المتصفح الداخلي.</string>
@@ -1839,11 +1839,57 @@
     <string name="hidden_browser_hybrid_warn_title">تحذير تطبيق هجين</string>
     <string name="hidden_browser_hybrid_warn_msg">يعتمد تطبيق «%1$s» بشكل أساسي على المتصفح الداخلي لعرض واجهته. حجبه قد يوقف عمل التطبيق نفسه. هل تريد المتابعة وتحديده؟</string>
     <string name="hidden_browser_hybrid_warn_confirm">تحديد على أي حال</string>
-    <string name="hidden_browser_summary_desc">منع فتح الروابط عبر المتصفحات المخفية داخل التطبيقات</string>
+    <string name="hidden_browser_summary_desc">إغلاق الروابط داخل التطبيقات لمنع تجاوز الحجب</string>
     <string name="hidden_browser_summary_status_active">مفعّل — %d تطبيقات</string>
     <string name="hidden_browser_summary_status_inactive">غير مفعّل</string>
     <string name="hidden_browser_summary_status_locked">مقفل بواسطة المشرف</string>
-    <string name="feature_name_hidden_browser_shield">درع المتصفحات المخفية</string>
+    <string name="hidden_browser_target_apps_empty_title">اختر التطبيقات المحمية</string>
+    <string name="hidden_browser_target_apps_empty_desc">مثل تليجرام، إنستجرام، فيسبوك وX</string>
+    <string name="hidden_browser_target_apps_overflow_badge">+%d</string>
+    <string name="hidden_browser_engine_action_enable">تفعيل</string>
+    <string name="hidden_browser_reaction_close_only_desc">يعود بك للخلف أو يغلق الصفحة فوراً (موصى به).</string>
+    <string name="hidden_browser_reaction_exit_and_freeze_desc">يغلق التطبيق ويوقفه مؤقتاً للمدة التي تحددها.</string>
+    <string name="hidden_browser_reaction_apply_fortress_desc">يغلق التطبيق ويفعّل ملف حصن محدد مباشرة.</string>
+    <string name="hidden_browser_picker_select_recommended">اختيار المقترحة (%d)</string>
+    <string name="hidden_browser_how_it_works_title">كيف يعمل درع المتصفح الداخلي؟</string>
+    <string name="hidden_browser_how_it_works_step1_title">الثغرة الخفية</string>
+    <string name="hidden_browser_how_it_works_step1_desc">حتى عند حجب المتصفحات، تفتح تطبيقات مثل تليجرام وإنستجرام وفيسبوك الروابط داخل متصفح مدمج بداخلها.</string>
+    <string name="hidden_browser_how_it_works_step2_title">إغلاق فوري عند الحاجة</string>
+    <string name="hidden_browser_how_it_works_step2_desc">يراقب الدرع التطبيقات التي تختارها فقط، ويغلق أي صفحة ويب تفتح بداخلها فوراً.</string>
+    <string name="hidden_browser_how_it_works_step3_title">تطبيقاتك تعمل بشكل طبيعي</string>
+    <string name="hidden_browser_how_it_works_step3_desc">تستمر في استخدام تطبيقاتك المعتادة، لكنها تفقد قدرتها على التحوّل إلى متصفح خفي.</string>
+    <string name="hidden_browser_how_it_works_got_it">فهمت</string>
+    <plurals name="hidden_browser_summary_status_active_plural">
+        <item quantity="zero">مفعّل</item>
+        <item quantity="one">مفعّل · تطبيق واحد</item>
+        <item quantity="two">مفعّل · تطبيقان</item>
+        <item quantity="few">مفعّل · %d تطبيقات</item>
+        <item quantity="many">مفعّل · %d تطبيقاً</item>
+        <item quantity="other">مفعّل · %d تطبيق</item>
+    </plurals>
+    <plurals name="hidden_browser_target_apps_count">
+        <item quantity="zero">لم تُحدد تطبيقات</item>
+        <item quantity="one">تطبيق واحد محمي</item>
+        <item quantity="two">تطبيقان محميان</item>
+        <item quantity="few">%d تطبيقات محمية</item>
+        <item quantity="many">%d تطبيقاً محمياً</item>
+        <item quantity="other">%d تطبيق محمي</item>
+    </plurals>
+    <plurals name="hidden_browser_target_apps_summary_more">
+        <item quantity="one">%1$s وتطبيق آخر</item>
+        <item quantity="two">%1$s وتطبيقان آخران</item>
+        <item quantity="few">%1$s و%2$d أخرى</item>
+        <item quantity="many">%1$s و%2$d أخرى</item>
+        <item quantity="other">%1$s و%2$d أخرى</item>
+    </plurals>
+    <plurals name="hidden_browser_shield_active_desc_plural">
+        <item quantity="one">يحمي تطبيقاً واحداً من فتح الروابط داخلياً</item>
+        <item quantity="two">يحمي تطبيقين من فتح الروابط داخلياً</item>
+        <item quantity="few">يحمي %d تطبيقات من فتح الروابط داخلياً</item>
+        <item quantity="many">يحمي %d تطبيقاً من فتح الروابط داخلياً</item>
+        <item quantity="other">يحمي %d تطبيق من فتح الروابط داخلياً</item>
+    </plurals>
+    <string name="feature_name_hidden_browser_shield">درع المتصفح الداخلي</string>
     <string name="a11y_onboarding_reason_hidden_browser_shield">لإغلاق المتصفحات المخفية داخل التطبيقات ومنع تجاوز الحماية عبرها، يحتاج تطبيق «الحِصْن» إلى تشغيل خدمة إمكانية الوصول.</string>
     <string name="page_shield_save_btn">حفظ التغييرات</string>
     <string name="page_shield_saved_toast">تم حفظ إعدادات درع الصفحات بنجاح</string>
@@ -1858,7 +1904,7 @@
     <!-- Remote Accessibility, Capability Sync & Guardian Vision Guard AI -->
     <string name="feature_name_page_shield">درع الصفحات</string>
     <string name="feature_name_word_shield">درع الكلمات</string>
-    <string name="feature_name_hidden_browser">درع المتصفحات المخفية</string>
+    <string name="feature_name_hidden_browser">درع المتصفح الداخلي</string>
     <string name="list_separator">، </string>
     <string name="notif_remote_a11y_required_title">مطلوب تفعيل إذن</string>
     <string name="notif_remote_a11y_required_msg">اضغط لتفعيل خدمة الوصول لاستمرار عمل التطبيق.</string>
@@ -2362,8 +2408,8 @@
     <string name="self_control_tile_word_shield_title">درع الكلمات</string>
     <string name="self_control_perm_word_shield">تعديل إعدادات درع الكلمات</string>
     <string name="self_control_perm_word_shield_desc">السماح للمكفول بإضافة أو حذف الكلمات وتفعيل أو إيقاف درع الكلمات</string>
-    <string name="self_control_perm_hidden_browser">تعديل إعدادات درع المتصفحات المخفية</string>
-    <string name="self_control_perm_hidden_browser_desc">السماح للمكفول باختيار التطبيقات وتفعيل أو إيقاف درع المتصفحات المخفية</string>
+    <string name="self_control_perm_hidden_browser">تعديل إعدادات درع المتصفح الداخلي</string>
+    <string name="self_control_perm_hidden_browser_desc">السماح للمكفول باختيار التطبيقات وتفعيل أو إيقاف درع المتصفح الداخلي</string>
     <string name="word_shield_active_desc">نشط لحظر %d كلمة</string>
     <string name="word_shield_master_switch">تفعيل درع الكلمات</string>
     <string name="word_shield_master_switch_desc">يرصد الكلمات التي تحددها ويقوم بردة الفعل التي تختارها</string>
@@ -2512,7 +2558,7 @@
     <string name="app_status_frozen_waqfa">تجميد مؤقت — وَقْفَة</string>
     <string name="app_status_frozen_page_shield">تجميد مؤقت — درع الصفحات</string>
     <string name="app_status_frozen_word_shield">تجميد مؤقت — درع الكلمات</string>
-    <string name="app_status_frozen_hidden_browser">تجميد مؤقت — درع المتصفحات المخفية</string>
+    <string name="app_status_frozen_hidden_browser">تجميد مؤقت — درع المتصفح الداخلي</string>
     <string name="app_status_frozen_curfew">موقوف بالحظر الليلي</string>
     <string name="app_status_frozen_approval">بانتظار اعتماد المشرف</string>
     <string name="app_status_frozen_external">مجمّد على مستوى النظام</string>
@@ -3368,7 +3414,7 @@
 
     <!-- LockTargetLabelResolver Display Names -->
     <string name="lock_target_page_web_filter">صفحة المواقع والشبكة</string>
-    <string name="lock_target_page_hidden_browser">صفحة حماية المتصفحات الخفية</string>
+    <string name="lock_target_page_hidden_browser">صفحة درع المتصفح الداخلي</string>
     <string name="lock_target_page_curfew">صفحة الحظر الليلي</string>
     <string name="lock_target_page_fortresses">صفحة الحصون</string>
     <string name="lock_target_page_app_manager">صفحة إدارة التطبيقات</string>
@@ -3811,7 +3857,7 @@
     <string name="app_sheet_waqfa_toggle_subtitle">لحظة تهدئة قصيرة قبل استخدام التطبيق</string>
     <string name="app_sheet_waqfa_customize">تخصيص</string>
     <string name="app_sheet_section_advanced">إعدادات متقدمة</string>
-    <string name="app_sheet_hidden_browser_title">درع المتصفحات المخفية</string>
+    <string name="app_sheet_hidden_browser_title">درع المتصفح الداخلي</string>
     <string name="app_sheet_hidden_browser_subtitle">منع المتصفح الداخلي داخل هذا التطبيق</string>
     <string name="app_sheet_badge_beta">تجريبي</string>
     <string name="app_sheet_copy_package_desc">نسخ اسم الحزمة</string>

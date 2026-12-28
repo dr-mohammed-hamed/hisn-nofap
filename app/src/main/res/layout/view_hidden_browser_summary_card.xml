@@ -7,14 +7,14 @@
     style="@style/Widget.Hisn.Card.InteractiveTile"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    app:cardCornerRadius="20dp">
+    app:cardCornerRadius="@dimen/hisn_radius_md">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:padding="16dp">
+        android:padding="@dimen/hisn_space_md">
 
         <FrameLayout
             android:layout_width="42dp"
@@ -34,76 +34,69 @@
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginStart="14dp"
-            android:layout_marginEnd="10dp"
+            android:layout_marginStart="@dimen/hisn_space_sm"
+            android:layout_marginEnd="@dimen/hisn_space_xs"
             android:layout_weight="1"
             android:orientation="vertical">
 
-            <TextView
-                android:id="@+id/tvHiddenBrowserSummaryTitle"
+            <!-- Row 1: Title + Lock Pill -->
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:ellipsize="end"
-                android:maxLines="2"
-                android:text="@string/hidden_browser_shield_title"
-                android:textAlignment="viewStart"
-                android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
-                android:textColor="?attr/colorOnSurface" />
-
-            <androidx.constraintlayout.widget.ConstraintLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp">
-
-                <androidx.constraintlayout.helper.widget.Flow
-                    android:id="@+id/flowHiddenBrowserBadges"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    app:constraint_referenced_ids="tvHiddenBrowserSummaryStatus,pillLockHiddenBrowser"
-                    app:flow_horizontalBias="0"
-                    app:flow_horizontalGap="6dp"
-                    app:flow_horizontalStyle="packed"
-                    app:flow_verticalAlign="center"
-                    app:flow_verticalGap="4dp"
-                    app:flow_wrapMode="chain"
-                    app:layout_constraintEnd_toEndOf="parent"
-                    app:layout_constraintStart_toStartOf="parent"
-                    app:layout_constraintTop_toTopOf="parent" />
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
 
                 <TextView
-                    android:id="@+id/tvHiddenBrowserSummaryStatus"
-                    android:layout_width="wrap_content"
+                    android:id="@+id/tvHiddenBrowserSummaryTitle"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:background="@drawable/bg_shield_status_badge"
+                    android:layout_weight="1"
                     android:ellipsize="end"
                     android:maxLines="1"
-                    android:paddingHorizontal="8dp"
-                    android:paddingVertical="3dp"
-                    android:textAppearance="@style/TextAppearance.Hisn.Overline"
-                    app:layout_constrainedWidth="true"
-                    tools:text="غير مفعّل" />
+                    android:text="@string/hidden_browser_shield_title"
+                    android:textAlignment="viewStart"
+                    android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                    android:textColor="?attr/colorOnSurface" />
 
                 <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
                     android:id="@+id/pillLockHiddenBrowser"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    app:layout_constrainedWidth="true" />
-            </androidx.constraintlayout.widget.ConstraintLayout>
+                    android:layout_marginStart="@dimen/hisn_space_xxs"
+                    android:visibility="gone" />
+            </LinearLayout>
 
+            <!-- Row 2: Compact Status Chip -->
+            <TextView
+                android:id="@+id/tvHiddenBrowserSummaryStatus"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/hisn_space_xxs"
+                android:background="@drawable/bg_shield_status_badge"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:paddingHorizontal="8dp"
+                android:paddingVertical="2dp"
+                android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
+                tools:text="غير مفعّل" />
+
+            <!-- Single-Line Description -->
             <TextView
                 android:id="@+id/tvHiddenBrowserSummaryDesc"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
+                android:layout_marginTop="@dimen/hisn_space_xxs"
+                android:ellipsize="end"
+                android:maxLines="1"
                 android:text="@string/hidden_browser_summary_desc"
                 android:textAlignment="viewStart"
-                android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
                 android:textColor="?attr/colorOnSurfaceVariant" />
         </LinearLayout>
 
         <ImageView
-            android:layout_width="20dp"
-            android:layout_height="20dp"
+            android:layout_width="@dimen/hisn_icon_md"
+            android:layout_height="@dimen/hisn_icon_md"
             android:contentDescription="@null"
             android:src="@drawable/ic_chevron_forward"
             app:tint="?attr/colorOnSurfaceVariant" />

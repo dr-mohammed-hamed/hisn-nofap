@@ -62,7 +62,7 @@
                 android:layout_marginEnd="8dp"
                 android:contentDescription="@null"
                 android:src="@drawable/ic_warning_amber"
-                app:tint="@color/shield_amber_calm" />
+                app:tint="?attr/colorCaution" />
 
             <TextView
                 android:layout_width="0dp"
@@ -89,7 +89,7 @@
         app:boxCornerRadiusTopStart="12dp"
         app:boxStrokeColor="?attr/colorPrimary"
         app:hintTextColor="?attr/colorOnSurfaceVariant"
-        app:startIconDrawable="@android:drawable/ic_menu_search"
+        app:startIconDrawable="@drawable/ic_search"
         app:startIconTint="?attr/colorOnSurfaceVariant">
 
         <com.google.android.material.textfield.TextInputEditText
@@ -104,6 +104,20 @@
             android:textColor="?attr/colorOnSurface"
             android:textColorHint="?attr/colorOnSurfaceVariant" />
     </com.google.android.material.textfield.TextInputLayout>
+
+    <!-- One-Tap Select Recommended -->
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnSelectRecommended"
+        style="@style/Widget.Hisn.Button.Tonal"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginHorizontal="20dp"
+        android:layout_marginTop="@dimen/hisn_space_xs"
+        android:minHeight="@dimen/hisn_touch_min"
+        android:visibility="gone"
+        app:cornerRadius="@dimen/hisn_radius_sm"
+        tools:text="اختيار المقترحة (4)"
+        tools:visibility="visible" />
 
     <!-- Empty Search State -->
     <TextView

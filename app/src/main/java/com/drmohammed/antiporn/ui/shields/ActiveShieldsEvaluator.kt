@@ -221,10 +221,14 @@ object ActiveShieldsEvaluator {
             )
         }
 
-        // 9.5. Hidden Browser Shield (درع المتصفحات المخفية)
+        // 9.5. Hidden Browser Shield (درع المتصفح الداخلي)
         if (shouldIncludeHiddenBrowserShield(policy, isA11yActive)) {
             val targetCount = policy?.hiddenBrowserShieldConfig?.getTargetedPackages()?.size ?: 0
-            val desc = context.getString(R.string.hidden_browser_shield_active_desc, targetCount)
+            val desc = context.resources.getQuantityString(
+                R.plurals.hidden_browser_shield_active_desc_plural,
+                targetCount,
+                targetCount
+            )
             activeList.add(
                 ActiveShieldInfo(
                     id = "hidden_browser_shield",

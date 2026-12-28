@@ -1517,15 +1517,15 @@
     <string name="hidden_browser_notif_frozen_msg">%1$s is paused for %2$d min.</string>
     <string name="hidden_browser_notif_unfrozen_title">App Available</string>
     <string name="hidden_browser_notif_unfrozen_msg">%1$s is ready to use.</string>
-    <string name="hidden_browser_closed_toast">In-app browser closed by Hidden Browser Shield</string>
-    <string name="hidden_browser_engine_status_active">Hidden Browser Shield engine active (Accessibility running)</string>
-    <string name="hidden_browser_engine_status_active_toast">Accessibility is active and Hidden Browser Shield is running at full efficiency</string>
-    <string name="hidden_browser_shield_title">In-app browser protection</string>
+    <string name="hidden_browser_closed_toast">In-app browser closed</string>
+    <string name="hidden_browser_engine_status_active">In-App Browser Shield engine active (Accessibility running)</string>
+    <string name="hidden_browser_engine_status_active_toast">In-App Browser Shield is running normally</string>
+    <string name="hidden_browser_shield_title">In-App Browser Shield</string>
     <string name="hidden_browser_shield_active_desc">Active protecting %d apps from hidden browsers</string>
-    <string name="shield_name_hidden_browser">Hidden Browser Shield</string>
-    <string name="hidden_browser_guardian_card_title">Hidden Browser Shield (Remote)</string>
-    <string name="hidden_browser_master_switch">Protect links in apps</string>
-    <string name="hidden_browser_master_switch_desc">Block in-app browsers and external links inside selected apps to prevent protection bypasses.</string>
+    <string name="shield_name_hidden_browser">In-App Browser Shield</string>
+    <string name="hidden_browser_guardian_card_title">In-App Browser Shield (Remote)</string>
+    <string name="hidden_browser_master_switch">Enable In-App Browser Shield</string>
+    <string name="hidden_browser_master_switch_desc">Closes links inside selected apps to prevent bypassing browser blocking.</string>
     <string name="hidden_browser_apps_header">Targeted Applications</string>
     <string name="hidden_browser_apps_desc">Select apps where in-app browsers should be blocked and choose the blocking mode for each.</string>
     <string name="hidden_browser_select_apps_btn">Select Apps</string>
@@ -1533,13 +1533,13 @@
     <string name="hidden_browser_apps_count">(%d)</string>
     <string name="hidden_browser_mode_both">Both</string>
     <string name="hidden_browser_remove_app_cd">Remove app</string>
-    <string name="hidden_browser_reaction_header">Action Upon Detection</string>
-    <string name="hidden_browser_reaction_close_only">Close in-app browser only (Recommended)</string>
+    <string name="hidden_browser_reaction_header">When an in-app link opens</string>
+    <string name="hidden_browser_reaction_close_only">Close page only</string>
     <string name="hidden_browser_reaction_exit_and_freeze">Exit and temporarily freeze app</string>
-    <string name="hidden_browser_reaction_apply_fortress">Apply Fortress profile immediately</string>
+    <string name="hidden_browser_reaction_apply_fortress">Activate Fortress immediately</string>
     <string name="hidden_browser_save_btn">Save Changes</string>
-    <string name="hidden_browser_saved_toast">Hidden Browser Shield settings saved successfully</string>
-    <string name="hidden_browser_save_failed_toast">Failed to save Hidden Browser Shield settings</string>
+    <string name="hidden_browser_saved_toast">In-App Browser Shield settings saved</string>
+    <string name="hidden_browser_save_failed_toast">Could not save In-App Browser Shield settings</string>
     <string name="hidden_browser_picker_title">Select Targeted Apps</string>
     <string name="hidden_browser_picker_desc">Choose apps that open links using an in-app browser.</string>
     <string name="hidden_browser_picker_warning_banner">Warning: Avoid selecting banking, hybrid shopping, or email apps whose core interface relies on an in-app browser.</string>
@@ -1551,11 +1551,43 @@
     <string name="hidden_browser_hybrid_warn_title">Hybrid App Warning</string>
     <string name="hidden_browser_hybrid_warn_msg">\"%1$s\" relies heavily on an in-app browser for its core interface. Blocking it may break the app itself. Continue selecting it?</string>
     <string name="hidden_browser_hybrid_warn_confirm">Select Anyway</string>
-    <string name="hidden_browser_summary_desc">Block links from opening inside in-app hidden browsers</string>
+    <string name="hidden_browser_summary_desc">Close links inside apps to prevent bypassing blocks</string>
     <string name="hidden_browser_summary_status_active">Active — %d apps</string>
     <string name="hidden_browser_summary_status_inactive">Inactive</string>
     <string name="hidden_browser_summary_status_locked">Locked by Guardian</string>
-    <string name="feature_name_hidden_browser_shield">Hidden Browser Shield</string>
+    <string name="hidden_browser_target_apps_empty_title">Select protected apps</string>
+    <string name="hidden_browser_target_apps_empty_desc">e.g. Telegram, Instagram, Facebook &amp; X</string>
+    <string name="hidden_browser_target_apps_overflow_badge">+%d</string>
+    <string name="hidden_browser_engine_action_enable">Enable</string>
+    <string name="hidden_browser_reaction_close_only_desc">Goes back or closes the page immediately (recommended).</string>
+    <string name="hidden_browser_reaction_exit_and_freeze_desc">Closes the app and pauses it for the duration you set.</string>
+    <string name="hidden_browser_reaction_apply_fortress_desc">Closes the app and activates a chosen Fortress profile.</string>
+    <string name="hidden_browser_picker_select_recommended">Select recommended (%d)</string>
+    <string name="hidden_browser_how_it_works_title">How does In-App Browser Shield work?</string>
+    <string name="hidden_browser_how_it_works_step1_title">The hidden loophole</string>
+    <string name="hidden_browser_how_it_works_step1_desc">Even when browsers are blocked, apps like Telegram, Instagram, and Facebook open links inside a built-in browser.</string>
+    <string name="hidden_browser_how_it_works_step2_title">Instant closing when needed</string>
+    <string name="hidden_browser_how_it_works_step2_desc">The shield watches only the apps you choose and closes any web page that opens inside them right away.</string>
+    <string name="hidden_browser_how_it_works_step3_title">Your apps stay usable</string>
+    <string name="hidden_browser_how_it_works_step3_desc">You keep using your regular apps normally—they just can’t turn into a hidden browser.</string>
+    <string name="hidden_browser_how_it_works_got_it">Got it</string>
+    <plurals name="hidden_browser_summary_status_active_plural">
+        <item quantity="one">Active · 1 app</item>
+        <item quantity="other">Active · %d apps</item>
+    </plurals>
+    <plurals name="hidden_browser_target_apps_count">
+        <item quantity="one">1 protected app</item>
+        <item quantity="other">%d protected apps</item>
+    </plurals>
+    <plurals name="hidden_browser_target_apps_summary_more">
+        <item quantity="one">%1$s and 1 more</item>
+        <item quantity="other">%1$s and %2$d more</item>
+    </plurals>
+    <plurals name="hidden_browser_shield_active_desc_plural">
+        <item quantity="one">Protects 1 app from opening links internally</item>
+        <item quantity="other">Protects %d apps from opening links internally</item>
+    </plurals>
+    <string name="feature_name_hidden_browser_shield">In-App Browser Shield</string>
     <string name="a11y_onboarding_reason_hidden_browser_shield">To close hidden in-app browsers and prevent protection bypasses, Hisn needs the Accessibility Service enabled.</string>
     <string name="page_shield_save_btn">Save Changes</string>
     <string name="page_shield_saved_toast">Page Shield settings saved successfully</string>
@@ -1570,7 +1602,7 @@
     <!-- Remote Accessibility, Capability Sync & Guardian Vision Guard AI -->
     <string name="feature_name_page_shield">Page Shield</string>
     <string name="feature_name_word_shield">Word Shield</string>
-    <string name="feature_name_hidden_browser">Hidden Browser Shield</string>
+    <string name="feature_name_hidden_browser">In-App Browser Shield</string>
     <string name="list_separator">, </string>
     <string name="notif_remote_a11y_required_title">Permission Required</string>
     <string name="notif_remote_a11y_required_msg">Tap to enable Accessibility Service to keep the app running.</string>
@@ -2073,8 +2105,8 @@
     <string name="self_control_tile_word_shield_title">Word Shield</string>
     <string name="self_control_perm_word_shield">Modify Word Shield Settings</string>
     <string name="self_control_perm_word_shield_desc">Allow ward to add/remove blocked words and toggle Word Shield</string>
-    <string name="self_control_perm_hidden_browser">Modify Hidden Browser Shield Settings</string>
-    <string name="self_control_perm_hidden_browser_desc">Allow ward to select apps and toggle Hidden Browser Shield</string>
+    <string name="self_control_perm_hidden_browser">Modify In-App Browser Shield Settings</string>
+    <string name="self_control_perm_hidden_browser_desc">Allow ward to select apps and toggle In-App Browser Shield</string>
     <string name="word_shield_active_desc">Active blocking %d words</string>
     <string name="word_shield_master_switch">Enable Word Shield</string>
     <string name="word_shield_master_switch_desc">Detects the words you define and runs the reaction you choose</string>
@@ -2217,7 +2249,7 @@
     <string name="app_status_frozen_waqfa">Temporary Freeze — Waqfa</string>
     <string name="app_status_frozen_page_shield">Temporary Freeze — Page Shield</string>
     <string name="app_status_frozen_word_shield">Temporary Freeze — Word Shield</string>
-    <string name="app_status_frozen_hidden_browser">Temporary Freeze — Hidden Browser Shield</string>
+    <string name="app_status_frozen_hidden_browser">Temporary Freeze — In-App Browser Shield</string>
     <string name="app_status_frozen_curfew">Paused by Curfew</string>
     <string name="app_status_frozen_approval">Pending Approval</string>
     <string name="app_status_frozen_external">Suspended by System Policy</string>
@@ -3065,7 +3097,7 @@
 
     <!-- LockTargetLabelResolver Display Names -->
     <string name="lock_target_page_web_filter">Sites &amp; Network Page</string>
-    <string name="lock_target_page_hidden_browser">Hidden Browser Shield Page</string>
+    <string name="lock_target_page_hidden_browser">In-App Browser Shield Page</string>
     <string name="lock_target_page_curfew">Night Curfew Page</string>
     <string name="lock_target_page_fortresses">Fortresses Page</string>
     <string name="lock_target_page_app_manager">App Management Page</string>
@@ -3496,7 +3528,7 @@
     <string name="app_sheet_waqfa_toggle_subtitle">Brief mindful pause before opening this app</string>
     <string name="app_sheet_waqfa_customize">Customize</string>
     <string name="app_sheet_section_advanced">Advanced Settings</string>
-    <string name="app_sheet_hidden_browser_title">Hidden Browser Shield</string>
+    <string name="app_sheet_hidden_browser_title">In-App Browser Shield</string>
     <string name="app_sheet_hidden_browser_subtitle">Block in-app browsers and external links</string>
     <string name="app_sheet_badge_beta">Beta</string>
     <string name="app_sheet_copy_package_desc">Copy package name</string>
