@@ -168,8 +168,17 @@ internal object CurfewLifecycleSupport {
     }
 
     fun unhideLegacyStores(context: Context, pm: PackageManager, storesAndSearch: Set<String>) {
+        val policyState = loadPolicyAndApprovalsFailSecure(context, "unhideLegacyStores")
         for (pkg in storesAndSearch) {
             try {
+                if (policyState.failed ||
+                    policyState.customBlacklist.any { it.equals(pkg, ignoreCase = true) } ||
+                    policyState.unapprovedPackages.any { it.equals(pkg, ignoreCase = true) } ||
+                    AppFreezeLeaseManager.isTemporarilyFrozen(context, pkg) ||
+                    com.drmohammed.antiporn.core.freeze.FallbackHiddenPackageStore.contains(context, pkg)
+                ) {
+                    continue
+                }
                 if (CurfewLifecycleHandler.isPackageInstalled(pm, pkg, includeHidden = true) &&
                     SafeDpmGateway.isApplicationHiddenBlocking(context, pkg).getOrNull() == true
                 ) {

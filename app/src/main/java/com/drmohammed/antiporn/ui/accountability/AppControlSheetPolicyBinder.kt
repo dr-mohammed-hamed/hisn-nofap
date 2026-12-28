@@ -98,6 +98,10 @@ internal class AppControlSheetPolicyBinder(
 
         if (overview.canQuickUnsuspend) {
             binding.btnSheetQuickUnsuspend.isVisible = true
+            binding.btnSheetQuickUnsuspend.setText(
+                if (overview.isHiddenAsFreezeFallback) R.string.btn_unhide_app_action
+                else R.string.btn_unsuspend_action
+            )
             binding.btnSheetQuickUnsuspend.setOnClickListener {
                 onQuickUnsuspendIntercept(overview) {
                     onRequestQuickUnsuspendConfirm(overview)
@@ -139,6 +143,12 @@ internal class AppControlSheetPolicyBinder(
         binding.btnModeFrozen.isEnabled = isEditable
 
         binding.tvSheetFrozenBanner.isVisible = overview.isFrozen247
+        if (overview.isFrozen247) {
+            binding.tvSheetFrozenBanner.setText(
+                if (overview.isHiddenAsFreezeFallback) R.string.app_sheet_hidden_fallback_banner
+                else R.string.app_sheet_frozen_mode_banner
+            )
+        }
         binding.cardSheetTimeAndSchedule.isVisible = !overview.isFrozen247
 
         val listener = MaterialButtonToggleGroup.OnButtonCheckedListener { group, checkedId, isChecked ->

@@ -64,6 +64,12 @@ class AppInventoryManager internal constructor(
         val customAiScan = policy?.customAiScanPackages ?: emptySet()
         val appTimerLimits = policy?.appTimerConfig?.dailyLimitsMinutes ?: emptyMap()
 
+        val fallbackHiddenPackages = try {
+            com.drmohammed.antiporn.core.freeze.FallbackHiddenPackageStore.getAll(context)
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Could not snapshot fallback-hidden packages for inventory")
+            emptySet()
+        }
         val activeLeasesByPkg = try {
             com.drmohammed.antiporn.core.freeze.AppFreezeLeaseManager.getActiveLeasesSnapshot(context)
         } catch (e: Exception) {
@@ -87,12 +93,55 @@ class AppInventoryManager internal constructor(
         }
         val liveElapsedNow = SystemClock.elapsedRealtime()
 
+        val hiddenStateCache = mutableMapOf<String, Boolean>()
+        val fallbackHiddenLower = fallbackHiddenPackages.map { it.lowercase(java.util.Locale.ROOT) }.toSet()
+        val customBlacklistLower = customBlacklist.map { it.lowercase(java.util.Locale.ROOT) }.toSet()
+        val activeLeaseKeysLower = activeLeasesByPkg.keys.map { it.lowercase(java.util.Locale.ROOT) }.toSet()
+
         val installedApplications = try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val baseApps = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 pm.getInstalledApplications(PackageManager.ApplicationInfoFlags.of(0))
             } else {
                 @Suppress("DEPRECATION")
                 pm.getInstalledApplications(0)
+            }
+            val basePackagesLower = baseApps.map { it.packageName.lowercase(java.util.Locale.ROOT) }.toSet()
+            val managedHiddenCandidates = (fallbackHiddenPackages + customBlacklist + activeLeasesByPkg.keys)
+                .filter { pkg -> pkg.isNotBlank() && pkg.lowercase(java.util.Locale.ROOT) !in basePackagesLower }
+                .distinctBy { it.lowercase(java.util.Locale.ROOT) }
+            if (managedHiddenCandidates.isEmpty()) {
+                baseApps
+            } else {
+                val extraHiddenApps = managedHiddenCandidates.mapNotNull { pkg ->
+                    try {
+                        val ai = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            pm.getApplicationInfo(
+                                pkg,
+                                PackageManager.ApplicationInfoFlags.of(PackageManager.MATCH_UNINSTALLED_PACKAGES.toLong())
+                            )
+                        } else {
+                            @Suppress("DEPRECATION")
+                            pm.getApplicationInfo(pkg, PackageManager.MATCH_UNINSTALLED_PACKAGES)
+                        }
+                        val pkgLower = pkg.lowercase(java.util.Locale.ROOT)
+                        val isHiddenNow = isDeviceOwner &&
+                            com.drmohammed.antiporn.telemetry.SafeDpmGateway
+                                .isApplicationHiddenBlocking(context, pkg).getOrNull() == true
+                        hiddenStateCache[pkgLower] = isHiddenNow
+                        val isInstalled = (ai.flags and ApplicationInfo.FLAG_INSTALLED) != 0
+                        if (isInstalled || (isHiddenNow && (pkgLower in fallbackHiddenLower || pkgLower in customBlacklistLower || pkgLower in activeLeaseKeysLower))) {
+                            ai
+                        } else {
+                            null
+                        }
+                    } catch (_: PackageManager.NameNotFoundException) {
+                        null
+                    } catch (e: Exception) {
+                        Timber.tag(TAG).w(e, "Failed inspecting hidden candidate %s", pkg)
+                        null
+                    }
+                }
+                baseApps + extraHiddenApps
             }
         } catch (e: Exception) {
             Timber.tag(TAG).e(e, "Failed retrieving installed applications")
@@ -152,8 +201,15 @@ class AppInventoryManager internal constructor(
                 } else {
                     false
                 }
+                val pkgLower = pkg.lowercase(java.util.Locale.ROOT)
+                val isHiddenFallback = isDeviceOwner &&
+                    pkgLower in fallbackHiddenLower &&
+                    (hiddenStateCache[pkgLower] ?: (
+                        com.drmohammed.antiporn.telemetry.SafeDpmGateway
+                            .isApplicationHiddenBlocking(context, pkg).getOrNull() == true
+                        ).also { hiddenStateCache[pkgLower] = it })
 
-                val isSuspended = isDpmSuspended || customBlacklist.contains(pkg)
+                val isSuspended = isDpmSuspended || isHiddenFallback || customBlacklist.contains(pkg)
                 val isCurfewWhitelisted = customCurfewWhitelist.contains(pkg)
                 val isCurfewVpnBypassed = curfewVpnBypass.contains(pkg)
                 val isProtected = protectedPackages.contains(pkg)
@@ -179,7 +235,8 @@ class AppInventoryManager internal constructor(
                     freezeUntilEpochMs = freezeUntil,
                     dailyUsedSecondsToday = usedSecondsToday,
                     dailyUsageDayKey = if (usedSecondsToday > 0 || appTimerLimits.containsKey(pkg)) todayKey else null,
-                    isBrowser = installedBrowsers.contains(pkg)
+                    isBrowser = installedBrowsers.contains(pkg),
+                    isHiddenFallback = isHiddenFallback
                 )
             }
     }

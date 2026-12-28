@@ -107,6 +107,7 @@ enum class LocalInstantSaveStatus {
 
 data class LocalInstantSaveOutcome(
     val status: LocalInstantSaveStatus,
+    val messageResId: Int? = null,
     val errorResId: Int? = null,
     val errorMessage: String? = null
 )

@@ -98,7 +98,11 @@ internal object FreezeLeaseConstraintHelper {
             return false
         }
         return try {
-            SafeDpmGateway.setPackagesSuspendedBlocking(context, arrayOf(packageName), suspend).isSuccess
+            if (suspend) {
+                PackageFreezeEngine.freezePackageBlocking(context, packageName).isSuccess
+            } else {
+                PackageFreezeEngine.unfreezePackageBlocking(context, packageName)
+            }
         } catch (e: Exception) {
             Timber.tag(TAG).e(e, "Error setting package suspended=%s for %s", suspend, packageName)
             false

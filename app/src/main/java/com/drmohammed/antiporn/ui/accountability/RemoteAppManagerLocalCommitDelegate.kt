@@ -114,15 +114,52 @@ internal class RemoteAppManagerLocalCommitDelegate(
         return try {
             when (val result = saveUseCase.saveChanges(application, candidate)) {
                 is SaveChangesOutcome.Success -> {
-                    uiState.update {
+                    val addedToBlacklist = candidate.customBlacklist - previousPolicy.customBlacklistPackages
+                    val removedFromBlacklist = previousPolicy.customBlacklistPackages - candidate.customBlacklist
+                    if (addedToBlacklist.isNotEmpty() || removedFromBlacklist.isNotEmpty()) {
+                        kotlinx.coroutines.withTimeoutOrNull(3_000L) {
+                            com.drmohammed.antiporn.data.repository.PolicyRepository
+                                .getInstance(application)
+                                .awaitLatestEnforcement()
+                        }
+                    }
+                    val hiddenFallbackAdded = addedToBlacklist.any { pkg ->
+                        com.drmohammed.antiporn.core.freeze.FallbackHiddenPackageStore.contains(application, pkg)
+                    }
+                    uiState.update { current ->
+                        val updatedApps = if (addedToBlacklist.isEmpty() && removedFromBlacklist.isEmpty()) {
+                            current.allApps
+                        } else {
+                            current.allApps.map { dto ->
+                                val isHiddenNow = com.drmohammed.antiporn.core.freeze.FallbackHiddenPackageStore
+                                    .contains(application, dto.packageName)
+                                if (dto.isHiddenFallback != isHiddenNow) {
+                                    val stillBlacklisted = candidate.customBlacklist.any { it.equals(dto.packageName, ignoreCase = true) }
+                                    val nextSuspended = if (dto.isHiddenFallback && !isHiddenNow) {
+                                        stillBlacklisted || dto.activeFreezeOwners.isNotEmpty()
+                                    } else {
+                                        dto.isSuspended || isHiddenNow
+                                    }
+                                    dto.copy(
+                                        isHiddenFallback = isHiddenNow,
+                                        isSuspended = nextSuspended
+                                    )
+                                } else {
+                                    dto
+                                }
+                            }
+                        }
                         RemoteAppManagerStateReducer.applyPolicyBaselines(
-                            it.copy(isSaving = false),
+                            current.copy(isSaving = false, allApps = updatedApps),
                             result.updatedPolicy,
                             aggregator
                         )
                     }
                     events.send(RemoteAppManagerEvent.InstantSaveResult(success = true))
-                    LocalInstantSaveOutcome(status = LocalInstantSaveStatus.SAVED)
+                    LocalInstantSaveOutcome(
+                        status = LocalInstantSaveStatus.SAVED,
+                        messageResId = if (hiddenFallbackAdded) R.string.app_control_saved_hidden_fallback else null
+                    )
                 }
                 is SaveChangesOutcome.PartialApprovalFailure -> {
                     uiState.update {

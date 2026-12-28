@@ -162,9 +162,24 @@ object SystemAppsHealingManager {
             }
 
             // 2. Direct package enablement for known OEM stores
+            val policyForHealGuard = try {
+                com.drmohammed.antiporn.data.repository.PolicyRepository.getInstance(context).getCurrentPolicy()
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "Failed loading policy during OEM store healing; failing closed")
+                null
+            }
             for (pkg in PREINSTALLED_OEM_STORES) {
                 if (!isPackagePresent(pm, pkg)) continue
-                val isHidden = SafeDpmGateway.isApplicationHiddenBlocking(context, pkg).getOrNull() == true
+                val hiddenCheck = SafeDpmGateway.isApplicationHiddenBlocking(context, pkg)
+                if (!hiddenCheck.isSuccess) {
+                    Timber.tag(TAG).w("Skipping OEM store heal for %s: could not read hidden state", pkg)
+                    continue
+                }
+                val isHidden = hiddenCheck.getOrNull() == true
+                if (isHidden && shouldPreserveHiddenStore(context, pkg, policyForHealGuard)) {
+                    Timber.tag(TAG).d("Skipping OEM store unhide for %s: intentionally frozen or fallback-hidden.", pkg)
+                    continue
+                }
                 if (pkg == com.drmohammed.antiporn.shields.SamsungGalaxyStoreHelper.GALAXY_STORE_PACKAGE &&
                     com.drmohammed.antiporn.shields.SamsungGalaxyStoreHelper.isDeviceAffectedByKnoxGalaxyStoreLock(context)
                 ) {
@@ -263,6 +278,21 @@ object SystemAppsHealingManager {
             false
         }
         return if (isInstalledForUser0) enabledState else null
+    }
+
+    @VisibleForTesting
+    internal fun shouldPreserveHiddenStore(
+        context: Context,
+        pkg: String,
+        policy: com.drmohammed.antiporn.core.model.DevicePolicyBundle?,
+        unapprovedPackages: Set<String> = emptySet()
+    ): Boolean {
+        if (policy == null) return true
+        if (policy.customBlacklistPackages.any { it.equals(pkg, ignoreCase = true) }) return true
+        if (unapprovedPackages.any { it.equals(pkg, ignoreCase = true) }) return true
+        if (com.drmohammed.antiporn.core.freeze.FallbackHiddenPackageStore.contains(context, pkg)) return true
+        return com.drmohammed.antiporn.core.freeze.UnsuspendSafetyGuard
+            .hasActiveTemporaryFreeze(context, pkg)
     }
 
     @VisibleForTesting

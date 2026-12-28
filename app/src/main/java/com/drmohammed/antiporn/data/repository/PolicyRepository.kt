@@ -876,6 +876,8 @@ class PolicyRepository(
 
     internal suspend fun awaitEnforcementIdleForTeardown() = enforcementHandler.awaitIdle()
 
+    suspend fun awaitLatestEnforcement() = enforcementHandler.awaitLatestApply()
+
     @VisibleForTesting
     internal fun shouldExecuteGuardianTeardown(
         cloudPolicy: DevicePolicyBundle,

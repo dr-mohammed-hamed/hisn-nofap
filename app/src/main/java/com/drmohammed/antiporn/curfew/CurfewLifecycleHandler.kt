@@ -255,16 +255,16 @@ internal object CurfewLifecycleHandler {
         if (!SafeDpmGateway.isDeviceOwner(appContext)) return
 
         try {
-            val res = SafeDpmGateway.setPackagesSuspendedBlocking(appContext, arrayOf(packageName), true)
-            val failed = res.getOrNull()?.toSet() ?: emptySet()
-            if (res.isSuccess && !failed.contains(packageName)) {
+            val outcome = com.drmohammed.antiporn.core.freeze.PackageFreezeEngine
+                .freezePackageBlocking(appContext, packageName)
+            if (outcome.isSuccess) {
                 CurfewConfig.addTrackedSuspendedPackages(appContext, listOf(packageName))
-                Timber.tag(TAG).i("Newly installed package %s immediately suspended", packageName)
+                Timber.tag(TAG).i("Newly installed package %s immediately frozen (outcome=%s)", packageName, outcome)
             } else {
-                Timber.tag(TAG).w("Failed suspending newly installed package %s (isSuccess=%b)", packageName, res.isSuccess)
+                Timber.tag(TAG).w("Failed freezing newly installed package %s (outcome=%s)", packageName, outcome)
             }
         } catch (e: Exception) {
-            Timber.tag(TAG).e(e, "Error suspending newly installed package %s", packageName)
+            Timber.tag(TAG).e(e, "Error freezing newly installed package %s", packageName)
         }
     }
 
@@ -304,10 +304,61 @@ internal object CurfewLifecycleHandler {
             if (!CurfewLifecycleSupport.isAppSafeToUnsuspend(appContext, app, policyState, immunePackages)) return@mapNotNull null
             if (SafeDpmGateway.isPackageSuspendedBlocking(appContext, pkg).getOrNull() == true) pkg else null
         }
-        if (stuckToUnsuspend.isEmpty()) return 0
+        val stuckFallbackHidden = com.drmohammed.antiporn.core.freeze.FallbackHiddenPackageStore.getAll(appContext)
+            .filter { pkg ->
+                val isBlacklisted = policyState.customBlacklist.any { it.equals(pkg, ignoreCase = true) }
+                val isUnapproved = policyState.unapprovedPackages.any { it.equals(pkg, ignoreCase = true) }
+                val isZeroTrustSafe = if (!policyState.isZeroTrustActive) {
+                    true
+                } else {
+                    val isApproved = policyState.approvedPackages.any { it.equals(pkg, ignoreCase = true) }
+                    val isImmune = immunePackages.any { it.equals(pkg, ignoreCase = true) } ||
+                        pkg.equals(CurfewConfig.GOOGLE_PLAY_STORE_PACKAGE, ignoreCase = true) ||
+                        pkg.equals(CurfewConfig.GOOGLE_SEARCH_PACKAGE, ignoreCase = true) ||
+                        CurfewConfig.KNOWN_APP_STORES.any { it.equals(pkg, ignoreCase = true) }
+                    val isSystem = try {
+                        val ai = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            pm.getApplicationInfo(
+                                pkg,
+                                PackageManager.ApplicationInfoFlags.of(PackageManager.MATCH_UNINSTALLED_PACKAGES.toLong())
+                            )
+                        } else {
+                            @Suppress("DEPRECATION")
+                            pm.getApplicationInfo(pkg, PackageManager.MATCH_UNINSTALLED_PACKAGES)
+                        }
+                        (ai.flags and ApplicationInfo.FLAG_SYSTEM != 0) ||
+                            (ai.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP != 0)
+                    } catch (_: Exception) {
+                        false
+                    }
+                    isApproved || isImmune || isSystem
+                }
+                !pkg.equals(appContext.packageName, ignoreCase = true) &&
+                    !isBlacklisted &&
+                    !isUnapproved &&
+                    isZeroTrustSafe &&
+                    !com.drmohammed.antiporn.core.freeze.UnsuspendSafetyGuard.hasActiveTemporaryFreeze(appContext, pkg) &&
+                    !(isCurfewRunning && CurfewAppResolver.isPackageTargetedForSuspension(appContext, pkg, effectiveProfile))
+            }
+        var repairedFallbackHidden = 0
+        if (stuckFallbackHidden.isNotEmpty()) {
+            val failedUnhide = com.drmohammed.antiporn.core.freeze.PackageFreezeEngine
+                .unfreezePackagesBlocking(appContext, stuckFallbackHidden)
+            repairedFallbackHidden = stuckFallbackHidden.count { pkg ->
+                failedUnhide.none { it.equals(pkg, ignoreCase = true) }
+            }
+            if (repairedFallbackHidden > 0) {
+                Timber.tag(TAG).i("[REPAIR] Successfully restored %d orphan fallback-hidden packages", repairedFallbackHidden)
+            }
+        }
 
-        val (ok, failed) = suspendPackagesChecked(appContext, stuckToUnsuspend, suspend = false, label = "stuck app repair")
-        val repairedCount = stuckToUnsuspend.count { it !in failed }
+        val remainingStuckToUnsuspend = stuckToUnsuspend.filter { pkg ->
+            stuckFallbackHidden.none { it.equals(pkg, ignoreCase = true) }
+        }
+        if (remainingStuckToUnsuspend.isEmpty()) return repairedFallbackHidden
+
+        val (ok, failed) = suspendPackagesChecked(appContext, remainingStuckToUnsuspend, suspend = false, label = "stuck app repair")
+        val repairedCount = remainingStuckToUnsuspend.count { it !in failed } + repairedFallbackHidden
         if (!ok) Timber.tag(TAG).w("[REPAIR] Completed with failures: repaired=$repairedCount, failed=$failed")
         else Timber.tag(TAG).i("[REPAIR] Successfully unsuspended $repairedCount stuck apps")
         return repairedCount
@@ -346,18 +397,20 @@ internal object CurfewLifecycleHandler {
     ): Pair<Boolean, Set<String>> {
         if (packages.isEmpty()) return true to emptySet()
         return try {
-            val res = SafeDpmGateway.setPackagesSuspendedBlocking(context, packages.toTypedArray(), suspend)
-            if (!res.isSuccess) {
-                Timber.tag(TAG).e("DPM batch (%s, suspend=%b) failed for %d packages", label, suspend, packages.size)
-                false to packages.toSet()
+            val failed = if (suspend) {
+                com.drmohammed.antiporn.core.freeze.PackageFreezeEngine
+                    .freezePackagesBlocking(context, packages)
+                    .toSet()
             } else {
-                val failed = res.getOrNull()?.toSet() ?: emptySet()
-                val ok = failed.isEmpty()
-                if (!ok) Timber.tag(TAG).w("DPM batch (%s, suspend=%b) partial failure: %s", label, suspend, failed)
-                ok to failed
+                com.drmohammed.antiporn.core.freeze.PackageFreezeEngine
+                    .unfreezePackagesBlocking(context, packages)
+                    .toSet()
             }
+            val ok = failed.isEmpty()
+            if (!ok) Timber.tag(TAG).w("FreezeEngine batch (%s, suspend=%b) partial failure: %s", label, suspend, failed)
+            ok to failed
         } catch (e: Exception) {
-            Timber.tag(TAG).e(e, "Error executing DPM batch (%s, suspend=%b)", label, suspend)
+            Timber.tag(TAG).e(e, "Error executing FreezeEngine batch (%s, suspend=%b)", label, suspend)
             false to packages.toSet()
         }
     }

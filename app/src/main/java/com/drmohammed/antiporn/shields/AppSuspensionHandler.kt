@@ -6,6 +6,8 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Log
+import com.drmohammed.antiporn.core.freeze.PackageFreezeEngine
+import com.drmohammed.antiporn.core.freeze.PackageFreezeOutcome
 import com.drmohammed.antiporn.data.repository.ApprovalRepository
 import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
@@ -100,8 +102,12 @@ internal object AppSuspensionHandler {
         var result = false
         return try {
             result = try {
-                val isSuspended = dpm.isPackageSuspended(admin, packageName)
-                if (!isSuspended) {
+                val isEffectivelyFrozen = PackageFreezeEngine.isPackageEffectivelyFrozenBlocking(
+                    context = context,
+                    packageName = packageName,
+                    tag = BlackBoxRecorder.TAG_SHIELD
+                )
+                if (!isEffectivelyFrozen) {
                     try {
                         if (dpm.isUninstallBlocked(admin, packageName)) {
                             dpm.setUninstallBlocked(admin, packageName, false)
@@ -109,35 +115,45 @@ internal object AppSuspensionHandler {
                     } catch (e: Exception) {
                         Log.w(TAG, "Could not unblock uninstall for $packageName", e)
                     }
-                    val suspendRes = SafeDpmGateway.setPackagesSuspendedBlocking(
-                        context = context,
-                        packages = arrayOf(packageName),
-                        suspended = true,
-                        tag = BlackBoxRecorder.TAG_SHIELD
-                    )
-                    val failedPackages = suspendRes.getOrNull()
-                    if (!suspendRes.isSuccess || failedPackages?.contains(packageName) == true) {
-                        Log.w(TAG, "Failed to suspend package: $packageName")
-                        BlackBoxRecorder.recordShield(
-                            context = context,
-                            shieldId = shieldId,
-                            isSuccess = false,
-                            details = "pkg=$packageName",
-                            error = if (!suspendRes.isSuccess) "DPM suspend call failed for $packageName" else "setPackagesSuspended rejected $packageName"
-                        )
-                        false
-                    } else {
-                        Log.i(TAG, "Suspended package: $packageName")
-                        BlackBoxRecorder.recordShield(
-                            context = context,
-                            shieldId = shieldId,
-                            isSuccess = true,
-                            details = "Suspended pkg=$packageName"
-                        )
-                        true
+                    when (val outcome = PackageFreezeEngine.freezePackageBlocking(context, packageName, BlackBoxRecorder.TAG_SHIELD)) {
+                        PackageFreezeOutcome.SUSPENDED -> {
+                            timber.log.Timber.tag(TAG).i("Suspended package: %s", packageName)
+                            BlackBoxRecorder.recordShield(
+                                context = context,
+                                shieldId = shieldId,
+                                isSuccess = true,
+                                details = "Suspended pkg=$packageName"
+                            )
+                            true
+                        }
+                        PackageFreezeOutcome.ALREADY_FROZEN -> {
+                            timber.log.Timber.tag(TAG).d("Package %s is already suspended or hidden; skipping", packageName)
+                            true
+                        }
+                        PackageFreezeOutcome.HIDDEN_FALLBACK -> {
+                            timber.log.Timber.tag(TAG).i("Hidden package via freeze fallback: %s", packageName)
+                            BlackBoxRecorder.recordShield(
+                                context = context,
+                                shieldId = shieldId,
+                                isSuccess = true,
+                                details = "Hidden fallback pkg=$packageName"
+                            )
+                            true
+                        }
+                        PackageFreezeOutcome.FAILED -> {
+                            timber.log.Timber.tag(TAG).w("Failed to freeze package: %s", packageName)
+                            BlackBoxRecorder.recordShield(
+                                context = context,
+                                shieldId = shieldId,
+                                isSuccess = false,
+                                details = "pkg=$packageName",
+                                error = "Package freeze rejected or failed for $packageName"
+                            )
+                            false
+                        }
                     }
                 } else {
-                    Log.d(TAG, "Package $packageName is already suspended; skipping setPackagesSuspended")
+                    timber.log.Timber.tag(TAG).d("Package %s is already suspended or hidden; skipping freeze", packageName)
                     true
                 }
             } catch (e: Exception) {

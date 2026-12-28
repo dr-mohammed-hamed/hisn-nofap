@@ -176,7 +176,8 @@ class ManagedAppStateAggregator {
                 isApprovalRejected = isRejected,
                 scheduleWindows = appScheduleWindows,
                 guardianLockedScheduleWindows = guardianLockedWindows,
-                isScheduleLockedByGuardian = isTimerLockedByGuardian
+                isScheduleLockedByGuardian = isTimerLockedByGuardian,
+                isHiddenAsFreezeFallback = app.isHiddenFallback
             )
             result.add(overview)
 

@@ -84,12 +84,12 @@ object AppSuspensionShield : ProtectionShield {
             val installedTargets = AppSuspensionHandler.resolveTargetsToEnforce(context)
             var allSucceeded = true
             for (pkg in installedTargets) {
-                val alreadySuspended = try {
-                    dpm.isPackageSuspended(admin, pkg)
+                val alreadyFrozen = try {
+                    dpm.isPackageSuspended(admin, pkg) || dpm.isApplicationHidden(admin, pkg)
                 } catch (_: Exception) {
                     false
                 }
-                if (alreadySuspended) {
+                if (alreadyFrozen) {
                     continue
                 }
                 if (!AppSuspensionHandler.freezePackage(context, dpm, admin, pkg, id)) {
@@ -97,7 +97,7 @@ object AppSuspensionShield : ProtectionShield {
                 }
             }
             val msg = when {
-                !allSucceeded -> context.getString(R.string.card_app_suspension_inactive)
+                !allSucceeded -> context.getString(R.string.shield_app_suspension_partial_failure)
                 installedTargets.isEmpty() -> context.getString(R.string.shield_app_suspension_none_found)
                 else -> context.getString(R.string.shield_app_suspension_blocked_count, installedTargets.size)
             }

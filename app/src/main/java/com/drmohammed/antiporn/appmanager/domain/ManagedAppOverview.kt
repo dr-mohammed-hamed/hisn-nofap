@@ -98,10 +98,11 @@ data class ManagedAppOverview(
     val isApprovalRejected: Boolean,
     val scheduleWindows: List<com.drmohammed.antiporn.core.model.AppScheduleWindow> = emptyList(),
     val guardianLockedScheduleWindows: List<com.drmohammed.antiporn.core.model.AppScheduleWindow> = emptyList(),
-    val isScheduleLockedByGuardian: Boolean = false
+    val isScheduleLockedByGuardian: Boolean = false,
+    val isHiddenAsFreezeFallback: Boolean = false
 ) {
     val isFrozenNow: Boolean
-        get() = isPhysicallySuspended || isFrozen247 || activeFreezeOwners.isNotEmpty()
+        get() = isPhysicallySuspended || isHiddenAsFreezeFallback || isFrozen247 || activeFreezeOwners.isNotEmpty()
 
     val hasActiveSchedule: Boolean
         get() = scheduleWindows.any { it.isEnabled && it.isValid() }

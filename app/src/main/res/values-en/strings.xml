@@ -107,6 +107,7 @@
     <string name="toast_quick_unsuspend_blacklisted">This app is blacklisted and cannot be unsuspended.</string>
     <string name="toast_quick_unsuspend_forbidden">Self-approval for apps is not permitted by your guardian.</string>
     <string name="btn_unsuspend_action">Unfreeze</string>
+    <string name="btn_unhide_app_action">Unhide app</string>
     <string name="btn_repair_stuck_apps">Fix &amp; Unfreeze Stuck Apps</string>
     <string name="toast_repair_stuck_apps_success">Successfully unsuspended %1$d stuck apps</string>
     <string name="toast_no_stuck_apps">All apps are in normal state, no stuck apps found</string>
@@ -792,6 +793,7 @@
     <string name="card_app_suspension_subtext">Freezes applications placed in the blacklist or awaiting approval.</string>
     <string name="shield_app_suspension_none_found">No blocked apps found on device.</string>
     <string name="shield_app_suspension_blocked_count">%1$d blocked app(s) suspended.</string>
+    <string name="shield_app_suspension_partial_failure">Could not freeze some apps due to system restrictions</string>
     <string name="card_curfew_title">Curfew &amp; Focus Shield</string>
     <string name="card_curfew_active_desc">Curfew is currently active. Apps are suspended.</string>
     <string name="card_curfew_active_desc_test">Curfew test mode active.</string>
@@ -3598,6 +3600,8 @@
     <string name="app_control_btn_close">Close</string>
     <string name="app_control_btn_apply_draft">Apply to Draft</string>
     <string name="app_control_saved_instant">Change saved</string>
+    <string name="app_control_saved_hidden_fallback">App was hidden because standard suspension is restricted on this OS — you can unhide it here anytime</string>
+    <string name="app_sheet_hidden_fallback_banner">This app is currently hidden as a freeze fallback due to system restrictions — select \"Allowed\" to restore it anytime.</string>
     <string name="app_control_cooldown_quick_link">Post-session cooldown: %1$d min — Edit</string>
     <string name="app_control_cooldown_dialog_title">Post-Session Cooldown</string>
     <string name="app_control_cooldown_dialog_hint">Duration in minutes (1 - 120)</string>

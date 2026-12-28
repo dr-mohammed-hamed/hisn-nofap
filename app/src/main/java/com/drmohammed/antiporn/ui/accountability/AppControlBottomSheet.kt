@@ -260,8 +260,8 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
         when (outcome.status) {
             LocalInstantSaveStatus.SAVED -> HisnFeedback.show(
                 anchorContainer = b.root,
-                messageRes = R.string.app_control_saved_instant,
-                severity = HisnFeedback.Severity.SUCCESS,
+                messageRes = outcome.messageResId ?: R.string.app_control_saved_instant,
+                severity = if (outcome.messageResId != null) HisnFeedback.Severity.INFO else HisnFeedback.Severity.SUCCESS,
                 anchorView = b.cardSheetFooter
             )
             LocalInstantSaveStatus.NO_OP -> Unit
@@ -409,7 +409,7 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
                 requestKey = REQ_CONFIRM_UNSUSPEND,
                 titleRes = R.string.dialog_quick_unsuspend_title,
                 messageText = message,
-                positiveRes = R.string.btn_unsuspend_action,
+                positiveRes = if (overview.isHiddenAsFreezeFallback) R.string.btn_unhide_app_action else R.string.btn_unsuspend_action,
                 negativeRes = android.R.string.cancel,
                 payload = bundleOf(ARG_PACKAGE_NAME to overview.packageName)
             )

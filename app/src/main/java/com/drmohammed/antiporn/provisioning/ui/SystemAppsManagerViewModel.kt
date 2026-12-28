@@ -422,6 +422,26 @@ class SystemAppsManagerViewModel(
             val actuallyHidden = verification.getOrNull()
             val enableSucceeded = enableResult == null || enableResult.isSuccess
             if (enableSucceeded && setResult.isSuccess && verification.isSuccess && actuallyHidden == targetHidden) {
+                if (!targetHidden) {
+                    com.drmohammed.antiporn.core.freeze.FallbackHiddenPackageStore.remove(appContext, item.packageName)
+                    val activePolicy = runCatching {
+                        com.drmohammed.antiporn.data.repository.PolicyRepository.getInstance(appContext).getCurrentPolicy()
+                    }.getOrNull()
+                    val isStillBlacklisted = activePolicy?.customBlacklistPackages
+                        ?.any { it.equals(item.packageName, ignoreCase = true) } == true
+                    val hasTempFreeze = runCatching {
+                        com.drmohammed.antiporn.core.freeze.UnsuspendSafetyGuard
+                            .hasActiveTemporaryFreeze(appContext, item.packageName)
+                    }.getOrDefault(false)
+                    if (isStillBlacklisted || hasTempFreeze) {
+                        Timber.tag(TAG).w(
+                            "Manually unhid %s while still frozen by policy (blacklisted=%b, tempFreeze=%b); next enforcement may re-hide it",
+                            item.packageName,
+                            isStillBlacklisted,
+                            hasTempFreeze
+                        )
+                    }
+                }
                 null
             } else {
                 if (enableResult is DpmExecutionResult.Failure) {

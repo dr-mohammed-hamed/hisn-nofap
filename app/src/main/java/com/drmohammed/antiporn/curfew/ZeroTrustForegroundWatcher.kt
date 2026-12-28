@@ -187,18 +187,15 @@ object ZeroTrustForegroundWatcher {
         if (!immediateTargetPackage.isNullOrBlank()) {
             if (!CurfewAppResolver.isSystemCriticalOrImmune(appContext, immediateTargetPackage)) {
                 try {
-                    val res = com.drmohammed.antiporn.telemetry.SafeDpmGateway.setPackagesSuspendedBlocking(
-                        appContext,
-                        arrayOf(immediateTargetPackage),
-                        true
-                    )
-                    if (res.isSuccess && res.getOrNull()?.contains(immediateTargetPackage) != true) {
-                        Log.i(TAG, "Evaluated immediate target package: enforced suspension on $immediateTargetPackage")
+                    val outcome = com.drmohammed.antiporn.core.freeze.PackageFreezeEngine
+                        .freezePackageBlocking(appContext, immediateTargetPackage)
+                    if (outcome.isSuccess) {
+                        Log.i(TAG, "Evaluated immediate target package: enforced freeze on $immediateTargetPackage (outcome=$outcome)")
                     } else {
-                        Log.w(TAG, "Immediate target suspension did not succeed for $immediateTargetPackage (isSuccess=${res.isSuccess})")
+                        Log.w(TAG, "Immediate target freeze did not succeed for $immediateTargetPackage (outcome=$outcome)")
                     }
                 } catch (e: Exception) {
-                    Log.e(TAG, "Failed enforcing suspension on immediate target package $immediateTargetPackage", e)
+                    Log.e(TAG, "Failed enforcing freeze on immediate target package $immediateTargetPackage", e)
                 }
             }
         } else {

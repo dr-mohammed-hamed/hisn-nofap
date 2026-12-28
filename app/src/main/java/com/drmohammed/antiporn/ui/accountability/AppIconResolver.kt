@@ -221,7 +221,20 @@ object AppIconResolver {
     private fun tryExtractFromPackageManager(context: Context, packageName: String): Bitmap? {
         return try {
             val pm = context.packageManager
-            val drawable = pm.getApplicationIcon(packageName)
+            val drawable = try {
+                pm.getApplicationIcon(packageName)
+            } catch (_: PackageManager.NameNotFoundException) {
+                val appInfo = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                    pm.getApplicationInfo(
+                        packageName,
+                        PackageManager.ApplicationInfoFlags.of(PackageManager.MATCH_UNINSTALLED_PACKAGES.toLong())
+                    )
+                } else {
+                    @Suppress("DEPRECATION")
+                    pm.getApplicationInfo(packageName, PackageManager.MATCH_UNINSTALLED_PACKAGES)
+                }
+                appInfo.loadIcon(pm)
+            }
             drawableToBitmap(drawable)
         } catch (e: PackageManager.NameNotFoundException) {
             null

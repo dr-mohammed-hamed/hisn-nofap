@@ -18,7 +18,8 @@ data class InstalledAppDto(
     val freezeUntilEpochMs: Long? = null,
     val dailyUsedSecondsToday: Int = 0,
     val dailyUsageDayKey: String? = null,
-    val isBrowser: Boolean = false
+    val isBrowser: Boolean = false,
+    val isHiddenFallback: Boolean = false
 ) {
 
     /**
@@ -55,6 +56,9 @@ data class InstalledAppDto(
         if (isBrowser) {
             map["isBrowser"] = true
         }
+        if (isHiddenFallback) {
+            map["isHiddenFallback"] = true
+        }
         return map
     }
 
@@ -85,7 +89,8 @@ data class InstalledAppDto(
                 freezeUntilEpochMs = freezeUntil,
                 dailyUsedSecondsToday = usedSec,
                 dailyUsageDayKey = usageDayKey,
-                isBrowser = map["isBrowser"] as? Boolean ?: false
+                isBrowser = map["isBrowser"] as? Boolean ?: false,
+                isHiddenFallback = map["isHiddenFallback"] as? Boolean ?: false
             )
         }
     }

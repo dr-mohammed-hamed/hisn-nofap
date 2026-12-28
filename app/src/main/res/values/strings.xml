@@ -202,6 +202,7 @@
     <string name="shield_app_suspension_none_found">تم الفحص: لا توجد أي تطبيقات محظورة مثبتة على الجهاز</string>
 
     <string name="shield_app_suspension_blocked_count">تم تجميد %1$d من التطبيقات المحظورة بنجاح</string>
+    <string name="shield_app_suspension_partial_failure">تعذّر تجميد بعض التطبيقات بسبب قيود النظام</string>
 
     <!-- Night Curfew Strings -->
     <string name="card_curfew_title">حظر النوم الآلي المجدول (Night Curfew)</string>
@@ -652,6 +653,7 @@
     <string name="toast_quick_unsuspend_blacklisted">هذا التطبيق مدرج في القائمة السوداء ولا يمكن إلغاء تجميده.</string>
     <string name="toast_quick_unsuspend_forbidden">صلاحية الموافقة على التطبيقات غير مفعلة من المشرف.</string>
     <string name="btn_unsuspend_action">فك التجميد</string>
+    <string name="btn_unhide_app_action">إظهار التطبيق</string>
     <string name="btn_repair_stuck_apps">إصلاح وفك تجميد التطبيقات المعلقة</string>
     <string name="toast_repair_stuck_apps_success">تم فك تجميد %1$d تطبيق معلق بنجاح</string>
     <string name="toast_no_stuck_apps">جميع التطبيقات في حالتها الطبيعية ولا توجد تطبيقات معلقة</string>
@@ -3912,6 +3914,8 @@
     <string name="app_control_btn_close">إغلاق</string>
     <string name="app_control_btn_apply_draft">تطبيق في المسودة</string>
     <string name="app_control_saved_instant">تم حفظ التعديل</string>
+    <string name="app_control_saved_hidden_fallback">تم إخفاء التطبيق لتعذّر التجميد العادي على هذا النظام — يمكنك إظهاره من هنا في أي وقت</string>
+    <string name="app_sheet_hidden_fallback_banner">هذا التطبيق مخفي حالياً كبديل للتجميد بسبب قيود النظام — اختر «متاح» لإظهاره مجدداً في أي وقت.</string>
     <string name="app_control_cooldown_quick_link">مدة التهدئة بعد انتهاء الجلسة: %1$d دقيقة — تعديل</string>
     <string name="app_control_cooldown_dialog_title">مدة التهدئة بعد الجلسة</string>
     <string name="app_control_cooldown_dialog_hint">المدة بالدقائق (1 - 120)</string>

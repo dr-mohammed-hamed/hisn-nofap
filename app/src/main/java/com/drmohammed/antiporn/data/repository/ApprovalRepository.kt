@@ -122,12 +122,17 @@ class ApprovalRepository(
     @VisibleForTesting
     internal var setPackagesSuspendedProvider: (Array<String>, Boolean) -> Boolean = { packages, suspended ->
         try {
-            val dpmResult = SafeDpmGateway.setPackagesSuspendedBlocking(appContext, packages, suspended)
-            val failed = dpmResult.getOrNull()
-            dpmResult is DpmExecutionResult.Success &&
-                (failed == null || packages.none { failed.contains(it) })
+            if (suspended) {
+                com.drmohammed.antiporn.core.freeze.PackageFreezeEngine
+                    .freezePackagesBlocking(appContext, packages.toList())
+                    .isEmpty()
+            } else {
+                com.drmohammed.antiporn.core.freeze.PackageFreezeEngine
+                    .unfreezePackagesBlocking(appContext, packages.toList())
+                    .isEmpty()
+            }
         } catch (e: Exception) {
-            Timber.tag(TAG).w(e, "Exception calling setPackagesSuspended($suspended) for ${packages.joinToString()}")
+            Timber.tag(TAG).w(e, "Exception calling PackageFreezeEngine($suspended) for ${packages.joinToString()}")
             false
         }
     }

@@ -69,6 +69,8 @@ internal class PolicyEnforcementHandler(
     @Volatile
     private var pendingBaselinePreviousPolicy: DevicePolicyBundle? = null
 
+    private val latestApplyJob = java.util.concurrent.atomic.AtomicReference<kotlinx.coroutines.Job?>(null)
+
     fun enqueueApply(bundle: DevicePolicyBundle, previousPolicy: DevicePolicyBundle) {
         if (com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard.isTeardownInProgress) {
             Timber.tag(TAG).d("Skipping enqueueApply v${bundle.version} because teardown is in progress")
@@ -80,7 +82,7 @@ internal class PolicyEnforcementHandler(
                 pendingBaselinePreviousPolicy = lastAppliedPolicyBundle ?: previousPolicy
             }
         }
-        repositoryScope.launch {
+        val job = repositoryScope.launch {
             policyApplyMutex.withLock {
                 if (applySeq < policyApplySequence.get()) {
                     Timber.tag(TAG).d("Skipping superseded applyPolicyToSystem v${bundle.version} (seq=$applySeq < latest=${policyApplySequence.get()})")
@@ -93,6 +95,14 @@ internal class PolicyEnforcementHandler(
                 }
                 applyInternal(bundle, effectivePreviousPolicy)
             }
+        }
+        latestApplyJob.set(job)
+    }
+
+    internal suspend fun awaitLatestApply() {
+        latestApplyJob.get()?.join()
+        policyApplyMutex.withLock {
+            // Ensure enforcement pass has fully finished before callers read fallback state
         }
     }
 
@@ -382,11 +392,16 @@ internal class PolicyEnforcementHandler(
         val criticalPackages = CurfewAppResolver.resolveCoreSystemCriticalPackages(appContext)
         val packagesToSuspend = bundle.customBlacklistPackages.filter {
             !criticalPackages.contains(it) && !AppPolicyRegistry.isImmune(it)
-        }.toTypedArray()
+        }
         if (packagesToSuspend.isNotEmpty()) {
             try {
-                val result = SafeDpmGateway.setPackagesSuspended(appContext, packagesToSuspend, true)
-                logPackageSuspensionResult("Enforced 24/7 custom blacklist suspension", packagesToSuspend.size, result)
+                val failed = com.drmohammed.antiporn.core.freeze.PackageFreezeEngine
+                    .freezePackagesBlocking(appContext, packagesToSuspend)
+                if (failed.isEmpty()) {
+                    Timber.tag(TAG).i("Enforced 24/7 custom blacklist freeze for %d packages", packagesToSuspend.size)
+                } else {
+                    Timber.tag(TAG).w("Enforced 24/7 custom blacklist freeze with failed packages: %s", failed)
+                }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 Timber.tag(TAG).e(e, "Failed suspending customBlacklistPackages")
@@ -438,11 +453,16 @@ internal class PolicyEnforcementHandler(
                 (!isBlockActive || immunePackages.contains(pkg)) &&
                     !blockedByZeroTrust.contains(pkg) &&
                     !com.drmohammed.antiporn.core.freeze.UnsuspendSafetyGuard.hasActiveTemporaryFreeze(appContext, pkg)
-            }.toTypedArray()
+            }
             if (packagesToUnsuspend.isNotEmpty()) {
                 try {
-                    val result = SafeDpmGateway.setPackagesSuspended(appContext, packagesToUnsuspend, false)
-                    logPackageSuspensionResult("Unsuspended removed blacklist packages", packagesToUnsuspend.size, result)
+                    val failed = com.drmohammed.antiporn.core.freeze.PackageFreezeEngine
+                        .unfreezePackagesBlocking(appContext, packagesToUnsuspend)
+                    if (failed.isEmpty()) {
+                        Timber.tag(TAG).i("Unfroze %d removed blacklist packages", packagesToUnsuspend.size)
+                    } else {
+                        Timber.tag(TAG).w("Unfroze removed blacklist packages with failures: %s", failed)
+                    }
                 } catch (e: Exception) {
                     if (e is CancellationException) throw e
                     Timber.tag(TAG).e(e, "Failed unsuspending removed blacklist packages")
@@ -498,13 +518,18 @@ internal class PolicyEnforcementHandler(
 
             hasApproval &&
                 !com.drmohammed.antiporn.core.freeze.UnsuspendSafetyGuard.hasActiveTemporaryFreeze(appContext, pkg) &&
-                SafeDpmGateway.isPackageSuspendedBlocking(appContext, pkg).getOrNull() == true
-        }.toTypedArray()
+                com.drmohammed.antiporn.core.freeze.PackageFreezeEngine.isPackageEffectivelyFrozenBlocking(appContext, pkg)
+        }
 
         if (whitelistedToUnsuspend.isNotEmpty()) {
             try {
-                val result = SafeDpmGateway.setPackagesSuspended(appContext, whitelistedToUnsuspend, false)
-                logPackageSuspensionResult("Daytime release for newly whitelisted packages", whitelistedToUnsuspend.size, result)
+                val failed = com.drmohammed.antiporn.core.freeze.PackageFreezeEngine
+                    .unfreezePackagesBlocking(appContext, whitelistedToUnsuspend)
+                if (failed.isEmpty()) {
+                    Timber.tag(TAG).i("Daytime release for %d newly whitelisted packages", whitelistedToUnsuspend.size)
+                } else {
+                    Timber.tag(TAG).w("Daytime release for newly whitelisted packages had failures: %s", failed)
+                }
                 AppInventoryManager.getInstance(appContext).syncInventoryToCloudAsync(force = true)
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
@@ -610,25 +635,6 @@ internal class PolicyEnforcementHandler(
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             Timber.tag(TAG).e(e, "Failed auto-approving $label '$pkg'")
-        }
-    }
-
-    private fun logPackageSuspensionResult(
-        actionLabel: String,
-        attemptedCount: Int,
-        result: DpmExecutionResult<Array<String>>
-    ) {
-        if (result.isSuccess) {
-            val failed = result.getOrNull().orEmpty()
-            val succeededCount = (attemptedCount - failed.size).coerceAtLeast(0)
-            if (failed.isNotEmpty()) {
-                Timber.tag(TAG).w("$actionLabel partially succeeded ($succeededCount/$attemptedCount); failed=${failed.joinToString()}")
-            } else {
-                Timber.tag(TAG).i("$actionLabel succeeded via SafeDpmGateway for $succeededCount package(s)")
-            }
-        } else {
-            val failure = result as? DpmExecutionResult.Failure
-            Timber.tag(TAG).e("$actionLabel failed via SafeDpmGateway: ${failure?.errorType} - ${failure?.message}")
         }
     }
 
