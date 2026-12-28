@@ -5,10 +5,7 @@ import android.content.res.ColorStateList
 import android.os.Bundle
 import android.provider.Settings
 import android.view.View
-import android.view.ViewGroup
-import android.widget.Toast
 import androidx.activity.enableEdgeToEdge
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
@@ -20,15 +17,16 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.analytics.model.ScreenTimeDashboardData
+import com.drmohammed.antiporn.core.config.HisnFeatureFlags
 import com.drmohammed.antiporn.core.locale.HisnNumberFormatter
 import com.drmohammed.antiporn.databinding.ActivityScreenTimeAnalyticsBinding
-import com.drmohammed.antiporn.ui.accountability.AppIconResolver
 import com.drmohammed.antiporn.ui.accountability.RemoteAppManagerActivity
+import com.drmohammed.antiporn.ui.common.HisnFeedback
 import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
 import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
 import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlGuard
 import com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.color.MaterialColors
 import kotlinx.coroutines.launch
 import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.viewModel
@@ -39,7 +37,6 @@ class ScreenTimeAnalyticsActivity : AppCompatActivity() {
     private val viewModel: ScreenTimeAnalyticsViewModel by viewModel()
     private val selfControlGuard: SelfControlGuard by inject()
     private lateinit var adapter: ScreenTimeAnalyticsAdapter
-    private var excludedAppsDialog: AlertDialog? = null
     private var lastUnlockClickElapsedMs: Long = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -71,11 +68,11 @@ class ScreenTimeAnalyticsActivity : AppCompatActivity() {
         binding.btnGrantUsageAccess.setOnClickListener {
             runCatching { startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
         }
+        binding.layoutQuickActions.isVisible = HisnFeatureFlags.ENABLE_APP_GROUPS_UI
         binding.btnOpenAppGroups.setOnClickListener {
-            runWithAppManagerPermission(TAG_QR_OPEN_GROUPS, null)
-        }
-        binding.btnExcludedApps.setOnClickListener {
-            runWithAppManagerPermission(TAG_QR_EXCLUDED_APPS, null)
+            if (HisnFeatureFlags.ENABLE_APP_GROUPS_UI) {
+                runWithAppManagerPermission(TAG_QR_OPEN_GROUPS, null)
+            }
         }
 
         reattachPendingUnlocks(savedInstanceState)
@@ -84,7 +81,7 @@ class ScreenTimeAnalyticsActivity : AppCompatActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        listOf(TAG_QR_OPEN_APP_MGR, TAG_QR_OPEN_GROUPS, TAG_QR_EXCLUDED_APPS).forEach { tag ->
+        listOf(TAG_QR_OPEN_APP_MGR, TAG_QR_OPEN_GROUPS).forEach { tag ->
             selfControlGuard.exportPendingFlow(tag)?.let {
                 outState.putBundle("$KEY_PENDING_GUARD_PREFIX$tag", it)
             }
@@ -98,14 +95,12 @@ class ScreenTimeAnalyticsActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        excludedAppsDialog?.dismiss()
-        excludedAppsDialog = null
         binding.rvAnalyticsApps.adapter = null
         super.onDestroy()
     }
 
     private fun reattachPendingUnlocks(savedInstanceState: Bundle?) {
-        listOf(TAG_QR_OPEN_APP_MGR, TAG_QR_OPEN_GROUPS, TAG_QR_EXCLUDED_APPS).forEach { tag ->
+        listOf(TAG_QR_OPEN_APP_MGR, TAG_QR_OPEN_GROUPS).forEach { tag ->
             selfControlGuard.reattachPendingUnlock(
                 activity = this,
                 fragmentManager = supportFragmentManager,
@@ -126,7 +121,11 @@ class ScreenTimeAnalyticsActivity : AppCompatActivity() {
         val isGroups = qrTag == TAG_QR_OPEN_GROUPS
         val section = if (isGroups) SelfControlSection.APP_GROUPS else SelfControlSection.APP_MANAGER
         if (!SelfControlAccessGateRegistry.isSectionPermitted(this, section)) {
-            Toast.makeText(this, R.string.self_control_section_locked_by_guardian, Toast.LENGTH_SHORT).show()
+            HisnFeedback.show(
+                binding.layoutRootScreenTimeAnalytics,
+                R.string.self_control_section_locked_by_guardian,
+                HisnFeedback.Severity.WARNING
+            )
             return
         }
         val targetId = if (isGroups) {
@@ -150,10 +149,10 @@ class ScreenTimeAnalyticsActivity : AppCompatActivity() {
     private fun dispatchAppManagerAction(tag: String, result: SelfControlGuard.UnlockResult) {
         if (!result.granted || isFinishing || isDestroyed) return
         when (tag) {
-            TAG_QR_OPEN_GROUPS -> startActivity(Intent(this, AppGroupsActivity::class.java))
-            TAG_QR_EXCLUDED_APPS -> {
-                selfControlGuard.revokeVerifiedAccess()
-                showExcludedAppsDialog()
+            TAG_QR_OPEN_GROUPS -> {
+                if (HisnFeatureFlags.ENABLE_APP_GROUPS_UI) {
+                    startActivity(Intent(this, AppGroupsActivity::class.java))
+                }
             }
             TAG_QR_OPEN_APP_MGR -> startActivity(
                 Intent(this, RemoteAppManagerActivity::class.java)
@@ -181,14 +180,7 @@ class ScreenTimeAnalyticsActivity : AppCompatActivity() {
         binding.cardUsagePermissionBanner.isVisible = !hasPerm
         binding.cardHeroRing.isVisible = hasPerm
         binding.cardWeeklyChart.isVisible = hasPerm
-        binding.btnExcludedApps.isVisible = hasPerm
-        (binding.btnOpenAppGroups.layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
-            val desiredEnd = if (hasPerm) (6 * resources.displayMetrics.density).toInt() else 0
-            if (lp.marginEnd != desiredEnd) {
-                lp.marginEnd = desiredEnd
-                binding.btnOpenAppGroups.layoutParams = lp
-            }
-        }
+        binding.layoutQuickActions.isVisible = HisnFeatureFlags.ENABLE_APP_GROUPS_UI
         binding.tvTopAppsHeader.isVisible = hasPerm
         binding.rvAnalyticsApps.isVisible = hasPerm && data.topApps.isNotEmpty()
         binding.tvAnalyticsEmpty.isVisible = hasPerm && data.topApps.isEmpty()
@@ -225,7 +217,11 @@ class ScreenTimeAnalyticsActivity : AppCompatActivity() {
                 getString(R.string.analytics_delta_up, delta)
             }
             binding.chipDeltaYesterday.text = HisnNumberFormatter.localizeDigits(this, deltaText)
-            val color = ContextCompat.getColor(this, if (isLower) R.color.status_green else R.color.status_orange)
+            val color = MaterialColors.getColor(
+                binding.chipDeltaYesterday,
+                if (isLower) R.attr.colorSuccess else R.attr.colorCaution,
+                ContextCompat.getColor(this, if (isLower) R.color.status_green else R.color.status_orange)
+            )
             binding.chipDeltaYesterday.setTextColor(color)
             binding.chipDeltaYesterday.chipStrokeColor = ColorStateList.valueOf(color)
         }
@@ -245,36 +241,10 @@ class ScreenTimeAnalyticsActivity : AppCompatActivity() {
         adapter.submitList(data.topApps)
     }
 
-    private fun showExcludedAppsDialog() {
-        if (isFinishing || isDestroyed) return
-        val apps = viewModel.uiState.value.installedApps
-        if (apps.isEmpty()) {
-            Toast.makeText(this, R.string.analytics_excluded_apps_loading, Toast.LENGTH_SHORT).show()
-            return
-        }
-        val excluded = viewModel.uiState.value.excludedPackages.toMutableSet()
-        val labels = apps.map { it.appLabel }.toTypedArray()
-        val checked = BooleanArray(apps.size) { i -> apps[i].packageName in excluded }
-
-        excludedAppsDialog?.dismiss()
-        excludedAppsDialog = MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.analytics_btn_excluded_apps)
-            .setMultiChoiceItems(labels, checked) { _, which, isChecked ->
-                val pkg = apps[which].packageName
-                if (isChecked) excluded.add(pkg) else excluded.remove(pkg)
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .setPositiveButton(R.string.btn_save) { _, _ ->
-                viewModel.saveExcludedPackages(excluded)
-            }
-            .show()
-    }
-
     companion object {
         private const val KEY_PENDING_GUARD_PREFIX = "pending_guard_"
         private const val RING_FULL_SCALE_MS = 8L * 60L * 60_000L
         private const val TAG_QR_OPEN_GROUPS = "analytics_qr_open_groups"
         private const val TAG_QR_OPEN_APP_MGR = "analytics_qr_open_app_mgr"
-        private const val TAG_QR_EXCLUDED_APPS = "analytics_qr_excluded_apps"
     }
 }

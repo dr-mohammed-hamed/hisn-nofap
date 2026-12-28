@@ -27,6 +27,8 @@ class SelfControlHubSummariesTest {
     private val arabicStrings = SelfControlViewModel.HubSummaryStrings(
         enabled = "مفعّل",
         disabled = "متوقف",
+        screenTimeReady = "عرض إحصائيات الاستخدام",
+        screenTimeNeedsPermission = "يتطلب إذن الاستخدام",
         sensitivityStrict = "صارم",
         sensitivityBalanced = "متوازن",
         sensitivityQuiet = "هادئ",
@@ -43,6 +45,8 @@ class SelfControlHubSummariesTest {
     private val englishStrings = SelfControlViewModel.HubSummaryStrings(
         enabled = "Active",
         disabled = "Off",
+        screenTimeReady = "View usage stats",
+        screenTimeNeedsPermission = "Usage access required",
         sensitivityStrict = "Strict",
         sensitivityBalanced = "Balanced",
         sensitivityQuiet = "Quiet",
@@ -74,7 +78,7 @@ class SelfControlHubSummariesTest {
 
         assertEquals("متوقف", summaries.webFilterSummary)
         assertEquals("متوقف", summaries.appManagerSummary)
-        assertEquals("متوقف", summaries.screenTimeSummary)
+        assertEquals("عرض إحصائيات الاستخدام", summaries.screenTimeSummary)
         assertEquals("متوقف", summaries.fortressesSummary)
         assertEquals("متوقف", summaries.curfewSummary)
         assertEquals("متوقف", summaries.waqfaSummary)
@@ -160,7 +164,7 @@ class SelfControlHubSummariesTest {
 
         assertEquals("AdGuard • 4 قاعدة", summaries.webFilterSummary)
         assertEquals("2 مجمّد • 2 محدّد وقت", summaries.appManagerSummary)
-        assertEquals("مفعّل", summaries.screenTimeSummary)
+        assertEquals("عرض إحصائيات الاستخدام", summaries.screenTimeSummary)
         assertEquals("2 حصون • 1 نشط", summaries.fortressesSummary)
         assertEquals("مفعّل • 23:15 – 06:00", summaries.curfewSummary)
         assertEquals("مفعّل على 3 تطبيق", summaries.waqfaSummary)
@@ -235,7 +239,35 @@ class SelfControlHubSummariesTest {
         assertEquals("Off", summaries.pageShieldSummary)
         assertEquals("Off", summaries.wordShieldSummary)
         assertEquals("Off", summaries.appManagerSummary)
-        assertEquals("Off", summaries.screenTimeSummary)
+        assertEquals("View usage stats", summaries.screenTimeSummary)
+    }
+
+    @Test
+    fun screenTimeSummary_reflectsUsageStatsPermissionRegardlessOfTimersOrDeviceOwner() {
+        val readyWithoutDo = SelfControlViewModel.buildHubSummaries(
+            policy = DevicePolicyBundle.defaultPolicy(),
+            activeModesSnapshot = emptySnapshot(),
+            strings = arabicStrings,
+            isDeviceOwner = false,
+            hasUsageStats = true
+        )
+        assertEquals("عرض إحصائيات الاستخدام", readyWithoutDo.screenTimeSummary)
+        assertTrue(readyWithoutDo.screenTimeSummary.length <= 40)
+
+        val missingPermWithActiveTimers = SelfControlViewModel.buildHubSummaries(
+            policy = DevicePolicyBundle.defaultPolicy().copy(
+                appTimerConfig = AppTimerConfig(
+                    isEnabled = true,
+                    dailyLimitsMinutes = mapOf("com.social.one" to 30)
+                )
+            ),
+            activeModesSnapshot = emptySnapshot(),
+            strings = arabicStrings,
+            isDeviceOwner = true,
+            hasUsageStats = false
+        )
+        assertEquals("يتطلب إذن الاستخدام", missingPermWithActiveTimers.screenTimeSummary)
+        assertTrue(missingPermWithActiveTimers.screenTimeSummary.length <= 40)
     }
 
     @Test

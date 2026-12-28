@@ -1,0 +1,18 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Left medium bar (x: 4..8, y: 10..20) -->
+    <path
+        android:fillColor="@color/shield_emerald_radiant"
+        android:pathData="M6,10L6,10A2,2 0 0,1 8,12L8,18A2,2 0 0,1 6,20L6,20A2,2 0 0,1 4,18L4,12A2,2 0 0,1 6,10z" />
+    <!-- Center tall bar (x: 10..14, y: 4..20) -->
+    <path
+        android:fillColor="@color/shield_emerald_radiant"
+        android:pathData="M12,4L12,4A2,2 0 0,1 14,6L14,18A2,2 0 0,1 12,20L12,20A2,2 0 0,1 10,18L10,6A2,2 0 0,1 12,4z" />
+    <!-- Right short bar (x: 16..20, y: 13..20) -->
+    <path
+        android:fillColor="@color/shield_emerald_radiant"
+        android:pathData="M18,13L18,13A2,2 0 0,1 20,15L20,18A2,2 0 0,1 18,20L18,20A2,2 0 0,1 16,18L16,15A2,2 0 0,1 18,13z" />
+</vector>

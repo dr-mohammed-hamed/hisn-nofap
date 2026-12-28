@@ -2554,7 +2554,6 @@
     <string name="analytics_weekly_chart_title">Last 7 Days Screen Time</string>
     <string name="analytics_avg_label">Avg %1$s</string>
     <string name="analytics_btn_app_groups">App Groups</string>
-    <string name="analytics_btn_excluded_apps">Excluded Apps</string>
     <string name="analytics_top_apps_header">Most Used Apps</string>
     <string name="analytics_empty_day">No recorded app usage for this day</string>
     <string name="analytics_app_usage_with_launches">%1$s • %2$d opens</string>
@@ -4139,6 +4138,8 @@
     <string name="shield_status_saved_pending_a11y">Saved · waiting for Accessibility</string>
     <string name="shield_status_off">Off</string>
     <string name="self_control_summary_saved_pending_perm">Saved · waiting for permission</string>
+    <string name="self_control_summary_screen_time_ready">View usage stats</string>
+    <string name="self_control_summary_screen_time_needs_perm">Usage access required</string>
 
     <!-- PAR-05: Honest Remote AI Shield Draft State -->
     <string name="ai_shield_remote_draft_will_enable">Will request activation after saving</string>

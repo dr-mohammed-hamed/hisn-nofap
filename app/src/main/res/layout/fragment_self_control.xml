@@ -644,7 +644,7 @@
                             android:layout_width="26dp"
                             android:layout_height="26dp"
                             android:contentDescription="@null"
-                            android:src="@drawable/ic_shield_time"
+                            android:src="@drawable/ic_analytics_bars"
                             app:tint="?attr/colorPrimary" />
 
                         <LinearLayout
@@ -680,7 +680,7 @@
                                 android:layout_marginTop="2dp"
                                 android:ellipsize="end"
                                 android:maxLines="2"
-                                android:text="@string/self_control_status_disabled"
+                                android:text="@string/self_control_summary_screen_time_ready"
                                 android:textAlignment="viewStart"
                                 android:textAppearance="@style/TextAppearance.Hisn.Caption"
                                 android:textColor="?attr/colorOnSurfaceVariant" />

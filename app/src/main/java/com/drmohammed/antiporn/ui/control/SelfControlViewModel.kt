@@ -534,6 +534,8 @@ class SelfControlViewModel(
         val preview: String = disabled,
         val previewDraft: String = preview,
         val savedPendingPermission: String = enabled,
+        val screenTimeReady: String = enabled,
+        val screenTimeNeedsPermission: String = disabled,
         val sensitivityStrict: String,
         val sensitivityBalanced: String,
         val sensitivityQuiet: String,
@@ -559,6 +561,8 @@ class SelfControlViewModel(
                     preview = localized.getString(R.string.self_control_status_preview),
                     previewDraft = localized.getString(R.string.self_control_status_preview_draft),
                     savedPendingPermission = localized.getString(R.string.self_control_summary_saved_pending_perm),
+                    screenTimeReady = localized.getString(R.string.self_control_summary_screen_time_ready),
+                    screenTimeNeedsPermission = localized.getString(R.string.self_control_summary_screen_time_needs_perm),
                     sensitivityStrict = localized.getString(R.string.ai_sensitivity_strict_short),
                     sensitivityBalanced = localized.getString(R.string.ai_sensitivity_balanced_short),
                     sensitivityQuiet = localized.getString(R.string.ai_sensitivity_quiet_short),
@@ -688,12 +692,10 @@ class SelfControlViewModel(
                 else -> strings.appsCounts(frozenCount, timedCount)
             }
 
-            val isScreenTimeActive = policy.appTimerConfig.isEffectivelyActive() ||
-                policy.appScheduleConfig.isEffectivelyActive()
-            val screenTimeSummary = when {
-                !isDeviceOwner -> previewLabel(isScreenTimeActive)
-                isScreenTimeActive -> strings.enabled
-                else -> strings.disabled
+            val screenTimeSummary = if (hasUsageStats) {
+                strings.screenTimeReady
+            } else {
+                strings.screenTimeNeedsPermission
             }
 
             val customFortressesCount = policy.fortressesConfig.getCustomFortresses().size

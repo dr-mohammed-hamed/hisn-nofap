@@ -56,7 +56,7 @@ class UsageAnalyticsRepository(
         val yesterdayKey = todayDate.minusDays(1).format(DateTimeFormatter.ISO_LOCAL_DATE)
 
         val policy = policyRepository.getCurrentPolicy()
-        val combinedExcluded = extraExcludedPackages + policy.appTimerConfig.excludedAnalyticsPackages
+        val combinedExcluded = extraExcludedPackages
         val pm = appContext.packageManager
         val defaultLauncher = UsageStatsDailyReader.resolveDefaultLauncherPackage(pm)
         val launcherApps = UsageStatsDailyReader.resolveLauncherPackagesAndLabels(pm)

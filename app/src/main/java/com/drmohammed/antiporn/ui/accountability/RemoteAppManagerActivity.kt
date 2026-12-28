@@ -17,9 +17,11 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
+import com.drmohammed.antiporn.BuildConfig
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.analytics.ui.AppGroupsActivity
 import com.drmohammed.antiporn.appmanager.domain.ManagedAppFilter
+import com.drmohammed.antiporn.core.config.HisnFeatureFlags
 import com.drmohammed.antiporn.core.model.AppScheduleWindow
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.model.NewInstallFreezeConfig
@@ -64,6 +66,7 @@ class RemoteAppManagerActivity : AppCompatActivity() {
     private lateinit var binding: ActivityRemoteAppManagerBinding
     private lateinit var adapter: RemoteAppsAdapter
     private var lastRenderedGuardianLocks: Map<String, String>? = null
+    private var pendingFocusPackage: String? = null
     private var isLocalMode = false
     private lateinit var wardId: String
     private lateinit var wardName: String
@@ -144,9 +147,11 @@ class RemoteAppManagerActivity : AppCompatActivity() {
         setupSelfControlOptionLocks()
         setupListeners()
         observeViewModel()
-        intent.getStringExtra(EXTRA_FOCUS_PACKAGE)?.takeIf { it.isNotBlank() }?.let { binding.etSearch.setText(it) }
         if (savedInstanceState == null) {
+            pendingFocusPackage = intent.getStringExtra(EXTRA_FOCUS_PACKAGE)?.takeIf { it.isNotBlank() }
             freezeCoordinator.pendingPrefillFreezePackage = intent.getStringExtra(EXTRA_PREFILL_FREEZE_PACKAGE)?.takeIf { it.isNotBlank() }
+        } else {
+            pendingFocusPackage = savedInstanceState.getString(STATE_PENDING_FOCUS_PACKAGE)
         }
         viewModel.initialize(isLocalMode, wardId, wardName)
     }
@@ -173,7 +178,9 @@ class RemoteAppManagerActivity : AppCompatActivity() {
         selfControlGuard.reattachPendingUnlock(
             this, supportFragmentManager, this, REQ_UNLOCK_APP_GROUPS, savedInstanceState?.getBundle(STATE_PENDING_APP_GROUPS_GUARD)
         ) { result ->
-            if (result.granted && !isFinishing && !isDestroyed) startActivity(Intent(this, AppGroupsActivity::class.java))
+            if (HisnFeatureFlags.ENABLE_APP_GROUPS_UI && result.granted && !isFinishing && !isDestroyed) {
+                startActivity(Intent(this, AppGroupsActivity::class.java))
+            }
         }
         optionLockHelper.reattachPendingUnlocks(savedInstanceState)
     }
@@ -185,6 +192,10 @@ class RemoteAppManagerActivity : AppCompatActivity() {
             finish(); return
         }
         setIntent(intent)
+        intent.getStringExtra(EXTRA_FOCUS_PACKAGE)?.takeIf { it.isNotBlank() }?.let { pkg ->
+            pendingFocusPackage = pkg
+            if (!viewModel.uiState.value.isLoading) consumePendingFocusPackage(viewModel.uiState.value)
+        }
         intent.getStringExtra(EXTRA_PREFILL_FREEZE_PACKAGE)?.takeIf { it.isNotBlank() }?.let { pkg ->
             freezeCoordinator.pendingPrefillFreezePackage = pkg
             if (!viewModel.uiState.value.isLoading) freezeCoordinator.consumePendingPrefillFreezePackage(viewModel.uiState.value)
@@ -197,6 +208,7 @@ class RemoteAppManagerActivity : AppCompatActivity() {
             optionLockHelper.exportPendingUnlocks(outState)
             selfControlGuard.exportPendingFlow(REQ_UNLOCK_APP_GROUPS)?.let { outState.putBundle(STATE_PENDING_APP_GROUPS_GUARD, it) }
         }
+        pendingFocusPackage?.let { outState.putString(STATE_PENDING_FOCUS_PACKAGE, it) }
         draftAuthTracker.saveState(outState)
     }
 
@@ -277,10 +289,16 @@ class RemoteAppManagerActivity : AppCompatActivity() {
         binding.toolbarAppManager.setNavigationOnClickListener { onBackPressedDispatcher.onBackPressed() }
         if (isLocalMode) {
             binding.toolbarAppManager.inflateMenu(R.menu.menu_remote_app_manager)
+            binding.toolbarAppManager.menu
+                .findItem(R.id.action_system_apps_manager)
+                ?.isVisible = BuildConfig.DEBUG
             binding.toolbarAppManager.setOnMenuItemClickListener { item ->
                 when (item.itemId) {
                     R.id.action_repair_stuck_apps -> { viewModel.executeRepairStuckApps(); true }
-                    R.id.action_system_apps_manager -> { openSystemAppsManager(); true }
+                    R.id.action_system_apps_manager -> {
+                        if (BuildConfig.DEBUG) openSystemAppsManager()
+                        true
+                    }
                     else -> false
                 }
             }
@@ -291,7 +309,7 @@ class RemoteAppManagerActivity : AppCompatActivity() {
             binding.tvWardName.isVisible = true
             binding.tvWardName.text = getString(R.string.guardian_control_ward_name, wardName)
         }
-        binding.cardAppGroupsEntry.isVisible = isLocalMode
+        binding.cardAppGroupsEntry.isVisible = isLocalMode && HisnFeatureFlags.ENABLE_APP_GROUPS_UI
         adapter = RemoteAppsAdapter(isLocalMode = isLocalMode) { overview ->
             supportFragmentManager.showSafely("${AppControlBottomSheet.TAG}_${overview.packageName}") { AppControlBottomSheet.newInstance(overview.packageName) }
         }
@@ -300,7 +318,7 @@ class RemoteAppManagerActivity : AppCompatActivity() {
     }
 
     private fun openAppGroupsWithGate() {
-        if (!isLocalMode || isFinishing || isDestroyed) return
+        if (!HisnFeatureFlags.ENABLE_APP_GROUPS_UI || !isLocalMode || isFinishing || isDestroyed) return
         if (!SelfControlAccessGateRegistry.isSectionPermitted(this, SelfControlSection.APP_GROUPS)) {
             HisnFeedback.show(binding.layoutRootAppManager, R.string.self_control_section_locked_by_guardian, HisnFeedback.Severity.WARNING); return
         }
@@ -310,6 +328,7 @@ class RemoteAppManagerActivity : AppCompatActivity() {
     }
 
     private fun openSystemAppsManager() {
+        if (!BuildConfig.DEBUG) return
         if (!DeviceOwnerSaveGate.requireDeviceOwnerOrPrompt(this)) return
         val policy = viewModel.uiState.value.currentPolicy
         startActivity(Intent(this, SystemAppsManagerActivity::class.java).apply {
@@ -414,6 +433,24 @@ class RemoteAppManagerActivity : AppCompatActivity() {
         if (!state.isLoading && freezeCoordinator.pendingPrefillFreezePackage != null) {
             freezeCoordinator.consumePendingPrefillFreezePackage(state)
         }
+        if (!state.isLoading && pendingFocusPackage != null) {
+            consumePendingFocusPackage(state)
+        }
+    }
+
+    private fun consumePendingFocusPackage(state: RemoteAppManagerUiState) {
+        val pkg = pendingFocusPackage ?: return
+        if (isFinishing || isDestroyed || state.isPolicyLoadFailed) return
+        pendingFocusPackage = null
+        val match = state.allOverviews.firstOrNull { it.packageName == pkg }
+        if (match != null) {
+            supportFragmentManager.showSafely("${AppControlBottomSheet.TAG}_${match.packageName}") {
+                AppControlBottomSheet.newInstance(match.packageName)
+            }
+        } else {
+            // Graceful fallback if the app is not in the standard user-apps list (e.g. system package)
+            binding.etSearch.setText(pkg)
+        }
     }
 
     private fun handleEvent(event: RemoteAppManagerEvent) {
@@ -471,6 +508,7 @@ class RemoteAppManagerActivity : AppCompatActivity() {
         private const val TAG_DISCARD_CHANGES = "tag_ram_discard_changes"
         private const val REQ_UNLOCK_APP_GROUPS = "req_ram_unlock_app_groups"
         private const val STATE_PENDING_APP_GROUPS_GUARD = "state_pending_app_groups_guard"
+        private const val STATE_PENDING_FOCUS_PACKAGE = "state_pending_focus_package"
         private const val REQ_UNLOCK_SAVE = "req_ram_unlock_save"
     }
 }

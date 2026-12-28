@@ -285,7 +285,7 @@ val appModule = module {
     viewModel { com.drmohammed.antiporn.hiddenbrowser.ui.HiddenBrowserShieldSettingsViewModel(androidApplication(), get(), get()) }
     viewModel { com.drmohammed.antiporn.assistant.ui.AssistantViewModel(androidApplication(), get(), get(), get()) }
     viewModel { com.drmohammed.antiporn.analytics.ui.AppGroupsViewModel(androidApplication(), get(), get()) }
-    viewModel { com.drmohammed.antiporn.analytics.ui.ScreenTimeAnalyticsViewModel(androidApplication(), get(), get()) }
+    viewModel { com.drmohammed.antiporn.analytics.ui.ScreenTimeAnalyticsViewModel(androidApplication(), get()) }
 
     // Background Workers
     worker { (workerParams: WorkerParameters) ->

@@ -37,9 +37,9 @@
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="12dp"
                 android:visibility="gone"
-                app:cardBackgroundColor="@color/status_orange_bg"
+                app:cardBackgroundColor="?attr/colorCautionContainer"
                 app:cardCornerRadius="16dp"
-                app:strokeColor="@color/status_orange"
+                app:strokeColor="?attr/colorCaution"
                 app:strokeWidth="1dp">
 
                 <LinearLayout
@@ -149,31 +149,22 @@
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
-            <!-- Quick Actions Row -->
+            <!-- Quick Actions Row (shown only when App Groups UI feature flag is enabled) -->
             <LinearLayout
                 android:id="@+id/layoutQuickActions"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="14dp"
-                android:orientation="horizontal">
+                android:orientation="horizontal"
+                android:visibility="gone">
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnOpenAppGroups"
                     style="@style/Widget.Hisn.Button.Outlined"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_marginEnd="6dp"
                     android:layout_weight="1"
                     android:text="@string/analytics_btn_app_groups" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnExcludedApps"
-                    style="@style/Widget.Hisn.Button.Outlined"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="6dp"
-                    android:layout_weight="1"
-                    android:text="@string/analytics_btn_excluded_apps" />
             </LinearLayout>
 
             <TextView

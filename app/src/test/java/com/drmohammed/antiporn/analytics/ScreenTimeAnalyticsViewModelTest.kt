@@ -66,8 +66,7 @@ class ScreenTimeAnalyticsViewModelTest {
         )
         viewModel = ScreenTimeAnalyticsViewModel(
             application = app,
-            usageAnalyticsRepository = usageRepo,
-            policyRepository = policyRepo
+            usageAnalyticsRepository = usageRepo
         ).apply {
             ioDispatcher = Dispatchers.Unconfined
             coroutineScopeOverride = testScope
@@ -105,7 +104,7 @@ class ScreenTimeAnalyticsViewModelTest {
     }
 
     @Test
-    fun `refresh populates UiState, selectDay switches day, and saveExcludedPackages updates policy`() = runBlocking {
+    fun `refresh populates UiState and selectDay switches day`() = runBlocking {
         viewModel.refresh()
         withTimeout(5_000L) {
             viewModel.uiState.first { !it.isLoading && it.dashboard != null }
@@ -120,12 +119,6 @@ class ScreenTimeAnalyticsViewModelTest {
         }
         assertEquals(0, viewModel.uiState.value.selectedDayIndex)
         assertTrue(requestedDateKeys.contains("2026-12-09"))
-
-        viewModel.saveExcludedPackages(setOf("com.whatsapp"))
-        withTimeout(5_000L) {
-            viewModel.uiState.first { "com.whatsapp" in it.excludedPackages }
-        }
-        assertEquals(setOf("com.whatsapp"), policyRepo.getCurrentPolicy().appTimerConfig.excludedAnalyticsPackages)
     }
 
     private class StubUsageDao : AppDailyUsageDao {

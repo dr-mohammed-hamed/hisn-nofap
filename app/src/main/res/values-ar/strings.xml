@@ -2875,7 +2875,6 @@
     <string name="analytics_weekly_chart_title">الاستخدام خلال آخر 7 أيام</string>
     <string name="analytics_avg_label">المتوسط %1$s</string>
     <string name="analytics_btn_app_groups">مجموعات التطبيقات</string>
-    <string name="analytics_btn_excluded_apps">تطبيقات مستثناة</string>
     <string name="analytics_top_apps_header">أكثر التطبيقات استخداماً</string>
     <string name="analytics_empty_day">لا توجد بيانات استخدام مسجلة لهذا اليوم</string>
     <string name="analytics_app_usage_with_launches">%1$s • %2$d فتحات</string>
@@ -4516,6 +4515,8 @@
     <string name="shield_status_saved_pending_a11y">محفوظ · بانتظار خدمة الوصول</string>
     <string name="shield_status_off">متوقف</string>
     <string name="self_control_summary_saved_pending_perm">محفوظ · بانتظار الإذن</string>
+    <string name="self_control_summary_screen_time_ready">عرض إحصائيات الاستخدام</string>
+    <string name="self_control_summary_screen_time_needs_perm">يتطلب إذن الاستخدام</string>
 
     <!-- PAR-05: Honest Remote AI Shield Draft State -->
     <string name="ai_shield_remote_draft_will_enable">سيُطلب التفعيل بعد الحفظ</string>
