@@ -84,4 +84,24 @@ class CropDHashCacheTest {
         val hash1 = 1L * 0x0101_0101_0101_0101L
         assertTrue(cache.lookup(hash1, 100, 100, nowMs = 11_000L) == null)
     }
+
+    @Test
+    fun testLookup_isolatesEntriesByCacheContextKey() {
+        val cache = CropDHashCache()
+        val hash = 0x1234_5678_9ABC_DEF0L
+        val expected = det(0.88f)
+        val keyA = CropDHashCache.CacheContextKey(
+            sceneGenerationId = 1L,
+            boundsKey = "0,0,1080,2400",
+            sensitivity = "BALANCED",
+            captureSource = "CLEAN_WINDOW"
+        )
+        cache.put(hash, 200, 400, expected, nowMs = 1_000L, contextKey = keyA)
+
+        assertEquals(expected, cache.lookup(hash, 200, 400, nowMs = 1_500L, contextKey = keyA))
+        assertNull(cache.lookup(hash, 200, 400, nowMs = 1_500L, contextKey = keyA.copy(sceneGenerationId = 2L)))
+        assertNull(cache.lookup(hash, 200, 400, nowMs = 1_500L, contextKey = keyA.copy(boundsKey = "0,100,1080,2400")))
+        assertNull(cache.lookup(hash, 200, 400, nowMs = 1_500L, contextKey = keyA.copy(sensitivity = "STRICT")))
+        assertNull(cache.lookup(hash, 200, 400, nowMs = 1_500L, contextKey = keyA.copy(captureSource = "MEDIA_PROJECTION")))
+    }
 }

@@ -10,11 +10,16 @@ import android.graphics.RectF
  * @property id المعرف الفريد للهدف المتتبع عبر الزمن.
  * @property boundingBox الإحداثيات الطبيعية الموحدة للصندوق المتتبع (0.0 .. 1.0).
  * @property rawBoundingBox الإحداثيات الفعلية بالبكسل على إطار العرض الافتراضي.
- * @property confidence نسبة ثقة المتتبع أو نسبة النقاط الداخلية المتطابقة (Inlier ratio: 0.0 .. 1.0).
+ * @property confidence مؤشر توافقي لجودة التتبع (Inlier ratio: 0.0 .. 1.0).
  * @property validInliers عدد النقاط النشطة التي تم تتبعها بنجاح في الإطار الأخير.
  * @property ageFrames عدد الإطارات المتتالية التي تم تتبع هذا الصندوق فيها دون تحديث من كاشف Halalify.
  * @property lastAnchorTimestampMs التوقيت الزمني (بالمللي ثانية) لآخر إرساء وتطابق ناجح مع Halalify.
  * @property isFemale مؤشر يحدد هل الهدف المصنف هو أنثى (افتراضياً true).
+ * @property detectionConfidence درجة تصنيف النموذج الأصلية (منفصلة عن جودة التتبع البصري).
+ * @property trackingQuality جودة التتبع البصري الحالية (0.0 .. 1.0).
+ * @property lifecycleState حالة المسار (مرشح أو مؤكد).
+ * @property lastVerifiedStabilityMs آخر توقيت رتيب تحقق فيه ثبات المحيط المرئي للهدف.
+ * @property cleanAbsenceSnapshotIds معرّفات اللقطات النظيفة المستقلة التي سجلت غياب الهدف بتغطية >= 80%.
  */
 data class TrackedModestyBox(
     val id: Int,
@@ -27,10 +32,19 @@ data class TrackedModestyBox(
     val isFemale: Boolean = true,
     var lastOuterRingChangeRatio: Float = 0f,
     var maxRingChangeSinceLastAnchor: Float = 0f,
-    var wasMatchedInCurrentAnchor: Boolean = false
+    var wasMatchedInCurrentAnchor: Boolean = false,
+    var detectionConfidence: Float = confidence,
+    var trackingQuality: Float = confidence,
+    var lifecycleState: TrackRetentionPolicy.TrackLifecycleState = TrackRetentionPolicy.TrackLifecycleState.CONFIRMED,
+    var lastVerifiedStabilityMs: Long = lastAnchorTimestampMs,
+    val cleanAbsenceSnapshotIds: MutableSet<Long> = mutableSetOf(),
+    var containerBoundsNorm: RectF? = null,
+    var isOccluded: Boolean = false,
+    var missedAnchorVotes: Int = 0
 ) {
     /**
-     * توسيع الصندوق بنسبة أمان محددة (افتراضياً 12.5% من كل اتجاه) مع حصر الإحداثيات في [0.0, 1.0].
+     * توسيع الصندوق بنسبة أمان محددة (افتراضياً 12.5% من كل اتجاه) مع حصر الإحداثيات في
+     * حدود المحتوى [containerBoundsNorm] المتقاطعة مع [0.0, 1.0].
      *
      * @param paddingRatio نسبة التوسيع من أبعاد الصندوق (0.125f = 12.5%).
      * @param outRect كائن اختياري لكتابة النتيجة بداخله لتفادي إنشاء كائنات جديدة في حلقات التحديث (Zero-Allocation).
@@ -45,10 +59,15 @@ data class TrackedModestyBox(
         val padX = width * paddingRatio
         val padY = height * paddingRatio
 
-        val l = (boundingBox.left - padX).coerceIn(0f, 1f)
-        val t = (boundingBox.top - padY).coerceIn(0f, 1f)
-        val r = (boundingBox.right + padX).coerceIn(0f, 1f)
-        val b = (boundingBox.bottom + padY).coerceIn(0f, 1f)
+        val minL = (containerBoundsNorm?.left ?: 0f).coerceIn(0f, 1f)
+        val minT = (containerBoundsNorm?.top ?: 0f).coerceIn(0f, 1f)
+        val maxR = (containerBoundsNorm?.right ?: 1f).coerceIn(minL, 1f)
+        val maxB = (containerBoundsNorm?.bottom ?: 1f).coerceIn(minT, 1f)
+
+        val l = (boundingBox.left - padX).coerceIn(minL, maxR)
+        val t = (boundingBox.top - padY).coerceIn(minT, maxB)
+        val r = (boundingBox.right + padX).coerceIn(l, maxR)
+        val b = (boundingBox.bottom + padY).coerceIn(t, maxB)
 
         return (outRect ?: RectF()).apply {
             left = l

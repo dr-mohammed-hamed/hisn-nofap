@@ -213,7 +213,10 @@ object AccessibilityPolicyCoordinator {
         }
 
         // 4. مزامنة حالة محرك الذكاء الاصطناعي المستقل داخل الخدمة إن كانت متصلة
-        HisnAccessibilityService.instance?.syncStandaloneAiState(resolvedPolicy.isScreenAiEnabledGlobally)
+        HisnAccessibilityService.instance?.syncStandaloneAiState(
+            enabled = resolvedPolicy.isScreenAiEnabledGlobally,
+            policy = resolvedPolicy
+        )
 
         val isActiveOrEnabled = HisnAccessibilityService.instance != null ||
             AccessibilitySelfActivator.isServiceEnabledInSettings(appContext)

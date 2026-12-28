@@ -6,6 +6,9 @@ import android.content.SharedPreferences
 import com.drmohammed.antiporn.ai.core.inference.AiAcceleratorDecision
 import com.drmohammed.antiporn.ai.core.inference.AiProbeReason
 import com.drmohammed.antiporn.ai.core.inference.AiProbeStatus
+import com.drmohammed.antiporn.ai.core.policy.AiEngineFlags
+import com.drmohammed.antiporn.ai.core.policy.AiPolicyMergeOutcome
+import com.drmohammed.antiporn.ai.core.policy.AiProtectionFallbackReason
 import com.drmohammed.antiporn.ai.core.telemetry.VisionAiMetricsSnapshot
 import com.drmohammed.antiporn.ai.service.ScreenAiProjectionService
 import com.drmohammed.antiporn.core.engine.DeactivationDelayTier
@@ -102,6 +105,21 @@ class SettingsViewModelTest {
             selfPolicyPatcher = { transform ->
                 policy = transform(policy)
                 policy
+            }
+            localAiProfileUpdater = { level, sens ->
+                policy = policy.copy(
+                    screenAiProtectionLevel = level ?: policy.screenAiProtectionLevel,
+                    screenAiSensitivity = sens ?: policy.screenAiSensitivity
+                )
+                com.drmohammed.antiporn.ai.core.policy.AiPolicyMergeOutcome.Merged(
+                    policy = policy,
+                    changedFields = buildSet {
+                        if (level != null) add("screenAiProtectionLevel")
+                        if (sens != null) add("screenAiSensitivity")
+                    },
+                    savedVersion = policy.version,
+                    wardAckConfirmed = true
+                )
             }
         }
     }
@@ -202,10 +220,18 @@ class SettingsViewModelTest {
             var patchCalls = 0
             val vm = createViewModel(scope, policy).apply {
                 currentPolicyProvider = { policy }
-                selfPolicyPatcher = { transform ->
+                localAiProfileUpdater = { level, sens ->
                     patchCalls++
-                    policy = transform(policy)
-                    policy
+                    policy = policy.copy(
+                        screenAiProtectionLevel = level ?: policy.screenAiProtectionLevel,
+                        screenAiSensitivity = sens ?: policy.screenAiSensitivity
+                    )
+                    com.drmohammed.antiporn.ai.core.policy.AiPolicyMergeOutcome.Merged(
+                        policy = policy,
+                        changedFields = setOf("screenAiSensitivity"),
+                        savedVersion = policy.version,
+                        wardAckConfirmed = true
+                    )
                 }
             }
 
@@ -214,12 +240,359 @@ class SettingsViewModelTest {
             assertEquals(DevicePolicyBundle.SCREEN_AI_SENSITIVITY_QUIET, vm.uiState.value.aiSensitivity)
             assertEquals(DevicePolicyBundle.SCREEN_AI_SENSITIVITY_QUIET, policy.screenAiSensitivity)
 
-            // Guardian lock blocks self-control mutations
-            policy = policy.copy(isSupervised = true, isSelfControlAllowed = false)
+            // Guardian lock blocks self-control mutations (including effective supervision via guardianUid)
+            policy = policy.copy(isSupervised = false, guardianUid = "g-1", isSelfControlAllowed = false)
             vm.setAiSensitivity(DevicePolicyBundle.SCREEN_AI_SENSITIVITY_STRICT)
             assertEquals(1, patchCalls)
             assertTrue(vm.uiState.value.isAiControlLocked)
             assertEquals(DevicePolicyBundle.SCREEN_AI_SENSITIVITY_QUIET, vm.uiState.value.aiSensitivity)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `setAiProtectionLevel and setAiSensitivity save independently across all 9 combinations without altering enabled or apps`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val initialApps = setOf("com.example.browser")
+            var policy = DevicePolicyBundle.defaultPolicy().copy(
+                isScreenAiEnabledGlobally = true,
+                customAiScanPackages = initialApps,
+                excludedAiScanPackages = setOf("com.example.safe")
+            )
+            val vm = createViewModel(scope, policy).apply {
+                currentPolicyProvider = { policy }
+                localAiProfileUpdater = { level, sens ->
+                    policy = policy.copy(
+                        screenAiProtectionLevel = level ?: policy.screenAiProtectionLevel,
+                        screenAiSensitivity = sens ?: policy.screenAiSensitivity,
+                        version = policy.version + 1
+                    )
+                    com.drmohammed.antiporn.ai.core.policy.AiPolicyMergeOutcome.Merged(
+                        policy = policy,
+                        changedFields = buildSet {
+                            if (level != null) add("screenAiProtectionLevel")
+                            if (sens != null) add("screenAiSensitivity")
+                        },
+                        savedVersion = policy.version,
+                        wardAckConfirmed = true
+                    )
+                }
+            }
+
+            val levels = listOf(
+                DevicePolicyBundle.SCREEN_AI_PROTECTION_LEVEL_BALANCED,
+                DevicePolicyBundle.SCREEN_AI_PROTECTION_LEVEL_STRICT,
+                DevicePolicyBundle.SCREEN_AI_PROTECTION_LEVEL_MAXIMUM
+            )
+            val sensitivities = listOf(
+                DevicePolicyBundle.SCREEN_AI_SENSITIVITY_QUIET,
+                DevicePolicyBundle.SCREEN_AI_SENSITIVITY_BALANCED,
+                DevicePolicyBundle.SCREEN_AI_SENSITIVITY_STRICT
+            )
+            for (level in levels) {
+                vm.setAiProtectionLevel(level)
+                for (sens in sensitivities) {
+                    vm.setAiSensitivity(sens)
+                    assertEquals(level, vm.uiState.value.aiProtectionLevel)
+                    assertEquals(sens, vm.uiState.value.aiSensitivity)
+                    assertTrue(policy.isScreenAiEnabledGlobally)
+                    assertEquals(initialApps, policy.customAiScanPackages)
+                    assertEquals(setOf("com.example.safe"), policy.excludedAiScanPackages)
+                }
+            }
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `setAiProtectionLevel ignores out of order stale save completion and reverts on failure`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            var policy = DevicePolicyBundle.defaultPolicy()
+            val firstDeferred = kotlinx.coroutines.CompletableDeferred<AiPolicyMergeOutcome>()
+            val secondDeferred = kotlinx.coroutines.CompletableDeferred<AiPolicyMergeOutcome>()
+            val recordedLevels = mutableListOf<String?>()
+            val vm = createViewModel(scope, policy).apply {
+                currentPolicyProvider = { policy }
+                localAiProfileUpdater = { level, _ ->
+                    recordedLevels.add(level)
+                    if (recordedLevels.size == 1) firstDeferred.await() else secondDeferred.await()
+                }
+            }
+
+            vm.setAiProtectionLevel(DevicePolicyBundle.SCREEN_AI_PROTECTION_LEVEL_STRICT)
+            vm.setAiProtectionLevel(DevicePolicyBundle.SCREEN_AI_PROTECTION_LEVEL_MAXIMUM)
+
+            // First save finishes while superseded by MAXIMUM: must NOT update UI state, then unblocks MAXIMUM
+            val strictPolicy = policy.copy(screenAiProtectionLevel = DevicePolicyBundle.SCREEN_AI_PROTECTION_LEVEL_STRICT)
+            firstDeferred.complete(
+                AiPolicyMergeOutcome.Merged(
+                    policy = strictPolicy,
+                    changedFields = setOf("screenAiProtectionLevel"),
+                    savedVersion = 1L,
+                    wardAckConfirmed = true
+                )
+            )
+            assertEquals(DevicePolicyBundle.SCREEN_AI_PROTECTION_LEVEL_BALANCED, vm.uiState.value.aiProtectionLevel)
+            assertEquals(
+                listOf(
+                    DevicePolicyBundle.SCREEN_AI_PROTECTION_LEVEL_STRICT,
+                    DevicePolicyBundle.SCREEN_AI_PROTECTION_LEVEL_MAXIMUM
+                ),
+                recordedLevels
+            )
+
+            // Second save completes and becomes the final persisted state
+            val maxPolicy = policy.copy(screenAiProtectionLevel = DevicePolicyBundle.SCREEN_AI_PROTECTION_LEVEL_MAXIMUM)
+            secondDeferred.complete(
+                AiPolicyMergeOutcome.Merged(
+                    policy = maxPolicy,
+                    changedFields = setOf("screenAiProtectionLevel"),
+                    savedVersion = 2L,
+                    wardAckConfirmed = true
+                )
+            )
+            assertEquals(DevicePolicyBundle.SCREEN_AI_PROTECTION_LEVEL_MAXIMUM, vm.uiState.value.aiProtectionLevel)
+
+            // Failure reverts to last confirmed policy state
+            policy = DevicePolicyBundle.defaultPolicy().copy(
+                screenAiProtectionLevel = DevicePolicyBundle.SCREEN_AI_PROTECTION_LEVEL_BALANCED
+            )
+            vm.localAiProfileUpdater = { _, _ ->
+                AiPolicyMergeOutcome.Error("disk_error")
+            }
+            var result: SettingsViewModel.AiSensitivitySaveResult? = null
+            vm.setAiProtectionLevel(DevicePolicyBundle.SCREEN_AI_PROTECTION_LEVEL_STRICT) { result = it }
+            assertEquals(SettingsViewModel.AiSensitivitySaveResult.FAILED, result)
+            assertEquals(DevicePolicyBundle.SCREEN_AI_PROTECTION_LEVEL_BALANCED, vm.uiState.value.aiProtectionLevel)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `serialized rapid taps on setAiProtectionLevel and setAiSensitivity persist final tap and skip superseded middle tap`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            var policy = DevicePolicyBundle.defaultPolicy()
+            val levelGate = kotlinx.coroutines.CompletableDeferred<Unit>()
+            val persistedLevels = mutableListOf<String>()
+            val levelResults = mutableListOf<SettingsViewModel.AiSensitivitySaveResult>()
+            val vm = createViewModel(scope, policy).apply {
+                currentPolicyProvider = { policy }
+                localAiProfileUpdater = { level, sens ->
+                    if (level != null) {
+                        if (persistedLevels.isEmpty()) {
+                            levelGate.await()
+                        }
+                        persistedLevels.add(level)
+                        policy = policy.copy(screenAiProtectionLevel = level, version = policy.version + 1)
+                        AiPolicyMergeOutcome.Merged(
+                            policy = policy,
+                            changedFields = setOf("screenAiProtectionLevel"),
+                            savedVersion = policy.version,
+                            wardAckConfirmed = true
+                        )
+                    } else {
+                        val nextSens = sens ?: policy.screenAiSensitivity
+                        policy = policy.copy(screenAiSensitivity = nextSens, version = policy.version + 1)
+                        AiPolicyMergeOutcome.Merged(
+                            policy = policy,
+                            changedFields = setOf("screenAiSensitivity"),
+                            savedVersion = policy.version,
+                            wardAckConfirmed = true
+                        )
+                    }
+                }
+            }
+
+            // Rapid triple tap on protection level: STRICT -> BALANCED (superseded) -> MAXIMUM (final)
+            vm.setAiProtectionLevel(DevicePolicyBundle.SCREEN_AI_PROTECTION_LEVEL_STRICT) { levelResults.add(it) }
+            vm.setAiProtectionLevel(DevicePolicyBundle.SCREEN_AI_PROTECTION_LEVEL_BALANCED) { levelResults.add(it) }
+            vm.setAiProtectionLevel(DevicePolicyBundle.SCREEN_AI_PROTECTION_LEVEL_MAXIMUM) { levelResults.add(it) }
+
+            levelGate.complete(Unit)
+
+            assertEquals(
+                listOf(
+                    DevicePolicyBundle.SCREEN_AI_PROTECTION_LEVEL_STRICT,
+                    DevicePolicyBundle.SCREEN_AI_PROTECTION_LEVEL_MAXIMUM
+                ),
+                persistedLevels
+            )
+            assertEquals(DevicePolicyBundle.SCREEN_AI_PROTECTION_LEVEL_MAXIMUM, policy.screenAiProtectionLevel)
+            assertEquals(DevicePolicyBundle.SCREEN_AI_PROTECTION_LEVEL_MAXIMUM, vm.uiState.value.aiProtectionLevel)
+            assertEquals(listOf(SettingsViewModel.AiSensitivitySaveResult.SAVED), levelResults)
+
+            // Rapid triple tap on sensitivity: QUIET -> BALANCED (superseded) -> STRICT (final)
+            val sensGate = kotlinx.coroutines.CompletableDeferred<Unit>()
+            val persistedSensitivities = mutableListOf<String>()
+            val sensResults = mutableListOf<SettingsViewModel.AiSensitivitySaveResult>()
+            vm.localAiProfileUpdater = { _, sens ->
+                val targetSens = sens ?: policy.screenAiSensitivity
+                if (persistedSensitivities.isEmpty()) {
+                    sensGate.await()
+                }
+                persistedSensitivities.add(targetSens)
+                policy = policy.copy(screenAiSensitivity = targetSens, version = policy.version + 1)
+                AiPolicyMergeOutcome.Merged(
+                    policy = policy,
+                    changedFields = setOf("screenAiSensitivity"),
+                    savedVersion = policy.version,
+                    wardAckConfirmed = true
+                )
+            }
+
+            vm.setAiSensitivity(DevicePolicyBundle.SCREEN_AI_SENSITIVITY_QUIET) { sensResults.add(it) }
+            vm.setAiSensitivity(DevicePolicyBundle.SCREEN_AI_SENSITIVITY_BALANCED) { sensResults.add(it) }
+            vm.setAiSensitivity(DevicePolicyBundle.SCREEN_AI_SENSITIVITY_STRICT) { sensResults.add(it) }
+
+            sensGate.complete(Unit)
+
+            assertEquals(
+                listOf(
+                    DevicePolicyBundle.SCREEN_AI_SENSITIVITY_QUIET,
+                    DevicePolicyBundle.SCREEN_AI_SENSITIVITY_STRICT
+                ),
+                persistedSensitivities
+            )
+            assertEquals(DevicePolicyBundle.SCREEN_AI_SENSITIVITY_STRICT, policy.screenAiSensitivity)
+            assertEquals(DevicePolicyBundle.SCREEN_AI_SENSITIVITY_STRICT, vm.uiState.value.aiSensitivity)
+            assertEquals(listOf(SettingsViewModel.AiSensitivitySaveResult.SAVED), sensResults)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `loadAiStateOnce does not set CLEAN_CAPTURE_UNAVAILABLE when AI is disabled with engineV2 off and MAXIMUM`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val previousEngineV2 = AiEngineFlags.isEngineV2Enabled
+        try {
+            AiEngineFlags.isEngineV2Enabled = false
+            var policy = DevicePolicyBundle.defaultPolicy().copy(
+                isScreenAiEnabledGlobally = false,
+                screenAiProtectionLevel = DevicePolicyBundle.SCREEN_AI_PROTECTION_LEVEL_MAXIMUM
+            )
+            val vm = createViewModel(scope, policy).apply {
+                currentPolicyProvider = { policy }
+                standbyHealthyProvider = { true }
+            }
+
+            vm.refreshAiState()
+            assertEquals(AiProtectionFallbackReason.NONE.name, vm.uiState.value.aiProtectionFallbackReason)
+
+            policy = policy.copy(isScreenAiEnabledGlobally = true)
+            vm.refreshAiState()
+            assertEquals(
+                AiProtectionFallbackReason.CLEAN_CAPTURE_UNAVAILABLE.name,
+                vm.uiState.value.aiProtectionFallbackReason
+            )
+        } finally {
+            AiEngineFlags.isEngineV2Enabled = previousEngineV2
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `setAiProtectionLevel blocks when effectively supervised via guardianUid and preserves unsupported future value`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            var policy = DevicePolicyBundle.defaultPolicy().copy(
+                isSupervised = false,
+                guardianUid = "guardian-uid-1",
+                isSelfControlAllowed = false,
+                screenAiProtectionLevel = "FUTURE_ULTRA_V9"
+            )
+            var patchCalled = false
+            val vm = createViewModel(scope, policy).apply {
+                currentPolicyProvider = { policy }
+                localAiProfileUpdater = { _, _ ->
+                    patchCalled = true
+                    com.drmohammed.antiporn.ai.core.policy.AiPolicyMergeOutcome.Error("should_not_be_called")
+                }
+            }
+
+            vm.refreshAiState()
+            assertTrue(vm.uiState.value.isAiControlLocked)
+            assertTrue(vm.uiState.value.aiIsUnsupportedProtectionLevel)
+            assertEquals("FUTURE_ULTRA_V9", vm.uiState.value.aiProtectionLevel)
+            assertEquals("FUTURE_ULTRA_V9", vm.uiState.value.aiRawProtectionLevel)
+            assertEquals(DevicePolicyBundle.SCREEN_AI_PROTECTION_LEVEL_BALANCED, vm.uiState.value.aiEffectiveProtectionLevel)
+
+            vm.setAiProtectionLevel(DevicePolicyBundle.SCREEN_AI_PROTECTION_LEVEL_MAXIMUM)
+            assertFalse(patchCalled)
+            assertEquals("FUTURE_ULTRA_V9", vm.uiState.value.aiProtectionLevel)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `loadAiStateOnce reports truthful scanner stopped, overlay unavailable, touch restricted, and preserves live degraded level`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val policy = DevicePolicyBundle.defaultPolicy().copy(
+                isScreenAiEnabledGlobally = true,
+                screenAiProtectionLevel = DevicePolicyBundle.SCREEN_AI_PROTECTION_LEVEL_MAXIMUM
+            )
+            val policyFlow = MutableStateFlow(policy)
+            var snapshot = VisionAiMetricsSnapshot()
+            var engineActive = false
+            var standbyReady = false
+            var projState = ScreenAiProjectionService.Companion.ProjectionState.STOPPED_NEEDS_CONSENT
+            val vm = createViewModel(scope, policy).apply {
+                policyFlowProvider = { policyFlow }
+                currentPolicyProvider = { policyFlow.value }
+                standaloneActiveProvider = { engineActive }
+                standbyHealthyProvider = { standbyReady }
+                projectionStateProvider = { projState }
+                metricsSnapshotProvider = { snapshot }
+            }
+
+            // 1. Enabled in policy, stopped engine, no standby -> SCANNER_STOPPED
+            vm.refreshAiState()
+            assertEquals(
+                com.drmohammed.antiporn.ai.core.policy.AiProtectionFallbackReason.SCANNER_STOPPED.name,
+                vm.uiState.value.aiProtectionFallbackReason
+            )
+
+            // 2. Hard failure OVERLAY_UNAVAILABLE propagated even when engineActive == false
+            snapshot = VisionAiMetricsSnapshot(
+                protectionFallbackReason = com.drmohammed.antiporn.ai.core.policy.AiProtectionFallbackReason.OVERLAY_UNAVAILABLE.name
+            )
+            vm.refreshAiState()
+            assertEquals(
+                com.drmohammed.antiporn.ai.core.policy.AiProtectionFallbackReason.OVERLAY_UNAVAILABLE.name,
+                vm.uiState.value.aiProtectionFallbackReason
+            )
+
+            // 3. Hard failure TOUCH_PASSTHROUGH_RESTRICTED propagated
+            snapshot = VisionAiMetricsSnapshot(
+                protectionFallbackReason = com.drmohammed.antiporn.ai.core.policy.AiProtectionFallbackReason.TOUCH_PASSTHROUGH_RESTRICTED.name
+            )
+            vm.refreshAiState()
+            assertEquals(
+                com.drmohammed.antiporn.ai.core.policy.AiProtectionFallbackReason.TOUCH_PASSTHROUGH_RESTRICTED.name,
+                vm.uiState.value.aiProtectionFallbackReason
+            )
+
+            // 4. Live MAXIMUM -> STRICT degradation survives policy observation (applyDeactivationState)
+            engineActive = true
+            standbyReady = false
+            projState = ScreenAiProjectionService.Companion.ProjectionState.ACTIVE
+            snapshot = VisionAiMetricsSnapshot(
+                effectiveProtectionLevel = DevicePolicyBundle.SCREEN_AI_PROTECTION_LEVEL_STRICT,
+                protectionFallbackReason = com.drmohammed.antiporn.ai.core.policy.AiProtectionFallbackReason.PROJECTION_CAPTURE_DEGRADED.name
+            )
+            vm.refreshAiState()
+            assertEquals(DevicePolicyBundle.SCREEN_AI_PROTECTION_LEVEL_STRICT, vm.uiState.value.aiEffectiveProtectionLevel)
+
+            vm.observePolicy()
+            assertEquals(DevicePolicyBundle.SCREEN_AI_PROTECTION_LEVEL_STRICT, vm.uiState.value.aiEffectiveProtectionLevel)
         } finally {
             scope.cancel()
         }
@@ -587,6 +960,58 @@ class SettingsViewModelTest {
             override fun clear() = apply { data.clear() }
             override fun commit(): Boolean = true
             override fun apply() {}
+        }
+    }
+
+    @Test
+    fun r13_rapidLocalSelectionAtoBtoA_keepsFinalAInUiAndStorage() = kotlinx.coroutines.runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + kotlinx.coroutines.Dispatchers.Unconfined)
+        try {
+            var currentPolicy = DevicePolicyBundle.defaultPolicy().copy(
+                screenAiProtectionLevel = DevicePolicyBundle.SCREEN_AI_PROTECTION_LEVEL_BALANCED,
+                screenAiSensitivity = DevicePolicyBundle.SCREEN_AI_SENSITIVITY_BALANCED
+            )
+            val savedLevels = mutableListOf<String>()
+            val gateB = kotlinx.coroutines.CompletableDeferred<Unit>()
+            val vm = createViewModel(scope).apply {
+                ioDispatcher = kotlinx.coroutines.Dispatchers.Unconfined
+                mainDispatcher = kotlinx.coroutines.Dispatchers.Unconfined
+                currentPolicyProvider = { currentPolicy }
+                localAiProfileUpdater = { level, _ ->
+                    if (level == DevicePolicyBundle.SCREEN_AI_PROTECTION_LEVEL_STRICT) {
+                        gateB.await()
+                    }
+                    if (level != null) {
+                        savedLevels.add(level)
+                        currentPolicy = currentPolicy.copy(screenAiProtectionLevel = level)
+                    }
+                    com.drmohammed.antiporn.ai.core.policy.AiPolicyMergeOutcome.Merged(
+                        policy = currentPolicy,
+                        changedFields = emptySet()
+                    )
+                }
+            }
+
+            // A (BALANCED) -> B (STRICT, slow) -> A (BALANCED, rapid tap before B returns)
+            vm.setAiProtectionLevel(DevicePolicyBundle.SCREEN_AI_PROTECTION_LEVEL_STRICT)
+            vm.setAiProtectionLevel(DevicePolicyBundle.SCREEN_AI_PROTECTION_LEVEL_BALANCED)
+            gateB.complete(Unit)
+
+            assertEquals(
+                DevicePolicyBundle.SCREEN_AI_PROTECTION_LEVEL_BALANCED,
+                vm.uiState.value.aiProtectionLevel
+            )
+            assertEquals(
+                DevicePolicyBundle.SCREEN_AI_PROTECTION_LEVEL_BALANCED,
+                currentPolicy.screenAiProtectionLevel
+            )
+            assertEquals(
+                "Final intended choice A must be persisted last (never overwritten by slow B)",
+                DevicePolicyBundle.SCREEN_AI_PROTECTION_LEVEL_BALANCED,
+                savedLevels.lastOrNull()
+            )
+        } finally {
+            scope.cancel()
         }
     }
 }

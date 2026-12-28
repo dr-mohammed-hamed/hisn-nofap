@@ -591,4 +591,753 @@ class AiInferenceCoordinatorTest {
         assertEquals(listOf(6_500L), hangReports)
         assertTrue(removeCount >= 0)
     }
+
+    @Test
+    fun applyPolicySnapshot_enforcesMonotonicRevisionPreservesOverlayOnChangeAndClearsOnDisable() {
+        val scheduler = TestOverlayScheduler()
+        val overlay = ScreenBlurOverlayManager(
+            context = stubContext,
+            scheduler = scheduler,
+            canDrawOverlaysChecker = { false }
+        ).apply {
+            isKltTrackingActive = true
+        }
+        val tracker = KltOpticalFlowTracker()
+        val coordinator = AiInferenceCoordinator(
+            context = stubContext,
+            onDetectionUpdated = { _, _ -> },
+            onMetricsUpdated = { },
+            isKltEnabled = true
+        )
+        coordinator.attachTestDependencies(overlay = overlay, tracker = tracker)
+
+        val strictV5 = com.drmohammed.antiporn.ai.core.policy.AiEnginePolicySnapshot(
+            isEnabled = true,
+            configuredLevel = com.drmohammed.antiporn.ai.core.policy.AiProtectionLevel.STRICT,
+            effectiveLevel = com.drmohammed.antiporn.ai.core.policy.AiProtectionLevel.STRICT,
+            sensitivity = com.drmohammed.antiporn.ai.core.policy.AiSensitivity.STRICT,
+            policyVersion = 5L
+        )
+        coordinator.applyPolicySnapshot(strictV5)
+        assertEquals(strictV5, coordinator.currentPolicySnapshot)
+        assertEquals(0.30f, tracker.instantConfidenceThreshold, 0.0001f)
+
+        // Stale v4 snapshot must be ignored
+        val staleQuietV4 = strictV5.copy(
+            configuredLevel = com.drmohammed.antiporn.ai.core.policy.AiProtectionLevel.BALANCED,
+            effectiveLevel = com.drmohammed.antiporn.ai.core.policy.AiProtectionLevel.BALANCED,
+            sensitivity = com.drmohammed.antiporn.ai.core.policy.AiSensitivity.QUIET,
+            policyVersion = 4L
+        )
+        coordinator.applyPolicySnapshot(staleQuietV4)
+        assertEquals(5L, coordinator.currentPolicySnapshot.policyVersion)
+        assertEquals(0.30f, tracker.instantConfidenceThreshold, 0.0001f)
+
+        // Active confirmed overlay must be preserved when level/sensitivity updates while enabled
+        overlay.updateRegionsMapped(
+            rawRegions = listOf(createRectF(0.2f, 0.2f, 0.6f, 0.6f)),
+            targetWidth = 1080,
+            targetHeight = 2400,
+            sourceWidth = 1,
+            sourceHeight = 1
+        )
+        assertTrue(overlay.hasActiveRegions)
+
+        val quietV6 = staleQuietV4.copy(policyVersion = 6L)
+        coordinator.applyPolicySnapshot(quietV6)
+        assertEquals(6L, coordinator.currentPolicySnapshot.policyVersion)
+        assertEquals(0.60f, tracker.instantConfidenceThreshold, 0.0001f)
+        assertTrue("Confirmed overlay must stay visible until re-evaluated", overlay.hasActiveRegions)
+
+        // Simulate accelerator swap overwriting tracker threshold, then reapply snapshot
+        tracker.instantConfidenceThreshold = 0.10f
+        coordinator.reapplyCurrentPolicySnapshotLocked()
+        assertEquals(0.60f, tracker.instantConfidenceThreshold, 0.0001f)
+
+        // Disabling clears overlay immediately and resets active tracks
+        val disabledV7 = quietV6.copy(isEnabled = false, policyVersion = 7L)
+        coordinator.applyPolicySnapshot(disabledV7)
+        assertEquals(7L, coordinator.currentPolicySnapshot.policyVersion)
+        assertFalse("Disabling AI must dismiss active overlay immediately", overlay.hasActiveRegions)
+    }
+
+    @Test
+    fun testOverlayBoxRenderDelegate_strictCandidateCoverRendersWithoutActiveTracks_andClampsToContentBounds() {
+        val stubContext = object : android.content.ContextWrapper(null) {
+            override fun getApplicationContext(): android.content.Context = this
+            override fun getPackageName(): String = "com.drmohammed.antiporn"
+            override fun getSystemService(name: String): Any? = null
+        }
+        val scheduler = object : com.drmohammed.antiporn.ai.overlay.OverlayScheduler {
+            override fun post(runnable: Runnable) { runnable.run() }
+            override fun postDelayed(runnable: Runnable, delayMs: Long) {}
+            override fun removeCallbacks(runnable: Runnable) {}
+        }
+        val overlay = com.drmohammed.antiporn.ai.overlay.ScreenBlurOverlayManager(
+            context = stubContext,
+            scheduler = scheduler,
+            canDrawOverlaysChecker = { false }
+        )
+        val tracker = KltOpticalFlowTracker().apply {
+            protectionLevel = com.drmohammed.antiporn.ai.core.policy.AiProtectionLevel.STRICT
+            candidateConfidenceThreshold = 0.35f
+            instantConfidenceThreshold = 0.55f
+        }
+        val contentBounds = createRectF(0f, 0.12f, 1f, 0.95f)
+        tracker.updateAnchorsCrossTile(
+            detections = listOf(createRectF(0.20f, 0.13f, 0.60f, 0.33f)),
+            tileNormRect = contentBounds,
+            frameWidth = 416,
+            frameHeight = 924,
+            timestampMs = 1_000L,
+            isCleanSource = false,
+            confidences = listOf(0.42f),
+            snapshotId = 1L,
+            contentBoundsNorm = contentBounds
+        )
+        assertEquals(0, tracker.getActiveTrackCount())
+        assertTrue(tracker.hasPendingCandidates())
+        assertTrue(tracker.hasRenderableBoxes())
+
+        val delegate = OverlayBoxRenderDelegate(
+            appContext = stubContext,
+            isKltEnabled = true,
+            screenSizeProvider = { 1000 to 1000 }
+        )
+        try {
+            delegate.renderOverlayAfterAnchor(
+                halalifyLatency = 20L,
+                kltTracker = tracker,
+                blurOverlayManager = overlay,
+                detector = null
+            )
+            assertTrue("STRICT candidate cover must render even when activeTracks is empty", overlay.hasActiveRegions)
+            val region = overlay.getActiveRegions().first()
+            assertTrue("Candidate padding top must stay >= contentBounds.top (120px)", region.top >= 120f)
+        } finally {
+            overlay.close()
+        }
+    }
+
+    @Test
+    fun precautionaryCover_cleanWindow_raisesCurtainThenSwapsAtomicallyOnScanComplete() {
+        val scheduler = TestOverlayScheduler()
+        val scheduledWatchdogs = mutableListOf<Pair<Runnable, Long>>()
+        val overlay = ScreenBlurOverlayManager(
+            context = stubContext,
+            scheduler = scheduler,
+            canDrawOverlaysChecker = { false },
+            screenSizeProvider = { 1000 to 2000 }
+        )
+        val tracker = KltOpticalFlowTracker()
+        val coordinator = AiInferenceCoordinator(
+            context = stubContext,
+            isKltEnabled = false
+        ).apply {
+            watchdogPostDelayed = { r, d -> scheduledWatchdogs.add(r to d) }
+            watchdogRemoveCallbacks = { r -> scheduledWatchdogs.removeAll { it.first === r } }
+        }
+        coordinator.attachTestDependencies(overlay = overlay, tracker = tracker, screenSizeProvider = { 1000 to 2000 })
+        coordinator.applyPolicySnapshot(
+            com.drmohammed.antiporn.ai.core.policy.AiEnginePolicySnapshot(
+                isEnabled = true,
+                configuredLevel = com.drmohammed.antiporn.ai.core.policy.AiProtectionLevel.MAXIMUM,
+                effectiveLevel = com.drmohammed.antiporn.ai.core.policy.AiProtectionLevel.MAXIMUM,
+                sensitivity = com.drmohammed.antiporn.ai.core.policy.AiSensitivity.BALANCED,
+                policyVersion = 1L
+            )
+        )
+
+        val enterCmd = coordinator.precautionaryCoverController.onSceneTransition(
+            sceneGenerationId = 0L,
+            targetBounds = listOf(com.drmohammed.antiporn.ai.overlay.PrecautionaryCoverController.CoverRect(0f, 0f, 1f, 1f)),
+            configuredLevel = com.drmohammed.antiporn.ai.core.policy.AiProtectionLevel.MAXIMUM,
+            captureMode = com.drmohammed.antiporn.ai.overlay.PrecautionaryCoverController.CaptureMode.CLEAN_WINDOW,
+            isCleanWindowVerified = true,
+            isScannerRunning = true,
+            isOverlayAvailable = true
+        )
+        OverlayBoxRenderDelegate(stubContext, isKltEnabled = false, screenSizeProvider = { 1000 to 2000 })
+            .renderAtomicHandoff(enterCmd, overlay, 0L)
+        assertTrue(overlay.hasActiveOverlay)
+        assertEquals(1, overlay.getActiveCurtainRegions().size)
+        assertEquals(1, scheduledWatchdogs.size)
+        assertEquals(800L, scheduledWatchdogs[0].second)
+
+        // Add confirmed detection and complete scan via coordinator.renderOverlayAfterAnchor
+        tracker.updateAnchorsCrossTile(
+            detections = listOf(createRectF(0.2f, 0.2f, 0.6f, 0.6f)),
+            tileNormRect = createRectF(0f, 0f, 1f, 1f),
+            frameWidth = 416,
+            frameHeight = 924,
+            timestampMs = 1_000L,
+            isCleanSource = true,
+            confidences = listOf(0.85f),
+            snapshotId = 1L
+        )
+        coordinator.renderOverlayAfterAnchor(halalifyLatency = 15L)
+        assertTrue("Curtain must be lifted on atomic swap", overlay.getActiveCurtainRegions().isEmpty())
+        assertEquals("Final box must replace curtain atomically", 1, overlay.getActiveRegions().size)
+        assertTrue("Cover timeout must be cancelled on scan completion", scheduledWatchdogs.isEmpty())
+    }
+
+    @Test
+    fun precautionaryCover_mediaProjection_waitsForOwnedSnapshot_andTimeoutDegradesToStrict() {
+        val scheduler = TestOverlayScheduler()
+        val scheduledWatchdogs = mutableListOf<Pair<Runnable, Long>>()
+        val overlay = ScreenBlurOverlayManager(
+            context = stubContext,
+            scheduler = scheduler,
+            canDrawOverlaysChecker = { false },
+            screenSizeProvider = { 1000 to 2000 }
+        )
+        val tracker = KltOpticalFlowTracker()
+        val coordinator = AiInferenceCoordinator(
+            context = stubContext,
+            isKltEnabled = true
+        ).apply {
+            watchdogPostDelayed = { r, d -> scheduledWatchdogs.add(r to d) }
+            watchdogRemoveCallbacks = { r -> scheduledWatchdogs.removeAll { it.first === r } }
+        }
+        coordinator.attachTestDependencies(overlay = overlay, tracker = tracker, screenSizeProvider = { 1000 to 2000 })
+        coordinator.applyPolicySnapshot(
+            com.drmohammed.antiporn.ai.core.policy.AiEnginePolicySnapshot(
+                isEnabled = true,
+                configuredLevel = com.drmohammed.antiporn.ai.core.policy.AiProtectionLevel.MAXIMUM,
+                effectiveLevel = com.drmohammed.antiporn.ai.core.policy.AiProtectionLevel.MAXIMUM,
+                sensitivity = com.drmohammed.antiporn.ai.core.policy.AiSensitivity.BALANCED,
+                policyVersion = 2L
+            )
+        )
+
+        val enterCmd = coordinator.precautionaryCoverController.onSceneTransition(
+            sceneGenerationId = 0L,
+            targetBounds = listOf(com.drmohammed.antiporn.ai.overlay.PrecautionaryCoverController.CoverRect(0f, 0f, 1f, 1f)),
+            configuredLevel = com.drmohammed.antiporn.ai.core.policy.AiProtectionLevel.MAXIMUM,
+            captureMode = com.drmohammed.antiporn.ai.overlay.PrecautionaryCoverController.CaptureMode.MEDIA_PROJECTION,
+            isCleanWindowVerified = false,
+            isScannerRunning = true,
+            isOverlayAvailable = true
+        )
+        assertTrue("MediaProjection must NOT raise curtain before owned snapshot", enterCmd.curtainRects.isEmpty())
+        assertTrue(scheduledWatchdogs.isEmpty())
+
+        // Owned snapshot arrives -> coordinator raises curtain and arms 800ms timer.
+        coordinator.handleOwnedSnapshotCaptured(0L)
+        assertEquals(1, overlay.getActiveCurtainRegions().size)
+        assertEquals(1, scheduledWatchdogs.size)
+        assertEquals(800L, scheduledWatchdogs[0].second)
+
+        // Fire 800ms timeout -> lifts curtain and degrades MAXIMUM -> STRICT without mutating configured MAXIMUM.
+        scheduledWatchdogs.removeAt(0).first.run()
+        assertTrue(overlay.getActiveCurtainRegions().isEmpty())
+        val status = coordinator.getRuntimeProtectionStatus()
+        assertEquals(com.drmohammed.antiporn.ai.core.policy.AiProtectionLevel.MAXIMUM, status.configuredLevel)
+        assertEquals(com.drmohammed.antiporn.ai.core.policy.AiProtectionLevel.STRICT, status.effectiveLevel)
+        assertEquals(
+            com.drmohammed.antiporn.ai.core.policy.AiProtectionFallbackReason.PROJECTION_CAPTURE_DEGRADED,
+            status.fallbackReason
+        )
+    }
+
+    @Test
+    fun precautionaryCover_curtainOnlyOverlay_dismissedOnDisablePolicy() {
+        val scheduler = TestOverlayScheduler()
+        val overlay = ScreenBlurOverlayManager(
+            context = stubContext,
+            scheduler = scheduler,
+            canDrawOverlaysChecker = { false },
+            screenSizeProvider = { 1000 to 2000 }
+        )
+        val tracker = KltOpticalFlowTracker()
+        val coordinator = AiInferenceCoordinator(
+            context = stubContext,
+            isKltEnabled = false
+        )
+        coordinator.attachTestDependencies(overlay = overlay, tracker = tracker)
+
+        overlay.applyRenderSnapshot(
+            com.drmohammed.antiporn.ai.overlay.OverlayRenderSnapshot(
+                renderSeq = 1L,
+                sceneGenerationId = 0L,
+                boxRegions = emptyList(),
+                curtainRegions = listOf(createRectF(0f, 0f, 1000f, 2000f))
+            )
+        )
+        assertFalse(overlay.hasActiveRegions)
+        assertTrue(overlay.hasActiveOverlay)
+
+        coordinator.applyPolicySnapshot(
+            com.drmohammed.antiporn.ai.core.policy.AiEnginePolicySnapshot.defaultDisabled().copy(policyVersion = 9L)
+        )
+        assertFalse("Curtain-only overlay must be dismissed when policy disables AI", overlay.hasActiveOverlay)
+        assertEquals(
+            com.drmohammed.antiporn.ai.core.policy.AiProtectionFallbackReason.SCANNER_STOPPED,
+            coordinator.getRuntimeProtectionStatus().fallbackReason
+        )
+    }
+
+    @Test
+    fun renderTrackedBoxesIfChanged_rejectsStaleSceneGenerationAfterAdvance() {
+        val scheduler = TestOverlayScheduler()
+        val overlay = ScreenBlurOverlayManager(
+            context = stubContext,
+            scheduler = scheduler,
+            canDrawOverlaysChecker = { false },
+            screenSizeProvider = { 1000 to 2000 }
+        ).apply {
+            isKltTrackingActive = true
+        }
+        val delegate = OverlayBoxRenderDelegate(
+            appContext = stubContext,
+            isKltEnabled = true,
+            screenSizeProvider = { 1000 to 2000 }
+        )
+        val staleSceneGen = 1L
+        val currentSceneGen = 2L
+        overlay.advanceSceneGeneration(currentSceneGen)
+
+        val staleBoxes = listOf(createRectF(0.1f, 0.1f, 0.5f, 0.5f))
+        delegate.renderTrackedBoxesIfChanged(staleBoxes, overlay, staleSceneGen)
+
+        assertFalse("Stale KLT render must be rejected after advanceSceneGeneration", overlay.hasActiveRegions)
+        assertTrue(overlay.getActiveRegions().isEmpty())
+
+        // Also verify empty stale clear is rejected
+        overlay.updateRegions(listOf(createRectF(200f, 200f, 600f, 600f)), currentSceneGen)
+        assertTrue(overlay.hasActiveRegions)
+        overlay.updateRegions(emptyList(), staleSceneGen)
+        assertEquals("Stale empty clear must not schedule dismissal", 0, scheduler.delayedTasks.size)
+        assertTrue(overlay.hasActiveRegions)
+    }
+
+    @Test
+    fun precautionaryCover_partialSweepStage_doesNotLiftMaximumCurtainUntilMandatorySweepComplete() {
+        val scheduler = TestOverlayScheduler()
+        val scheduledWatchdogs = mutableListOf<Pair<Runnable, Long>>()
+        val overlay = ScreenBlurOverlayManager(
+            context = stubContext,
+            scheduler = scheduler,
+            canDrawOverlaysChecker = { false },
+            screenSizeProvider = { 1000 to 2000 }
+        )
+        val tracker = KltOpticalFlowTracker()
+        val coordinator = AiInferenceCoordinator(
+            context = stubContext,
+            isKltEnabled = false
+        ).apply {
+            watchdogPostDelayed = { r, d -> scheduledWatchdogs.add(r to d) }
+            watchdogRemoveCallbacks = { r -> scheduledWatchdogs.removeAll { it.first === r } }
+        }
+        coordinator.attachTestDependencies(overlay = overlay, tracker = tracker, screenSizeProvider = { 1000 to 2000 })
+        coordinator.applyPolicySnapshot(
+            com.drmohammed.antiporn.ai.core.policy.AiEnginePolicySnapshot(
+                isEnabled = true,
+                configuredLevel = com.drmohammed.antiporn.ai.core.policy.AiProtectionLevel.MAXIMUM,
+                effectiveLevel = com.drmohammed.antiporn.ai.core.policy.AiProtectionLevel.MAXIMUM,
+                sensitivity = com.drmohammed.antiporn.ai.core.policy.AiSensitivity.BALANCED,
+                policyVersion = 3L,
+                engineV2Enabled = true
+            )
+        )
+
+        val enterCmd = coordinator.precautionaryCoverController.onSceneTransition(
+            sceneGenerationId = 0L,
+            targetBounds = listOf(com.drmohammed.antiporn.ai.overlay.PrecautionaryCoverController.CoverRect(0f, 0f, 1f, 1f)),
+            configuredLevel = com.drmohammed.antiporn.ai.core.policy.AiProtectionLevel.MAXIMUM,
+            captureMode = com.drmohammed.antiporn.ai.overlay.PrecautionaryCoverController.CaptureMode.MEDIA_PROJECTION,
+            isCleanWindowVerified = false,
+            isScannerRunning = true,
+            isOverlayAvailable = true
+        )
+        assertTrue(enterCmd.curtainRects.isEmpty())
+
+        // Owned snapshot raises curtain
+        coordinator.handleOwnedSnapshotCaptured(0L)
+        assertEquals(1, overlay.getActiveCurtainRegions().size)
+        assertEquals(1, scheduledWatchdogs.size)
+
+        // Stage 0 completes with isSweepComplete = false -> curtain MUST remain active
+        coordinator.renderOverlayAfterAnchor(halalifyLatency = 12L, isSweepComplete = false)
+        assertEquals("Stage 0 must NOT lift active MAXIMUM curtain", 1, overlay.getActiveCurtainRegions().size)
+        assertEquals("Watchdog timeout must remain armed during incomplete sweep", 1, scheduledWatchdogs.size)
+        assertTrue("Runtime status must keep curtain active", coordinator.getRuntimeProtectionStatus().isCurtainActive)
+
+        // Final mandatory slice completes with confirmed box -> atomic swap lifts curtain
+        tracker.updateAnchorsCrossTile(
+            detections = listOf(createRectF(0.2f, 0.2f, 0.6f, 0.6f)),
+            tileNormRect = createRectF(0f, 0f, 1f, 1f),
+            frameWidth = 416,
+            frameHeight = 924,
+            timestampMs = 2_000L,
+            isCleanSource = false,
+            confidences = listOf(0.88f),
+            snapshotId = 2L
+        )
+        coordinator.renderOverlayAfterAnchor(halalifyLatency = 18L, isSweepComplete = true)
+        assertTrue("Curtain must be lifted on final mandatory sweep completion", overlay.getActiveCurtainRegions().isEmpty())
+        assertEquals("Confirmed box must replace curtain atomically", 1, overlay.getActiveRegions().size)
+        assertTrue("Watchdog timeout must be cancelled after atomic swap", scheduledWatchdogs.isEmpty())
+    }
+
+    @Test
+    fun failClosedBlankPackage_activatesSceneSessionAndIssuesValidFrameTokens() {
+        val scheduler = TestOverlayScheduler()
+        val overlay = ScreenBlurOverlayManager(
+            context = stubContext,
+            scheduler = scheduler,
+            canDrawOverlaysChecker = { true },
+            sdkIntProvider = { android.os.Build.VERSION_CODES.R },
+            screenSizeProvider = { 1080 to 2400 }
+        )
+        val tracker = KltOpticalFlowTracker()
+        val bus = com.drmohammed.antiporn.accessibility.bus.ForegroundAppEventBus(stubContext)
+        val watcher = com.drmohammed.antiporn.ai.core.pipeline.ContextualGatingWatcher(
+            context = stubContext,
+            checkIntervalMs = 1000L,
+            onStateChanged = null,
+            injectedUsageStatsManager = null,
+            injectedEventBus = bus,
+            targetCheckerOverride = { true }
+        )
+        // Simulate fail-closed unknown package (isTargetAppForeground=true, currentForegroundPackage="")
+        watcher.evaluatePackageDirectly("")
+        assertTrue(watcher.isTargetAppForeground)
+        assertEquals("", watcher.currentForegroundPackage)
+
+        val coordinator = AiInferenceCoordinator(
+            context = stubContext,
+            isKltEnabled = true
+        )
+        coordinator.attachTestDependencies(
+            overlay = overlay,
+            tracker = tracker,
+            screenSizeProvider = { 1080 to 2400 },
+            watcher = watcher
+        )
+
+        coordinator.syncActiveSceneIfForeground(triggerCoverTransition = false)
+        assertTrue("Fail-closed blank package must activate scene session", coordinator.sceneSession.isSceneActive())
+        assertTrue(
+            "Fail-closed scene identity must store non-blank sentinel package",
+            coordinator.sceneSession.currentIdentity().targetPackage.isNotBlank()
+        )
+        val token = coordinator.sceneSession.issueFrameToken(
+            captureSource = AiSceneSession.CaptureSource.MEDIA_PROJECTION,
+            sourceWidth = 416,
+            sourceHeight = 924
+        )
+        assertTrue("Fail-closed scene must issue valid frame tokens", token != null && coordinator.sceneSession.isTokenCurrent(token))
+
+        // Display metadata change with blank foreground package must also transition cleanly
+        coordinator.onDisplayMetadataChanged(displayId = 0, rotation = 1)
+        assertTrue(coordinator.sceneSession.isSceneActive())
+        assertEquals(1, coordinator.sceneSession.currentIdentity().rotation)
+        coordinator.stop()
+    }
+
+    @Test
+    fun applyPolicySnapshot_withNeedsRescan_clearsActiveCurtain() {
+        val scheduler = TestOverlayScheduler()
+        val scheduledWatchdogs = mutableListOf<Pair<Runnable, Long>>()
+        val overlay = ScreenBlurOverlayManager(
+            context = stubContext,
+            scheduler = scheduler,
+            canDrawOverlaysChecker = { false },
+            screenSizeProvider = { 1000 to 2000 }
+        )
+        val tracker = KltOpticalFlowTracker()
+        val coordinator = AiInferenceCoordinator(
+            context = stubContext,
+            isKltEnabled = false
+        ).apply {
+            watchdogPostDelayed = { r, d -> scheduledWatchdogs.add(r to d) }
+            watchdogRemoveCallbacks = { r -> scheduledWatchdogs.removeAll { it.first === r } }
+        }
+        coordinator.attachTestDependencies(
+            overlay = overlay,
+            tracker = tracker,
+            screenSizeProvider = { 1000 to 2000 }
+        )
+        coordinator.start()
+
+        val maximumV1 = com.drmohammed.antiporn.ai.core.policy.AiEnginePolicySnapshot(
+            isEnabled = true,
+            configuredLevel = com.drmohammed.antiporn.ai.core.policy.AiProtectionLevel.MAXIMUM,
+            effectiveLevel = com.drmohammed.antiporn.ai.core.policy.AiProtectionLevel.MAXIMUM,
+            sensitivity = com.drmohammed.antiporn.ai.core.policy.AiSensitivity.BALANCED,
+            policyVersion = 1L
+        )
+        coordinator.applyPolicySnapshot(maximumV1)
+
+        val currentGen = coordinator.sceneSession.currentGenerationId()
+        val enterCmd = coordinator.precautionaryCoverController.onSceneTransition(
+            sceneGenerationId = currentGen,
+            targetBounds = listOf(com.drmohammed.antiporn.ai.overlay.PrecautionaryCoverController.CoverRect(0f, 0f, 1f, 1f)),
+            configuredLevel = com.drmohammed.antiporn.ai.core.policy.AiProtectionLevel.MAXIMUM,
+            captureMode = com.drmohammed.antiporn.ai.overlay.PrecautionaryCoverController.CaptureMode.CLEAN_WINDOW,
+            isCleanWindowVerified = true,
+            isScannerRunning = true,
+            isOverlayAvailable = true
+        )
+        OverlayBoxRenderDelegate(stubContext, isKltEnabled = false, screenSizeProvider = { 1000 to 2000 })
+            .renderAtomicHandoff(enterCmd, overlay, currentGen)
+        assertEquals(1, overlay.getActiveCurtainRegions().size)
+        assertTrue(coordinator.getRuntimeProtectionStatus().isCurtainActive)
+
+        // Policy update requiring rescan (MAXIMUM -> BALANCED) MUST dismiss the active curtain immediately
+        val balancedV2 = maximumV1.copy(
+            configuredLevel = com.drmohammed.antiporn.ai.core.policy.AiProtectionLevel.BALANCED,
+            effectiveLevel = com.drmohammed.antiporn.ai.core.policy.AiProtectionLevel.BALANCED,
+            policyVersion = 2L
+        )
+        coordinator.applyPolicySnapshot(balancedV2)
+
+        assertTrue("Active curtain must be cleared on policy rescan", overlay.getActiveCurtainRegions().isEmpty())
+        assertFalse(overlay.hasActiveOverlay)
+        assertFalse(coordinator.getRuntimeProtectionStatus().isCurtainActive)
+        assertEquals(
+            com.drmohammed.antiporn.ai.core.policy.AiProtectionLevel.BALANCED,
+            coordinator.getRuntimeProtectionStatus().effectiveLevel
+        )
+        coordinator.stop()
+    }
+
+    @Test
+    fun stop_postsOverlayDetachViaCloseInsteadOfCallingDetachSynchronously() {
+        val postedQueue = ArrayDeque<Runnable>()
+        val deferredScheduler = object : OverlayScheduler {
+            override fun post(runnable: Runnable) {
+                postedQueue.addLast(runnable)
+            }
+            override fun postDelayed(runnable: Runnable, delayMs: Long) {}
+            override fun removeCallbacks(runnable: Runnable) {}
+        }
+        val overlay = ScreenBlurOverlayManager(
+            context = stubContext,
+            scheduler = deferredScheduler,
+            canDrawOverlaysChecker = { false },
+            screenSizeProvider = { 1080 to 2400 }
+        )
+        val attachField = ScreenBlurOverlayManager::class.java.getDeclaredField("isAttached")
+        attachField.isAccessible = true
+        attachField.set(overlay, true)
+        assertTrue(overlay.isAttached)
+
+        val coordinator = AiInferenceCoordinator(
+            context = stubContext,
+            isKltEnabled = false
+        ).apply {
+            watchdogPostDelayed = { _, _ -> }
+            watchdogRemoveCallbacks = {}
+        }
+        coordinator.attachTestDependencies(overlay = overlay, tracker = KltOpticalFlowTracker())
+
+        coordinator.stop()
+
+        assertTrue("close() must mark overlay closed", overlay.isClosed)
+        assertTrue(
+            "stop() must NOT detach synchronously off main thread before scheduler drains",
+            overlay.isAttached
+        )
+        assertTrue("close() must post detach runnable to scheduler", postedQueue.isNotEmpty())
+
+        while (postedQueue.isNotEmpty()) {
+            postedQueue.removeFirst().run()
+        }
+        assertFalse("Queued detach runnable must clear attached state on main thread", overlay.isAttached)
+    }
+
+    @Test
+    fun onViewScrolled_zeroDeltaInStandaloneMode_resetsActiveOverlayAndScene() {
+        val scheduler = TestOverlayScheduler()
+        val overlay = ScreenBlurOverlayManager(
+            context = stubContext,
+            scheduler = scheduler,
+            canDrawOverlaysChecker = { true },
+            sdkIntProvider = { android.os.Build.VERSION_CODES.R },
+            screenSizeProvider = { 1080 to 2400 }
+        ).apply {
+            isKltTrackingActive = false
+        }
+        val tracker = KltOpticalFlowTracker()
+        val bus = com.drmohammed.antiporn.accessibility.bus.ForegroundAppEventBus(stubContext)
+        val watcher = com.drmohammed.antiporn.ai.core.pipeline.ContextualGatingWatcher(
+            context = stubContext,
+            checkIntervalMs = 1000L,
+            onStateChanged = null,
+            injectedUsageStatsManager = null,
+            injectedEventBus = bus,
+            targetCheckerOverride = { true }
+        )
+        watcher.evaluatePackageDirectly("com.browser.first", setOf("com.browser.first"), windowId = 7)
+
+        val coordinator = AiInferenceCoordinator(
+            context = stubContext,
+            isKltEnabled = false
+        ).apply {
+            watchdogPostDelayed = { _, _ -> }
+            watchdogRemoveCallbacks = {}
+        }
+        coordinator.attachTestDependencies(
+            overlay = overlay,
+            tracker = tracker,
+            screenSizeProvider = { 1080 to 2400 },
+            watcher = watcher
+        )
+        coordinator.start()
+
+        val genBefore = coordinator.sceneSession.currentGenerationId()
+        overlay.updateRegions(listOf(createRectF(100f, 200f, 500f, 600f)), genBefore)
+        assertTrue(overlay.hasActiveRegions)
+
+        // Zero-delta scroll with known container produces MotionResolution.NoMotion
+        coordinator.onViewScrolled(
+            scrollDeltaX = 0,
+            scrollDeltaY = 0,
+            containerBounds = createRect(0, 100, 1080, 2300),
+            windowId = 7,
+            timestampMs = 5_000L
+        )
+
+        assertFalse("Zero-delta scroll in standalone mode must dismiss stale overlay", overlay.hasActiveRegions)
+        assertTrue(
+            "Zero-delta scroll in standalone mode must bump scene generation",
+            coordinator.sceneSession.currentGenerationId() > genBefore
+        )
+        coordinator.stop()
+    }
+
+    @Test
+    fun r10_coordinatorEntry_populatesTrustedWindowBoundsAndRestrictsCurtainToContent() {
+        val scheduler = TestOverlayScheduler()
+        val overlay = ScreenBlurOverlayManager(
+            context = stubContext,
+            scheduler = scheduler,
+            canDrawOverlaysChecker = { true },
+            sdkIntProvider = { android.os.Build.VERSION_CODES.R },
+            screenSizeProvider = { 1080 to 2400 }
+        )
+        val tracker = KltOpticalFlowTracker()
+        val watcher = com.drmohammed.antiporn.ai.core.pipeline.ContextualGatingWatcher(
+            context = stubContext,
+            onStateChanged = { _, _ -> },
+            injectedUsageStatsManager = null,
+            targetCheckerOverride = { it == "com.browser.via" }
+        )
+        val coordinator = AiInferenceCoordinator(
+            context = stubContext,
+            isKltEnabled = true
+        ).apply {
+            watchdogPostDelayed = { _, _ -> }
+            watchdogRemoveCallbacks = { _ -> }
+            targetWindowBoundsProvider = {
+                AiSceneSession.SceneWindowBounds(left = 0, top = 96, right = 1080, bottom = 2256)
+            }
+        }
+        coordinator.attachTestDependencies(
+            overlay = overlay,
+            tracker = tracker,
+            screenSizeProvider = { 1080 to 2400 },
+            watcher = watcher
+        )
+        coordinator.applyPolicySnapshot(
+            com.drmohammed.antiporn.ai.core.policy.AiEnginePolicySnapshot(
+                isEnabled = true,
+                configuredLevel = com.drmohammed.antiporn.ai.core.policy.AiProtectionLevel.MAXIMUM,
+                effectiveLevel = com.drmohammed.antiporn.ai.core.policy.AiProtectionLevel.MAXIMUM,
+                sensitivity = com.drmohammed.antiporn.ai.core.policy.AiSensitivity.BALANCED,
+                policyVersion = 3L,
+                engineV2Enabled = true
+            )
+        )
+        watcher.evaluatePackageDirectly("com.browser.via", setOf("com.browser.via"), windowId = 7)
+        coordinator.start()
+
+        val id = coordinator.sceneSession.currentIdentity()
+        assertEquals("Entry must populate real windowBounds (not 0,0,0,0)", AiSceneSession.SceneWindowBounds(0, 96, 1080, 2256), id.windowBounds)
+
+        // When owned snapshot arrives on MediaProjection, curtain MUST cover ONLY [96..2256] (zero pixels on system bars).
+        coordinator.handleOwnedSnapshotCaptured(id.sceneGenerationId)
+        val curtains = overlay.getActiveCurtainRegions()
+        assertEquals("MAXIMUM curtain must appear once real window bounds and snapshot exist", 1, curtains.size)
+        assertEquals(96f, curtains[0].top, 1f)
+        assertEquals(2256f, curtains[0].bottom, 1f)
+        coordinator.stop()
+    }
+
+    @Test
+    fun r15_setPipelineMode_switchesToLegacyClearsCurtainAndPreservesPolicy() {
+        val prevMode = com.drmohammed.antiporn.ai.core.policy.AiEngineFlags.activePipelineMode
+        val prevCurtain = com.drmohammed.antiporn.ai.core.policy.AiEngineFlags.isPrecautionaryCurtainEnabled
+        try {
+            val scheduler = TestOverlayScheduler()
+            val overlay = ScreenBlurOverlayManager(
+                context = stubContext,
+                scheduler = scheduler,
+                canDrawOverlaysChecker = { false },
+                screenSizeProvider = { 1080 to 2400 }
+            )
+            val tracker = KltOpticalFlowTracker()
+            val coordinator = AiInferenceCoordinator(
+                context = stubContext,
+                isKltEnabled = true
+            ).apply {
+                watchdogPostDelayed = { _, _ -> }
+                watchdogRemoveCallbacks = { _ -> }
+                targetWindowBoundsProvider = {
+                    AiSceneSession.SceneWindowBounds(0, 96, 1080, 2256)
+                }
+            }
+            coordinator.attachTestDependencies(
+                overlay = overlay,
+                tracker = tracker,
+                screenSizeProvider = { 1080 to 2400 }
+            )
+            coordinator.applyPolicySnapshot(
+                com.drmohammed.antiporn.ai.core.policy.AiEnginePolicySnapshot(
+                    isEnabled = true,
+                    configuredLevel = com.drmohammed.antiporn.ai.core.policy.AiProtectionLevel.MAXIMUM,
+                    effectiveLevel = com.drmohammed.antiporn.ai.core.policy.AiProtectionLevel.MAXIMUM,
+                    sensitivity = com.drmohammed.antiporn.ai.core.policy.AiSensitivity.QUIET,
+                    policyVersion = 5L
+                )
+            )
+            val genBefore = coordinator.sceneSession.currentGenerationId()
+            coordinator.setPipelineMode(com.drmohammed.antiporn.ai.core.policy.AiRuntimePipelineMode.V1_SAFE_LEGACY)
+
+            assertEquals(
+                com.drmohammed.antiporn.ai.core.policy.AiRuntimePipelineMode.V1_SAFE_LEGACY,
+                coordinator.getActivePipelineMode()
+            )
+            assertTrue("Rollback must advance scene generation", coordinator.sceneSession.currentGenerationId() > genBefore)
+            assertTrue("Rollback must clear active curtains", overlay.getActiveCurtainRegions().isEmpty())
+            assertEquals(
+                "Configured level must stay MAXIMUM",
+                com.drmohammed.antiporn.ai.core.policy.AiProtectionLevel.MAXIMUM,
+                coordinator.currentPolicySnapshot.configuredLevel
+            )
+            assertEquals(
+                "Effective level must degrade to STRICT in V1_SAFE_LEGACY",
+                com.drmohammed.antiporn.ai.core.policy.AiProtectionLevel.STRICT,
+                coordinator.currentPolicySnapshot.effectiveLevel
+            )
+            assertEquals(
+                "Sensitivity must stay QUIET",
+                com.drmohammed.antiporn.ai.core.policy.AiSensitivity.QUIET,
+                coordinator.currentPolicySnapshot.sensitivity
+            )
+
+            // Restore V2_FULL_SWEEP cleanly.
+            coordinator.setPipelineMode(com.drmohammed.antiporn.ai.core.policy.AiRuntimePipelineMode.V2_FULL_SWEEP)
+            assertEquals(
+                com.drmohammed.antiporn.ai.core.policy.AiRuntimePipelineMode.V2_FULL_SWEEP,
+                coordinator.getActivePipelineMode()
+            )
+            coordinator.stop()
+        } finally {
+            com.drmohammed.antiporn.ai.core.policy.AiEngineFlags.activePipelineMode = prevMode
+            com.drmohammed.antiporn.ai.core.policy.AiEngineFlags.isPrecautionaryCurtainEnabled = prevCurtain
+        }
+    }
 }

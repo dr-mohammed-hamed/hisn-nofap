@@ -129,6 +129,12 @@ sealed interface GuardianControlEvent {
         val severity: HisnFeedback.Severity = HisnFeedback.Severity.INFO
     ) : GuardianControlEvent
 
+    data class ShowActionFeedbackRes(
+        val resId: Int,
+        val actionResId: Int,
+        val severity: HisnFeedback.Severity = HisnFeedback.Severity.WARNING
+    ) : GuardianControlEvent
+
     data class ShowFeedbackString(
         val message: String,
         val severity: HisnFeedback.Severity = HisnFeedback.Severity.INFO

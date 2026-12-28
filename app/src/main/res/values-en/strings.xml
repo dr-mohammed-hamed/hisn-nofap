@@ -2757,11 +2757,31 @@
     <string name="ai_shield_badge_stopped">Stopped</string>
     <string name="ai_sensitivity_title">Detection Sensitivity</string>
     <string name="ai_sensitivity_balanced">Balanced (Recommended)</string>
+    <string name="ai_sensitivity_balanced_short">Balanced</string>
     <string name="ai_sensitivity_strict">Strict</string>
+    <string name="ai_sensitivity_strict_short">Strict</string>
     <string name="ai_sensitivity_quiet">Quiet</string>
-    <string name="ai_sensitivity_desc_balanced">Balances fast blurring with low false positives.</string>
-    <string name="ai_sensitivity_desc_strict">Immediate, broader blurring at a stricter threshold.</string>
-    <string name="ai_sensitivity_desc_quiet">Requires higher confidence to minimize accidental blurs.</string>
+    <string name="ai_sensitivity_quiet_short">Quiet</string>
+    <string name="ai_sensitivity_desc_balanced">Balances fast detection with low false positives.</string>
+    <string name="ai_sensitivity_desc_strict">Detects suspected content at a lower threshold to reduce slips.</string>
+    <string name="ai_sensitivity_desc_quiet">Requires higher confidence to minimize accidental covers.</string>
+    <string name="ai_protection_level_title">Protection Level</string>
+    <string name="ai_protection_level_balanced">Balanced</string>
+    <string name="ai_protection_level_strict">Strict</string>
+    <string name="ai_protection_level_maximum">Maximum</string>
+    <string name="ai_protection_level_desc_balanced">Scans content and covers confirmed detections without a precautionary curtain.</string>
+    <string name="ai_protection_level_desc_strict">Prioritizes new regions and temporarily covers accepted candidates pending confirmation.</string>
+    <string name="ai_protection_level_desc_maximum">All Strict behavior plus a brief precautionary curtain on new content when capture supports it.</string>
+    <string name="ai_protection_level_unsupported_notice">Stored protection level (%1$s) is not supported in this version; Balanced protection is active temporarily without overwriting the stored value.</string>
+    <string name="ai_shield_badge_degraded">Temporary</string>
+    <string name="ai_shield_status_degraded_strict_temp">Strict protection is active temporarily</string>
+    <string name="ai_shield_status_degraded_strict_reason_capture">Precautionary curtain is unavailable with the current capture method; Maximum stays saved and resumes automatically when supported.</string>
+    <string name="ai_shield_status_degraded_strict_reason_overlay">Unable to draw the precautionary curtain right now; Maximum stays saved and resumes automatically when the overlay is available.</string>
+    <string name="ai_shield_status_degraded_strict_reason_flag">The precautionary curtain is temporarily disabled in this build; Strict protection is active.</string>
+    <string name="ai_shield_status_scanner_stopped">Scanning is stopped</string>
+    <string name="ai_shield_status_overlay_unavailable">Unable to apply cover</string>
+    <string name="ai_shield_status_touch_restricted">Unable to apply cover due to touch passthrough restrictions; enable the supported Accessibility path.</string>
+    <string name="ai_diagnostics_protection_level_label">Effective level</string>
     <string name="ai_diagnostics_backend_label">Active Backend</string>
     <string name="ai_diagnostics_capture_label">Capture Mode</string>
     <string name="ai_diagnostics_latency_label">Speed &amp; Latency</string>
@@ -2775,6 +2795,7 @@
     <string name="ai_diagnostics_capture_a11y">A11y Clean</string>
     <string name="ai_diagnostics_capture_projection">MediaProjection</string>
     <string name="ai_diagnostics_capture_idle">Idle</string>
+    <string name="ai_diagnostics_effective_level_format">%1$s / %2$s</string>
     <string name="ai_diagnostics_latency_format">%1$.1f FPS · Infer %2$d ms · Capture %3$d ms</string>
     <string name="ai_diagnostics_probe_format">%1$s (%2$s)</string>
     <string name="ai_diagnostics_benchmark_format">GPU: %1$d ms · XNNPACK: %2$d ms</string>
@@ -3570,6 +3591,7 @@
     <string name="self_control_summary_page_shield_active">Active on %1$d pages</string>
     <string name="self_control_summary_word_shield_active">%1$d blocked words</string>
     <string name="self_control_summary_ai_shield_active">Active • %1$s sensitivity</string>
+    <string name="self_control_summary_ai_shield_profile">%1$s shield • %2$s sensitivity</string>
     <string name="self_control_approval_reject_confirm_title">Reject &amp; freeze app?</string>
     <string name="self_control_approval_reject_confirm_msg">%1$s will stay frozen until you unfreeze it in App Manager.</string>
     <string name="self_control_approval_rejected_feedback">Rejected %1$s (kept frozen)</string>
@@ -3626,6 +3648,11 @@
     </plurals>
     <string name="guardian_tile_self_control_perms_summary_off">Self-control disabled</string>
     <string name="guardian_ai_sheet_saved_feedback">AI Shield settings saved and sent to ward</string>
+    <string name="guardian_ai_sheet_saved_unconfirmed">Changes saved — not yet confirmed on device</string>
+    <string name="guardian_ai_sheet_saved_applied">Changes saved and applied on the ward device</string>
+    <string name="guardian_ai_sheet_conflict_reload">This setting changed on the server while you were editing. Reload to review the latest state.</string>
+    <string name="guardian_ai_sheet_reload_action">Reload</string>
+    <string name="guardian_ai_sheet_invalid_input">The selected value is not supported.</string>
     <string name="guardian_ward_status_subtitle">Supervision active</string>
     <string name="dialog_confirm_reject_lock_title">Reject unlock request?</string>
     <string name="dialog_confirm_reject_lock_msg">The lock on \"%1$s\" will remain active on %2$s\'s device.</string>
@@ -4047,7 +4074,7 @@
     <string name="status_draft_badge">Draft</string>
     <string name="ai_shield_remote_policy_requested">Requested in ward policy — runtime depends on device consent</string>
     <string name="ai_shield_remote_badge_requested">Requested</string>
-    <string name="ai_shield_remote_scope_note">The supervisor controls activation and sensitivity; the ward chooses included and excluded apps on their device.</string>
+    <string name="ai_shield_remote_scope_note">The supervisor controls activation, protection level, and sensitivity; the ward chooses included and excluded apps on their device.</string>
 
     <!-- PAR-03: Remote Selected Mode vs Local VPN Fallback Telemetry -->
     <string name="web_engine_status_remote_selected_light">Selected mode: Private DNS protection</string>
@@ -4151,7 +4178,7 @@
         <item quantity="other">%1$d fortresses changed</item>
     </plurals>
     <string name="guardian_diff_curfew_changed">schedule or status changed</string>
-    <string name="guardian_diff_ai_changed">status or sensitivity changed</string>
+    <string name="guardian_diff_ai_changed">status, protection level, or sensitivity changed</string>
     <string name="guardian_diff_other_changed">system settings changed</string>
     <string name="guardian_diff_toggled">status or settings changed</string>
     <string name="other_settings_device_specific_section_title">Device-specific settings</string>

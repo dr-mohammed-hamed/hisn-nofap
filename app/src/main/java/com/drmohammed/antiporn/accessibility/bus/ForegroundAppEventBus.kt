@@ -43,6 +43,19 @@ class ForegroundAppEventBus(context: Context) {
     private val _visiblePackages = MutableStateFlow<Set<String>>(emptySet())
     val visiblePackages: StateFlow<Set<String>> = _visiblePackages.asStateFlow()
 
+    private val _activeWindowId = MutableStateFlow(UNKNOWN_WINDOW_ID)
+    val activeWindowId: StateFlow<Int> = _activeWindowId.asStateFlow()
+
+    internal data class ForegroundSnapshot(
+        val packageName: String? = null,
+        val visiblePackages: Set<String> = emptySet(),
+        val windowId: Int = UNKNOWN_WINDOW_ID,
+        val isImeWindow: Boolean = false
+    )
+
+    private val _foregroundSnapshot = MutableStateFlow(ForegroundSnapshot())
+    internal val foregroundSnapshot: StateFlow<ForegroundSnapshot> = _foregroundSnapshot.asStateFlow()
+
     private val listeners = CopyOnWriteArraySet<ForegroundAppListener>()
     private val listenerEpoch = AtomicLong(0L)
     private val listenerExecutor = Executors.newSingleThreadExecutor { runnable ->
@@ -87,29 +100,45 @@ class ForegroundAppEventBus(context: Context) {
     fun emitFromAccessibility(
         packageName: String,
         className: String? = null,
-        visiblePackages: Set<String> = emptySet()
+        visiblePackages: Set<String> = emptySet(),
+        windowId: Int = UNKNOWN_WINDOW_ID,
+        isImeWindow: Boolean = false
     ) {
         if (packageName.isBlank()) return
-        dispatchForegroundPackage(packageName, isFromAccessibility = true, visiblePackages = visiblePackages)
+        dispatchForegroundPackage(
+            packageName = packageName,
+            isFromAccessibility = true,
+            visiblePackages = visiblePackages,
+            windowId = windowId,
+            isImeWindow = isImeWindow
+        )
     }
 
     /**
      * استقبال حدث من مراقب الاستخدام الاحتياطي (WaqfaForegroundWatcher Fallback).
      */
-    fun emitFromFallbackWatcher(packageName: String) {
+    fun emitFromFallbackWatcher(packageName: String, windowId: Int = UNKNOWN_WINDOW_ID) {
         if (packageName.isBlank()) return
         if (_isAccessibilityActive.value) {
             Timber.tag(TAG).d("Dropped fallback watcher event for $packageName because Accessibility is active")
             return
         }
-        dispatchForegroundPackage(packageName, isFromAccessibility = false, visiblePackages = emptySet())
+        dispatchForegroundPackage(
+            packageName = packageName,
+            isFromAccessibility = false,
+            visiblePackages = emptySet(),
+            windowId = windowId,
+            isImeWindow = false
+        )
     }
 
     @Synchronized
     private fun dispatchForegroundPackage(
         packageName: String,
         isFromAccessibility: Boolean,
-        visiblePackages: Set<String>
+        visiblePackages: Set<String>,
+        windowId: Int = UNKNOWN_WINDOW_ID,
+        isImeWindow: Boolean = false
     ) {
         if (!isFromAccessibility && _isAccessibilityActive.value) {
             Timber.tag(TAG).d("Dropped fallback dispatch for $packageName because Accessibility is active")
@@ -117,10 +146,22 @@ class ForegroundAppEventBus(context: Context) {
         }
 
         val isChanged = packageName != lastProcessedPackage || visiblePackages != lastVisiblePackages
+        val resolvedWindowId = when {
+            windowId >= 0 -> windowId
+            !isFromAccessibility || packageName != lastProcessedPackage -> UNKNOWN_WINDOW_ID
+            else -> _activeWindowId.value
+        }
         lastProcessedPackage = packageName
         lastVisiblePackages = visiblePackages
         _activePackage.value = packageName
         _visiblePackages.value = visiblePackages
+        _activeWindowId.value = resolvedWindowId
+        _foregroundSnapshot.value = ForegroundSnapshot(
+            packageName = packageName,
+            visiblePackages = visiblePackages,
+            windowId = resolvedWindowId,
+            isImeWindow = isImeWindow
+        )
 
         Timber.tag(TAG).d("ForegroundAppEventBus dispatch: pkg=$packageName, changed=$isChanged, fromA11y=$isFromAccessibility")
 
@@ -166,6 +207,7 @@ class ForegroundAppEventBus(context: Context) {
 
     companion object {
         private const val TAG = "AntiPorn_EventBus"
+        const val UNKNOWN_WINDOW_ID = -1
 
         @Volatile
         private var instance: ForegroundAppEventBus? = null

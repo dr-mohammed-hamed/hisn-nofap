@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <androidx.core.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:fillViewport="true">
@@ -82,6 +83,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
+                        android:labelFor="@+id/switchAiSheetToggle"
                         android:text="@string/ai_shield_toggle_label"
                         android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
                         android:textColor="?attr/colorOnSurface" />
@@ -114,6 +116,24 @@
             android:textColor="?attr/colorOnSurfaceVariant"
             android:visibility="gone" />
 
+        <!-- Runtime Status Alert Banner (degraded / stopped / overlay unavailable / unsupported value) -->
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/cardAiRuntimeAlert"
+            style="@style/Widget.Hisn.Card.StatusWarning"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/hisn_space_sm"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/tvAiRuntimeAlert"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:padding="@dimen/hisn_space_md"
+                android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+                android:textColor="?attr/colorOnCautionContainer" />
+        </com.google.android.material.card.MaterialCardView>
+
         <!-- Live Detection Metrics Summary (kept for compatibility and live active telemetry) -->
         <com.google.android.material.card.MaterialCardView
             android:id="@+id/cardAiSheetMetrics"
@@ -132,9 +152,9 @@
                 android:textColor="?attr/colorOnSurfaceVariant" />
         </com.google.android.material.card.MaterialCardView>
 
-        <!-- Detection Sensitivity Selector Card -->
+        <!-- Protection Level Selector Card -->
         <com.google.android.material.card.MaterialCardView
-            android:id="@+id/cardAiSensitivity"
+            android:id="@+id/cardAiProtectionLevel"
             style="@style/Widget.Hisn.Card.Surface"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -149,9 +169,76 @@
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:accessibilityHeading="true"
+                    android:text="@string/ai_protection_level_title"
+                    android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                    android:textColor="?attr/colorOnSurface"
+                    tools:targetApi="p" />
+
+                <com.google.android.material.chip.ChipGroup
+                    android:id="@+id/chipGroupAiProtectionLevel"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/hisn_space_xs"
+                    app:selectionRequired="true"
+                    app:singleSelection="true">
+
+                    <com.google.android.material.chip.Chip
+                        android:id="@+id/chipProtectionBalanced"
+                        style="@style/Widget.Hisn.Chip.Filter"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:checked="true"
+                        android:text="@string/ai_protection_level_balanced" />
+
+                    <com.google.android.material.chip.Chip
+                        android:id="@+id/chipProtectionStrict"
+                        style="@style/Widget.Hisn.Chip.Filter"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/ai_protection_level_strict" />
+
+                    <com.google.android.material.chip.Chip
+                        android:id="@+id/chipProtectionMaximum"
+                        style="@style/Widget.Hisn.Chip.Filter"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/ai_protection_level_maximum" />
+                </com.google.android.material.chip.ChipGroup>
+
+                <TextView
+                    android:id="@+id/tvAiProtectionLevelDesc"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/hisn_space_xxs"
+                    android:text="@string/ai_protection_level_desc_balanced"
+                    android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                    android:textColor="?attr/colorOnSurfaceVariant" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <!-- Detection Sensitivity Selector Card -->
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/cardAiSensitivity"
+            style="@style/Widget.Hisn.Card.Surface"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/hisn_space_sm">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="@dimen/hisn_space_md">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:accessibilityHeading="true"
                     android:text="@string/ai_sensitivity_title"
                     android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
-                    android:textColor="?attr/colorOnSurface" />
+                    android:textColor="?attr/colorOnSurface"
+                    tools:targetApi="p" />
 
                 <com.google.android.material.chip.ChipGroup
                     android:id="@+id/chipGroupAiSensitivity"
@@ -162,26 +249,26 @@
                     app:singleSelection="true">
 
                     <com.google.android.material.chip.Chip
+                        android:id="@+id/chipSensitivityQuiet"
+                        style="@style/Widget.Hisn.Chip.Filter"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/ai_sensitivity_quiet_short" />
+
+                    <com.google.android.material.chip.Chip
                         android:id="@+id/chipSensitivityBalanced"
                         style="@style/Widget.Hisn.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:checked="true"
-                        android:text="@string/ai_sensitivity_balanced" />
+                        android:text="@string/ai_sensitivity_balanced_short" />
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chipSensitivityStrict"
                         style="@style/Widget.Hisn.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="@string/ai_sensitivity_strict" />
-
-                    <com.google.android.material.chip.Chip
-                        android:id="@+id/chipSensitivityQuiet"
-                        style="@style/Widget.Hisn.Chip.Filter"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/ai_sensitivity_quiet" />
+                        android:text="@string/ai_sensitivity_strict_short" />
                 </com.google.android.material.chip.ChipGroup>
 
                 <TextView
@@ -307,6 +394,36 @@
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
                     android:visibility="gone">
+
+                <!-- Effective Protection Level -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/hisn_space_sm"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="@string/ai_diagnostics_protection_level_label"
+                        android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                        android:textColor="?attr/colorOnSurfaceVariant" />
+
+                    <TextView
+                        android:id="@+id/tvDiagEffectiveLevelValue"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:ellipsize="end"
+                        android:gravity="end"
+                        android:maxLines="2"
+                        android:maxWidth="180dp"
+                        android:textAlignment="viewEnd"
+                        android:textAppearance="@style/TextAppearance.Hisn.Monospace"
+                        android:textColor="?attr/colorOnSurface"
+                        android:textDirection="ltr" />
+                </LinearLayout>
 
                 <!-- Active Backend -->
                 <LinearLayout

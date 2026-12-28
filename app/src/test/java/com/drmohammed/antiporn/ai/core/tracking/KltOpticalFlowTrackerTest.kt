@@ -166,7 +166,7 @@ class KltOpticalFlowTrackerTest {
     }
 
     @Test
-    fun testTracker_initOrUpdateAnchors_spawnsNewAndPrunesExpired() {
+    fun testTracker_initOrUpdateAnchors_spawnsNewAndRetainsUntilCleanAbsence() {
         val det1 = TrackedModestyBox.createRectF(0.1f, 0.1f, 0.3f, 0.3f)
         tracker.initOrUpdateAnchors(listOf(det1), 100, 100, 1000L)
         assertEquals(1, tracker.getActiveTrackCount())
@@ -176,9 +176,21 @@ class KltOpticalFlowTrackerTest {
         tracker.initOrUpdateAnchors(listOf(det1, det2), 100, 100, 1200L)
         assertEquals(2, tracker.getActiveTrackCount())
 
-        // At time 1800L, only det2 is detected, det1 is missing
-        // Time elapsed since det1 last anchor: 1800 - 1200 = 600ms > maxTtlMs (500ms) -> det1 pruned
+        // Without clean-negative coverage, TTL expiry alone must NOT drop confirmed det1.
         tracker.initOrUpdateAnchors(listOf(det2), 100, 100, 1800L)
+        assertEquals(2, tracker.getActiveTrackCount())
+
+        // Once a clean full-frame scan confirms det1's absence (>= 80% coverage), det1 is evicted.
+        val fullTile = TrackedModestyBox.createRectF(0f, 0f, 1f, 1f)
+        tracker.updateAnchorsCrossTile(
+            detections = listOf(det2),
+            tileNormRect = fullTile,
+            frameWidth = 100,
+            frameHeight = 100,
+            timestampMs = 1900L,
+            isCleanSource = true,
+            snapshotId = 2L
+        )
         assertEquals(1, tracker.getActiveTrackCount())
         assertEquals(2, tracker.getActiveTracks()[0].id)
     }
@@ -770,10 +782,196 @@ class KltOpticalFlowTrackerTest {
     }
 
     @Test
-    fun testKltMathHelper_canMergeSpatially_usesFullMaxGapNormAnd060Overlap() {
+    fun testKltMathHelper_canMergeSpatially_requires070OverlapToAvoidMergingAdjacentPeople() {
         val a = TrackedModestyBox.createRectF(0.20f, 0.10f, 0.50f, 0.30f) // width = 0.30
-        // Overlaps horizontally by 0.20 / 0.30 = 0.667 (>= 0.60), vertical gap = 0.04 (<= maxGapNorm 0.05)
-        val b = TrackedModestyBox.createRectF(0.30f, 0.34f, 0.60f, 0.54f)
-        assertTrue(KltMathHelper.canMergeSpatially(a, b, maxGapNorm = 0.05f))
+        // Horizontal overlap 0.20 / 0.30 = 0.667 (< 0.70): kept separate to avoid merging distinct people.
+        val bModest = TrackedModestyBox.createRectF(0.30f, 0.34f, 0.60f, 0.54f)
+        assertFalse(KltMathHelper.canMergeSpatially(a, bModest, maxGapNorm = 0.05f))
+
+        // Horizontal overlap 0.22 / 0.30 = 0.733 (>= 0.70), vertical gap = 0.04 (<= maxGapNorm 0.05): merged.
+        val bAligned = TrackedModestyBox.createRectF(0.28f, 0.34f, 0.58f, 0.54f)
+        assertTrue(KltMathHelper.canMergeSpatially(a, bAligned, maxGapNorm = 0.05f))
+    }
+
+    @Test
+    fun testAnchorSmoothing_rawLeftAbove0999_doesNotThrowIllegalArgumentException() {
+        val det1 = TrackedModestyBox.createRectF(0.9995f, 0.9995f, 1.0f, 1.0f)
+        tracker.initOrUpdateAnchors(listOf(det1), 1000, 1000, 1000L)
+        assertEquals(1, tracker.getActiveTrackCount())
+
+        // High-IoU match near the far edge where smoothed rawLeft/rawTop > 0.999f.
+        val det2 = TrackedModestyBox.createRectF(0.9996f, 0.9996f, 1.0f, 1.0f)
+        tracker.initOrUpdateAnchors(listOf(det2), 1000, 1000, 1100L)
+
+        assertEquals(1, tracker.getActiveTrackCount())
+        val box = tracker.getActiveTracks()[0].boundingBox
+        assertTrue("left must be clamped to <= 0.999f (got ${box.left})", box.left in 0f..0.999f)
+        assertTrue("top must be clamped to <= 0.999f (got ${box.top})", box.top in 0f..0.999f)
+        assertTrue("right must be > left and <= 1f (got ${box.right})", box.right > box.left && box.right <= 1f)
+        assertTrue("bottom must be > top and <= 1f (got ${box.bottom})", box.bottom > box.top && box.bottom <= 1f)
+    }
+
+    @Test
+    fun testUpdate_tinyBufferUnder4Px_returnsDefensiveCopyWithoutCrashing() {
+        val det = TrackedModestyBox.createRectF(0.2f, 0.2f, 0.6f, 0.6f)
+        tracker.initOrUpdateAnchors(listOf(det), 100, 100, 1000L)
+
+        val tinyBuf = ByteBuffer.allocateDirect(4)
+        val returned = tracker.update(tinyBuf, 1, 1, 4, 4, 1016L)
+        assertEquals(1, returned.size)
+        returned[0].boundingBox.left = 0.95f
+        assertEquals(0.2f, tracker.getActiveTracks()[0].boundingBox.left, 0.001f)
+    }
+
+    @Test
+    fun testShiftedPartiallyOffScreenBox_clampedToUnitBoundsAndEvictedByCleanFullFrame() {
+        val width = 416
+        val height = 924
+        val prevBuffer = createSyntheticScrollingRgbaBuffer(width, height, scrollOffsetY = 0)
+        val currBuffer = createSyntheticScrollingRgbaBuffer(width, height, scrollOffsetY = -60)
+
+        // Box placed near top edge (y = 20..100); scrolling up by ~60px shifts top negative (~-40px)
+        // while keeping bottom on-screen (~40px).
+        val topEdgeBox = TrackedModestyBox.createRectF(
+            160f / width,
+            20f / height,
+            240f / width,
+            100f / height
+        )
+        tracker.initOrUpdateAnchors(listOf(topEdgeBox), width, height, 1000L)
+
+        tracker.update(prevBuffer.duplicate(), width, height, width * 4, 4, 1016L)
+        val tracked = tracker.update(currBuffer.duplicate(), width, height, width * 4, 4, 1032L)
+
+        assertEquals(1, tracked.size)
+        val normBox = tracked[0].boundingBox
+        assertEquals("Partially off-screen top must be clamped to 0f", 0f, normBox.top, 0.0001f)
+        assertTrue("Normalized box must stay within [0..1]", normBox.left in 0f..1f && normBox.right in 0f..1f)
+        assertTrue("Normalized bottom must stay within (0..1]", normBox.bottom > 0f && normBox.bottom <= 1f)
+
+        // Full-screen clean scan sees 100% coverage of the clamped box and evicts it cleanly.
+        val fullScreen = TrackedModestyBox.createRectF(0f, 0f, 1f, 1f)
+        tracker.updateAnchorsCrossTile(
+            detections = emptyList(),
+            tileNormRect = fullScreen,
+            frameWidth = width,
+            frameHeight = height,
+            timestampMs = 1200L,
+            isCleanSource = true,
+            snapshotId = 2L
+        )
+        assertEquals(
+            "Clamped partially off-screen track must be cleanly evicted by full-screen clean scan",
+            0,
+            tracker.getActiveTrackCount()
+        )
+    }
+
+    @Test
+    fun testUpdate_returnsDefensiveCopyIsolatedFromFlushAndMutation_andFlushResetsGlobalDeltas() {
+        val width = 416
+        val height = 924
+        val prevBuffer = createSyntheticScrollingRgbaBuffer(width, height, scrollOffsetY = 0)
+        val currBuffer = createSyntheticScrollingRgbaBuffer(width, height, scrollOffsetY = 40)
+
+        val box1 = TrackedModestyBox.createRectF(0.15f, 0.20f, 0.35f, 0.35f)
+        val box2 = TrackedModestyBox.createRectF(0.60f, 0.55f, 0.80f, 0.70f)
+        tracker.initOrUpdateAnchors(listOf(box1, box2), width, height, 1000L)
+        assertEquals(2, tracker.getActiveTrackCount())
+
+        tracker.update(prevBuffer.duplicate(), width, height, width * 4, 4, 1016L)
+        val returned = tracker.update(currBuffer.duplicate(), width, height, width * 4, 4, 1032L)
+        assertEquals(2, returned.size)
+        assertTrue("Global scroll delta should be non-zero before flush", tracker.lastGlobalDeltaY != 0f)
+
+        // Mutating the returned copy must not leak into tracker state.
+        val originalLeft = returned[0].boundingBox.left
+        returned[0].boundingBox.left = 0.99f
+        assertEquals(originalLeft, tracker.getActiveTracks()[0].boundingBox.left, 0.001f)
+
+        // Iterating the returned list while flushing tracker must not throw ConcurrentModificationException.
+        var visited = 0
+        for (item in returned) {
+            assertNotNull(item)
+            visited++
+            tracker.flush()
+        }
+        assertEquals(2, visited)
+        assertEquals(2, returned.size)
+        assertEquals(0, tracker.getActiveTrackCount())
+        assertEquals(0f, tracker.lastGlobalDeltaX, 0.0001f)
+        assertEquals(0f, tracker.lastGlobalDeltaY, 0.0001f)
+    }
+
+    @Test
+    fun r06_resolveLocalTrackMotion_doesNotProjectGlobalScrollOntoFixedHeaderWithoutLocalEvidence() {
+        val out = FloatArray(2)
+        KltOpticalFlowStepHelper.resolveLocalTrackMotion(
+            rawBox = TrackedModestyBox.createRectF(100f, 20f, 300f, 80f), // top fixed header (centerY=50 < 0.12*924)
+            width = 416,
+            height = 924,
+            bgValidCount = 0, // no local evidence
+            globalDx = 0f,
+            globalDy = -120f,
+            hasGlobalScroll = true,
+            scratchBgPointsX = FloatArray(0),
+            scratchBgPointsY = FloatArray(0),
+            scratchBgDeltasX = FloatArray(0),
+            scratchBgDeltasY = FloatArray(0),
+            scratchLocalDeltasX = FloatArray(0),
+            scratchLocalDeltasY = FloatArray(0),
+            outDelta = out
+        )
+        assertEquals("Fixed header without local evidence must stay stationary", 0f, out[0], 0.001f)
+        assertEquals("Fixed header without local evidence must stay stationary", 0f, out[1], 0.001f)
+    }
+
+    @Test
+    fun r06_update_keepsPointDeltaAssociationAndLeavesFixedHeaderSeparate() {
+        val w = 128
+        val h = 128
+        val out = FloatArray(2)
+        // Interleaved points: fixed header points (y=12) have dy=0, content points (y=90) have dy=-20.
+        val ptsX = floatArrayOf(20f, 20f, 40f, 40f, 60f, 60f, 80f, 80f)
+        val ptsY = floatArrayOf(12f, 90f, 12f, 90f, 12f, 90f, 12f, 90f)
+        val dX = floatArrayOf(0f, 2f, 0f, 2f, 0f, 2f, 0f, 2f)
+        val dY = floatArrayOf(0f, -20f, 0f, -20f, 0f, -20f, 0f, -20f)
+        KltOpticalFlowStepHelper.resolveLocalTrackMotion(
+            rawBox = TrackedModestyBox.createRectF(10f, 6f, 90f, 20f),
+            width = w,
+            height = h,
+            bgValidCount = ptsX.size,
+            globalDx = 2f,
+            globalDy = -20f,
+            hasGlobalScroll = true,
+            scratchBgPointsX = ptsX,
+            scratchBgPointsY = ptsY,
+            scratchBgDeltasX = dX,
+            scratchBgDeltasY = dY,
+            scratchLocalDeltasX = FloatArray(16),
+            scratchLocalDeltasY = FloatArray(16),
+            outDelta = out
+        )
+        assertEquals(0f, out[0], 0.001f)
+        assertEquals(0f, out[1], 0.001f)
+
+        KltOpticalFlowStepHelper.resolveLocalTrackMotion(
+            rawBox = TrackedModestyBox.createRectF(10f, 80f, 90f, 100f),
+            width = w,
+            height = h,
+            bgValidCount = ptsX.size,
+            globalDx = 0f,
+            globalDy = 0f,
+            hasGlobalScroll = false,
+            scratchBgPointsX = ptsX,
+            scratchBgPointsY = ptsY,
+            scratchBgDeltasX = dX,
+            scratchBgDeltasY = dY,
+            scratchLocalDeltasX = FloatArray(16),
+            scratchLocalDeltasY = FloatArray(16),
+            outDelta = out
+        )
+        assertEquals(2f, out[0], 0.001f)
+        assertEquals(-20f, out[1], 0.001f)
     }
 }

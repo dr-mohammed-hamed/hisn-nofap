@@ -537,6 +537,9 @@ class SelfControlViewModel(
         val sensitivityStrict: String,
         val sensitivityBalanced: String,
         val sensitivityQuiet: String,
+        val protectionBalanced: String = "Balanced",
+        val protectionStrict: String = "Strict",
+        val protectionMaximum: String = "Maximum",
         val webActive: (dnsLabel: String, ruleCount: Int) -> String,
         val appsCounts: (frozenCount: Int, timedCount: Int) -> String,
         val fortressesCounts: (totalCount: Int, activeCount: Int) -> String,
@@ -544,23 +547,24 @@ class SelfControlViewModel(
         val waqfaActive: (appsCount: Int) -> String,
         val pageShieldActive: (pagesCount: Int) -> String,
         val wordShieldActive: (wordsCount: Int) -> String,
-        val aiShieldActive: (sensitivityLabel: String) -> String
+        val aiShieldActive: (sensitivityLabel: String) -> String,
+        val aiShieldProfile: ((levelLabel: String, sensitivityLabel: String) -> String)? = null
     ) {
         companion object {
             fun fromContext(context: Context): HubSummaryStrings {
                 val localized = context.withAppLocale()
-                val balancedShort = localized.getString(R.string.ai_sensitivity_balanced)
-                    .substringBefore('(')
-                    .trim()
                 return HubSummaryStrings(
                     enabled = localized.getString(R.string.self_control_status_enabled),
                     disabled = localized.getString(R.string.self_control_status_disabled),
                     preview = localized.getString(R.string.self_control_status_preview),
                     previewDraft = localized.getString(R.string.self_control_status_preview_draft),
                     savedPendingPermission = localized.getString(R.string.self_control_summary_saved_pending_perm),
-                    sensitivityStrict = localized.getString(R.string.ai_sensitivity_strict),
-                    sensitivityBalanced = balancedShort.ifEmpty { localized.getString(R.string.ai_sensitivity_balanced) },
-                    sensitivityQuiet = localized.getString(R.string.ai_sensitivity_quiet),
+                    sensitivityStrict = localized.getString(R.string.ai_sensitivity_strict_short),
+                    sensitivityBalanced = localized.getString(R.string.ai_sensitivity_balanced_short),
+                    sensitivityQuiet = localized.getString(R.string.ai_sensitivity_quiet_short),
+                    protectionBalanced = localized.getString(R.string.ai_protection_level_balanced),
+                    protectionStrict = localized.getString(R.string.ai_protection_level_strict),
+                    protectionMaximum = localized.getString(R.string.ai_protection_level_maximum),
                     webActive = { dns, count ->
                         if (count == 0) {
                             localized.getString(R.string.self_control_summary_web_active_none, dns)
@@ -610,6 +614,9 @@ class SelfControlViewModel(
                     },
                     aiShieldActive = { sensitivity ->
                         localized.getString(R.string.self_control_summary_ai_shield_active, sensitivity)
+                    },
+                    aiShieldProfile = { level, sensitivity ->
+                        localized.getString(R.string.self_control_summary_ai_shield_profile, level, sensitivity)
                     }
                 )
             }
@@ -765,7 +772,21 @@ class SelfControlViewModel(
                         DevicePolicyBundle.SCREEN_AI_SENSITIVITY_QUIET -> strings.sensitivityQuiet
                         else -> strings.sensitivityBalanced
                     }
-                    strings.aiShieldActive(sensLabel)
+                    val profileFormatter = strings.aiShieldProfile
+                    if (profileFormatter != null) {
+                        val levelLabel = when (
+                            com.drmohammed.antiporn.ai.core.policy.AiProtectionLevel.parseStrictOrNull(
+                                policy.screenAiProtectionLevel
+                            )
+                        ) {
+                            com.drmohammed.antiporn.ai.core.policy.AiProtectionLevel.STRICT -> strings.protectionStrict
+                            com.drmohammed.antiporn.ai.core.policy.AiProtectionLevel.MAXIMUM -> strings.protectionMaximum
+                            else -> strings.protectionBalanced
+                        }
+                        profileFormatter(levelLabel, sensLabel)
+                    } else {
+                        strings.aiShieldActive(sensLabel)
+                    }
                 }
                 else -> strings.disabled
             }
@@ -801,202 +822,10 @@ class SelfControlViewModel(
             latest: DevicePolicyBundle,
             baseline: DevicePolicyBundle?,
             draft: DevicePolicyBundle
-        ): DevicePolicyBundle {
-            if (baseline == null) return draft
-            if (baseline == draft) return latest
-
-            fun <T> pick(latestVal: T, baseVal: T, draftVal: T): T =
-                PolicyMergeUtils.pickIfChanged(latestVal, baseVal, draftVal)
-
-            fun mergeSet(
-                latestVal: Set<String>,
-                baseVal: Set<String>,
-                draftVal: Set<String>
-            ): Set<String> = PolicyMergeUtils.mergeSet(latestVal, baseVal, draftVal)
-
-            val mergedFreezeConfig = pick(
-                latest.effectiveNewInstallFreezeConfig(),
-                baseline.effectiveNewInstallFreezeConfig(),
-                draft.effectiveNewInstallFreezeConfig()
-            ).normalized()
-
-            return latest.copy(
-                curfewStartHour = pick(latest.curfewStartHour, baseline.curfewStartHour, draft.curfewStartHour),
-                curfewStartMinute = pick(latest.curfewStartMinute, baseline.curfewStartMinute, draft.curfewStartMinute),
-                curfewEndHour = pick(latest.curfewEndHour, baseline.curfewEndHour, draft.curfewEndHour),
-                curfewEndMinute = pick(latest.curfewEndMinute, baseline.curfewEndMinute, draft.curfewEndMinute),
-                isCurfewEnabled = pick(latest.isCurfewEnabled, baseline.isCurfewEnabled, draft.isCurfewEnabled),
-                isWeekendCurfewEnabled = pick(
-                    latest.isWeekendCurfewEnabled,
-                    baseline.isWeekendCurfewEnabled,
-                    draft.isWeekendCurfewEnabled
-                ),
-                weekendCurfewStartHour = pick(
-                    latest.weekendCurfewStartHour,
-                    baseline.weekendCurfewStartHour,
-                    draft.weekendCurfewStartHour
-                ),
-                weekendCurfewStartMinute = pick(
-                    latest.weekendCurfewStartMinute,
-                    baseline.weekendCurfewStartMinute,
-                    draft.weekendCurfewStartMinute
-                ),
-                weekendCurfewEndHour = pick(
-                    latest.weekendCurfewEndHour,
-                    baseline.weekendCurfewEndHour,
-                    draft.weekendCurfewEndHour
-                ),
-                weekendCurfewEndMinute = pick(
-                    latest.weekendCurfewEndMinute,
-                    baseline.weekendCurfewEndMinute,
-                    draft.weekendCurfewEndMinute
-                ),
-                isVpnBlackholeEnabled = pick(
-                    latest.isVpnBlackholeEnabled,
-                    baseline.isVpnBlackholeEnabled,
-                    draft.isVpnBlackholeEnabled
-                ),
-                isIncognitoBlocked = pick(
-                    latest.isIncognitoBlocked,
-                    baseline.isIncognitoBlocked,
-                    draft.isIncognitoBlocked
-                ),
-                lockNewInstallsUntilApproved = (mergedFreezeConfig.mode == com.drmohammed.antiporn.core.model.NewInstallFreezeMode.ALL),
-                newInstallFreezeConfig = mergedFreezeConfig,
-                isScreenAiEnabledGlobally = pick(
-                    latest.isScreenAiEnabledGlobally,
-                    baseline.isScreenAiEnabledGlobally,
-                    draft.isScreenAiEnabledGlobally
-                ),
-                screenAiSchemaVersion = pick(
-                    latest.screenAiSchemaVersion,
-                    baseline.screenAiSchemaVersion,
-                    draft.screenAiSchemaVersion
-                ),
-                customBlacklistPackages = mergeSet(
-                    latest.customBlacklistPackages,
-                    baseline.customBlacklistPackages,
-                    draft.customBlacklistPackages
-                ),
-                customCurfewWhitelistPackages = mergeSet(
-                    latest.customCurfewWhitelistPackages,
-                    baseline.customCurfewWhitelistPackages,
-                    draft.customCurfewWhitelistPackages
-                ),
-                customAiScanPackages = mergeSet(
-                    latest.customAiScanPackages,
-                    baseline.customAiScanPackages,
-                    draft.customAiScanPackages
-                ),
-                excludedAiScanPackages = mergeSet(
-                    latest.excludedAiScanPackages,
-                    baseline.excludedAiScanPackages,
-                    draft.excludedAiScanPackages
-                ),
-                curfewVpnBypassPackages = mergeSet(
-                    latest.curfewVpnBypassPackages,
-                    baseline.curfewVpnBypassPackages,
-                    draft.curfewVpnBypassPackages
-                ),
-                protectedAppPackages = mergeSet(
-                    latest.protectedAppPackages,
-                    baseline.protectedAppPackages,
-                    draft.protectedAppPackages
-                ),
-                browserFilterMode = pick(
-                    latest.browserFilterMode,
-                    baseline.browserFilterMode,
-                    draft.browserFilterMode
-                ),
-                isFullSystemFilteringEnabled = pick(
-                    latest.isFullSystemFilteringEnabled,
-                    baseline.isFullSystemFilteringEnabled,
-                    draft.isFullSystemFilteringEnabled
-                ),
-                customBlockedUrls = mergeSet(
-                    latest.customBlockedUrls,
-                    baseline.customBlockedUrls,
-                    draft.customBlockedUrls
-                ),
-                customAllowedUrls = mergeSet(
-                    latest.customAllowedUrls,
-                    baseline.customAllowedUrls,
-                    draft.customAllowedUrls
-                ),
-                dnsHost = pick(latest.dnsHost, baseline.dnsHost, draft.dnsHost),
-                isYouTubeRestrictedModeEnabled = pick(
-                    latest.isYouTubeRestrictedModeEnabled,
-                    baseline.isYouTubeRestrictedModeEnabled,
-                    draft.isYouTubeRestrictedModeEnabled
-                ),
-                isForceGoogleSearchEnabled = pick(
-                    latest.isForceGoogleSearchEnabled,
-                    baseline.isForceGoogleSearchEnabled,
-                    draft.isForceGoogleSearchEnabled
-                ),
-                isAdBlockingEnabled = pick(
-                    latest.isAdBlockingEnabled,
-                    baseline.isAdBlockingEnabled,
-                    draft.isAdBlockingEnabled
-                ),
-                isLocalVpnFallbackEnabled = pick(
-                    latest.isLocalVpnFallbackEnabled,
-                    baseline.isLocalVpnFallbackEnabled,
-                    draft.isLocalVpnFallbackEnabled
-                ),
-                isTelegramWebBlocked = pick(
-                    latest.isTelegramWebBlocked,
-                    baseline.isTelegramWebBlocked,
-                    draft.isTelegramWebBlocked
-                ),
-                isBlockExternalVpnEnabled = pick(
-                    latest.isBlockExternalVpnEnabled,
-                    baseline.isBlockExternalVpnEnabled,
-                    draft.isBlockExternalVpnEnabled
-                ),
-                isDateTimeLocked = pick(
-                    latest.isDateTimeLocked,
-                    baseline.isDateTimeLocked,
-                    draft.isDateTimeLocked
-                ),
-                isClearAppDataAllowed = pick(
-                    latest.isClearAppDataAllowed,
-                    baseline.isClearAppDataAllowed,
-                    draft.isClearAppDataAllowed
-                ),
-                isDualAppsAllowed = pick(
-                    latest.isDualAppsAllowed,
-                    baseline.isDualAppsAllowed,
-                    draft.isDualAppsAllowed
-                ),
-                isGalaxyStoreVisible = pick(
-                    latest.isGalaxyStoreVisible,
-                    baseline.isGalaxyStoreVisible,
-                    draft.isGalaxyStoreVisible
-                ),
-                isBackgroundKeepAliveEnabled = pick(
-                    latest.isBackgroundKeepAliveEnabled,
-                    baseline.isBackgroundKeepAliveEnabled,
-                    draft.isBackgroundKeepAliveEnabled
-                ),
-                isRecentsLockGuardEnabled = pick(
-                    latest.isRecentsLockGuardEnabled,
-                    baseline.isRecentsLockGuardEnabled,
-                    draft.isRecentsLockGuardEnabled
-                ),
-                isTetheringBlocked = pick(
-                    latest.isTetheringBlocked,
-                    baseline.isTetheringBlocked,
-                    draft.isTetheringBlocked
-                ),
-                timeZoneId = pick(latest.timeZoneId, baseline.timeZoneId, draft.timeZoneId),
-                waqfaConfig = pick(latest.waqfaConfig, baseline.waqfaConfig, draft.waqfaConfig),
-                pageShieldConfig = pick(latest.pageShieldConfig, baseline.pageShieldConfig, draft.pageShieldConfig),
-                wordShieldConfig = pick(latest.wordShieldConfig, baseline.wordShieldConfig, draft.wordShieldConfig),
-                hiddenBrowserShieldConfig = pick(latest.hiddenBrowserShieldConfig, baseline.hiddenBrowserShieldConfig, draft.hiddenBrowserShieldConfig),
-                unmanagedBrowserGuardConfig = pick(latest.unmanagedBrowserGuardConfig, baseline.unmanagedBrowserGuardConfig, draft.unmanagedBrowserGuardConfig),
-                fortressesConfig = pick(latest.fortressesConfig, baseline.fortressesConfig, draft.fortressesConfig)
-            )
-        }
+        ): DevicePolicyBundle = SelfControlPolicyDiffHelper.applyDiffOntoLatest(
+            latest = latest,
+            baseline = baseline,
+            draft = draft
+        )
     }
 }

@@ -31,8 +31,16 @@ class VisionThermalGovernorTest {
         assertEquals(ThermalTier.HOT_THROTTLED, severe.tier)
         assertEquals(2.5f, severe.intervalMultiplier, 0.001f)
         assertEquals(1, severe.maxCropsPerFrame)
+        assertEquals(true, severe.dropOptionalSweepStages)
+        assertEquals(true, severe.isCoverageDegraded)
+        assertEquals(false, normal.dropOptionalSweepStages)
+        assertEquals(false, normal.isCoverageDegraded)
+        assertEquals(false, moderate.dropOptionalSweepStages)
+        assertEquals(false, moderate.isCoverageDegraded)
 
         val critical = VisionThermalGovernor.evaluateStatus(PowerManager.THERMAL_STATUS_CRITICAL, isPowerSaveMode = true)
         assertEquals(ThermalTier.HOT_THROTTLED, critical.tier)
+        assertEquals(true, critical.dropOptionalSweepStages)
+        assertEquals(true, critical.isCoverageDegraded)
     }
 }

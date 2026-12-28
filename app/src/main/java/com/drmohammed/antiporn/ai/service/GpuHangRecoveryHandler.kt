@@ -25,6 +25,8 @@ internal class GpuHangRecoveryHandler(
     private val getConfidenceThreshold: () -> Float,
     private val persistHangDowngrade: () -> Unit,
     private val onMetricsUpdated: (VisionAiMetricsSnapshot) -> Unit,
+    private val canIsolateWorker: () -> Boolean = { true },
+    private val onRecoveryExhausted: () -> Unit = {},
     private val commitRecoveredWorker: (
         expectedWorkerGen: Long,
         recoveryThread: HandlerThread,
@@ -55,6 +57,14 @@ internal class GpuHangRecoveryHandler(
 
     fun recoverToFreshXnnpackWorkerAfterHang() {
         if (isStopped()) return
+        if (!canIsolateWorker()) {
+            Timber.tag(TAG).e("Isolated worker limit reached; skipping unbounded recovery worker spawn")
+            onRecoveryExhausted()
+            if (!isStopped()) {
+                onMetricsUpdated(metricsTracker.snapshot())
+            }
+            return
+        }
         try {
             val expectedWorkerGen = synchronized(sceneCommitLock) { getWorkerGeneration() }
             val recoveryDetector = HalalifyGenderDetector(

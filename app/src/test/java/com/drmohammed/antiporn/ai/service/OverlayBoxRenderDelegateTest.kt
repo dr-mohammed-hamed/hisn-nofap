@@ -64,4 +64,61 @@ class OverlayBoxRenderDelegateTest {
         assertTrue(overlay.hasActiveRegions)
         assertFalse("Redraw must clear isPendingClear even when box coordinates match lastDrawnPixelBoxes", overlay.isPendingClear)
     }
+
+    @Test
+    fun testRenderAtomicHandoff_swapsCurtainAndRejectsStaleScene() {
+        val scheduler = ImmediateScheduler()
+        val overlay = ScreenBlurOverlayManager(
+            context = stubContext,
+            scheduler = scheduler,
+            canDrawOverlaysChecker = { false },
+            screenSizeProvider = { 1080 to 2400 }
+        )
+        val delegate = OverlayBoxRenderDelegate(
+            appContext = stubContext,
+            isKltEnabled = false,
+            screenSizeProvider = { 1080 to 2400 }
+        )
+        val status = com.drmohammed.antiporn.ai.overlay.PrecautionaryCoverController.RuntimeProtectionStatus(
+            configuredLevel = com.drmohammed.antiporn.ai.core.policy.AiProtectionLevel.MAXIMUM,
+            effectiveLevel = com.drmohammed.antiporn.ai.core.policy.AiProtectionLevel.MAXIMUM,
+            fallbackReason = com.drmohammed.antiporn.ai.core.policy.AiProtectionFallbackReason.NONE,
+            isScannerRunning = true,
+            isOverlayAvailable = true,
+            isCurtainActive = true,
+            curtainActiveDurationMs = 100L,
+            totalObservedDurationMs = 200L,
+            curtainActiveRatio = 0.5f
+        )
+        val curtainCmd = com.drmohammed.antiporn.ai.overlay.PrecautionaryCoverController.CoverHandoffCommand(
+            sceneGenerationId = 5L,
+            coverId = 1L,
+            curtainRects = listOf(com.drmohammed.antiporn.ai.overlay.PrecautionaryCoverController.CoverRect(0f, 0f, 1f, 1f)),
+            boxRects = emptyList(),
+            isAtomicSwap = false,
+            shouldClearAll = false,
+            runtimeStatus = status
+        )
+        delegate.renderAtomicHandoff(curtainCmd, overlay, currentSceneGenerationId = 5L)
+        assertTrue(overlay.getActiveCurtainRegions().size == 1)
+
+        val staleCmd = curtainCmd.copy(
+            sceneGenerationId = 4L,
+            curtainRects = emptyList(),
+            boxRects = listOf(com.drmohammed.antiporn.ai.overlay.PrecautionaryCoverController.CoverRect(0.2f, 0.2f, 0.4f, 0.4f)),
+            isAtomicSwap = true
+        )
+        delegate.renderAtomicHandoff(staleCmd, overlay, currentSceneGenerationId = 5L)
+        assertTrue("Stale scene handoff must not clear current curtain", overlay.getActiveCurtainRegions().size == 1)
+
+        val swapCmd = curtainCmd.copy(
+            sceneGenerationId = 5L,
+            curtainRects = emptyList(),
+            boxRects = listOf(com.drmohammed.antiporn.ai.overlay.PrecautionaryCoverController.CoverRect(0.2f, 0.2f, 0.5f, 0.6f)),
+            isAtomicSwap = true
+        )
+        delegate.renderAtomicHandoff(swapCmd, overlay, currentSceneGenerationId = 5L)
+        assertTrue(overlay.getActiveCurtainRegions().isEmpty())
+        assertTrue(overlay.getActiveRegions().size == 1)
+    }
 }

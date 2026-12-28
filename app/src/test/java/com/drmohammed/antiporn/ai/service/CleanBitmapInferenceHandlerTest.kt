@@ -2,11 +2,13 @@ package com.drmohammed.antiporn.ai.service
 
 import android.graphics.Rect
 import com.drmohammed.antiporn.ai.core.model.HalalifyDetection
+import com.drmohammed.antiporn.ai.core.pipeline.ActivityCheckResult
 import com.drmohammed.antiporn.ai.core.pipeline.BitmapFrameActivityDetector
 import com.drmohammed.antiporn.ai.core.pipeline.RoiCropRect
 import com.drmohammed.antiporn.ai.core.pipeline.VisualRoiPreFilter
 import com.drmohammed.antiporn.ai.core.telemetry.VisionAiMetricsTracker
 import com.drmohammed.antiporn.ai.core.tracking.KltOpticalFlowTracker
+import com.drmohammed.antiporn.ai.core.tracking.TrackedModestyBox
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -157,7 +159,8 @@ class CleanBitmapInferenceHandlerTest {
         val crop = RoiCropRect(left = 0, top = 0, right = 416, bottom = 924)
         val fullWindow = createRect(0, 0, 1080, 2400)
 
-        val clampedLow = CleanBitmapInferenceHandler.mapCropDetectionsToScreen(
+        // Completely off-screen detections must be rejected instead of clamped to phantom edge strips.
+        val offLow = CleanBitmapInferenceHandler.mapCropDetectionsToScreen(
             detections = listOf(femaleDetection(0.05f, 0.05f, 0.30f, 0.30f)),
             cleanWidth = 416,
             cleanHeight = 924,
@@ -169,6 +172,37 @@ class CleanBitmapInferenceHandlerTest {
             physicalH = 2400,
             dtX = -200f,
             dtY = -500f
+        )
+        assertTrue(offLow.isEmpty())
+
+        val offHigh = CleanBitmapInferenceHandler.mapCropDetectionsToScreen(
+            detections = listOf(femaleDetection(0.80f, 0.80f, 0.95f, 0.95f)),
+            cleanWidth = 416,
+            cleanHeight = 924,
+            crop = crop,
+            windowBounds = fullWindow,
+            frameWidth = 416,
+            frameHeight = 924,
+            physicalW = 1080,
+            physicalH = 2400,
+            dtX = 500f,
+            dtY = 1200f
+        )
+        assertTrue(offHigh.isEmpty())
+
+        // Partially visible detections remain clamped cleanly inside [0f, 1f].
+        val clampedLow = CleanBitmapInferenceHandler.mapCropDetectionsToScreen(
+            detections = listOf(femaleDetection(0.05f, 0.05f, 0.30f, 0.30f)),
+            cleanWidth = 416,
+            cleanHeight = 924,
+            crop = crop,
+            windowBounds = fullWindow,
+            frameWidth = 416,
+            frameHeight = 924,
+            physicalW = 1080,
+            physicalH = 2400,
+            dtX = -40f,
+            dtY = -100f
         )
         assertEquals(1, clampedLow.size)
         assertTrue(clampedLow[0].left >= 0f && clampedLow[0].right <= 1f)
@@ -186,8 +220,8 @@ class CleanBitmapInferenceHandlerTest {
             frameHeight = 924,
             physicalW = 1080,
             physicalH = 2400,
-            dtX = 500f,
-            dtY = 1200f
+            dtX = 40f,
+            dtY = 100f
         )
         assertEquals(1, clampedHigh.size)
         assertTrue(clampedHigh[0].left in 0f..0.999f)
@@ -589,8 +623,36 @@ class CleanBitmapInferenceHandlerTest {
         assertEquals(1, staticCallbackCount)
         assertEquals(firstFrameDetectCalls, detectCalls)
 
-        // Frame 3: forceScan=true with same dHash -> dHash cache hit avoids calling detectCrop!
+        // Frame 3: non-forced changed frame with same dHash & context -> dHash cache hit avoids calling detectCrop!
         now = 1800L
+        handler.runAtomicPipeline(
+            cleanWidth = w,
+            cleanHeight = h,
+            windowBounds = fullWin,
+            captureGen = 1L,
+            captureTimestamp = now,
+            dtX = 0f,
+            dtY = 0f,
+            frameWidth = 1080,
+            frameHeight = 2400,
+            adaptiveIntervalMs = 380L,
+            isActive = { true },
+            isCurrentGen = { it == 1L },
+            kltTracker = klt,
+            forceScan = false,
+            maxCrops = 2,
+            evaluateActivity = { ActivityCheckResult.CHANGED_VISUAL },
+            extractRois = { limit -> roiFilter.extractRois(photo, w, h, limit) },
+            detectCrop = {
+                detectCalls++
+                emptyList()
+            },
+            computeCropDHash = { crop -> 0x123456789ABCDEF0L xor crop.top.toLong() }
+        )
+        assertEquals("dHash cache hit must reuse cached detections without calling YOLO", firstFrameDetectCalls, detectCalls)
+
+        // Frame 4: forceScan=true bypasses cache for fresh verification.
+        now = 2100L
         handler.runAtomicPipeline(
             cleanWidth = w,
             cleanHeight = h,
@@ -607,7 +669,7 @@ class CleanBitmapInferenceHandlerTest {
             kltTracker = klt,
             forceScan = true,
             maxCrops = 2,
-            evaluateActivity = { shortHb -> activityDetector.evaluate(photo, w, h, now, shortHb) },
+            evaluateActivity = { ActivityCheckResult.CHANGED_VISUAL },
             extractRois = { limit -> roiFilter.extractRois(photo, w, h, limit) },
             detectCrop = {
                 detectCalls++
@@ -615,6 +677,227 @@ class CleanBitmapInferenceHandlerTest {
             },
             computeCropDHash = { crop -> 0x123456789ABCDEF0L xor crop.top.toLong() }
         )
-        assertEquals("dHash cache hit must reuse cached detections without calling YOLO", firstFrameDetectCalls, detectCalls)
+        assertTrue("forceScan=true must bypass dHash cache", detectCalls > firstFrameDetectCalls)
+    }
+
+    @Test
+    fun testSkippedCached_doesNotEmitEmptyCleanNegativeOrClearActiveOverlay() {
+        var cleared = false
+        val notifications = mutableListOf<List<HalalifyDetection>>()
+        var retained = 0
+        val klt = KltOpticalFlowTracker()
+        klt.updateAnchorsCrossTile(
+            detections = listOf(TrackedModestyBox.createRectF(0.2f, 0.2f, 0.6f, 0.6f)),
+            tileNormRect = TrackedModestyBox.createRectF(0f, 0f, 1f, 1f),
+            frameWidth = 416,
+            frameHeight = 924,
+            timestampMs = 1_000L,
+            isCleanSource = true
+        )
+        val handler = CleanBitmapInferenceHandler(
+            context = stubContext,
+            metricsTracker = VisionAiMetricsTracker(),
+            onMetricsUpdated = {},
+            notifyDetectionUpdated = { notifications.add(it) },
+            renderOverlayAfterAnchor = {},
+            retainActiveOverlay = { retained++ },
+            clearOverlayImmediately = { cleared = true },
+            physicalScreenSizeProvider = { 416 to 924 },
+            nowElapsedMsProvider = { 1_500L }
+        )
+        val crop = RoiCropRect(0, 0, 416, 924)
+        val roi = com.drmohammed.antiporn.ai.core.pipeline.RoiFilterResult(listOf(crop), false, false, 1)
+
+        // Frame 1 populates cache with empty list.
+        handler.runAtomicPipeline(
+            416, 924, createRect(0, 0, 416, 924), 1L, 1_500L, 0f, 0f, 416, 924, 380L,
+            { true }, { true }, null, forceScan = false, maxCrops = 1,
+            evaluateActivity = { ActivityCheckResult.CHANGED_VISUAL },
+            extractRois = { roi },
+            detectCrop = { emptyList() },
+            computeCropDHash = { 0x5555L }
+        )
+        notifications.clear()
+
+        // Active confirmed track exists before Frame 2 hits cache.
+        klt.updateAnchorsCrossTile(
+            detections = listOf(TrackedModestyBox.createRectF(0.2f, 0.2f, 0.6f, 0.6f)),
+            tileNormRect = TrackedModestyBox.createRectF(0f, 0f, 1f, 1f),
+            frameWidth = 416,
+            frameHeight = 924,
+            timestampMs = 1_600L,
+            isCleanSource = true
+        )
+
+        // Frame 2 hits cache -> SKIPPED_CACHED must retain overlay and NOT emit emptyList().
+        handler.runAtomicPipeline(
+            416, 924, createRect(0, 0, 416, 924), 1L, 1_800L, 0f, 0f, 416, 924, 380L,
+            { true }, { true }, klt, forceScan = false, maxCrops = 1,
+            evaluateActivity = { ActivityCheckResult.CHANGED_VISUAL },
+            extractRois = { roi },
+            detectCrop = { error("Detector should not be called on cache hit") },
+            computeCropDHash = { 0x5555L }
+        )
+        assertEquals(CleanBitmapInferenceHandler.EvaluationOutcome.SKIPPED_CACHED, handler.lastOutcome)
+        assertFalse(cleared)
+        assertTrue(notifications.isEmpty())
+        assertTrue(retained > 0)
+    }
+
+    @Test
+    fun testForceScan_bypassesHeuristicTextOnlySkipAndAlignsConfidencesAfterOffScreenReject() {
+        var detectorCalled = false
+        val handler = CleanBitmapInferenceHandler(
+            context = stubContext,
+            metricsTracker = VisionAiMetricsTracker(),
+            onMetricsUpdated = {},
+            notifyDetectionUpdated = {},
+            renderOverlayAfterAnchor = {},
+            physicalScreenSizeProvider = { 416 to 924 },
+            nowElapsedMsProvider = { 2_000L }
+        )
+        handler.runAtomicPipeline(
+            416, 924, createRect(0, 0, 416, 924), 1L, 2_000L, 0f, 0f, 416, 924, 380L,
+            { true }, { true }, null, forceScan = true, maxCrops = 2,
+            evaluateActivity = { ActivityCheckResult.CHANGED_VISUAL },
+            extractRois = { com.drmohammed.antiporn.ai.core.pipeline.RoiFilterResult(emptyList(), true, false, 0) },
+            detectCrop = {
+                detectorCalled = true
+                emptyList()
+            }
+        )
+        assertTrue("forceScan=true must bypass heuristic text-only skip", detectorCalled)
+
+        val offScreen = HalalifyDetection(true, 0.99f, HalalifyDetection.createRectF(0.1f, 0.02f, 0.3f, 0.1f))
+        val onScreen = HalalifyDetection(true, 0.42f, HalalifyDetection.createRectF(0.4f, 0.6f, 0.7f, 0.8f))
+        val paired = CleanBitmapInferenceHandler.mapCropDetectionsWithConfidences(
+            detections = listOf(offScreen, onScreen),
+            cleanWidth = 416,
+            cleanHeight = 924,
+            crop = RoiCropRect(0, 0, 416, 924),
+            windowBounds = createRect(0, 0, 416, 924),
+            frameWidth = 416,
+            frameHeight = 924,
+            physicalW = 416,
+            physicalH = 924,
+            dtX = 0f,
+            dtY = -300f
+        )
+        assertEquals(1, paired.size)
+        assertEquals(0.42f, paired[0].second, 0.001f)
+    }
+
+    @Test
+    fun r07_borderlineCandidateOnStaticPage_bypassesStaticAndCacheGatesToConfirmWithinTtl() {
+        val w = 416
+        val h = 924
+        val photo = makePhotoFrame(w, h)
+        val activityDetector = BitmapFrameActivityDetector()
+        val klt = KltOpticalFlowTracker().apply {
+            candidateConfidenceThreshold = 0.35f
+            instantConfidenceThreshold = 0.55f
+            enableEntryHysteresis = true
+        }
+        var now = 1_000L
+        var detectCalls = 0
+        val cache = com.drmohammed.antiporn.ai.core.pipeline.CropDHashCache()
+        val handler = CleanBitmapInferenceHandler(
+            context = stubContext,
+            metricsTracker = VisionAiMetricsTracker(),
+            onMetricsUpdated = {},
+            notifyDetectionUpdated = {},
+            renderOverlayAfterAnchor = {},
+            activityDetector = activityDetector,
+            physicalScreenSizeProvider = { w to h },
+            nowElapsedMsProvider = { now },
+            cropDHashCache = cache
+        )
+        val crop = RoiCropRect(0, 0, w, h)
+        val fullWin = createRect(0, 0, w, h)
+
+        // Frame 1 at 1000ms: borderline 0.40 creates CANDIDATE (not yet active).
+        handler.runAtomicPipeline(
+            w, h, fullWin, 1L, now, 0f, 0f, w, h, 380L,
+            { true }, { true }, klt, forceScan = false, maxCrops = 1,
+            evaluateActivity = { hb -> activityDetector.evaluate(photo, w, h, now, hb) },
+            extractRois = { com.drmohammed.antiporn.ai.core.pipeline.RoiFilterResult(listOf(crop), false, false, 1) },
+            detectCrop = {
+                detectCalls++
+                listOf(HalalifyDetection(true, 0.40f, HalalifyDetection.createRectF(0.2f, 0.2f, 0.5f, 0.5f)))
+            },
+            computeCropDHash = { 0xABCDEF123456L }
+        )
+        assertEquals(0, klt.getActiveTrackCount())
+        assertTrue(klt.hasPendingCandidates())
+        assertEquals(1, detectCalls)
+
+        // Frame 2 at 1450ms (well before 1500ms TTL & 4000ms static heartbeat): MUST bypass static & cache to confirm!
+        now = 1_450L
+        handler.runAtomicPipeline(
+            w, h, fullWin, 1L, now, 0f, 0f, w, h, 380L,
+            { true }, { true }, klt, forceScan = false, maxCrops = 1,
+            evaluateActivity = { hb -> activityDetector.evaluate(photo, w, h, now, hb) },
+            extractRois = { com.drmohammed.antiporn.ai.core.pipeline.RoiFilterResult(listOf(crop), false, false, 1) },
+            detectCrop = {
+                detectCalls++
+                listOf(HalalifyDetection(true, 0.40f, HalalifyDetection.createRectF(0.2f, 0.2f, 0.5f, 0.5f)))
+            },
+            computeCropDHash = { 0xABCDEF123456L }
+        )
+        assertEquals("Second independent detector run must occur before TTL", 2, detectCalls)
+        assertEquals("Borderline candidate must promote to confirmed active track", 1, klt.getActiveTrackCount())
+        assertFalse(klt.hasPendingCandidates())
+    }
+
+    @Test
+    fun r08_cachedEmptyCropMixedWithFreshCrop_neverEvictsConfirmedTrack() {
+        val w = 416
+        val h = 924
+        val klt = KltOpticalFlowTracker()
+        val cache = com.drmohammed.antiporn.ai.core.pipeline.CropDHashCache()
+        val handler = CleanBitmapInferenceHandler(
+            context = stubContext,
+            metricsTracker = VisionAiMetricsTracker(),
+            onMetricsUpdated = {},
+            notifyDetectionUpdated = {},
+            renderOverlayAfterAnchor = {},
+            physicalScreenSizeProvider = { w to h },
+            nowElapsedMsProvider = { 2_000L },
+            cropDHashCache = cache
+        )
+        // Confirm a track in top half [0.1..0.4].
+        klt.updateAnchorsCrossTile(
+            detections = listOf(HalalifyDetection.createRectF(0.2f, 0.1f, 0.6f, 0.35f)),
+            tileNormRect = HalalifyDetection.createRectF(0f, 0f, 1f, 1f),
+            frameWidth = w, frameHeight = h, timestampMs = 1_000L, isCleanSource = true, snapshotId = 1L
+        )
+        assertEquals(1, klt.getActiveTrackCount())
+
+        val topCrop = RoiCropRect(0, 0, w, h / 2)
+        val botCrop = RoiCropRect(0, h / 2, w, h)
+        val boundsKey = "0,0,$w,$h"
+        cache.put(
+            dHash = 0x1111L,
+            cropWidth = topCrop.width,
+            cropHeight = topCrop.height,
+            detections = emptyList(),
+            nowMs = 1_500L,
+            contextKey = com.drmohammed.antiporn.ai.core.pipeline.CropDHashCache.CacheContextKey(
+                sceneGenerationId = 1L, boundsKey = boundsKey, sensitivity = "BALANCED", captureSource = "CLEAN_WINDOW"
+            ),
+            originInferenceId = 99L,
+            sliceKey = "0,0,$w,${h / 2}"
+        )
+
+        // Top crop is CACHE HIT empty; bottom crop is FRESH empty. Confirmed top track MUST survive!
+        handler.runAtomicPipeline(
+            w, h, createRect(0, 0, w, h), 1L, 2_000L, 0f, 0f, w, h, 380L,
+            { true }, { true }, klt, forceScan = false, maxCrops = 2,
+            evaluateActivity = { ActivityCheckResult.CHANGED_VISUAL },
+            extractRois = { com.drmohammed.antiporn.ai.core.pipeline.RoiFilterResult(listOf(topCrop, botCrop), false, false, 2) },
+            detectCrop = { emptyList() },
+            computeCropDHash = { c -> if (c === topCrop) 0x1111L else 0x2222L }
+        )
+        assertEquals("Cached empty top crop must NOT evict confirmed track", 1, klt.getActiveTrackCount())
     }
 }

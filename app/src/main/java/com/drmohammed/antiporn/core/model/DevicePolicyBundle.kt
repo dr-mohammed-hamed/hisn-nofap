@@ -1,6 +1,5 @@
 package com.drmohammed.antiporn.core.model
 
-import android.util.Log
 import com.drmohammed.antiporn.core.network.dns.UnprotectedSearchEnginesRegistry
 import com.drmohammed.antiporn.fortress.model.FortressAppMode
 import com.drmohammed.antiporn.fortress.model.FortressesConfig
@@ -27,6 +26,7 @@ data class DevicePolicyBundle(
     val isScreenAiEnabledGlobally: Boolean = false,
     val screenAiSchemaVersion: Int = CURRENT_SCREEN_AI_SCHEMA_VERSION,
     val screenAiSensitivity: String = SCREEN_AI_SENSITIVITY_BALANCED,
+    val screenAiProtectionLevel: String = SCREEN_AI_PROTECTION_LEVEL_BALANCED,
     val customBlacklistPackages: Set<String> = emptySet(),
     val customCurfewWhitelistPackages: Set<String> = emptySet(),
     val customAiScanPackages: Set<String> = emptySet(),
@@ -177,228 +177,9 @@ data class DevicePolicyBundle(
 
     fun isAnyNewInstallFreezeActive(): Boolean = effectiveNewInstallFreezeConfig().isActive()
 
-    fun toMap(): Map<String, Any?> {
-        val effectiveNewInstallFreeze = effectiveNewInstallFreezeConfig()
-        val map = mutableMapOf<String, Any?>(
-            "curfewStartHour" to curfewStartHour,
-            "curfewStartMinute" to curfewStartMinute,
-            "curfewEndHour" to curfewEndHour,
-            "curfewEndMinute" to curfewEndMinute,
-            "isCurfewEnabled" to isCurfewEnabled,
-            // Emitted as false for one release cycle to clear any legacy supervised wards
-            "isInstantInternetKillEnabled" to false,
-            "isWeekendCurfewEnabled" to isWeekendCurfewEnabled,
-            "weekendCurfewStartHour" to weekendCurfewStartHour,
-            "weekendCurfewStartMinute" to weekendCurfewStartMinute,
-            "weekendCurfewEndHour" to weekendCurfewEndHour,
-            "weekendCurfewEndMinute" to weekendCurfewEndMinute,
-            "isVpnBlackholeEnabled" to isVpnBlackholeEnabled,
-            "isIncognitoBlocked" to isIncognitoBlocked,
-            "lockNewInstallsUntilApproved" to (effectiveNewInstallFreeze.mode == NewInstallFreezeMode.ALL),
-            "newInstallFreezeConfig" to effectiveNewInstallFreeze.toMap(),
-            "isScreenAiEnabledGlobally" to isScreenAiEnabledGlobally,
-            "screenAiSchemaVersion" to screenAiSchemaVersion,
-            "screenAiSensitivity" to normalizeScreenAiSensitivity(screenAiSensitivity),
-            "customBlacklistPackages" to customBlacklistPackages.toList(),
-            "customCurfewWhitelistPackages" to customCurfewWhitelistPackages.toList(),
-            "customAiScanPackages" to customAiScanPackages.toList(),
-            "excludedAiScanPackages" to excludedAiScanPackages.toList(),
-            "curfewVpnBypassPackages" to curfewVpnBypassPackages.toList(),
-            "protectedAppPackages" to protectedAppPackages.toList(),
-            "browserFilterMode" to browserFilterMode,
-            "isFullSystemFilteringEnabled" to isFullSystemFilteringEnabled,
-            "customBlockedUrls" to customBlockedUrls.toList(),
-            "customAllowedUrls" to customAllowedUrls.toList(),
-            "dnsHost" to dnsHost,
-            "isYouTubeRestrictedModeEnabled" to isYouTubeRestrictedModeEnabled,
-            "isForceGoogleSearchEnabled" to isForceGoogleSearchEnabled,
-            "isAdBlockingEnabled" to isAdBlockingEnabled,
-            "isLocalVpnFallbackEnabled" to isLocalVpnFallbackEnabled,
-            "isTelegramWebBlocked" to isTelegramWebBlocked,
-            "isBlockExternalVpnEnabled" to isBlockExternalVpnEnabled,
-            "isSupervised" to isSupervised,
-            "isSelfControlAllowed" to isSelfControlAllowed,
-            "selfControlCurfewAllowed" to selfControlCurfewAllowed,
-            "selfControlWebAllowed" to selfControlWebAllowed,
-            "selfControlAppsAllowed" to selfControlAppsAllowed,
-            "selfControlWaqfaAllowed" to selfControlWaqfaAllowed,
-            "selfControlNewAppsAllowed" to selfControlNewAppsAllowed,
-            "isDateTimeLocked" to isDateTimeLocked,
-            "isClearAppDataAllowed" to isClearAppDataAllowed,
-            "isDualAppsAllowed" to isDualAppsAllowed,
-            "isGalaxyStoreVisible" to isGalaxyStoreVisible,
-            "isBackgroundKeepAliveEnabled" to isBackgroundKeepAliveEnabled,
-            "isRecentsLockGuardEnabled" to isRecentsLockGuardEnabled,
-            "isTetheringBlocked" to isTetheringBlocked,
-            "timeZoneId" to timeZoneId,
-            "lastHeartbeat" to lastHeartbeat,
-            "breakoutStatus" to breakoutStatus,
-            "breakoutRequestedAt" to breakoutRequestedAt,
-            "breakoutUnlockAt" to breakoutUnlockAt,
-            "deactivationStatus" to deactivationStatus,
-            "deactivationRequestedAt" to deactivationRequestedAt,
-            "deactivationUnlockAt" to deactivationUnlockAt,
-            "deactivationHasQr" to deactivationHasQr,
-            "guardianPolicySnapshot" to guardianPolicySnapshot,
-            "lastSelfModifiedAt" to lastSelfModifiedAt,
-            "waqfaConfig" to waqfaConfig.toMap(),
-            "pageShieldConfig" to pageShieldConfig.toMap(),
-            "selfControlPageShieldAllowed" to selfControlPageShieldAllowed,
-            "wordShieldConfig" to wordShieldConfig.toMap(),
-            "selfControlWordShieldAllowed" to selfControlWordShieldAllowed,
-            "hiddenBrowserShieldConfig" to hiddenBrowserShieldConfig.toMap(),
-            "unmanagedBrowserGuardConfig" to unmanagedBrowserGuardConfig.toMap(),
-            "selfControlHiddenBrowserAllowed" to selfControlHiddenBrowserAllowed,
-            "appTimerConfig" to appTimerConfig.toMap(),
-            "appScheduleConfig" to appScheduleConfig.toMap(),
-            "version" to version,
-            "updatedAt" to updatedAt,
-            "remoteSelfControlResetRequestedAt" to remoteSelfControlResetRequestedAt,
-            "remoteSelfControlResetTarget" to remoteSelfControlResetTarget,
-            "remoteTeardownRequestedAt" to remoteTeardownRequestedAt,
-            "fortressesConfig" to fortressesConfig.toMap(),
-            "selfControlFortressesAllowed" to selfControlFortressesAllowed,
-            "selfControlFortressUnlockAllowed" to selfControlFortressUnlockAllowed,
-            "selfControlOtherSettingsAllowed" to selfControlOtherSettingsAllowed,
-            "selfControlLockSettingsAllowed" to selfControlLockSettingsAllowed,
-            "remoteModeUnlockTarget" to remoteModeUnlockTarget,
-            "remoteModeUnlockRequestedAt" to remoteModeUnlockRequestedAt,
-            "curfewAppMode" to curfewAppMode.wireValue,
-            "customCurfewBlacklistPackages" to customCurfewBlacklistPackages.toList(),
-            "guardianLockedTargets" to GuardianTargetLocksCodec.toMap(guardianLockedTargets)
-        )
-        map["guardianUid"] = guardianUid
-        map["guardianName"] = guardianName
-        return map
-    }
+    fun toMap(): Map<String, Any?> = DevicePolicySerializer.toMap(this)
 
-    fun toJson(): String {
-        val json = JSONObject()
-        json.put("curfewStartHour", curfewStartHour); json.put("curfewStartMinute", curfewStartMinute)
-        json.put("curfewEndHour", curfewEndHour); json.put("curfewEndMinute", curfewEndMinute)
-        json.put("isCurfewEnabled", isCurfewEnabled)
-        json.put("isWeekendCurfewEnabled", isWeekendCurfewEnabled)
-        json.put("weekendCurfewStartHour", weekendCurfewStartHour); json.put("weekendCurfewStartMinute", weekendCurfewStartMinute)
-        json.put("weekendCurfewEndHour", weekendCurfewEndHour); json.put("weekendCurfewEndMinute", weekendCurfewEndMinute)
-        json.put("isVpnBlackholeEnabled", isVpnBlackholeEnabled)
-        json.put("isIncognitoBlocked", isIncognitoBlocked)
-        val effectiveNewInstallFreeze = effectiveNewInstallFreezeConfig()
-        json.put("lockNewInstallsUntilApproved", effectiveNewInstallFreeze.mode == NewInstallFreezeMode.ALL)
-        json.put("newInstallFreezeConfig", effectiveNewInstallFreeze.toJson())
-
-        val blacklistArr = JSONArray().apply { customBlacklistPackages.forEach { put(it) } }
-        json.put("customBlacklistPackages", blacklistArr)
-        json.put("isScreenAiEnabledGlobally", isScreenAiEnabledGlobally)
-        json.put("screenAiSchemaVersion", screenAiSchemaVersion)
-        json.put("screenAiSensitivity", normalizeScreenAiSensitivity(screenAiSensitivity))
-
-        val whitelistArr = JSONArray().apply { customCurfewWhitelistPackages.forEach { put(it) } }
-        json.put("customCurfewWhitelistPackages", whitelistArr)
-
-        val aiScanArr = JSONArray().apply { customAiScanPackages.forEach { put(it) } }
-        json.put("customAiScanPackages", aiScanArr)
-
-        val excludedAiScanArr = JSONArray().apply { excludedAiScanPackages.forEach { put(it) } }
-        json.put("excludedAiScanPackages", excludedAiScanArr)
-
-        val vpnBypassArr = JSONArray().apply { curfewVpnBypassPackages.forEach { put(it) } }
-        json.put("curfewVpnBypassPackages", vpnBypassArr)
-
-        val protectedArr = JSONArray().apply { protectedAppPackages.forEach { put(it) } }
-        json.put("protectedAppPackages", protectedArr)
-
-        json.put("browserFilterMode", browserFilterMode)
-        json.put("isFullSystemFilteringEnabled", isFullSystemFilteringEnabled)
-
-        val blockedUrlsArr = JSONArray().apply { customBlockedUrls.forEach { put(it) } }
-        json.put("customBlockedUrls", blockedUrlsArr)
-
-        val allowedUrlsArr = JSONArray().apply { customAllowedUrls.forEach { put(it) } }
-        json.put("customAllowedUrls", allowedUrlsArr)
-
-        json.put("dnsHost", dnsHost)
-        json.put("isYouTubeRestrictedModeEnabled", isYouTubeRestrictedModeEnabled)
-        json.put("isForceGoogleSearchEnabled", isForceGoogleSearchEnabled)
-        json.put("isAdBlockingEnabled", isAdBlockingEnabled)
-        json.put("isLocalVpnFallbackEnabled", isLocalVpnFallbackEnabled)
-        json.put("isTelegramWebBlocked", isTelegramWebBlocked)
-        json.put("isBlockExternalVpnEnabled", isBlockExternalVpnEnabled)
-        if (guardianUid != null) json.put("guardianUid", guardianUid)
-        if (guardianName != null) json.put("guardianName", guardianName)
-        json.put("isSupervised", isSupervised)
-        json.put("isSelfControlAllowed", isSelfControlAllowed)
-        json.put("selfControlCurfewAllowed", selfControlCurfewAllowed)
-        json.put("selfControlWebAllowed", selfControlWebAllowed)
-        json.put("selfControlAppsAllowed", selfControlAppsAllowed)
-        json.put("selfControlWaqfaAllowed", selfControlWaqfaAllowed)
-        json.put("selfControlNewAppsAllowed", selfControlNewAppsAllowed)
-        json.put("isDateTimeLocked", isDateTimeLocked)
-        json.put("isClearAppDataAllowed", isClearAppDataAllowed)
-        json.put("isDualAppsAllowed", isDualAppsAllowed)
-        json.put("isGalaxyStoreVisible", isGalaxyStoreVisible)
-        json.put("isBackgroundKeepAliveEnabled", isBackgroundKeepAliveEnabled)
-        json.put("isRecentsLockGuardEnabled", isRecentsLockGuardEnabled)
-        json.put("isTetheringBlocked", isTetheringBlocked)
-        json.put("timeZoneId", timeZoneId)
-        json.put("lastHeartbeat", lastHeartbeat)
-        if (breakoutStatus != null) json.put("breakoutStatus", breakoutStatus)
-        if (breakoutRequestedAt != null) json.put("breakoutRequestedAt", breakoutRequestedAt)
-        if (breakoutUnlockAt != null) json.put("breakoutUnlockAt", breakoutUnlockAt)
-        if (deactivationStatus != null) json.put("deactivationStatus", deactivationStatus)
-        if (deactivationRequestedAt != null) json.put("deactivationRequestedAt", deactivationRequestedAt)
-        if (deactivationUnlockAt != null) json.put("deactivationUnlockAt", deactivationUnlockAt)
-        json.put("deactivationHasQr", deactivationHasQr)
-        if (guardianPolicySnapshot != null) json.put("guardianPolicySnapshot", guardianPolicySnapshot)
-        if (lastSelfModifiedAt != null) json.put("lastSelfModifiedAt", lastSelfModifiedAt)
-        if (remoteSelfControlResetRequestedAt != null) json.put("remoteSelfControlResetRequestedAt", remoteSelfControlResetRequestedAt)
-        if (remoteSelfControlResetTarget != null) json.put("remoteSelfControlResetTarget", remoteSelfControlResetTarget)
-        if (remoteTeardownRequestedAt != null) json.put("remoteTeardownRequestedAt", remoteTeardownRequestedAt)
-        json.put("waqfaConfig", waqfaConfig.toJson())
-        json.put("pageShieldConfig", pageShieldConfig.toJson())
-        json.put("selfControlPageShieldAllowed", selfControlPageShieldAllowed)
-        json.put("wordShieldConfig", wordShieldConfig.toJson())
-        json.put("selfControlWordShieldAllowed", selfControlWordShieldAllowed)
-        json.put("hiddenBrowserShieldConfig", hiddenBrowserShieldConfig.toJson())
-        json.put("unmanagedBrowserGuardConfig", unmanagedBrowserGuardConfig.toJson())
-        json.put("selfControlHiddenBrowserAllowed", selfControlHiddenBrowserAllowed)
-        json.put("appTimerConfig", appTimerConfig.toJson())
-        json.put("appScheduleConfig", appScheduleConfig.toJson())
-        json.put("version", version)
-        json.put("updatedAt", updatedAt)
-        if (wardHasAccessibilityService != null) json.put("wardHasAccessibilityService", wardHasAccessibilityService)
-        if (wardHasUsageStats != null) json.put("wardHasUsageStats", wardHasUsageStats)
-        if (wardCanWriteSecureSettings != null) json.put("wardCanWriteSecureSettings", wardCanWriteSecureSettings)
-        if (wardLocalVpnFallbackActive != null) json.put("wardLocalVpnFallbackActive", wardLocalVpnFallbackActive)
-        json.put("wardCapabilitiesUpdatedAt", wardCapabilitiesUpdatedAt)
-        json.put("wardA11yTamperAt", wardA11yTamperAt)
-        if (wardSdkInt != null) json.put("wardSdkInt", wardSdkInt)
-        json.put("wardNeedsGalaxyStoreKsp", wardNeedsGalaxyStoreKsp)
-        json.put("wardHasKnoxServicePlugin", wardHasKnoxServicePlugin)
-        if (wardSupportsDualApps != null) json.put("wardSupportsDualApps", wardSupportsDualApps)
-        json.put("fortressesConfig", fortressesConfig.toJson())
-        json.put("selfControlFortressesAllowed", selfControlFortressesAllowed)
-        json.put("selfControlFortressUnlockAllowed", selfControlFortressUnlockAllowed)
-        json.put("selfControlOtherSettingsAllowed", selfControlOtherSettingsAllowed)
-        json.put("selfControlLockSettingsAllowed", selfControlLockSettingsAllowed)
-        if (remoteModeUnlockTarget != null) json.put("remoteModeUnlockTarget", remoteModeUnlockTarget)
-        if (remoteModeUnlockRequestedAt != null) json.put("remoteModeUnlockRequestedAt", remoteModeUnlockRequestedAt)
-        if (wardActiveFortressId != null) json.put("wardActiveFortressId", wardActiveFortressId)
-        if (wardActiveFortressName != null) json.put("wardActiveFortressName", wardActiveFortressName)
-        json.put("wardActiveFortressIsEmergency", wardActiveFortressIsEmergency)
-        json.put("wardActiveFortressEndsAtWall", wardActiveFortressEndsAtWall)
-        json.put("wardIsCurfewActiveNow", wardIsCurfewActiveNow)
-        json.put("wardActiveModesUpdatedAt", wardActiveModesUpdatedAt)
-        json.put("wardActiveLockTypes", JSONArray(wardActiveLockTypes))
-        json.put("wardLockCombinationMode", wardLockCombinationMode)
-        json.put("wardTimeLockUnlockAtMs", wardTimeLockUnlockAtMs)
-        json.put("wardEmergencyRecoveryLocks", JSONArray(wardEmergencyRecoveryLocks))
-        json.put("wardLockedOptionIds", JSONArray(wardLockedOptionIds))
-        json.put("curfewAppMode", curfewAppMode.wireValue)
-        val curfewBlacklistArr = JSONArray().apply { customCurfewBlacklistPackages.forEach { put(it) } }
-        json.put("customCurfewBlacklistPackages", curfewBlacklistArr)
-        json.put("guardianLockedTargets", GuardianTargetLocksCodec.toJsonObject(guardianLockedTargets))
-        return json.toString()
-    }
+    fun toJson(): String = DevicePolicySerializer.toJson(this)
 
     companion object {
         private const val TAG = "AntiPorn_PolicyBundle"
@@ -406,12 +187,24 @@ data class DevicePolicyBundle(
         const val SCREEN_AI_SENSITIVITY_BALANCED = "BALANCED"
         const val SCREEN_AI_SENSITIVITY_STRICT = "STRICT"
         const val SCREEN_AI_SENSITIVITY_QUIET = "QUIET"
+        const val SCREEN_AI_PROTECTION_LEVEL_BALANCED = "BALANCED"
+        const val SCREEN_AI_PROTECTION_LEVEL_STRICT = "STRICT"
+        const val SCREEN_AI_PROTECTION_LEVEL_MAXIMUM = "MAXIMUM"
 
         fun normalizeScreenAiSensitivity(raw: String?): String = when (raw?.trim()?.uppercase(java.util.Locale.ROOT)) {
             SCREEN_AI_SENSITIVITY_STRICT -> SCREEN_AI_SENSITIVITY_STRICT
             SCREEN_AI_SENSITIVITY_QUIET -> SCREEN_AI_SENSITIVITY_QUIET
             else -> SCREEN_AI_SENSITIVITY_BALANCED
         }
+
+        fun normalizeScreenAiProtectionLevelForRoundTrip(raw: String?): String =
+            com.drmohammed.antiporn.ai.core.policy.AiProtectionLevel.normalizeForRoundTrip(raw)
+
+        fun isValidScreenAiProtectionLevel(raw: String?): Boolean =
+            com.drmohammed.antiporn.ai.core.policy.AiProtectionLevel.isSupportedWireValue(raw)
+
+        fun isValidScreenAiSensitivity(raw: String?): Boolean =
+            com.drmohammed.antiporn.ai.core.policy.AiSensitivity.isSupportedWireValue(raw)
         const val BROWSER_FILTER_OFF = 0
         const val BROWSER_FILTER_BLOCKLIST = 1
         const val BROWSER_FILTER_BLOCKLIST_ONLY = 1
@@ -489,254 +282,7 @@ data class DevicePolicyBundle(
         }
 
         @Suppress("UNCHECKED_CAST")
-        fun fromMap(map: Map<String, Any?>): DevicePolicyBundle {
-            val startHour = ((map["curfewStartHour"] as? Number)?.toInt() ?: com.drmohammed.antiporn.curfew.CurfewConfig.START_HOUR).coerceIn(0, 23)
-            val startMin = ((map["curfewStartMinute"] as? Number)?.toInt() ?: com.drmohammed.antiporn.curfew.CurfewConfig.START_MINUTE).coerceIn(0, 59)
-            val endHour = ((map["curfewEndHour"] as? Number)?.toInt() ?: com.drmohammed.antiporn.curfew.CurfewConfig.END_HOUR).coerceIn(0, 23)
-            val endMin = ((map["curfewEndMinute"] as? Number)?.toInt() ?: com.drmohammed.antiporn.curfew.CurfewConfig.END_MINUTE).coerceIn(0, 59)
-            val isCurfew = (map["isCurfewEnabled"] as? Boolean) ?: false
-            val isWeekendCurfew = (map["isWeekendCurfewEnabled"] as? Boolean) ?: false
-            val wkStartHour = ((map["weekendCurfewStartHour"] as? Number)?.toInt() ?: com.drmohammed.antiporn.curfew.CurfewConfig.START_HOUR).coerceIn(0, 23)
-            val wkStartMin = ((map["weekendCurfewStartMinute"] as? Number)?.toInt() ?: com.drmohammed.antiporn.curfew.CurfewConfig.START_MINUTE).coerceIn(0, 59)
-            val wkEndHour = ((map["weekendCurfewEndHour"] as? Number)?.toInt() ?: com.drmohammed.antiporn.curfew.CurfewConfig.END_HOUR).coerceIn(0, 23)
-            val wkEndMin = ((map["weekendCurfewEndMinute"] as? Number)?.toInt() ?: com.drmohammed.antiporn.curfew.CurfewConfig.END_MINUTE).coerceIn(0, 59)
-            val vpn = (map["isVpnBlackholeEnabled"] as? Boolean) ?: com.drmohammed.antiporn.curfew.CurfewConfig.DEFAULT_VPN_BLACKHOLE_ENABLED
-            val incognito = (map["isIncognitoBlocked"] as? Boolean) ?: true
-            val lockNew = (map["lockNewInstallsUntilApproved"] as? Boolean) ?: false
-            val newInstallFreeze = NewInstallFreezeConfig.fromMap(map["newInstallFreezeConfig"], legacyLockNewInstalls = lockNew)
-
-            val blacklist = (map["customBlacklistPackages"] as? List<*>)?.filterIsInstance<String>()?.toSet() ?: emptySet()
-            val whitelist = if (!map.containsKey("customCurfewWhitelistPackages")) {
-                com.drmohammed.antiporn.curfew.CurfewConfig.STATIC_WHITELIST
-            } else {
-                (map["customCurfewWhitelistPackages"] as? List<*>)?.filterIsInstance<String>()?.toSet() ?: emptySet()
-            }
-            val aiScan = (map["customAiScanPackages"] as? List<*>)?.filterIsInstance<String>()?.toSet() ?: emptySet()
-            val excludedAiScan = (map["excludedAiScanPackages"] as? List<*>)?.filterIsInstance<String>()?.toSet() ?: emptySet()
-            val vpnBypass = (map["curfewVpnBypassPackages"] as? List<*>)?.filterIsInstance<String>()?.toSet() ?: emptySet()
-            val protectedApps = (map["protectedAppPackages"] as? List<*>)?.filterIsInstance<String>()?.toSet() ?: emptySet()
-
-            val browserFilterMode = ((map["browserFilterMode"] as? Number)?.toInt()
-                ?: (map["browserFilterMode"] as? String)?.toIntOrNull()
-                ?: BROWSER_FILTER_OFF).coerceIn(0, 2)
-            val isFullSystemFilteringEnabled = (map["isFullSystemFilteringEnabled"] as? Boolean) ?: false
-            val rawScreenAiSchemaVersion = (map["screenAiSchemaVersion"] as? Number)?.toInt() ?: 1
-            val isScreenAiEnabledGlobally: Boolean
-            val screenAiSchemaVersion: Int
-            if (rawScreenAiSchemaVersion < CURRENT_SCREEN_AI_SCHEMA_VERSION) {
-                isScreenAiEnabledGlobally = false
-                screenAiSchemaVersion = CURRENT_SCREEN_AI_SCHEMA_VERSION
-            } else {
-                isScreenAiEnabledGlobally = (map["isScreenAiEnabledGlobally"] as? Boolean) ?: false
-                screenAiSchemaVersion = rawScreenAiSchemaVersion
-            }
-            val screenAiSensitivity = normalizeScreenAiSensitivity(map["screenAiSensitivity"] as? String)
-            val customBlockedUrls = (map["customBlockedUrls"] as? List<*>)?.filterIsInstance<String>()?.filter { it.isNotBlank() }?.toSet() ?: emptySet()
-            val customAllowedUrls = (map["customAllowedUrls"] as? List<*>)?.filterIsInstance<String>()?.filter { it.isNotBlank() }?.toSet() ?: emptySet()
-
-            val dns = (map["dnsHost"] as? String)?.takeIf { it.isNotBlank() } ?: CLOUDFLARE_FAMILY_DNS_HOST
-            val ytRestricted = (map["isYouTubeRestrictedModeEnabled"] as? Boolean) ?: false
-            val isForceGoogleSearchEnabled = (map["isForceGoogleSearchEnabled"] as? Boolean) ?: true
-            val adBlocking = (map["isAdBlockingEnabled"] as? Boolean) ?: false
-            val localVpnFallback = (map["isLocalVpnFallbackEnabled"] as? Boolean) ?: false
-            val tgBlocked = (map["isTelegramWebBlocked"] as? Boolean) ?: false
-            val blockExternalVpn = (map["isBlockExternalVpnEnabled"] as? Boolean) ?: true
-
-            val gUid = (map["guardianUid"] as? String)?.takeIf { it.isNotBlank() }
-            val gName = (map["guardianName"] as? String)?.takeIf { it.isNotBlank() }
-            val supervised = (map["isSupervised"] as? Boolean) ?: (!gUid.isNullOrBlank())
-            val isSelfControlAllowed = (map["isSelfControlAllowed"] as? Boolean) ?: true
-            val selfControlCurfewAllowed = (map["selfControlCurfewAllowed"] as? Boolean) ?: true
-            val selfControlWebAllowed = (map["selfControlWebAllowed"] as? Boolean) ?: true
-            val selfControlAppsAllowed = (map["selfControlAppsAllowed"] as? Boolean) ?: true
-            val selfControlWaqfaAllowed = (map["selfControlWaqfaAllowed"] as? Boolean) ?: true
-            val selfControlNewAppsAllowed = (map["selfControlNewAppsAllowed"] as? Boolean) ?: true
-            val isDateTimeLocked = (map["isDateTimeLocked"] as? Boolean) ?: false
-            val isClearAppDataAllowed = (map["isClearAppDataAllowed"] as? Boolean) ?: true
-            val isDualAppsAllowed = (map["isDualAppsAllowed"] as? Boolean) ?: true
-            val isGalaxyStoreVisible = (map["isGalaxyStoreVisible"] as? Boolean) ?: false
-            val isBackgroundKeepAliveEnabled = (map["isBackgroundKeepAliveEnabled"] as? Boolean) ?: false
-            val isRecentsLockGuardEnabled = (map["isRecentsLockGuardEnabled"] as? Boolean) ?: false
-            val isTetheringBlocked = (map["isTetheringBlocked"] as? Boolean) ?: false
-            val timeZoneId = (map["timeZoneId"] as? String)?.takeIf { it.isNotBlank() } ?: com.drmohammed.antiporn.curfew.CurfewConfig.DEFAULT_TIMEZONE_ID
-            val lastHeartbeat = (map["lastHeartbeat"] as? Number)?.toLong() ?: 0L
-            val breakoutStatus = (map["breakoutStatus"] as? String)?.takeIf { it.isNotBlank() }
-            val breakoutRequestedAt = (map["breakoutRequestedAt"] as? Number)?.toLong()
-            val breakoutUnlockAt = (map["breakoutUnlockAt"] as? Number)?.toLong()
-            val deactivationStatus = (map["deactivationStatus"] as? String)?.takeIf { it.isNotBlank() }
-            val deactivationRequestedAt = (map["deactivationRequestedAt"] as? Number)?.toLong()
-            val deactivationUnlockAt = (map["deactivationUnlockAt"] as? Number)?.toLong()
-            val deactivationHasQr = (map["deactivationHasQr"] as? Boolean) ?: false
-            val guardianPolicySnapshot = (map["guardianPolicySnapshot"] as? String)?.takeIf { it.isNotBlank() }
-            val lastSelfModifiedAt = (map["lastSelfModifiedAt"] as? Number)?.toLong()
-            val remoteResetAt = (map["remoteSelfControlResetRequestedAt"] as? Number)?.toLong()
-            val remoteTeardownAt = (map["remoteTeardownRequestedAt"] as? Number)?.toLong()
-            val waqfa = WaqfaConfig.fromMap(map["waqfaConfig"])
-            val pageShield = com.drmohammed.antiporn.pageshield.model.PageShieldConfig.fromMap(map["pageShieldConfig"])
-            val selfControlPageShieldAllowed = (map["selfControlPageShieldAllowed"] as? Boolean) ?: true
-            val wordShield = com.drmohammed.antiporn.wordshield.model.WordShieldConfig.fromMap(map["wordShieldConfig"])
-            val selfControlWordShieldAllowed = (map["selfControlWordShieldAllowed"] as? Boolean) ?: true
-            val hiddenBrowserShield = com.drmohammed.antiporn.hiddenbrowser.model.HiddenBrowserShieldConfig.fromMap(map["hiddenBrowserShieldConfig"])
-            val unmanagedBrowserGuard = com.drmohammed.antiporn.browserguard.model.UnmanagedBrowserGuardConfig.fromMap(map["unmanagedBrowserGuardConfig"])
-            val selfControlHiddenBrowserAllowed = (map["selfControlHiddenBrowserAllowed"] as? Boolean) ?: true
-            val appTimer = AppTimerConfig.fromMap(map["appTimerConfig"])
-            val appSchedule = AppScheduleConfig.fromMap(map["appScheduleConfig"])
-
-            val version = (map["version"] as? Number)?.toLong() ?: 1L
-            val updatedAt = (map["updatedAt"] as? Number)?.toLong() ?: 0L
-            val wardHasAccessibilityService = map["wardHasAccessibilityService"] as? Boolean
-            val wardHasUsageStats = map["wardHasUsageStats"] as? Boolean
-            val wardCanWriteSecureSettings = map["wardCanWriteSecureSettings"] as? Boolean
-            val wardLocalVpnFallbackActive = map["wardLocalVpnFallbackActive"] as? Boolean
-            val wardCapabilitiesUpdatedAt = (map["wardCapabilitiesUpdatedAt"] as? Number)?.toLong() ?: 0L
-            val wardA11yTamperAt = (map["wardA11yTamperAt"] as? Number)?.toLong() ?: 0L
-            val wardSdkInt = (map["wardSdkInt"] as? Number)?.toInt()
-            val wardNeedsGalaxyStoreKsp = (map["wardNeedsGalaxyStoreKsp"] as? Boolean) ?: false
-            val wardHasKnoxServicePlugin = (map["wardHasKnoxServicePlugin"] as? Boolean) ?: false
-            val wardSupportsDualApps = map["wardSupportsDualApps"] as? Boolean
-
-            val fortressesConfig = FortressesConfig.fromMap(map["fortressesConfig"])
-            val selfControlFortressesAllowed = (map["selfControlFortressesAllowed"] as? Boolean) ?: true
-            val selfControlFortressUnlockAllowed = (map["selfControlFortressUnlockAllowed"] as? Boolean) ?: true
-            val selfControlOtherSettingsAllowed = (map["selfControlOtherSettingsAllowed"] as? Boolean) ?: true
-            val selfControlLockSettingsAllowed = (map["selfControlLockSettingsAllowed"] as? Boolean) ?: true
-            val remoteSelfControlResetTarget = (map["remoteSelfControlResetTarget"] as? String)?.takeIf { it.isNotBlank() }
-            val remoteModeUnlockTarget = (map["remoteModeUnlockTarget"] as? String)?.takeIf { it.isNotBlank() }
-            val remoteModeUnlockRequestedAt = (map["remoteModeUnlockRequestedAt"] as? Number)?.toLong()
-            val wardActiveFortressId = (map["wardActiveFortressId"] as? String)?.takeIf { it.isNotBlank() }
-            val wardActiveFortressName = (map["wardActiveFortressName"] as? String)?.takeIf { it.isNotBlank() }
-            val wardActiveFortressIsEmergency = (map["wardActiveFortressIsEmergency"] as? Boolean) ?: false
-            val wardActiveFortressEndsAtWall = (map["wardActiveFortressEndsAtWall"] as? Number)?.toLong() ?: 0L
-            val wardIsCurfewActiveNow = (map["wardIsCurfewActiveNow"] as? Boolean) ?: false
-            val wardActiveModesUpdatedAt = (map["wardActiveModesUpdatedAt"] as? Number)?.toLong() ?: 0L
-            val wardActiveLockTypes = (map["wardActiveLockTypes"] as? List<*>)
-                ?.mapNotNull { it as? String }
-                ?.filter { it.isNotBlank() }
-                ?.distinct()
-                ?: emptyList()
-            val wardLockCombinationMode = (map["wardLockCombinationMode"] as? String)
-                ?.takeIf { it == "and" || it == "or" }
-                ?: "and"
-            val wardTimeLockUnlockAtMs = (map["wardTimeLockUnlockAtMs"] as? Number)?.toLong()?.coerceAtLeast(0L) ?: 0L
-            val wardEmergencyRecoveryLocks = (map["wardEmergencyRecoveryLocks"] as? List<*>)
-                ?.mapNotNull { it as? String }
-                ?.filter { it.isNotBlank() }
-                ?.distinct()
-                ?: emptyList()
-            val wardLockedOptionIds = (map["wardLockedOptionIds"] as? List<*>)
-                ?.mapNotNull { it as? String }
-                ?.filter { it.isNotBlank() }
-                ?.distinct()
-                ?.take(MAX_WARD_LOCKED_OPTION_IDS)
-                ?: emptyList()
-            val curfewAppMode = FortressAppMode.fromWire(map["curfewAppMode"] as? String)
-            val customCurfewBlacklistPackages = (map["customCurfewBlacklistPackages"] as? List<*>)
-                ?.filterIsInstance<String>()
-                ?.map { it.trim() }
-                ?.filter { it.isNotBlank() }
-                ?.toSet() ?: emptySet()
-            val guardianLockedTargets = GuardianTargetLocksCodec.fromMap(map["guardianLockedTargets"])
-
-            return DevicePolicyBundle(
-                curfewStartHour = startHour, curfewStartMinute = startMin,
-                curfewEndHour = endHour, curfewEndMinute = endMin,
-                isCurfewEnabled = isCurfew,
-                isWeekendCurfewEnabled = isWeekendCurfew,
-                weekendCurfewStartHour = wkStartHour, weekendCurfewStartMinute = wkStartMin,
-                weekendCurfewEndHour = wkEndHour, weekendCurfewEndMinute = wkEndMin,
-                isVpnBlackholeEnabled = vpn, isIncognitoBlocked = incognito,
-                lockNewInstallsUntilApproved = (newInstallFreeze.mode == NewInstallFreezeMode.ALL),
-                newInstallFreezeConfig = newInstallFreeze,
-                isScreenAiEnabledGlobally = isScreenAiEnabledGlobally,
-                screenAiSchemaVersion = screenAiSchemaVersion,
-                screenAiSensitivity = screenAiSensitivity,
-                customBlacklistPackages = blacklist,
-                customCurfewWhitelistPackages = whitelist,
-                customAiScanPackages = aiScan,
-                excludedAiScanPackages = excludedAiScan,
-                curfewVpnBypassPackages = vpnBypass,
-                protectedAppPackages = protectedApps,
-                browserFilterMode = browserFilterMode,
-                isFullSystemFilteringEnabled = isFullSystemFilteringEnabled,
-                customBlockedUrls = customBlockedUrls,
-                customAllowedUrls = customAllowedUrls,
-                dnsHost = dns,
-                isYouTubeRestrictedModeEnabled = ytRestricted,
-                isForceGoogleSearchEnabled = isForceGoogleSearchEnabled,
-                isAdBlockingEnabled = adBlocking,
-                isLocalVpnFallbackEnabled = localVpnFallback,
-                isTelegramWebBlocked = tgBlocked,
-                isBlockExternalVpnEnabled = blockExternalVpn,
-                guardianUid = gUid, guardianName = gName,
-                isSupervised = supervised,
-                isSelfControlAllowed = isSelfControlAllowed,
-                selfControlCurfewAllowed = selfControlCurfewAllowed,
-                selfControlWebAllowed = selfControlWebAllowed,
-                selfControlAppsAllowed = selfControlAppsAllowed,
-                selfControlWaqfaAllowed = selfControlWaqfaAllowed,
-                selfControlNewAppsAllowed = selfControlNewAppsAllowed,
-                isDateTimeLocked = isDateTimeLocked,
-                isClearAppDataAllowed = isClearAppDataAllowed,
-                isDualAppsAllowed = isDualAppsAllowed,
-                isGalaxyStoreVisible = isGalaxyStoreVisible,
-                isBackgroundKeepAliveEnabled = isBackgroundKeepAliveEnabled,
-                isRecentsLockGuardEnabled = isRecentsLockGuardEnabled,
-                isTetheringBlocked = isTetheringBlocked,
-                timeZoneId = timeZoneId, lastHeartbeat = lastHeartbeat,
-                breakoutStatus = breakoutStatus,
-                breakoutRequestedAt = breakoutRequestedAt, breakoutUnlockAt = breakoutUnlockAt,
-                deactivationStatus = deactivationStatus,
-                deactivationRequestedAt = deactivationRequestedAt, deactivationUnlockAt = deactivationUnlockAt,
-                deactivationHasQr = deactivationHasQr,
-                guardianPolicySnapshot = guardianPolicySnapshot,
-                lastSelfModifiedAt = lastSelfModifiedAt,
-                waqfaConfig = waqfa,
-                pageShieldConfig = pageShield,
-                selfControlPageShieldAllowed = selfControlPageShieldAllowed,
-                wordShieldConfig = wordShield,
-                selfControlWordShieldAllowed = selfControlWordShieldAllowed,
-                hiddenBrowserShieldConfig = hiddenBrowserShield,
-                unmanagedBrowserGuardConfig = unmanagedBrowserGuard,
-                selfControlHiddenBrowserAllowed = selfControlHiddenBrowserAllowed,
-                appTimerConfig = appTimer,
-                appScheduleConfig = appSchedule,
-                version = version, updatedAt = updatedAt,
-                remoteSelfControlResetRequestedAt = remoteResetAt,
-                remoteSelfControlResetTarget = remoteSelfControlResetTarget,
-                remoteTeardownRequestedAt = remoteTeardownAt,
-                wardHasAccessibilityService = wardHasAccessibilityService,
-                wardHasUsageStats = wardHasUsageStats,
-                wardCanWriteSecureSettings = wardCanWriteSecureSettings,
-                wardLocalVpnFallbackActive = wardLocalVpnFallbackActive,
-                wardCapabilitiesUpdatedAt = wardCapabilitiesUpdatedAt,
-                wardA11yTamperAt = wardA11yTamperAt,
-                wardSdkInt = wardSdkInt,
-                wardNeedsGalaxyStoreKsp = wardNeedsGalaxyStoreKsp,
-                wardHasKnoxServicePlugin = wardHasKnoxServicePlugin,
-                wardSupportsDualApps = wardSupportsDualApps,
-                fortressesConfig = fortressesConfig,
-                selfControlFortressesAllowed = selfControlFortressesAllowed,
-                selfControlFortressUnlockAllowed = selfControlFortressUnlockAllowed,
-                selfControlOtherSettingsAllowed = selfControlOtherSettingsAllowed,
-                selfControlLockSettingsAllowed = selfControlLockSettingsAllowed,
-                remoteModeUnlockTarget = remoteModeUnlockTarget,
-                remoteModeUnlockRequestedAt = remoteModeUnlockRequestedAt,
-                wardActiveFortressId = wardActiveFortressId,
-                wardActiveFortressName = wardActiveFortressName,
-                wardActiveFortressIsEmergency = wardActiveFortressIsEmergency,
-                wardActiveFortressEndsAtWall = wardActiveFortressEndsAtWall,
-                wardIsCurfewActiveNow = wardIsCurfewActiveNow,
-                wardActiveModesUpdatedAt = wardActiveModesUpdatedAt,
-                wardActiveLockTypes = wardActiveLockTypes,
-                wardLockCombinationMode = wardLockCombinationMode,
-                wardTimeLockUnlockAtMs = wardTimeLockUnlockAtMs,
-                wardEmergencyRecoveryLocks = wardEmergencyRecoveryLocks,
-                wardLockedOptionIds = wardLockedOptionIds,
-                curfewAppMode = curfewAppMode,
-                customCurfewBlacklistPackages = customCurfewBlacklistPackages,
-                guardianLockedTargets = guardianLockedTargets
-            )
-        }
+        fun fromMap(map: Map<String, Any?>): DevicePolicyBundle = DevicePolicyMapMapper.fromMap(map)
 
         private fun JSONObject.optNonBlankStringOrNull(key: String): String? =
             if (has(key) && !isNull(key)) optString(key, "").takeIf { it.isNotBlank() } else null
@@ -794,6 +340,7 @@ data class DevicePolicyBundle(
                     screenAiSchemaVersion = rawScreenAiSchemaVersion
                 }
                 val screenAiSensitivity = normalizeScreenAiSensitivity(json.optNonBlankStringOrNull("screenAiSensitivity"))
+                val screenAiProtectionLevel = normalizeScreenAiProtectionLevelForRoundTrip(json.optNonBlankStringOrNull("screenAiProtectionLevel"))
                 val customBlockedUrls = json.optJSONArray("customBlockedUrls").toStringSet()
                 val customAllowedUrls = json.optJSONArray("customAllowedUrls").toStringSet()
 
@@ -931,6 +478,7 @@ data class DevicePolicyBundle(
                     isScreenAiEnabledGlobally = isScreenAiEnabledGlobally,
                     screenAiSchemaVersion = screenAiSchemaVersion,
                     screenAiSensitivity = screenAiSensitivity,
+                    screenAiProtectionLevel = screenAiProtectionLevel,
                     customBlacklistPackages = blacklist,
                     customCurfewWhitelistPackages = whitelist,
                     customAiScanPackages = aiScan,

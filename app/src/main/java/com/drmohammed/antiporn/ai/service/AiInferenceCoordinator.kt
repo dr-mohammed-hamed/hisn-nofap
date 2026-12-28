@@ -2,14 +2,12 @@ package com.drmohammed.antiporn.ai.service
 
 import android.content.Context
 import android.graphics.Rect
-import android.graphics.RectF
 import android.media.Image
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
 import android.os.SystemClock
-import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.accessibility.HisnAccessibilityService
 import com.drmohammed.antiporn.ai.core.inference.AiAcceleratorDecision
 import com.drmohammed.antiporn.ai.core.inference.AiProbeReason
@@ -17,18 +15,17 @@ import com.drmohammed.antiporn.ai.core.inference.AiProbeStatus
 import com.drmohammed.antiporn.ai.core.inference.HalalifyGenderDetector
 import com.drmohammed.antiporn.ai.core.model.HalalifyDetection
 import com.drmohammed.antiporn.ai.core.pipeline.ContextualGatingWatcher
+import com.drmohammed.antiporn.ai.core.pipeline.FrameDifferencer
+import com.drmohammed.antiporn.ai.core.policy.AiProtectionFallbackReason
 import com.drmohammed.antiporn.ai.core.telemetry.VisionAiMetricsSnapshot
 import com.drmohammed.antiporn.ai.core.telemetry.VisionAiMetricsTracker
 import com.drmohammed.antiporn.ai.core.tracking.KltOpticalFlowTracker
-import com.drmohammed.antiporn.ai.core.tracking.TrackedModestyBox
+import com.drmohammed.antiporn.ai.core.tracking.MotionResolver
+import com.drmohammed.antiporn.ai.overlay.PrecautionaryCoverController
 import com.drmohammed.antiporn.ai.overlay.ScreenBlurOverlayManager
-import com.drmohammed.antiporn.core.model.DevicePolicyBundle
-import com.drmohammed.antiporn.data.repository.PolicyRepository
-import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
 import timber.log.Timber
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
-import kotlin.math.abs
 
 /**
  * Coordinates AI inference models (Halalify), optical flow tracking (KLT),
@@ -52,6 +49,84 @@ class AiInferenceCoordinator(
     @Volatile
     internal var watchdogRemoveCallbacks: (Runnable) -> Unit = { r ->
         if (mainHandler != null || mainHandlerDelegate.isInitialized()) resolvedMainHandler.removeCallbacks(r)
+    }
+
+    var onOverlayMasksDrawn: ((List<FrameDifferencer.NormalizedMaskRect>) -> Unit)? = null
+
+    private val coverDelegate: AiCoordinatorCoverDelegate by lazy {
+        AiCoordinatorCoverDelegate(
+            appContext = appContext,
+            metricsTracker = metricsTracker,
+            overlayRenderDelegate = overlayRenderDelegate,
+            isKltEnabled = isKltEnabled,
+            isCleanA11yCaptureReady = ::isCleanA11yCaptureReady,
+            isRunning = { isRunning },
+            getPolicySnapshot = { currentPolicySnapshot },
+            getSceneGenerationId = { sceneGenerationId.get() },
+            getBlurOverlayManagerOrNull = { if (::blurOverlayManager.isInitialized) blurOverlayManager else null },
+            postDelayed = { runnable, delayMs -> watchdogPostDelayed(runnable, delayMs) },
+            removeCallbacks = { runnable -> watchdogRemoveCallbacks(runnable) },
+            notifyMetricsUpdated = { onMetricsUpdated(metricsTracker.snapshot()) }
+        )
+    }
+
+    internal val precautionaryCoverController: PrecautionaryCoverController
+        get() = coverDelegate.controller
+
+    fun getRuntimeProtectionStatus(): PrecautionaryCoverController.RuntimeProtectionStatus =
+        coverDelegate.getRuntimeProtectionStatus()
+
+    private fun publishRuntimeProtectionStatus(status: PrecautionaryCoverController.RuntimeProtectionStatus) {
+        coverDelegate.publishRuntimeProtectionStatus(status)
+    }
+
+    private fun resolveEffectiveTargetPackage(rawPkg: String): String =
+        rawPkg.ifBlank { FAIL_CLOSED_UNKNOWN_PACKAGE }
+
+    private fun syncCoverCapabilities() {
+        coverDelegate.syncCoverCapabilities()
+    }
+
+    @androidx.annotation.VisibleForTesting
+    internal var targetWindowBoundsProvider: (String) -> AiSceneSession.SceneWindowBounds = { pkg ->
+        HisnAccessibilityService.instance?.resolveTargetContentBounds(pkg)
+            ?: AiSceneSession.SceneWindowBounds()
+    }
+
+    internal fun triggerCoverSceneTransition(
+        sceneGen: Long,
+        targetBounds: List<PrecautionaryCoverController.CoverRect> = resolveCurrentTrustedCoverBounds()
+    ) {
+        coverDelegate.triggerSceneTransition(sceneGen, targetBounds)
+    }
+
+    private fun resolveCurrentTrustedCoverBounds(): List<PrecautionaryCoverController.CoverRect> {
+        val (sw, sh) = overlayRenderDelegate.screenSizeProvider()
+        val identity = sceneSession.currentIdentity()
+        val resolvedBounds = if (identity.windowBounds.isValid) {
+            identity.windowBounds
+        } else {
+            val fresh = targetWindowBoundsProvider(identity.targetPackage)
+            if (fresh.isValid && identity.targetPackage.isNotBlank()) {
+                sceneSession.onTargetEnteredOrChanged(
+                    targetPackage = identity.targetPackage,
+                    windowId = identity.windowId,
+                    displayId = identity.displayId,
+                    rotation = identity.rotation,
+                    windowBounds = fresh
+                )
+            }
+            fresh
+        }
+        return AiCoordinatorCoverDelegate.computeTrustedCoverBounds(
+            windowBounds = resolvedBounds,
+            screenWidth = sw,
+            screenHeight = sh
+        )
+    }
+
+    internal fun handleOwnedSnapshotCaptured(sceneGen: Long) {
+        coverDelegate.handleOwnedSnapshotCaptured(sceneGen)
     }
 
     fun getMetricsSnapshot(): VisionAiMetricsSnapshot = metricsTracker.snapshot()
@@ -78,12 +153,63 @@ class AiInferenceCoordinator(
     private val isStopped = AtomicBoolean(false)
     private val isDetectorWedgedOnGpu = AtomicBoolean(false)
     private val isInitializingDetector = AtomicBoolean(false)
+    internal val sceneSession = AiSceneSession()
+    internal val motionResolver = MotionResolver()
     private val sceneGenerationId = AtomicLong(0L)
     private var workerGeneration: Long = 0L
     private val sceneCommitLock = Any()
-    private val scrollDeltaLock = Any()
-    private var accumulatedScrollDx: Float = 0f
-    private var accumulatedScrollDy: Float = 0f
+
+    private val motionHandler: AiCoordinatorMotionHandler by lazy {
+        AiCoordinatorMotionHandler(
+            isKltEnabled = isKltEnabled,
+            sceneSession = sceneSession,
+            motionResolver = motionResolver,
+            sceneGenerationId = sceneGenerationId,
+            isHalalifyInferring = isHalalifyInferring,
+            overlayRenderDelegate = overlayRenderDelegate,
+            a11yCaptureHandler = a11yCaptureHandler,
+            cleanBitmapHandler = cleanBitmapHandler,
+            mediaProjectionAnchorHandler = mediaProjectionAnchorHandler,
+            isRunning = { isRunning },
+            isScreenInteractive = { isScreenInteractive },
+            isSystemUiObscuring = { isSystemUiObscuring },
+            isCleanA11yCaptureReady = ::isCleanA11yCaptureReady,
+            getContextualWatcher = { contextualWatcher },
+            getKltTrackerOrNull = { if (::kltTracker.isInitialized) kltTracker else null },
+            getBlurOverlayManagerOrNull = { if (::blurOverlayManager.isInitialized) blurOverlayManager else null },
+            resetSceneForScroll = { resetSceneLocked(resetPipeline = false, resetAnchorTimer = true) },
+            onMotionUpdatedForCurtain = {
+                coverDelegate.syncPartialBoxesIfCurtainActive(
+                    if (::kltTracker.isInitialized) kltTracker else null
+                )
+            }
+        )
+    }
+
+    private val policyDelegate: AiCoordinatorPolicyDelegate by lazy {
+        AiCoordinatorPolicyDelegate(
+            appContext = appContext,
+            sceneCommitLock = sceneCommitLock,
+            sceneSession = sceneSession,
+            sceneGenerationId = sceneGenerationId,
+            coverDelegate = coverDelegate,
+            a11yCaptureHandler = a11yCaptureHandler,
+            mediaProjectionAnchorHandler = mediaProjectionAnchorHandler,
+            cleanBitmapHandler = cleanBitmapHandler,
+            isRunning = { isRunning },
+            getDetectorOrNull = { if (::halalifyDetector.isInitialized) halalifyDetector else null },
+            getKltTrackerOrNull = { if (::kltTracker.isInitialized) kltTracker else null },
+            getBlurOverlayManagerOrNull = { if (::blurOverlayManager.isInitialized) blurOverlayManager else null },
+            reevaluateForegroundAndSyncScene = {
+                if (::contextualWatcher.isInitialized) {
+                    contextualWatcher.reevaluateCurrentForeground()
+                }
+                syncActiveSceneIfForeground()
+            },
+            notifyMetricsUpdated = { onMetricsUpdated(metricsTracker.snapshot()) },
+            scheduleNextA11yCapture = ::scheduleNextA11yCapture
+        )
+    }
 
     @Volatile
     private var isScreenInteractive: Boolean = true
@@ -91,11 +217,11 @@ class AiInferenceCoordinator(
     @Volatile
     private var isSystemUiObscuring: Boolean = false
 
-    @Volatile
-    private var halalifyDetectorConfidenceThreshold: Float = HalalifyGenderDetector.DEFAULT_CONFIDENCE_THRESHOLD
+    private val halalifyDetectorConfidenceThreshold: Float
+        get() = policyDelegate.halalifyDetectorConfidenceThreshold
 
-    @Volatile
-    private var instantConfidenceThreshold: Float = KltOpticalFlowTracker.DEFAULT_INSTANT_CONFIDENCE_THRESHOLD
+    private val instantConfidenceThreshold: Float
+        get() = policyDelegate.instantConfidenceThreshold
 
     @Volatile
     private var lastVirtualFrameWidth: Int = 0
@@ -126,21 +252,46 @@ class AiInferenceCoordinator(
             getConfidenceThreshold = { halalifyDetectorConfidenceThreshold },
             persistHangDowngrade = { acceleratorHandler.persistHangDowngrade() },
             onMetricsUpdated = onMetricsUpdated,
+            canIsolateWorker = { mediaProjectionAnchorHandler.canIsolateAnotherWorker() },
+            onRecoveryExhausted = {
+                synchronized(sceneCommitLock) {
+                    val cancelCmd = precautionaryCoverController.onCancel(clearBoxes = true, isScannerStopped = true)
+                    publishRuntimeProtectionStatus(cancelCmd.runtimeStatus)
+                    metricsTracker.setInitError("RECOVERY_EXHAUSTED")
+                }
+            },
             commitRecoveredWorker = { expectedWorkerGen, recoveryThread, recoveryHandler, recoveryDetector ->
                 synchronized(sceneCommitLock) {
                     if (!isStopped.get() && workerGeneration == expectedWorkerGen) {
-                        // Abandon wedged GPU worker/detector without blocking on close(); swap to fresh XNNPACK worker.
-                        workerGeneration++
+                        val nextWorkerGen = workerGeneration + 1L
+                        val rotated = AiCoordinatorInitHelper.resetSceneStateForRecoveredWorker(
+                            expectedWorkerGen = expectedWorkerGen,
+                            bitmapPool = bitmapPool,
+                            mediaProjectionAnchorHandler = mediaProjectionAnchorHandler,
+                            a11yCaptureHandler = a11yCaptureHandler,
+                            sceneSession = sceneSession,
+                            sceneGenerationId = sceneGenerationId,
+                            nextWorkerGen = nextWorkerGen,
+                            overlayRenderDelegate = overlayRenderDelegate,
+                            precautionaryCoverController = precautionaryCoverController,
+                            publishRuntimeProtectionStatus = ::publishRuntimeProtectionStatus,
+                            blurOverlayManager = if (::blurOverlayManager.isInitialized) blurOverlayManager else null
+                        )
+                        if (!rotated) {
+                            val cancelCmd = precautionaryCoverController.onCancel(clearBoxes = true, isScannerStopped = true)
+                            publishRuntimeProtectionStatus(cancelCmd.runtimeStatus)
+                            metricsTracker.setInitError("RECOVERY_EXHAUSTED")
+                            return@synchronized false
+                        }
+                        workerGeneration = nextWorkerGen
                         inferenceThread = recoveryThread
                         inferenceHandler = recoveryHandler
                         halalifyDetector = recoveryDetector
                         isDetectorWedgedOnGpu.set(false)
                         isHalalifyInferring.set(false)
-                        a11yCaptureHandler.reset()
+                        reapplyCurrentPolicySnapshotLocked()
                         metricsTracker.setDelegateName(recoveryDetector.activeDelegateName)
-                        if (isRunning) {
-                            recoveryHandler.postDelayed(heartbeatRunnable, HEARTBEAT_INTERVAL_MS)
-                        }
+                        if (isRunning) recoveryHandler.postDelayed(heartbeatRunnable, HEARTBEAT_INTERVAL_MS)
                         true
                     } else {
                         false
@@ -162,9 +313,9 @@ class AiInferenceCoordinator(
             getInferenceHandler = { inferenceHandler },
             getCurrentDetector = { if (::halalifyDetector.isInitialized) halalifyDetector else null },
             swapDetectorLocked = { nextDetector ->
-                nextDetector.confidenceThreshold = halalifyDetectorConfidenceThreshold
                 val previous = if (::halalifyDetector.isInitialized) halalifyDetector else null
                 halalifyDetector = nextDetector
+                reapplyCurrentPolicySnapshotLocked()
                 previous
             },
             onMetricsUpdated = onMetricsUpdated,
@@ -212,7 +363,7 @@ class AiInferenceCoordinator(
             metricsTracker = metricsTracker,
             cleanBitmapHandler = cleanBitmapHandler,
             isCoordinatorRunning = { isRunning },
-            isTargetForeground = { contextualWatcher.isTargetAppForeground },
+            isTargetForeground = { ::contextualWatcher.isInitialized && contextualWatcher.isTargetAppForeground },
             getInferenceHandler = { inferenceHandler },
             getSceneGenerationId = { sceneGenerationId.get() },
             getScrollDelta = ::readScrollDelta,
@@ -230,7 +381,36 @@ class AiInferenceCoordinator(
             isScreenInteractive = { isScreenInteractive },
             isSystemUiObscuring = { isSystemUiObscuring },
             getTargetPackage = { if (::contextualWatcher.isInitialized) contextualWatcher.currentForegroundPackage.takeIf { it.isNotBlank() } else null },
-            onTextOnlyPreGateSkipped = { resetSceneLocked(resetScroll = false) }
+            hasSuspicionOrActiveTracks = {
+                ::kltTracker.isInitialized && (kltTracker.hasRenderableBoxes() || kltTracker.hasPendingCandidates())
+            },
+            onCleanWindowVerifiedChanged = { verified ->
+                val prev = coverDelegate.isCleanWindowCaptureVerified()
+                coverDelegate.markCleanWindowCaptureVerified(verified)
+                if (prev != verified) {
+                    coverDelegate.syncCoverCapabilities()
+                }
+            },
+            onCleanWindowBoundsObserved = { boundsRect ->
+                val identity = sceneSession.currentIdentity()
+                if (sceneSession.isSceneActive() && identity.targetPackage.isNotBlank()) {
+                    val observed = AiSceneSession.SceneWindowBounds(
+                        left = boundsRect.left,
+                        top = boundsRect.top,
+                        right = boundsRect.right,
+                        bottom = boundsRect.bottom
+                    )
+                    if (observed.isValid) {
+                        sceneSession.onTargetEnteredOrChanged(
+                            targetPackage = identity.targetPackage,
+                            windowId = identity.windowId,
+                            displayId = identity.displayId,
+                            rotation = identity.rotation,
+                            windowBounds = observed
+                        )
+                    }
+                }
+            }
         )
     }
 
@@ -254,7 +434,10 @@ class AiInferenceCoordinator(
             onInferenceAttemptStarted = { hangWatcher.onInferenceAttemptStarted(it) },
             onInferenceAttemptFinished = { hangWatcher.onInferenceAttemptFinished() },
             onInferenceAttemptSucceeded = { acceleratorHandler.onLiveInferenceSucceeded() },
-            onInferenceAttemptError = { d, e -> acceleratorHandler.onLiveGpuInferenceError(d, e) }
+            onInferenceAttemptError = { d, e -> acceleratorHandler.onLiveGpuInferenceError(d, e) },
+            onOwnedSnapshotCaptured = ::handleOwnedSnapshotCaptured,
+            sceneSession = sceneSession,
+            appContext = appContext
         )
     }
 
@@ -287,14 +470,10 @@ class AiInferenceCoordinator(
     var isRunning: Boolean = false
         private set
 
-    private fun readScrollDelta(): Pair<Float, Float> = synchronized(scrollDeltaLock) { accumulatedScrollDx to accumulatedScrollDy }
-
-    private fun addScrollDelta(dx: Float, dy: Float) {
-        synchronized(scrollDeltaLock) { accumulatedScrollDx += dx; accumulatedScrollDy += dy }
-    }
+    private fun readScrollDelta(): Pair<Float, Float> = motionHandler.readScrollDelta()
 
     private fun resetScrollDelta() {
-        synchronized(scrollDeltaLock) { accumulatedScrollDx = 0f; accumulatedScrollDy = 0f }
+        motionHandler.resetScrollDelta()
     }
 
     fun setGeneralChangeRatio(ratio: Float) {
@@ -315,6 +494,9 @@ class AiInferenceCoordinator(
         val handler = Handler(infThread.looper)
         synchronized(sceneCommitLock) {
             initWorkerGen = ++workerGeneration
+            sceneSession.startNewSession()
+            sceneSession.updateWorkerId(initWorkerGen)
+            sceneGenerationId.set(sceneSession.currentGenerationId())
             inferenceThread = infThread
             inferenceHandler = handler
         }
@@ -322,100 +504,79 @@ class AiInferenceCoordinator(
         kltTracker = KltOpticalFlowTracker().apply {
             instantConfidenceThreshold = this@AiInferenceCoordinator.instantConfidenceThreshold
         }
-        blurOverlayManager = ScreenBlurOverlayManager(
-            context = appContext,
-            persistenceMs = if (isKltEnabled) ScreenBlurOverlayManager.DEFAULT_PERSISTENCE_MS else STANDALONE_OVERLAY_PERSISTENCE_MS
-        ).apply {
-            isKltTrackingActive = isKltEnabled
-            onRegionsCleared = {
-                overlayRenderDelegate.clearDrawnBoxes()
-            }
-        }
+        blurOverlayManager = AiCoordinatorInitHelper.createBlurOverlayManager(
+            appContext = appContext,
+            isKltEnabled = isKltEnabled,
+            overlayRenderDelegate = overlayRenderDelegate,
+            motionResolver = motionResolver,
+            getKltTrackerOrNull = { if (::kltTracker.isInitialized) kltTracker else null },
+            getOnOverlayMasksDrawn = { onOverlayMasksDrawn },
+            precautionaryCoverController = precautionaryCoverController,
+            publishRuntimeProtectionStatus = ::publishRuntimeProtectionStatus
+        )
 
-        contextualWatcher = ContextualGatingWatcher(
-            appContext,
-            onStateChanged = { isTarget, _ ->
-                if (!isTarget) {
-                    resetSceneLocked(resetScroll = false, resetPipeline = true, cancelCaptures = true)
-                    acceleratorHandler.scheduleIdleHotSwapIfNeeded(isTargetForeground = false)
-                } else if (isScreenInteractive && !isSystemUiObscuring) {
-                    scheduleCleanA11yCaptureIfReady(0L)
-                }
+        contextualWatcher = AiCoordinatorInitHelper.createContextualGatingWatcher(
+            appContext = appContext,
+            isStopped = { isStopped.get() },
+            isRunning = { isRunning },
+            sceneSession = sceneSession,
+            sceneGenerationId = sceneGenerationId,
+            getCurrentWindowId = { contextualWatcher.currentForegroundWindowId },
+            resolveEffectiveTargetPackage = ::resolveEffectiveTargetPackage,
+            resolveTargetWindowBounds = { pkg -> targetWindowBoundsProvider(pkg) },
+            onLeftTarget = {
+                resetSceneLocked(resetScroll = false, resetPipeline = true, cancelCaptures = true)
+                acceleratorHandler.scheduleIdleHotSwapIfNeeded(isTargetForeground = false)
+            },
+            onEnteredTarget = { genId ->
+                a11yCaptureHandler.markSceneEntryForBypass()
+                resetSceneLocked(resetScroll = true, resetPipeline = true, cancelCaptures = true, resetAnchorTimer = true, bumpSceneGen = false)
+                triggerCoverSceneTransition(genId)
+            },
+            onEnsureCaptureIfInteractive = {
+                if (isScreenInteractive && !isSystemUiObscuring) scheduleCleanA11yCaptureIfReady(0L)
             }
         )
         contextualWatcher.start()
 
         handler.post {
-            try {
-                if (isStopped.get()) {
-                    resolvedMainHandler.post { onInitialized(false) }
-                    return@post
-                }
-                refreshSensitivityFromPolicy()
-
-                val detector = acceleratorHandler.initializeDetectorWithPolicy()
-                if (detector == null) {
-                    resolvedMainHandler.post { onInitialized(false) }
-                    return@post
-                }
-                detector.confidenceThreshold = halalifyDetectorConfidenceThreshold
-
-                var committed = false
-                synchronized(sceneCommitLock) {
-                    if (!isStopped.get() && workerGeneration == initWorkerGen) {
-                        halalifyDetector = detector
-                        metricsTracker.setMode(if (isKltEnabled) "MEDIA_PROJECTION" else "STANDALONE_A11Y")
-                        metricsTracker.setAdaptiveIntervalMs(a11yCaptureHandler.adaptiveIntervalMs)
-                        metricsTracker.setDelegateName(detector.activeDelegateName)
-                        committed = true
+            AiCoordinatorInitHelper.initializeDetectorOnWorker(
+                appContext = appContext,
+                initWorkerGen = initWorkerGen,
+                isKltEnabled = isKltEnabled,
+                isStopped = isStopped,
+                isInitializingDetector = isInitializingDetector,
+                metricsTracker = metricsTracker,
+                a11yCaptureHandler = a11yCaptureHandler,
+                acceleratorHandler = acceleratorHandler,
+                resolvedMainHandler = resolvedMainHandler,
+                refreshSensitivityFromPolicy = ::refreshSensitivityFromPolicy,
+                getConfidenceThreshold = { halalifyDetectorConfidenceThreshold },
+                commitDetectorIfCurrent = { expectedGen, detector ->
+                    synchronized(sceneCommitLock) {
+                        if (!isStopped.get() && workerGeneration == expectedGen) {
+                            halalifyDetector = detector
+                            metricsTracker.setMode(if (isKltEnabled) "MEDIA_PROJECTION" else "STANDALONE_A11Y")
+                            metricsTracker.setAdaptiveIntervalMs(a11yCaptureHandler.adaptiveIntervalMs)
+                            metricsTracker.setDelegateName(detector.activeDelegateName)
+                            true
+                        } else {
+                            false
+                        }
                     }
-                }
-                if (!committed) {
-                    runCatching { detector.close() }
-                    resolvedMainHandler.post { onInitialized(false) }
-                    return@post
-                }
-
-                if (!detector.isInitialized) {
-                    initError = appContext.getString(R.string.ai_shield_error_init_failed)
-                    recordInitFailed(initError)
-                    Timber.tag(TAG).e("AI initialization failed: %s", initError)
-                    resolvedMainHandler.post { onInitialized(false) }
-                } else {
-                    initError = ""
-                    metricsTracker.setInitError("")
-                    onMetricsUpdated(metricsTracker.snapshot())
-                    Timber.tag(TAG).i("Halalify ready (delegate=%s)", detector.activeDelegateName)
-                    resolvedMainHandler.post { onInitialized(true) }
-                }
-            } catch (e: Throwable) {
-                if (isStopped.get()) {
-                    resolvedMainHandler.post { onInitialized(false) }
-                    return@post
-                }
-                initError = appContext.getString(R.string.ai_shield_error_init_exception, e.message ?: "")
-                recordInitFailed(initError)
-                Timber.tag(TAG).e(e, "Failed to initialize detector")
-                resolvedMainHandler.post { onInitialized(false) }
-            } finally {
-                isInitializingDetector.set(false)
-            }
+                },
+                setInitError = { initError = it },
+                onMetricsUpdated = onMetricsUpdated,
+                onInitialized = onInitialized
+            )
         }
     }
 
-    private fun recordInitFailed(errorDetails: String) {
-        metricsTracker.setInitError(errorDetails)
-        if (metricsTracker.shouldEmitCriticalEvent("INIT_FAILED", SystemClock.elapsedRealtime())) {
-            BlackBoxRecorder.record(appContext, BlackBoxRecorder.TAG_VISION_AI, "INIT_FAILED", isSuccess = false, errorDetails = errorDetails)
-        }
-        onMetricsUpdated(metricsTracker.snapshot())
-    }
+    internal val currentPolicySnapshot: com.drmohammed.antiporn.ai.core.policy.AiEnginePolicySnapshot
+        get() = policyDelegate.currentPolicySnapshot
 
     private fun refreshSensitivityFromPolicy() {
-        val sensitivity = runCatching {
-            PolicyRepository.getInstance(appContext).getCurrentPolicy().screenAiSensitivity
-        }.getOrDefault(DevicePolicyBundle.SCREEN_AI_SENSITIVITY_BALANCED)
-        applySensitivityProfile(sensitivity)
+        policyDelegate.refreshSensitivityFromPolicy()
     }
 
     fun start() {
@@ -426,6 +587,8 @@ class AiInferenceCoordinator(
             isHalalifyInferring.set(false)
         }
         refreshSensitivityFromPolicy()
+        applyRuntimePipelineFlags(com.drmohammed.antiporn.ai.core.policy.AiEngineFlags.activePipelineMode)
+        syncCoverCapabilities()
         lastVirtualFrameWidth = 0
         lastVirtualFrameHeight = 0
         resetScrollDelta()
@@ -443,12 +606,48 @@ class AiInferenceCoordinator(
         }
 
         val isTargetFg = ::contextualWatcher.isInitialized && contextualWatcher.isTargetAppForeground
-        if (!isTargetFg) {
+        if (isTargetFg) {
+            syncActiveSceneIfForeground()
+        } else {
             acceleratorHandler.scheduleIdleHotSwapIfNeeded(isTargetForeground = false)
         }
 
         if (isTargetFg && isScreenInteractive && !isSystemUiObscuring) {
             scheduleCleanA11yCaptureIfReady(0L)
+        }
+    }
+
+    internal fun syncActiveSceneIfForeground(triggerCoverTransition: Boolean = true) {
+        if (!::contextualWatcher.isInitialized || !contextualWatcher.isTargetAppForeground) return
+        if (sceneSession.isSceneActive()) return
+        val effectivePkg = resolveEffectiveTargetPackage(contextualWatcher.currentForegroundPackage)
+        val trustedBounds = targetWindowBoundsProvider(effectivePkg)
+        val transition = sceneSession.onTargetEnteredOrChanged(
+            targetPackage = effectivePkg,
+            windowId = contextualWatcher.currentForegroundWindowId,
+            windowBounds = trustedBounds
+        )
+        sceneGenerationId.set(transition.identity.sceneGenerationId)
+        if (triggerCoverTransition && transition.transitioned) {
+            triggerCoverSceneTransition(transition.identity.sceneGenerationId)
+        }
+    }
+
+    fun onDisplayMetadataChanged(displayId: Int, rotation: Int) {
+        if (!::contextualWatcher.isInitialized || !contextualWatcher.isTargetAppForeground) return
+        val effectivePkg = resolveEffectiveTargetPackage(contextualWatcher.currentForegroundPackage)
+        val trustedBounds = targetWindowBoundsProvider(effectivePkg)
+        val transition = sceneSession.onTargetEnteredOrChanged(
+            targetPackage = effectivePkg,
+            windowId = contextualWatcher.currentForegroundWindowId,
+            displayId = displayId,
+            rotation = rotation,
+            windowBounds = trustedBounds
+        )
+        if (transition.transitioned) {
+            sceneGenerationId.set(transition.identity.sceneGenerationId)
+            resetSceneLocked(resetPipeline = true, cancelCaptures = true, resetAnchorTimer = true, bumpSceneGen = false)
+            triggerCoverSceneTransition(transition.identity.sceneGenerationId)
         }
     }
 
@@ -466,74 +665,18 @@ class AiInferenceCoordinator(
             Timber.tag(TAG).i("[ScreenAi Scan Active] Pkg: %s (Target: %b)", fgPkg, isTarget)
         }
 
-        if (!contextualWatcher.isTargetAppForeground) {
-            if (::kltTracker.isInitialized) kltTracker.flush()
-            if (::blurOverlayManager.isInitialized && blurOverlayManager.hasActiveRegions) {
-                blurOverlayManager.dismissFast()
-            }
-            return
-        }
-
-        val plane = image.planes.firstOrNull() ?: return
-        val pixelStride = plane.pixelStride
-        val rowStride = plane.rowStride
-
-        // 1. Fast Path: KLT Optical Flow Tracking (60 FPS @ ~1.2ms)
-        if (::kltTracker.isInitialized && kltTracker.hasActiveTracks()) {
-            val trackedBoxes = kltTracker.update(plane.buffer, width, height, rowStride, pixelStride, now)
-            addScrollDelta(kltTracker.lastGlobalDeltaX, kltTracker.lastGlobalDeltaY)
-
-            if (trackedBoxes.isNotEmpty()) {
-                overlayRenderDelegate.renderTrackedBoxesIfChanged(kltTracker.getPaddedBoxes(), blurOverlayManager)
-            } else {
-                overlayRenderDelegate.clearDrawnBoxes()
-                blurOverlayManager.updateRegions(emptyList())
-            }
-        }
-
-        // 2. Async Anchor Path: Clean A11y Screenshot (API 34+ with active A11y) OR MediaProjection Fallback
-        if (!isScreenInteractive || isSystemUiObscuring) return
-
-        if (isCleanA11yCaptureReady()) {
-            val effectiveIntervalMs = computeEffectiveCaptureDelayMs(
-                baseAdaptiveIntervalMs = a11yCaptureHandler.adaptiveIntervalMs,
-                consecutiveStaticSkips = cleanBitmapHandler.consecutiveStaticSkips
-            )
-            if (!a11yCaptureHandler.isCaptureInFlight.get() && (now - a11yCaptureHandler.lastAnchorCheckTimeMs >= effectiveIntervalMs)) {
-                a11yCaptureHandler.scheduleNextA11yCaptureIfNotScheduled(0L)
-            }
-        } else {
-            val anchorInterval = if (::kltTracker.isInitialized && !kltTracker.hasActiveTracks()) {
-                IDLE_PROJECTION_ANCHOR_INTERVAL_MS
-            } else {
-                ANCHOR_INTERVAL_MS
-            }
-            val shouldTriggerAnchor = !isHalalifyInferring.get() &&
-                (now - a11yCaptureHandler.lastAnchorCheckTimeMs >= anchorInterval)
-
-            if (shouldTriggerAnchor && isHalalifyInferring.compareAndSet(false, true)) {
-                mediaProjectionAnchorHandler.dispatchAnchor(image, width, height, now)
-            }
-        }
+        motionHandler.handleFrameFastPathAndAnchor(image, width, height, now)
     }
 
     private fun notifyDetectionUpdated(detections: List<HalalifyDetection>) {
-        val topFemale = detections.filter { it.isFemale }.maxByOrNull { it.confidence }
-        val label = if (topFemale != null && topFemale.isFemale) "female" else "clean"
-        val maxConfidence = topFemale?.confidence ?: 0f
-        resolvedMainHandler.post {
-            try {
-                onDetectionUpdated(label, maxConfidence)
-            } catch (e: Exception) {
-                Timber.tag(TAG).d("Non-critical error in onDetectionUpdated: %s", e.message)
-            }
-        }
+        AiCoordinatorInitHelper.notifyDetectionUpdated(detections, resolvedMainHandler, onDetectionUpdated)
     }
 
-    private fun renderOverlayAfterAnchor(halalifyLatency: Long) {
+    internal fun renderOverlayAfterAnchor(halalifyLatency: Long, isSweepComplete: Boolean = true) {
         if (!::blurOverlayManager.isInitialized) return
-        overlayRenderDelegate.renderOverlayAfterAnchor(
+        coverDelegate.renderOverlayAfterAnchor(
             halalifyLatency = halalifyLatency,
+            isSweepComplete = isSweepComplete,
             kltTracker = if (::kltTracker.isInitialized) kltTracker else null,
             blurOverlayManager = blurOverlayManager,
             detector = if (::halalifyDetector.isInitialized) halalifyDetector else null
@@ -541,6 +684,10 @@ class AiInferenceCoordinator(
     }
 
     fun onStaticScreen() {
+        // Static screen must NOT starve an incomplete owned-snapshot sweep.
+        if (mediaProjectionAnchorHandler.hasIncompleteSweep()) {
+            mediaProjectionAnchorHandler.continueDrainIfPending()
+        }
         if (::kltTracker.isInitialized && !kltTracker.hasActiveTracks()) {
             resetScrollDelta()
         }
@@ -576,10 +723,23 @@ class AiInferenceCoordinator(
         cancelCaptures: Boolean = false,
         resetAnchorTimer: Boolean = false,
         resetA11yHandler: Boolean = false,
-        flushKlt: Boolean = true
+        flushKlt: Boolean = true,
+        bumpSceneGen: Boolean = true
     ) {
         synchronized(sceneCommitLock) {
-            sceneGenerationId.incrementAndGet()
+            if (bumpSceneGen) {
+                sceneSession.bumpGeneration(AiSceneSession.TransitionReason.HARD_CUT)
+                sceneGenerationId.set(sceneSession.currentGenerationId())
+            }
+            coverDelegate.markCleanWindowCaptureVerified(false)
+            val currentGen = sceneGenerationId.get()
+            if (::blurOverlayManager.isInitialized) {
+                blurOverlayManager.advanceSceneGeneration(currentGen)
+            }
+            val cancelCmd = precautionaryCoverController.onCancel(clearBoxes = true)
+            publishRuntimeProtectionStatus(cancelCmd.runtimeStatus)
+            mediaProjectionAnchorHandler.reset()
+            motionResolver.clear()
             if (resetScroll) resetScrollDelta()
             if (resetAnchorTimer) a11yCaptureHandler.lastAnchorCheckTimeMs = 0L
             if (cancelCaptures) a11yCaptureHandler.cancelPendingCaptures()
@@ -593,6 +753,11 @@ class AiInferenceCoordinator(
 
     fun onHardSceneCut() {
         resetSceneLocked(resetPipeline = true, resetAnchorTimer = true)
+        if (isRunning && !isStopped.get() && isScreenInteractive && !isSystemUiObscuring &&
+            ::contextualWatcher.isInitialized && contextualWatcher.isTargetAppForeground
+        ) {
+            triggerCoverSceneTransition(sceneGenerationId.get())
+        }
     }
 
     /**
@@ -604,54 +769,26 @@ class AiInferenceCoordinator(
     fun onViewScrolled(
         scrollDeltaX: Int = 0,
         scrollDeltaY: Int = 0,
-        containerBounds: Rect? = null
+        containerBounds: Rect? = null,
+        windowId: Int = -1,
+        timestampMs: Long = 0L
     ) {
-        if (!isRunning || !contextualWatcher.isTargetAppForeground || !isScreenInteractive || isSystemUiObscuring) return
-        cleanBitmapHandler.forceNextFrameScan()
-        if (!isKltEnabled && ::blurOverlayManager.isInitialized && blurOverlayManager.hasActiveRegions) {
-            val safeDx = if (scrollDeltaX == Int.MIN_VALUE) 0 else scrollDeltaX
-            val safeDy = if (scrollDeltaY == Int.MIN_VALUE) 0 else scrollDeltaY
-            val (screenWidth, screenHeight) = InferenceBitmapPool.getPhysicalScreenSize(appContext)
-            val isHugeJump = abs(safeDx) >= screenWidth ||
-                abs(safeDy) >= screenHeight ||
-                abs(safeDy) > (screenHeight * HUGE_SCROLL_JUMP_RATIO)
-            if (isHugeJump) {
-                resetSceneLocked()
-            } else if (safeDx != 0 || safeDy != 0) {
-                val dxPx = -safeDx.toFloat()
-                val dyPx = -safeDy.toFloat()
-                val sw = screenWidth.coerceAtLeast(1).toFloat()
-                val sh = screenHeight.coerceAtLeast(1).toFloat()
-                val clipNorm = containerBounds?.let { bounds ->
-                    TrackedModestyBox.createRectF(
-                        (bounds.left / sw).coerceIn(0f, 1f),
-                        (bounds.top / sh).coerceIn(0f, 1f),
-                        (bounds.right / sw).coerceIn(0f, 1f),
-                        (bounds.bottom / sh).coerceIn(0f, 1f)
-                    )
-                }
-                if (::kltTracker.isInitialized) {
-                    kltTracker.translateTracksInNormBounds(dxPx / sw, dyPx / sh, clipNorm)
-                }
-                addScrollDelta(dxPx, dyPx)
-                overlayRenderDelegate.clearDrawnBoxes()
-                blurOverlayManager.translateRegionsInBounds(dx = dxPx, dy = dyPx, clipBounds = containerBounds)
-            } else {
-                resetSceneLocked()
-            }
-        }
-        a11yCaptureHandler.schedulePostScrollSettleSweep(POST_SCROLL_SETTLE_DELAY_MS)
+        motionHandler.handleViewScrolled(scrollDeltaX, scrollDeltaY, containerBounds, windowId, timestampMs)
     }
 
     fun onScreenInteractiveChanged(isInteractive: Boolean) {
         isScreenInteractive = isInteractive
         if (!isInteractive) {
+            sceneSession.invalidate(AiSceneSession.InvalidationReason.SCREEN_OFF)
+            sceneGenerationId.set(sceneSession.currentGenerationId())
             a11yCaptureHandler.cancelPendingCaptures()
-            resetSceneLocked(resetPipeline = true)
+            resetSceneLocked(resetPipeline = true, bumpSceneGen = false)
             acceleratorHandler.scheduleIdleHotSwapIfNeeded(isTargetForeground = false)
         } else if (isRunning && !isStopped.get() && !isSystemUiObscuring &&
             ::contextualWatcher.isInitialized && contextualWatcher.isTargetAppForeground
         ) {
+            syncActiveSceneIfForeground()
+            a11yCaptureHandler.markSceneEntryForBypass()
             scheduleCleanA11yCaptureIfReady(0L)
         }
     }
@@ -661,6 +798,20 @@ class AiInferenceCoordinator(
         if (isRunning && !isStopped.get() && isScreenInteractive && !isSystemUiObscuring &&
             ::contextualWatcher.isInitialized && contextualWatcher.isTargetAppForeground
         ) {
+            val effectivePkg = resolveEffectiveTargetPackage(contextualWatcher.currentForegroundPackage)
+            val refreshedBounds = targetWindowBoundsProvider(effectivePkg)
+            if (refreshedBounds.isValid) {
+                val id = sceneSession.currentIdentity()
+                sceneSession.onTargetEnteredOrChanged(
+                    targetPackage = effectivePkg,
+                    windowId = id.windowId,
+                    displayId = id.displayId,
+                    rotation = id.rotation,
+                    windowBounds = refreshedBounds
+                )
+            }
+            syncActiveSceneIfForeground(triggerCoverTransition = false)
+            triggerCoverSceneTransition(sceneGenerationId.get())
             scheduleCleanA11yCaptureIfReady(100L)
         }
     }
@@ -668,11 +819,15 @@ class AiInferenceCoordinator(
     fun onSystemUiShadeChanged(isObscuring: Boolean) {
         isSystemUiObscuring = isObscuring
         if (isObscuring) {
+            sceneSession.invalidate(AiSceneSession.InvalidationReason.SYSTEM_UI_OBSCURING)
+            sceneGenerationId.set(sceneSession.currentGenerationId())
             a11yCaptureHandler.cancelPendingCaptures()
-            resetSceneLocked(resetScroll = false, flushKlt = false)
+            resetSceneLocked(resetScroll = false, flushKlt = false, bumpSceneGen = false)
         } else if (isRunning && !isStopped.get() && isScreenInteractive &&
             ::contextualWatcher.isInitialized && contextualWatcher.isTargetAppForeground
         ) {
+            syncActiveSceneIfForeground()
+            a11yCaptureHandler.markSceneEntryForBypass()
             cleanBitmapHandler.forceNextFrameScan()
             scheduleCleanA11yCaptureIfReady(0L)
         }
@@ -700,26 +855,124 @@ class AiInferenceCoordinator(
         }
     }
 
-    fun applySensitivityProfile(mode: String) {
-        when (DevicePolicyBundle.normalizeScreenAiSensitivity(mode)) {
-            DevicePolicyBundle.SCREEN_AI_SENSITIVITY_STRICT -> applySensitivityThresholds(0.30f, 0.30f)
-            DevicePolicyBundle.SCREEN_AI_SENSITIVITY_QUIET -> applySensitivityThresholds(0.45f, 0.60f)
-            else -> applySensitivityThresholds(0.35f, 0.55f)
+    @androidx.annotation.VisibleForTesting
+    internal fun attachTestDependencies(
+        overlay: ScreenBlurOverlayManager,
+        tracker: KltOpticalFlowTracker,
+        screenSizeProvider: (() -> Pair<Int, Int>)? = null,
+        watcher: ContextualGatingWatcher? = null
+    ) {
+        blurOverlayManager = overlay
+        kltTracker = tracker
+        if (screenSizeProvider != null) {
+            overlayRenderDelegate.screenSizeProvider = screenSizeProvider
+        }
+        if (watcher != null) {
+            contextualWatcher = watcher
         }
     }
 
+    internal fun reapplyCurrentPolicySnapshotLocked() {
+        policyDelegate.reapplyCurrentPolicySnapshotLocked()
+    }
+
+    fun applyPolicySnapshot(snapshot: com.drmohammed.antiporn.ai.core.policy.AiEnginePolicySnapshot) {
+        policyDelegate.applyPolicySnapshot(snapshot)
+    }
+
+    fun applySensitivityProfile(mode: String) {
+        policyDelegate.applySensitivityProfile(mode)
+    }
+
     fun applySensitivityThresholds(minThreshold: Float, instantThreshold: Float) {
-        val clampedMin = minThreshold.coerceIn(0.15f, 0.90f)
-        val clampedInstant = instantThreshold.coerceIn(clampedMin, 0.95f)
-        halalifyDetectorConfidenceThreshold = clampedMin
-        instantConfidenceThreshold = clampedInstant
-        if (::halalifyDetector.isInitialized) {
-            halalifyDetector.confidenceThreshold = clampedMin
+        policyDelegate.applySensitivityThresholds(minThreshold, instantThreshold)
+    }
+
+    /**
+     * Switches the live runtime execution pipeline between [AiRuntimePipelineMode.V2_FULL_SWEEP]
+     * and [AiRuntimePipelineMode.V1_SAFE_LEGACY] with full generation invalidation, curtain removal,
+     * queued-resource release, cache/motion/track reset, and policy reload — preserving all saved
+     * user settings and active permissions.
+     */
+    fun setPipelineMode(mode: com.drmohammed.antiporn.ai.core.policy.AiRuntimePipelineMode) {
+        com.drmohammed.antiporn.ai.core.policy.AiEngineFlags.activePipelineMode = mode
+        com.drmohammed.antiporn.ai.core.policy.AiEngineFlags.isPrecautionaryCurtainEnabled =
+            (mode == com.drmohammed.antiporn.ai.core.policy.AiRuntimePipelineMode.V2_FULL_SWEEP)
+        applyRuntimePipelineFlags(mode)
+        val nextGen: Long
+        val updatedSnapshot: com.drmohammed.antiporn.ai.core.policy.AiEnginePolicySnapshot
+        synchronized(sceneCommitLock) {
+            val prev = currentPolicySnapshot
+            val isLegacy = mode == com.drmohammed.antiporn.ai.core.policy.AiRuntimePipelineMode.V1_SAFE_LEGACY
+            updatedSnapshot = prev.copy(
+                engineV2Enabled = !isLegacy,
+                pipelineMode = mode,
+                effectiveLevel = if (isLegacy && prev.configuredLevel == com.drmohammed.antiporn.ai.core.policy.AiProtectionLevel.MAXIMUM) {
+                    com.drmohammed.antiporn.ai.core.policy.AiProtectionLevel.STRICT
+                } else {
+                    prev.configuredLevel
+                }
+            )
+            sceneSession.bumpGeneration(AiSceneSession.TransitionReason.POLICY_CHANGED)
+            nextGen = sceneSession.currentGenerationId()
+            sceneGenerationId.set(nextGen)
+            if (::blurOverlayManager.isInitialized) {
+                blurOverlayManager.advanceSceneGeneration(nextGen)
+            }
         }
-        if (::kltTracker.isInitialized) {
-            kltTracker.instantConfidenceThreshold = clampedInstant
+        val cancelCmd = precautionaryCoverController.onCancel(clearBoxes = true)
+        publishRuntimeProtectionStatus(cancelCmd.runtimeStatus)
+        mediaProjectionAnchorHandler.reset()
+        a11yCaptureHandler.cancelPendingCaptures()
+        cleanBitmapHandler.resetPipelineState()
+        motionResolver.clear()
+        if (::kltTracker.isInitialized) kltTracker.flush()
+        if (::blurOverlayManager.isInitialized) blurOverlayManager.dismissFast()
+        applyPolicySnapshot(updatedSnapshot)
+    }
+
+    fun getActivePipelineMode(): com.drmohammed.antiporn.ai.core.policy.AiRuntimePipelineMode =
+        if (cleanBitmapHandler.disableCropCacheForLegacyMode || mediaProjectionAnchorHandler.useSingleStageLegacyOverview) {
+            com.drmohammed.antiporn.ai.core.policy.AiRuntimePipelineMode.V1_SAFE_LEGACY
+        } else {
+            com.drmohammed.antiporn.ai.core.policy.AiRuntimePipelineMode.V2_FULL_SWEEP
         }
-        cleanBitmapHandler.clearCropCache()
+
+    private fun applyRuntimePipelineFlags(mode: com.drmohammed.antiporn.ai.core.policy.AiRuntimePipelineMode) {
+        val isLegacy = mode == com.drmohammed.antiporn.ai.core.policy.AiRuntimePipelineMode.V1_SAFE_LEGACY
+        cleanBitmapHandler.disableCropCacheForLegacyMode = isLegacy
+        mediaProjectionAnchorHandler.useSingleStageLegacyOverview = isLegacy
+    }
+
+    /**
+     * Dynamically toggles the precautionary curtain kill-switch ([AiEngineFlags.isPrecautionaryCurtainEnabled]),
+     * immediately cancelling any active curtain & timeout token, advancing scene generation to drop stale
+     * curtain runnables, and re-applying the current policy snapshot without clearing user settings.
+     */
+    fun setPrecautionaryCurtainEnabled(enabled: Boolean) {
+        com.drmohammed.antiporn.ai.core.policy.AiEngineFlags.isPrecautionaryCurtainEnabled = enabled
+        val nextGen: Long
+        val updatedSnapshot: com.drmohammed.antiporn.ai.core.policy.AiEnginePolicySnapshot
+        synchronized(sceneCommitLock) {
+            val prev = currentPolicySnapshot
+            updatedSnapshot = prev.copy(
+                engineV2Enabled = enabled && com.drmohammed.antiporn.ai.core.policy.AiEngineFlags.activePipelineMode == com.drmohammed.antiporn.ai.core.policy.AiRuntimePipelineMode.V2_FULL_SWEEP,
+                effectiveLevel = if (!enabled && prev.configuredLevel == com.drmohammed.antiporn.ai.core.policy.AiProtectionLevel.MAXIMUM) {
+                    com.drmohammed.antiporn.ai.core.policy.AiProtectionLevel.STRICT
+                } else {
+                    prev.configuredLevel
+                }
+            )
+            sceneSession.bumpGeneration(AiSceneSession.TransitionReason.POLICY_CHANGED)
+            nextGen = sceneSession.currentGenerationId()
+            sceneGenerationId.set(nextGen)
+            if (::blurOverlayManager.isInitialized) {
+                blurOverlayManager.advanceSceneGeneration(nextGen)
+            }
+        }
+        val cancelCmd = precautionaryCoverController.onCancel(clearBoxes = false)
+        publishRuntimeProtectionStatus(cancelCmd.runtimeStatus)
+        applyPolicySnapshot(updatedSnapshot)
     }
 
     fun scheduleNextA11yCapture(delayMs: Long) {
@@ -744,7 +997,9 @@ class AiInferenceCoordinator(
             workerGeneration++
             acceleratorHandler.clearPendingHotSwap()
             hangWatcher.stop()
-            sceneGenerationId.incrementAndGet()
+            sceneSession.invalidate(AiSceneSession.InvalidationReason.SERVICE_STOPPED)
+            sceneGenerationId.set(sceneSession.currentGenerationId())
+            mediaProjectionAnchorHandler.reset()
             if (activeInstance === this) {
                 activeInstance = null
             }
@@ -759,9 +1014,10 @@ class AiInferenceCoordinator(
             watcherToStop = if (::contextualWatcher.isInitialized) contextualWatcher else null
 
             if (::kltTracker.isInitialized) kltTracker.flush()
+            val stopCmd = precautionaryCoverController.onCancel(clearBoxes = true, isScannerStopped = true)
+            publishRuntimeProtectionStatus(stopCmd.runtimeStatus)
             if (::blurOverlayManager.isInitialized) {
                 runCatching {
-                    blurOverlayManager.detachOverlay()
                     blurOverlayManager.close()
                 }.onFailure { Timber.tag(TAG).e(it, "Error closing blurOverlayManager") }
             }
@@ -804,6 +1060,7 @@ class AiInferenceCoordinator(
 
     companion object {
         private const val TAG = "AiInferenceCoord"
+        private const val FAIL_CLOSED_UNKNOWN_PACKAGE = "<fail_closed_unknown>"
         private val cleanupExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
             Thread(runnable, "AiCoordinatorCleanup").apply { isDaemon = true }
         }

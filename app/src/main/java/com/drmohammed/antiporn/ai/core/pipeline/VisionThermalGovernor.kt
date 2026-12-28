@@ -21,7 +21,9 @@ class VisionThermalGovernor {
     data class ThermalBudget(
         val tier: ThermalTier,
         val intervalMultiplier: Float,
-        val maxCropsPerFrame: Int
+        val maxCropsPerFrame: Int,
+        val dropOptionalSweepStages: Boolean = false,
+        val isCoverageDegraded: Boolean = false
     )
 
     @SuppressLint("InlinedApi")
@@ -33,17 +35,23 @@ class VisionThermalGovernor {
         private val BUDGET_NORMAL = ThermalBudget(
             tier = ThermalTier.NORMAL,
             intervalMultiplier = 1.0f,
-            maxCropsPerFrame = 2
+            maxCropsPerFrame = 2,
+            dropOptionalSweepStages = false,
+            isCoverageDegraded = false
         )
         private val BUDGET_WARM_OR_POWER_SAVE = ThermalBudget(
             tier = ThermalTier.WARM_OR_POWER_SAVE,
             intervalMultiplier = 1.5f,
-            maxCropsPerFrame = 1
+            maxCropsPerFrame = 1,
+            dropOptionalSweepStages = false,
+            isCoverageDegraded = false
         )
         private val BUDGET_HOT_THROTTLED = ThermalBudget(
             tier = ThermalTier.HOT_THROTTLED,
             intervalMultiplier = 2.5f,
-            maxCropsPerFrame = 1
+            maxCropsPerFrame = 1,
+            dropOptionalSweepStages = true,
+            isCoverageDegraded = true
         )
 
         @SuppressLint("InlinedApi")

@@ -584,4 +584,232 @@ class ScreenBlurOverlayManagerTest {
         assertTrue("Active regions list must be empty", manager.getActiveRegions().isEmpty())
         assertFalse("isPendingClear must be reset to false after clearance", manager.isPendingClear)
     }
+
+    @Test
+    fun testPhase4_colorsAndForceOpaque_areAlwaysAlpha255() {
+        assertTrue(BlurOverlayView.isFullyOpaqueColor(ScreenBlurOverlayManager.COLOR_OVERLAY_FILL))
+        assertTrue(BlurOverlayView.isFullyOpaqueColor(ScreenBlurOverlayManager.COLOR_OVERLAY_GRADIENT_TOP))
+        assertTrue(BlurOverlayView.isFullyOpaqueColor(ScreenBlurOverlayManager.COLOR_OVERLAY_GRADIENT_BOTTOM))
+        assertTrue(BlurOverlayView.isFullyOpaqueColor(BlurOverlayView.forceOpaque(0x10FFFFFF)))
+    }
+
+    @Test
+    fun testPhase4_api31ApplicationOverlay_refusesAttachToPreserveTouchPassthrough() {
+        val scheduler = TestOverlayScheduler()
+        var availabilityEvent: Pair<Boolean, com.drmohammed.antiporn.ai.core.policy.AiProtectionFallbackReason>? = null
+        val manager = ScreenBlurOverlayManager(
+            context = stubContext,
+            scheduler = scheduler,
+            canDrawOverlaysChecker = { true },
+            sdkIntProvider = { android.os.Build.VERSION_CODES.S },
+            a11yServiceProvider = { null },
+            screenSizeProvider = { 1080 to 2400 }
+        ).apply {
+            onOverlayAvailabilityChanged = { avail, reason -> availabilityEvent = avail to reason }
+        }
+
+        assertTrue(manager.isOpaqueApplicationOverlayTouchRestricted())
+        assertFalse(manager.attachOverlay())
+        assertEquals(
+            com.drmohammed.antiporn.ai.core.policy.AiProtectionFallbackReason.TOUCH_PASSTHROUGH_RESTRICTED,
+            manager.lastFallbackReason
+        )
+        assertEquals(
+            false to com.drmohammed.antiporn.ai.core.policy.AiProtectionFallbackReason.TOUCH_PASSTHROUGH_RESTRICTED,
+            availabilityEvent
+        )
+    }
+
+    @Test
+    fun testPhase4_applyRenderSnapshot_rejectsStaleSceneAndSwapsCurtainAtomically() {
+        val scheduler = TestOverlayScheduler()
+        val manager = ScreenBlurOverlayManager(
+            context = stubContext,
+            scheduler = scheduler,
+            canDrawOverlaysChecker = { false },
+            sdkIntProvider = { android.os.Build.VERSION_CODES.R },
+            screenSizeProvider = { 1080 to 2400 }
+        )
+
+        manager.applyRenderSnapshot(
+            OverlayRenderSnapshot(
+                renderSeq = 1L,
+                sceneGenerationId = 2L,
+                boxRegions = emptyList(),
+                curtainRegions = listOf(createRect(0f, 0f, 1080f, 2400f)),
+                isAtomicSwap = false
+            )
+        )
+        assertEquals(1, manager.getActiveCurtainRegions().size)
+        assertTrue(manager.getActiveRegions().isEmpty())
+
+        // Stale scene 1 MUST be rejected.
+        manager.applyRenderSnapshot(
+            OverlayRenderSnapshot(
+                renderSeq = 99L,
+                sceneGenerationId = 1L,
+                boxRegions = listOf(createRect(10f, 10f, 100f, 100f)),
+                curtainRegions = emptyList(),
+                isAtomicSwap = true
+            )
+        )
+        assertEquals(1, manager.getActiveCurtainRegions().size)
+        assertTrue(manager.getActiveRegions().isEmpty())
+
+        // Same scene higher renderSeq swaps curtain -> box atomically.
+        manager.applyRenderSnapshot(
+            OverlayRenderSnapshot(
+                renderSeq = 2L,
+                sceneGenerationId = 2L,
+                boxRegions = listOf(createRect(100f, 200f, 400f, 600f)),
+                curtainRegions = emptyList(),
+                isAtomicSwap = true
+            )
+        )
+        assertTrue(manager.getActiveCurtainRegions().isEmpty())
+        assertEquals(1, manager.getActiveRegions().size)
+    }
+
+    @Test
+    fun testPhase4_handleViewDrawCommitted_propagatesNormalizedMasks() {
+        val scheduler = TestOverlayScheduler()
+        var reportedSeq = -1L
+        var reportedMasks: List<RectF> = emptyList()
+        val manager = ScreenBlurOverlayManager(
+            context = stubContext,
+            scheduler = scheduler,
+            canDrawOverlaysChecker = { false },
+            screenSizeProvider = { 1000 to 2000 }
+        ).apply {
+            onDrawCommittedListener = { seq, _, _, masks ->
+                reportedSeq = seq
+                reportedMasks = masks
+            }
+        }
+
+        manager.handleViewDrawCommitted(
+            renderSeq = 7L,
+            sceneGenerationId = 3L,
+            drawnAtMs = 1234L,
+            drawnPixelRegions = listOf(createRect(100f, 200f, 600f, 1200f))
+        )
+
+        assertEquals(7L, manager.lastDrawnRenderSeq)
+        assertEquals(7L, reportedSeq)
+        assertEquals(1, reportedMasks.size)
+        assertEquals(0.1f, reportedMasks[0].left, 0.001f)
+        assertEquals(0.1f, reportedMasks[0].top, 0.001f)
+        assertEquals(0.6f, reportedMasks[0].right, 0.001f)
+        assertEquals(0.6f, reportedMasks[0].bottom, 0.001f)
+        assertEquals(1, manager.getLastDrawnMasks().size)
+    }
+
+    @Test
+    fun testUpdateRegions_emptyListClearsStaleCurtainOnlyOverlayAfterPersistence() {
+        val scheduler = TestOverlayScheduler()
+        val manager = ScreenBlurOverlayManager(
+            context = stubContext,
+            scheduler = scheduler,
+            canDrawOverlaysChecker = { false },
+            screenSizeProvider = { 1080 to 2400 }
+        )
+
+        manager.applyRenderSnapshot(
+            OverlayRenderSnapshot(
+                renderSeq = 1L,
+                sceneGenerationId = 5L,
+                boxRegions = emptyList(),
+                curtainRegions = listOf(createRect(0f, 0f, 1080f, 2400f)),
+                isAtomicSwap = false
+            )
+        )
+        assertEquals(1, manager.getActiveCurtainRegions().size)
+        assertTrue(manager.hasActiveOverlay)
+        assertFalse(manager.hasActiveRegions)
+
+        manager.updateRegions(emptyList(), sceneGenerationId = 5L)
+        assertTrue("Empty update must schedule clear when a stale curtain is active", manager.isPendingClear)
+        assertEquals(1, scheduler.delayedTasks.size)
+
+        scheduler.triggerAllDelayed()
+        assertTrue(manager.getActiveCurtainRegions().isEmpty())
+        assertFalse(manager.hasActiveOverlay)
+        assertFalse(manager.isPendingClear)
+    }
+
+    @Test
+    fun testClearImmediate_generationGuardProtectsNewerRenderAndSkipsSupersededClear() {
+        val postedQueue = ArrayDeque<Runnable>()
+        val deferredScheduler = object : OverlayScheduler {
+            override fun post(runnable: Runnable) {
+                postedQueue.addLast(runnable)
+            }
+            override fun postDelayed(runnable: Runnable, delayMs: Long) {}
+            override fun removeCallbacks(runnable: Runnable) {}
+        }
+
+        var clearedCallbacks = 0
+        val manager = ScreenBlurOverlayManager(
+            context = stubContext,
+            scheduler = deferredScheduler,
+            canDrawOverlaysChecker = { false },
+            screenSizeProvider = { 1080 to 2400 }
+        ).apply {
+            onRegionsCleared = { clearedCallbacks++ }
+        }
+
+        // Superseded clearImmediate() must not invoke onRegionsCleared twice
+        manager.updateRegions(listOf(createRect(10f, 10f, 100f, 100f)))
+        while (postedQueue.isNotEmpty()) postedQueue.removeFirst().run()
+        assertTrue(manager.hasActiveRegions)
+
+        manager.clearImmediate()
+        manager.clearImmediate()
+        while (postedQueue.isNotEmpty()) postedQueue.removeFirst().run()
+        assertEquals("Superseded clearImmediate runnable must be skipped by generation guard", 1, clearedCallbacks)
+
+        // Newer render executing before queued clearImmediate runnable must NOT be wiped
+        clearedCallbacks = 0
+        manager.updateRegions(listOf(createRect(10f, 10f, 100f, 100f)))
+        while (postedQueue.isNotEmpty()) postedQueue.removeFirst().run()
+
+        manager.clearImmediate()
+        val staleClearRunnable = postedQueue.removeFirst()
+
+        manager.applyRenderSnapshot(
+            OverlayRenderSnapshot(
+                renderSeq = 50L,
+                sceneGenerationId = 1L,
+                boxRegions = listOf(createRect(50f, 50f, 300f, 300f)),
+                curtainRegions = emptyList(),
+                isAtomicSwap = false
+            )
+        )
+        // Execute newer render first (simulating main-thread render racing ahead of queued clear)
+        postedQueue.removeFirst().run()
+        assertTrue(manager.hasActiveRegions)
+
+        // Now stale clear runnable runs -> must abort because newer regions are active
+        staleClearRunnable.run()
+        assertEquals("Stale clearImmediate must not fire onRegionsCleared over newer render", 0, clearedCallbacks)
+        assertTrue("Newer render regions must remain intact", manager.hasActiveRegions)
+        assertEquals(1, manager.getActiveRegions().size)
+    }
+
+    @Test
+    fun r11_attachFailure_setsRetryFlagAndAllowsSameCoordinateRedrawOnNextAttempt() {
+        val scheduler = TestOverlayScheduler()
+        val manager = ScreenBlurOverlayManager(
+            context = stubContext,
+            scheduler = scheduler,
+            canDrawOverlaysChecker = { false },
+            sdkIntProvider = { android.os.Build.VERSION_CODES.R },
+            screenSizeProvider = { 1080 to 2400 }
+        )
+        val rect = createRect(100f, 200f, 400f, 500f)
+        manager.updateRegions(listOf(rect), sceneGenerationId = 1L)
+        assertFalse(manager.isAttached)
+        assertTrue("Failed attach must mark isAttachFailedPendingRetry=true so dedup does not suppress retries", manager.isAttachFailedPendingRetry)
+        assertTrue("Failed attach must report empty lastDrawnMasks", manager.getLastDrawnMasks().isEmpty())
+    }
 }

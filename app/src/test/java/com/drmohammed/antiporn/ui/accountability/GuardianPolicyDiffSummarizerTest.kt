@@ -398,4 +398,71 @@ class GuardianPolicyDiffSummarizerTest {
         )
         assertEquals("Self-control disabled", disabledSummaries.selfControlPermissionsSummary)
     }
+
+    @Test
+    fun detectChangedDomains_screenAiProtectionLevelChange_detectedAsAiShieldDiff() {
+        val base = DevicePolicyBundle.defaultPolicy().copy(
+            isScreenAiEnabledGlobally = true,
+            screenAiProtectionLevel = DevicePolicyBundle.SCREEN_AI_PROTECTION_LEVEL_BALANCED,
+            screenAiSensitivity = DevicePolicyBundle.SCREEN_AI_SENSITIVITY_QUIET
+        )
+        val upgraded = base.copy(
+            screenAiProtectionLevel = DevicePolicyBundle.SCREEN_AI_PROTECTION_LEVEL_STRICT
+        )
+        assertEquals(
+            listOf(DiffDomain.AI_SHIELD),
+            GuardianPolicyDiffSummarizer.detectChangedDomains(base, upgraded)
+        )
+
+        val unknownA = base.copy(screenAiProtectionLevel = "FUTURE_V9")
+        val unknownB = base.copy(screenAiProtectionLevel = "  FUTURE_V9 ")
+        assertTrue(GuardianPolicyDiffSummarizer.detectChangedDomains(unknownA, unknownB).isEmpty())
+    }
+
+    @Test
+    fun buildGuardianHubSummaries_combinedArabicProfileSummary_matchesUnifiedFormat() {
+        val arabicProfileStrings = GuardianPolicyDiffSummarizer.GuardianHubSummaryStrings(
+            selfControlStrings = SelfControlViewModel.HubSummaryStrings(
+                enabled = "مفعّل",
+                disabled = "متوقف",
+                sensitivityStrict = "صارمة",
+                sensitivityBalanced = "متوازنة",
+                sensitivityQuiet = "هادئة",
+                protectionBalanced = "متوازنة",
+                protectionStrict = "صارمة",
+                protectionMaximum = "قصوى",
+                webActive = { dns, count -> "$dns • $count قاعدة" },
+                appsCounts = { frozen, timed -> "$frozen مجمّد • $timed محدّد وقت" },
+                fortressesCounts = { total, active -> "$total حصون • $active نشط" },
+                curfewActive = { start, end -> "مفعّل • $start – $end" },
+                waqfaActive = { count -> "مفعّل على $count تطبيق" },
+                pageShieldActive = { count -> "مفعّل على $count صفحة" },
+                wordShieldActive = { count -> "$count كلمة محظورة" },
+                aiShieldActive = { sens -> "مفعّل • حساسية $sens" },
+                aiShieldProfile = { level, sens -> "حماية $level • حساسية $sens" }
+            ),
+            permsAll = "مفعّل",
+            permsOff = "متوقف",
+            permsRestricted = { "$it" }
+        )
+        val policy = DevicePolicyBundle.defaultPolicy().copy(
+            isScreenAiEnabledGlobally = true,
+            screenAiProtectionLevel = DevicePolicyBundle.SCREEN_AI_PROTECTION_LEVEL_STRICT,
+            screenAiSensitivity = DevicePolicyBundle.SCREEN_AI_SENSITIVITY_QUIET
+        )
+        val snapshot = GuardianPolicyDiffSummarizer.activeModesSnapshotFromTelemetry(
+            wardActiveFortressId = null,
+            wardActiveFortressName = null,
+            wardActiveFortressIsEmergency = false,
+            wardActiveFortressEndsAtWall = 0L,
+            wardIsCurfewActiveNow = false,
+            nowWallMs = 1_000L
+        )
+        val summaries = GuardianPolicyDiffSummarizer.buildGuardianHubSummaries(
+            policy,
+            snapshot,
+            arabicProfileStrings
+        )
+        assertEquals("حماية صارمة • حساسية هادئة", summaries.aiShieldSummary)
+    }
 }

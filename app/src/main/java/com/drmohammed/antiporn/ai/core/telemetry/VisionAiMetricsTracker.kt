@@ -25,7 +25,16 @@ data class VisionAiMetricsSnapshot(
     val probeStatus: String = "UNKNOWN",
     val probeReason: String = "NONE",
     val benchmarkGpuMs: Long = 0L,
-    val benchmarkXnnpackMs: Long = 0L
+    val benchmarkXnnpackMs: Long = 0L,
+    val incompleteSweeps: Long = 0L,
+    val completedSweeps: Long = 0L,
+    val thermalDegradedSweeps: Long = 0L,
+    val lastStageLatencyMs: Long = 0L,
+    val skipReasonCounts: Map<String, Long> = emptyMap(),
+    val curtainActiveDurationMs: Long = 0L,
+    val curtainActiveRatio: Float = 0f,
+    val effectiveProtectionLevel: String = "BALANCED",
+    val protectionFallbackReason: String = "NONE"
 )
 
 /**
@@ -60,6 +69,11 @@ class VisionAiMetricsTracker(
     private val totalFrames = AtomicLong(0L)
     private val skippedStaticCounter = AtomicLong(0L)
     private val skippedTextOnlyCounter = AtomicLong(0L)
+    private val incompleteSweepsCounter = AtomicLong(0L)
+    private val completedSweepsCounter = AtomicLong(0L)
+    private val thermalDegradedSweepsCounter = AtomicLong(0L)
+    private val lastStageLatencyCounter = AtomicLong(0L)
+    private val skipReasonCounters = ConcurrentHashMap<String, AtomicLong>()
     private val error3Counter = AtomicInteger(0)
     private val bitmapFailCounter = AtomicInteger(0)
     private val lastCriticalEventMs = ConcurrentHashMap<String, Long>()
@@ -87,6 +101,18 @@ class VisionAiMetricsTracker(
 
     @Volatile
     private var currentBenchmarkXnnpackMs: Long = 0L
+
+    @Volatile
+    private var currentCurtainActiveDurationMs: Long = 0L
+
+    @Volatile
+    private var currentCurtainActiveRatio: Float = 0f
+
+    @Volatile
+    private var currentEffectiveProtectionLevel: String = "BALANCED"
+
+    @Volatile
+    private var currentProtectionFallbackReason: String = "NONE"
 
     fun setMode(mode: String) {
         currentMode = mode
@@ -167,6 +193,44 @@ class VisionAiMetricsTracker(
 
     fun recordSkippedTextOnlyFrame() {
         skippedTextOnlyCounter.incrementAndGet()
+        recordSkipReason("SKIPPED_TEXT_ONLY")
+    }
+
+    fun recordSkipReason(reason: String) {
+        if (reason.isBlank()) return
+        skipReasonCounters.computeIfAbsent(reason) { AtomicLong(0L) }.incrementAndGet()
+    }
+
+    fun recordStageLatency(durationMs: Long) {
+        if (durationMs >= 0L) {
+            lastStageLatencyCounter.set(durationMs)
+        }
+    }
+
+    fun recordSweepCompleted(thermalDegraded: Boolean = false) {
+        completedSweepsCounter.incrementAndGet()
+        if (thermalDegraded) {
+            thermalDegradedSweepsCounter.incrementAndGet()
+        }
+    }
+
+    fun recordSweepIncomplete(reason: String = "INCOMPLETE") {
+        incompleteSweepsCounter.incrementAndGet()
+        recordSkipReason(reason)
+    }
+
+    fun setCurtainTelemetry(activeDurationMs: Long, activeRatio: Float) {
+        synchronized(lock) {
+            currentCurtainActiveDurationMs = activeDurationMs.coerceAtLeast(0L)
+            currentCurtainActiveRatio = activeRatio.coerceIn(0f, 1f)
+        }
+    }
+
+    fun setRuntimeProtectionStatus(effectiveLevel: String, fallbackReason: String) {
+        synchronized(lock) {
+            currentEffectiveProtectionLevel = effectiveLevel
+            currentProtectionFallbackReason = fallbackReason
+        }
     }
 
     /**
@@ -198,6 +262,11 @@ class VisionAiMetricsTracker(
             totalFrames.set(0L)
             skippedStaticCounter.set(0L)
             skippedTextOnlyCounter.set(0L)
+            incompleteSweepsCounter.set(0L)
+            completedSweepsCounter.set(0L)
+            thermalDegradedSweepsCounter.set(0L)
+            lastStageLatencyCounter.set(0L)
+            skipReasonCounters.clear()
             error3Counter.set(0)
             bitmapFailCounter.set(0)
             lastCriticalEventMs.clear()
@@ -209,6 +278,10 @@ class VisionAiMetricsTracker(
             currentProbeReason = "NONE"
             currentBenchmarkGpuMs = 0L
             currentBenchmarkXnnpackMs = 0L
+            currentCurtainActiveDurationMs = 0L
+            currentCurtainActiveRatio = 0f
+            currentEffectiveProtectionLevel = "BALANCED"
+            currentProtectionFallbackReason = "NONE"
         }
     }
 
@@ -247,7 +320,16 @@ class VisionAiMetricsTracker(
                 probeStatus = currentProbeStatus,
                 probeReason = currentProbeReason,
                 benchmarkGpuMs = currentBenchmarkGpuMs,
-                benchmarkXnnpackMs = currentBenchmarkXnnpackMs
+                benchmarkXnnpackMs = currentBenchmarkXnnpackMs,
+                incompleteSweeps = incompleteSweepsCounter.get(),
+                completedSweeps = completedSweepsCounter.get(),
+                thermalDegradedSweeps = thermalDegradedSweepsCounter.get(),
+                lastStageLatencyMs = lastStageLatencyCounter.get(),
+                skipReasonCounts = skipReasonCounters.mapValues { it.value.get() },
+                curtainActiveDurationMs = currentCurtainActiveDurationMs,
+                curtainActiveRatio = currentCurtainActiveRatio,
+                effectiveProtectionLevel = currentEffectiveProtectionLevel,
+                protectionFallbackReason = currentProtectionFallbackReason
             )
         }
     }

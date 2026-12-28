@@ -44,8 +44,36 @@ internal class CleanBitmapInferenceHandler(
     private val cropDHashCache: CropDHashCache = CropDHashCache(),
     private val onStaticScreenCallback: () -> Unit = {}
 ) {
+    enum class EvaluationOutcome {
+        CONFIRMED_CLEAN_NEGATIVE,
+        POSITIVE_DETECTIONS,
+        SKIPPED_TEXT_ONLY,
+        SKIPPED_NO_ROI,
+        SKIPPED_CACHED,
+        SKIPPED_STATIC,
+        CAPTURE_ERROR
+    }
+
     @Volatile
     var maxCropsOverride: Int? = null
+
+    @Volatile
+    var lastOutcome: EvaluationOutcome = EvaluationOutcome.SKIPPED_STATIC
+        private set
+
+    @Volatile
+    var currentSensitivityKey: String = "BALANCED"
+
+    @Volatile
+    var currentCaptureSourceKey: String = "CLEAN_WINDOW"
+
+    @Volatile
+    var currentModelVersionKey: String = "default"
+
+    @Volatile
+    var disableCropCacheForLegacyMode: Boolean = false
+
+    private val cleanSnapshotIdCounter = java.util.concurrent.atomic.AtomicLong(0L)
 
     @Volatile
     private var pendingTextSkipVerification: Boolean = false
@@ -256,8 +284,10 @@ internal class CleanBitmapInferenceHandler(
             return
         }
 
+        val hasPendingCandidates = kltTracker?.hasPendingCandidates() == true
         val hasDyingTracks = kltTracker?.hasUnmatchedCleanTracks() == true
-        val activityResult = if (forceScan || hasDyingTracks) {
+        val bypassStaticAndCacheForConfirm = hasPendingCandidates
+        val activityResult = if (forceScan || hasDyingTracks || bypassStaticAndCacheForConfirm) {
             activityDetector.forceNextFrame()
             evaluateActivity(false)
         } else {
@@ -265,7 +295,9 @@ internal class CleanBitmapInferenceHandler(
         }
 
         if (activityResult == ActivityCheckResult.UNCHANGED) {
+            lastOutcome = EvaluationOutcome.SKIPPED_STATIC
             metricsTracker.recordSkippedStaticFrame()
+            metricsTracker.recordSkipReason(EvaluationOutcome.SKIPPED_STATIC.name)
             metricsTracker.setAdaptiveIntervalMs(adaptiveIntervalMs)
             onMetricsUpdated(metricsTracker.snapshot())
             kltTracker?.renewHealthyTrackTimestamps(captureTimestamp)
@@ -295,26 +327,23 @@ internal class CleanBitmapInferenceHandler(
 
             if (roiResult.isTextOrBlankOnly) {
                 if (!isActive() || !isCurrentGen(captureGen)) return
-                if (hasActiveTracks) {
-                    // Never drop an active verified blur solely from heuristic pre-filter; confirm with YOLO first.
+                if (hasActiveTracks || hasPendingCandidates || forceScan) {
+                    // Never drop an active verified blur, starve a pending candidate confirmation, or skip a forced scan solely from heuristic pre-filter.
                     pendingTextSkipVerification = false
                     firstTextSkipElapsedMs = 0L
                     roiPreFilter.buildFullFrameFallbackCrops(cleanWidth, cleanHeight)
                 } else {
+                    // Heuristic text-only skip is NOT a confirmed clean negative; never clear overlays or emit empty detections.
                     if (!isHeartbeatTrigger) {
                         if (!pendingTextSkipVerification) {
                             firstTextSkipElapsedMs = captureTimestamp
                         }
                         pendingTextSkipVerification = true
                     }
+                    lastOutcome = EvaluationOutcome.SKIPPED_TEXT_ONLY
                     metricsTracker.recordSkippedTextOnlyFrame()
                     metricsTracker.setAdaptiveIntervalMs(adaptiveIntervalMs)
                     onMetricsUpdated(metricsTracker.snapshot())
-                    synchronized(sceneCommitLock) {
-                        if (!isActive() || !isCurrentGen(captureGen)) return
-                        notifyDetectionUpdated(emptyList())
-                        clearOverlayImmediately()
-                    }
                     return
                 }
             } else {
@@ -325,36 +354,64 @@ internal class CleanBitmapInferenceHandler(
         }
 
         if (crops.isEmpty()) {
+            lastOutcome = EvaluationOutcome.SKIPPED_NO_ROI
+            metricsTracker.recordSkipReason(EvaluationOutcome.SKIPPED_NO_ROI.name)
             safeLogW("ROI pre-filter returned empty crop list, skipping inference")
             return
         }
 
         val (physicalW, physicalH) = physicalScreenSizeProvider()
         val allFemaleDetections = ArrayList<HalalifyDetection>(8)
-        val allMappedBoxes = ArrayList<RectF>(8)
-        val allMappedConfidences = ArrayList<Float>(8)
+        val freshMappedBoxes = ArrayList<RectF>(8)
+        val freshMappedConfidences = ArrayList<Float>(8)
+        val freshInspectedCrops = ArrayList<RoiCropRect>(crops.size)
+        val cachedOriginBatches = LinkedHashMap<Pair<Long, String>, Pair<ArrayList<RectF>, ArrayList<Float>>>()
+        val boundsKey = "${windowBounds.left},${windowBounds.top},${windowBounds.right},${windowBounds.bottom}"
+        val freshSnapshotId = cleanSnapshotIdCounter.incrementAndGet()
+        var anyCacheHit = false
+        var anyDetectorRun = false
 
         val startInf = nowElapsedMsProvider()
         for (crop in crops) {
             if (!isActive() || !isCurrentGen(captureGen)) return
+            val sliceKey = "${crop.left},${crop.top},${crop.right},${crop.bottom}"
+            val contextKey = CropDHashCache.CacheContextKey(
+                sceneGenerationId = captureGen,
+                boundsKey = boundsKey,
+                sensitivity = currentSensitivityKey,
+                captureSource = currentCaptureSourceKey,
+                modelVersion = currentModelVersionKey
+            )
             val dHash = computeCropDHash?.invoke(crop) ?: 0L
-            val cachedDetections = if (dHash != 0L) {
-                cropDHashCache.lookup(dHash, crop.width, crop.height, captureTimestamp)
+            val cachedResult = if (!disableCropCacheForLegacyMode && !forceScan && !bypassStaticAndCacheForConfirm && dHash != 0L) {
+                cropDHashCache.lookupWithOrigin(dHash, crop.width, crop.height, captureTimestamp, contextKey)
             } else {
                 null
             }
-            val detections = if (cachedDetections != null) {
-                cachedDetections
+            val detections = if (cachedResult != null) {
+                anyCacheHit = true
+                metricsTracker.recordSkipReason(EvaluationOutcome.SKIPPED_CACHED.name)
+                cachedResult.detections
             } else {
+                anyDetectorRun = true
                 detectCrop(crop).also { freshDetections ->
-                    if (dHash != 0L) {
-                        cropDHashCache.put(dHash, crop.width, crop.height, freshDetections, captureTimestamp)
+                    if (!disableCropCacheForLegacyMode && dHash != 0L) {
+                        cropDHashCache.put(
+                            dHash = dHash,
+                            cropWidth = crop.width,
+                            cropHeight = crop.height,
+                            detections = freshDetections,
+                            nowMs = captureTimestamp,
+                            contextKey = contextKey,
+                            originInferenceId = freshSnapshotId,
+                            sliceKey = sliceKey
+                        )
                     }
                 }
             }
             val femaleDetections = detections.filter { it.isFemale }
             allFemaleDetections.addAll(femaleDetections)
-            val mapped = mapCropDetectionsToScreen(
+            val mappedWithConf = mapCropDetectionsWithConfidences(
                 detections = femaleDetections,
                 cleanWidth = cleanWidth,
                 cleanHeight = cleanHeight,
@@ -367,13 +424,42 @@ internal class CleanBitmapInferenceHandler(
                 dtX = dtX,
                 dtY = dtY
             )
-            allMappedBoxes.addAll(mapped)
-            for (i in femaleDetections.indices) {
-                allMappedConfidences.add(femaleDetections[i].confidence)
+            if (cachedResult != null) {
+                // Keep cached detections strictly tied to their original inference ID & slice;
+                // never add cached empty crops into freshInspectedCrops (prevents false absence eviction).
+                val originKey = cachedResult.originInferenceId to cachedResult.sliceKey.ifBlank { sliceKey }
+                val batch = cachedOriginBatches.getOrPut(originKey) {
+                    ArrayList<RectF>(4) to ArrayList<Float>(4)
+                }
+                for ((box, conf) in mappedWithConf) {
+                    batch.first.add(box)
+                    batch.second.add(conf)
+                }
+            } else {
+                freshInspectedCrops.add(crop)
+                for ((box, conf) in mappedWithConf) {
+                    freshMappedBoxes.add(box)
+                    freshMappedConfidences.add(conf)
+                }
             }
         }
 
         val totalInfMs = (nowElapsedMsProvider() - startInf).coerceAtLeast(0L)
+        lastOutcome = when {
+            allFemaleDetections.isNotEmpty() -> EvaluationOutcome.POSITIVE_DETECTIONS
+            !anyDetectorRun && anyCacheHit -> EvaluationOutcome.SKIPPED_CACHED
+            else -> EvaluationOutcome.CONFIRMED_CLEAN_NEGATIVE
+        }
+
+        if (!anyDetectorRun && anyCacheHit) {
+            // Pure cache hit: never cast a new confirmation vote and never record absence.
+            metricsTracker.setAdaptiveIntervalMs(adaptiveIntervalMs)
+            onMetricsUpdated(metricsTracker.snapshot())
+            if (hasActiveTracks) {
+                retainActiveOverlay()
+            }
+            return
+        }
 
         synchronized(sceneCommitLock) {
             if (!isActive() || !isCurrentGen(captureGen)) return
@@ -384,16 +470,6 @@ internal class CleanBitmapInferenceHandler(
             notifyDetectionUpdated(allFemaleDetections)
 
             val safeFrameH = frameHeight.coerceAtLeast(1)
-            val (nmsBoxes, nmsConfidences) = applyCrossCropNms(
-                boxes = allMappedBoxes,
-                confidences = allMappedConfidences,
-                iouThreshold = CROSS_CROP_NMS_IOU_THRESHOLD
-            )
-            val (mergedBoxes, mergedConfidences) = KltMathHelper.mergeBoxesSpatiallyWithConfidences(
-                boxes = nmsBoxes,
-                confidences = nmsConfidences,
-                maxGapNorm = 40f / safeFrameH
-            )
             val windowNormRect = computeWindowNormRect(
                 windowBounds = windowBounds,
                 frameWidth = frameWidth,
@@ -401,7 +477,30 @@ internal class CleanBitmapInferenceHandler(
                 physicalW = physicalW,
                 physicalH = physicalH
             )
-
+            // Compute absence-eligible crop rects strictly from FRESH detector evaluations.
+            val freshInspectedCropNormRects = computeInspectedCropNormRects(
+                crops = freshInspectedCrops,
+                cleanWidth = cleanWidth,
+                cleanHeight = cleanHeight,
+                windowBounds = windowBounds,
+                frameWidth = frameWidth,
+                frameHeight = frameHeight,
+                physicalW = physicalW,
+                physicalH = physicalH,
+                dtX = dtX,
+                dtY = dtY
+            )
+            val (nmsBoxes, nmsConfidences) = applyCrossCropNms(
+                boxes = freshMappedBoxes,
+                confidences = freshMappedConfidences,
+                iouThreshold = CROSS_CROP_NMS_IOU_THRESHOLD
+            )
+            val (mergedBoxes, mergedConfidences) = KltMathHelper.mergeBoxesSpatiallyWithConfidences(
+                boxes = nmsBoxes,
+                confidences = nmsConfidences,
+                maxGapNorm = 40f / safeFrameH
+            )
+            // 1. Apply FRESH detections + fresh-only absence evidence under freshSnapshotId.
             kltTracker?.updateAnchorsCrossTile(
                 detections = mergedBoxes,
                 tileNormRect = windowNormRect,
@@ -409,8 +508,35 @@ internal class CleanBitmapInferenceHandler(
                 frameHeight = frameHeight,
                 timestampMs = captureTimestamp,
                 isCleanSource = true,
-                confidences = mergedConfidences
+                confidences = mergedConfidences,
+                snapshotId = freshSnapshotId,
+                contentBoundsNorm = windowNormRect,
+                inspectedCropNormRects = freshInspectedCropNormRects
             )
+            // 2. Re-project any cached positive detections strictly under their ORIGINAL originInferenceId
+            //    with empty inspectedCropNormRects so they neither double-vote candidates nor evict confirmed tracks.
+            for ((originKey, batch) in cachedOriginBatches) {
+                if (batch.first.isEmpty()) continue
+                val (cNmsBoxes, cNmsConfs) = applyCrossCropNms(batch.first, batch.second, CROSS_CROP_NMS_IOU_THRESHOLD)
+                val (cMergedBoxes, cMergedConfs) = KltMathHelper.mergeBoxesSpatiallyWithConfidences(
+                    boxes = cNmsBoxes,
+                    confidences = cNmsConfs,
+                    maxGapNorm = 40f / safeFrameH
+                )
+                kltTracker?.updateAnchorsCrossTile(
+                    detections = cMergedBoxes,
+                    tileNormRect = windowNormRect,
+                    frameWidth = frameWidth,
+                    frameHeight = frameHeight,
+                    timestampMs = captureTimestamp,
+                    isCleanSource = true,
+                    confidences = cMergedConfs,
+                    snapshotId = originKey.first,
+                    sliceKey = originKey.second,
+                    contentBoundsNorm = windowNormRect,
+                    inspectedCropNormRects = emptyList()
+                )
+            }
             renderOverlayAfterAnchor(totalInfMs)
         }
     }
@@ -508,7 +634,24 @@ internal class CleanBitmapInferenceHandler(
             physicalH: Int,
             dtX: Float,
             dtY: Float
-        ): List<RectF> {
+        ): List<RectF> = mapCropDetectionsWithConfidences(
+            detections, cleanWidth, cleanHeight, crop, windowBounds,
+            frameWidth, frameHeight, physicalW, physicalH, dtX, dtY
+        ).map { it.first }
+
+        internal fun mapCropDetectionsWithConfidences(
+            detections: List<HalalifyDetection>,
+            cleanWidth: Int,
+            cleanHeight: Int,
+            crop: RoiCropRect,
+            windowBounds: Rect,
+            frameWidth: Int,
+            frameHeight: Int,
+            physicalW: Int,
+            physicalH: Int,
+            dtX: Float,
+            dtY: Float
+        ): List<Pair<RectF, Float>> {
             val clamped = HalalifyGenderDetector.clampCropBounds(
                 cropLeft = crop.left,
                 cropTop = crop.top,
@@ -536,7 +679,7 @@ internal class CleanBitmapInferenceHandler(
                 dtY = dtY
             )
 
-            return detections.map { det ->
+            return detections.mapNotNull { det ->
                 val boxLeftNorm = (cropL + det.boundingBox.left * cropW) / safeCleanW
                 val boxRightNorm = (cropL + det.boundingBox.right * cropW) / safeCleanW
                 val boxTopNorm = (cropT + det.boundingBox.top * cropH) / safeCleanH
@@ -547,11 +690,21 @@ internal class CleanBitmapInferenceHandler(
                 val pxR = geom.scaledWinLeft + (boxRightNorm * geom.scaledWinWidth) + geom.dtX
                 val pxB = geom.scaledWinTop + (boxBottomNorm * geom.scaledWinHeight) + geom.dtY
 
+                if (!pxL.isFinite() || !pxT.isFinite() || !pxR.isFinite() || !pxB.isFinite()) {
+                    return@mapNotNull null
+                }
+
+                // Reject boxes that moved completely outside the valid frame before clamping,
+                // never turning an off-screen box into a phantom edge strip.
+                if (pxR <= 0f || pxL >= safeFrameW || pxB <= 0f || pxT >= safeFrameH) {
+                    return@mapNotNull null
+                }
+
                 val normL = (pxL / safeFrameW).coerceIn(0f, 0.999f)
                 val normT = (pxT / safeFrameH).coerceIn(0f, 0.999f)
                 val normR = (pxR / safeFrameW).coerceIn(normL + 0.001f, 1f)
                 val normB = (pxB / safeFrameH).coerceIn(normT + 0.001f, 1f)
-                TrackedModestyBox.createRectF(normL, normT, normR, normB)
+                TrackedModestyBox.createRectF(normL, normT, normR, normB) to det.confidence
             }
         }
 
@@ -578,6 +731,45 @@ internal class CleanBitmapInferenceHandler(
             val winNormT = (geom.scaledWinTop / safeFrameH).coerceIn(0f, 0.999f)
             val winNormB = ((geom.scaledWinTop + geom.scaledWinHeight) / safeFrameH).coerceIn(winNormT + 0.001f, 1f)
             return TrackedModestyBox.createRectF(winNormL, winNormT, winNormR, winNormB)
+        }
+
+        internal fun computeInspectedCropNormRects(
+            crops: List<RoiCropRect>,
+            cleanWidth: Int,
+            cleanHeight: Int,
+            windowBounds: Rect,
+            frameWidth: Int,
+            frameHeight: Int,
+            physicalW: Int,
+            physicalH: Int,
+            dtX: Float,
+            dtY: Float
+        ): List<RectF> {
+            val safeCleanW = cleanWidth.coerceAtLeast(1).toFloat()
+            val safeCleanH = cleanHeight.coerceAtLeast(1).toFloat()
+            val safeFrameW = frameWidth.coerceAtLeast(1).toFloat()
+            val safeFrameH = frameHeight.coerceAtLeast(1).toFloat()
+            val geom = WindowScaleGeometry.from(windowBounds, frameWidth, frameHeight, physicalW, physicalH, dtX, dtY)
+            return crops.mapNotNull { crop ->
+                val clamped = HalalifyGenderDetector.clampCropBounds(
+                    crop.left, crop.top, crop.right, crop.bottom, cleanWidth, cleanHeight
+                ) ?: return@mapNotNull null
+                val lNorm = clamped[0] / safeCleanW
+                val tNorm = clamped[1] / safeCleanH
+                val rNorm = clamped[2] / safeCleanW
+                val bNorm = clamped[3] / safeCleanH
+                val pxL = geom.scaledWinLeft + (lNorm * geom.scaledWinWidth) + geom.dtX
+                val pxT = geom.scaledWinTop + (tNorm * geom.scaledWinHeight) + geom.dtY
+                val pxR = geom.scaledWinLeft + (rNorm * geom.scaledWinWidth) + geom.dtX
+                val pxB = geom.scaledWinTop + (bNorm * geom.scaledWinHeight) + geom.dtY
+                if (!pxL.isFinite() || !pxT.isFinite() || !pxR.isFinite() || !pxB.isFinite()) return@mapNotNull null
+                if (pxR <= 0f || pxL >= safeFrameW || pxB <= 0f || pxT >= safeFrameH) return@mapNotNull null
+                val normL = (pxL / safeFrameW).coerceIn(0f, 0.999f)
+                val normT = (pxT / safeFrameH).coerceIn(0f, 0.999f)
+                val normR = (pxR / safeFrameW).coerceIn(normL + 0.001f, 1f)
+                val normB = (pxB / safeFrameH).coerceIn(normT + 0.001f, 1f)
+                TrackedModestyBox.createRectF(normL, normT, normR, normB)
+            }
         }
     }
 }

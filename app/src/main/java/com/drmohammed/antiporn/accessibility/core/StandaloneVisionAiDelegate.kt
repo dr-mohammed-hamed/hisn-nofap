@@ -70,8 +70,14 @@ internal class StandaloneVisionAiDelegate(
 
     fun isListeningForScroll(): Boolean = activeCoordinator() != null
 
-    fun onViewScrolled(scrollDeltaX: Int, scrollDeltaY: Int, containerBounds: Rect?) {
-        activeCoordinator()?.onViewScrolled(scrollDeltaX, scrollDeltaY, containerBounds)
+    fun onViewScrolled(
+        scrollDeltaX: Int,
+        scrollDeltaY: Int,
+        containerBounds: Rect?,
+        windowId: Int = -1,
+        timestampMs: Long = 0L
+    ) {
+        activeCoordinator()?.onViewScrolled(scrollDeltaX, scrollDeltaY, containerBounds, windowId, timestampMs)
     }
 
     fun onViewScrolled() {
@@ -116,6 +122,78 @@ internal class StandaloneVisionAiDelegate(
      */
     fun isCleanWindowCaptureSupported(): Boolean =
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+
+    /**
+     * Resolves trusted screen-space content bounds for the active target application window,
+     * subtracting overlapping system status/navigation bars without hardcoding browser names
+     * or bar heights. Returns an invalid empty [com.drmohammed.antiporn.ai.service.AiSceneSession.SceneWindowBounds]
+     * when no trusted target window is currently available.
+     */
+    fun resolveTargetContentBounds(
+        targetPackage: String? = null
+    ): com.drmohammed.antiporn.ai.service.AiSceneSession.SceneWindowBounds {
+        val appContext = service.applicationContext ?: return com.drmohammed.antiporn.ai.service.AiSceneSession.SceneWindowBounds()
+        val appPackage = appContext.packageName ?: ""
+        val (physW, physH) = InferenceBitmapPool.getPhysicalScreenSize(appContext)
+        val displayArea = physW.toLong() * physH.toLong()
+        val currentPolicy = try {
+            PolicyRepository.getInstance(appContext).getCurrentPolicy()
+        } catch (e: Exception) {
+            Timber.tag(TAG).d(e, "Failed reading policy for target content bounds")
+            null
+        }
+        return try {
+            val windows = service.windows.orEmpty()
+            val systemBars = ArrayList<Rect>(4)
+            val appCandidates = ArrayList<Pair<Rect, WindowCandidate>>(4)
+            for (win in windows) {
+                if (win == null) continue
+                val b = Rect()
+                try {
+                    win.getBoundsInScreen(b)
+                } catch (_: Exception) {
+                    continue
+                }
+                if (b.right <= b.left || b.bottom <= b.top) continue
+                if (win.type == AccessibilityWindowInfo.TYPE_SYSTEM) {
+                    systemBars.add(b)
+                } else if (win.type == AccessibilityWindowInfo.TYPE_APPLICATION) {
+                    val root = win.root
+                    val pkg = root?.packageName?.toString()
+                    AccessibilityTreeWalker.safeRecycle(root)
+                    if (pkg == null || pkg == appPackage) continue
+                    val matchesRequested = targetPackage.isNullOrBlank() || pkg == targetPackage
+                    if (!matchesRequested) continue
+                    val area = (b.right - b.left).toLong() * (b.bottom - b.top).toLong()
+                    val isTarget = if (!targetPackage.isNullOrBlank()) {
+                        true
+                    } else {
+                        AiExemptionRegistry.isVisionAiTargetForPolicy(
+                            packageName = pkg,
+                            ownPackage = appPackage,
+                            policy = currentPolicy,
+                            context = appContext
+                        )
+                    }
+                    appCandidates.add(b to WindowCandidate(area = area, isFocused = win.isFocused, isTarget = isTarget))
+                }
+            }
+            val bestIdx = selectBestCaptureWindowIndex(appCandidates.map { it.second }, displayArea)
+            if (bestIdx < 0) {
+                com.drmohammed.antiporn.ai.service.AiSceneSession.SceneWindowBounds()
+            } else {
+                computeTrustedContentBounds(
+                    targetBounds = appCandidates[bestIdx].first,
+                    displayWidth = physW,
+                    displayHeight = physH,
+                    systemBarRects = systemBars
+                )
+            }
+        } catch (e: Exception) {
+            Timber.tag(TAG).d(e, "Failed resolving target content bounds from A11y windows")
+            com.drmohammed.antiporn.ai.service.AiSceneSession.SceneWindowBounds()
+        }
+    }
 
     /**
      * أخذ لقطة شاشة نظيفة 100% للنافذة التفاعلية بدون طبقة التعتيم (TYPE_ACCESSIBILITY_OVERLAY).
@@ -277,7 +355,37 @@ internal class StandaloneVisionAiDelegate(
      * يزامن حالة محرك حارس غض البصر المستقل (API 34+) وفقاً لتفعيل الميزة في السياسة النشطة.
      * محمي بقفل متزامن وفحص مزدوج لضمان عدم تشغيل نسختين من [AiInferenceCoordinator] بالتوازي أبداً.
      */
-    fun syncStandaloneAiState(enabled: Boolean) {
+    @Volatile
+    private var pendingPolicySnapshot: com.drmohammed.antiporn.ai.core.policy.AiEnginePolicySnapshot? = null
+
+    fun syncStandaloneAiState(
+        enabled: Boolean,
+        policy: com.drmohammed.antiporn.core.model.DevicePolicyBundle? = null
+    ) {
+        val resolvedSnapshot = if (policy != null) {
+            com.drmohammed.antiporn.ai.core.policy.AiEnginePolicySnapshot.fromPolicy(policy)
+        } else {
+            val appContext = service.applicationContext
+            if (appContext != null) {
+                try {
+                    val latestPolicy = PolicyRepository.getInstance(appContext).getCurrentPolicy()
+                    com.drmohammed.antiporn.ai.core.policy.AiEnginePolicySnapshot.fromPolicy(latestPolicy)
+                } catch (e: Exception) {
+                    Timber.tag(TAG).w(e, "Failed reading AI policy snapshot during standalone AI sync")
+                    null
+                }
+            } else {
+                null
+            }
+        }
+        if (resolvedSnapshot != null) {
+            synchronized(aiEngineLock) {
+                val previousPending = pendingPolicySnapshot
+                if (previousPending == null || resolvedSnapshot.shouldAcceptRevision(previousPending)) {
+                    pendingPolicySnapshot = resolvedSnapshot
+                }
+            }
+        }
         if (enabled &&
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
             ScreenAiProjectionService.isRunning
@@ -293,17 +401,9 @@ internal class StandaloneVisionAiDelegate(
                 !ScreenAiProjectionService.isRunning
             ) {
                 if (standaloneCoordinator != null) {
-                    val appContext = service.applicationContext
-                    if (appContext != null) {
-                        val sensitivity = try {
-                            PolicyRepository.getInstance(appContext).getCurrentPolicy().screenAiSensitivity
-                        } catch (e: Exception) {
-                            Timber.tag(TAG).w(e, "Failed reading screenAiSensitivity during standalone AI sync")
-                            null
-                        }
-                        if (!sensitivity.isNullOrBlank()) {
-                            standaloneCoordinator?.applySensitivityProfile(sensitivity)
-                        }
+                    val snapshotToApply = pendingPolicySnapshot
+                    if (snapshotToApply != null) {
+                        standaloneCoordinator?.applyPolicySnapshot(snapshotToApply)
                     }
                 } else {
                     initStandaloneAiEngineLocked()
@@ -325,14 +425,24 @@ internal class StandaloneVisionAiDelegate(
                     withTimeoutOrNull(2_000L) {
                         ScreenAiProjectionService.isRunningFlow.first { !it }
                     }
-                    val stillEnabled = try {
-                        PolicyRepository.getInstance(appContext).getCurrentPolicy().isScreenAiEnabledGlobally
+                    val latestPolicy = try {
+                        PolicyRepository.getInstance(appContext).getCurrentPolicy()
                     } catch (e: Exception) {
                         if (e is CancellationException) throw e
                         Timber.tag(TAG).w(e, "Failed reading policy during Vision AI handoff")
-                        false
+                        null
+                    }
+                    val stillEnabled = latestPolicy?.isScreenAiEnabledGlobally == true
+                    val latestSnapshot = latestPolicy?.let {
+                        com.drmohammed.antiporn.ai.core.policy.AiEnginePolicySnapshot.fromPolicy(it)
                     }
                     synchronized(aiEngineLock) {
+                        if (latestSnapshot != null) {
+                            val previousPending = pendingPolicySnapshot
+                            if (previousPending == null || latestSnapshot.shouldAcceptRevision(previousPending)) {
+                                pendingPolicySnapshot = latestSnapshot
+                            }
+                        }
                         if (coroutineContext.isActive &&
                             stillEnabled &&
                             Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
@@ -403,6 +513,7 @@ internal class StandaloneVisionAiDelegate(
                         HisnAccessibilityService.standaloneAiInitError = ""
                         onActiveStateChanged(true)
                         coordinator.start()
+                        pendingPolicySnapshot?.let { coordinator.applyPolicySnapshot(it) }
                         Timber.tag(TAG).i("Standalone Vision Guard engine active inside HisnAccessibilityService on API 34+")
                     } else {
                         if (success && (standaloneCoordinator === coordinator || standaloneCoordinator == null)) {
@@ -653,6 +764,48 @@ internal class StandaloneVisionAiDelegate(
             val targetW = (origW * scale).roundToInt().coerceAtLeast(1)
             val targetH = (origH * scale).roundToInt().coerceAtLeast(1)
             return Pair(targetW, targetH)
+        }
+
+        /**
+         * Pure helper clipping [targetBounds] to the physical display and subtracting overlapping
+         * top/bottom/side system bar windows (`TYPE_SYSTEM`) without hardcoding bar heights.
+         */
+        internal fun computeTrustedContentBounds(
+            targetBounds: Rect,
+            displayWidth: Int,
+            displayHeight: Int,
+            systemBarRects: List<Rect> = emptyList()
+        ): com.drmohammed.antiporn.ai.service.AiSceneSession.SceneWindowBounds {
+            if (displayWidth <= 0 || displayHeight <= 0) {
+                return com.drmohammed.antiporn.ai.service.AiSceneSession.SceneWindowBounds()
+            }
+            var l = targetBounds.left.coerceIn(0, displayWidth)
+            var t = targetBounds.top.coerceIn(0, displayHeight)
+            var r = targetBounds.right.coerceIn(0, displayWidth)
+            var b = targetBounds.bottom.coerceIn(0, displayHeight)
+            if (r <= l || b <= t) {
+                return com.drmohammed.antiporn.ai.service.AiSceneSession.SceneWindowBounds()
+            }
+            for (bar in systemBarRects) {
+                if (bar.right <= l || bar.left >= r || bar.bottom <= t || bar.top >= b) continue
+                val barW = bar.right - bar.left
+                val barH = bar.bottom - bar.top
+                val targetW = r - l
+                val targetH = b - t
+                val isHorizontalBar = barW >= (targetW * 0.6f) && barH < (targetH * 0.35f)
+                val isVerticalBar = barH >= (targetH * 0.6f) && barW < (targetW * 0.35f)
+                when {
+                    isHorizontalBar && bar.top <= t -> t = maxOf(t, bar.bottom)
+                    isHorizontalBar && bar.bottom >= b -> b = minOf(b, bar.top)
+                    isVerticalBar && bar.left <= l -> l = maxOf(l, bar.right)
+                    isVerticalBar && bar.right >= r -> r = minOf(r, bar.left)
+                }
+            }
+            return if (r > l && b > t) {
+                com.drmohammed.antiporn.ai.service.AiSceneSession.SceneWindowBounds(l, t, r, b)
+            } else {
+                com.drmohammed.antiporn.ai.service.AiSceneSession.SceneWindowBounds()
+            }
         }
     }
 }

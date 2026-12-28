@@ -122,6 +122,52 @@ class VisionAiMetricsTrackerTest {
         assertEquals(2L, snap.skippedTextOnlyFrames)
     }
 
+    @Test
+    fun testSnapshot_tracksSweepStageSkipAndThermalCountersAndReset() {
+        val tracker = VisionAiMetricsTracker()
+        tracker.recordStageLatency(112L)
+        tracker.recordSweepCompleted(thermalDegraded = false)
+        tracker.recordSweepCompleted(thermalDegraded = true)
+        tracker.recordSweepIncomplete("STALE_TOKEN")
+        tracker.recordSkipReason("SKIPPED_CACHED")
+
+        val snap = tracker.snapshot()
+        assertEquals(112L, snap.lastStageLatencyMs)
+        assertEquals(2L, snap.completedSweeps)
+        assertEquals(1L, snap.thermalDegradedSweeps)
+        assertEquals(1L, snap.incompleteSweeps)
+        assertEquals(1L, snap.skipReasonCounts["STALE_TOKEN"])
+        assertEquals(1L, snap.skipReasonCounts["SKIPPED_CACHED"])
+
+        tracker.reset()
+        val resetSnap = tracker.snapshot()
+        assertEquals(0L, resetSnap.lastStageLatencyMs)
+        assertEquals(0L, resetSnap.completedSweeps)
+        assertEquals(0L, resetSnap.thermalDegradedSweeps)
+        assertEquals(0L, resetSnap.incompleteSweeps)
+        assertTrue(resetSnap.skipReasonCounts.isEmpty())
+    }
+
+    @Test
+    fun testSnapshot_tracksCurtainTelemetryAndRuntimeProtectionStatusAndReset() {
+        val tracker = VisionAiMetricsTracker()
+        tracker.setCurtainTelemetry(activeDurationMs = 320L, activeRatio = 0.16f)
+        tracker.setRuntimeProtectionStatus("STRICT", "CLEAN_CAPTURE_UNAVAILABLE")
+
+        val snap = tracker.snapshot()
+        assertEquals(320L, snap.curtainActiveDurationMs)
+        assertEquals(0.16f, snap.curtainActiveRatio, 0.001f)
+        assertEquals("STRICT", snap.effectiveProtectionLevel)
+        assertEquals("CLEAN_CAPTURE_UNAVAILABLE", snap.protectionFallbackReason)
+
+        tracker.reset()
+        val resetSnap = tracker.snapshot()
+        assertEquals(0L, resetSnap.curtainActiveDurationMs)
+        assertEquals(0f, resetSnap.curtainActiveRatio, 0.001f)
+        assertEquals("BALANCED", resetSnap.effectiveProtectionLevel)
+        assertEquals("NONE", resetSnap.protectionFallbackReason)
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun testConstructor_rejectsNonPositiveWindowSize() {
         VisionAiMetricsTracker(windowSize = 0)

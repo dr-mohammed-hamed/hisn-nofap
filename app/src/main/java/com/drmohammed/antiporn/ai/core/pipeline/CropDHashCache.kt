@@ -23,17 +23,40 @@ class CropDHashCache(
         require(maxHammingDistance >= 0) { "maxHammingDistance must be >= 0" }
     }
 
+    data class CacheContextKey(
+        val sceneGenerationId: Long = 0L,
+        val boundsKey: String = "",
+        val sensitivity: String = "",
+        val captureSource: String = "",
+        val modelVersion: String = "default"
+    )
+
+    data class CachedLookupResult(
+        val detections: List<HalalifyDetection>,
+        val originInferenceId: Long,
+        val sliceKey: String = "",
+        val timestampMs: Long = 0L
+    )
+
     private data class CacheEntry(
         val dHash: Long,
         val cropWidth: Int,
         val cropHeight: Int,
         val detections: List<HalalifyDetection>,
-        val timestampMs: Long
+        val timestampMs: Long,
+        val contextKey: CacheContextKey,
+        val originInferenceId: Long,
+        val sliceKey: String
+    )
+
+    private data class MapKey(
+        val dHash: Long,
+        val contextKey: CacheContextKey
     )
 
     private val lock = Any()
-    private val cache = object : LinkedHashMap<Long, CacheEntry>(maxEntries + 1, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, CacheEntry>?): Boolean {
+    private val cache = object : LinkedHashMap<MapKey, CacheEntry>(maxEntries + 1, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<MapKey, CacheEntry>?): Boolean {
             return size > maxEntries
         }
     }
@@ -84,17 +107,32 @@ class CropDHashCache(
     }
 
     /**
-     * Looks up a cached detection list matching [dHash] within [maxHammingDistance] (default <= 4)
-     * and compatible aspect ratio (within 15%) that has not expired relative to [nowMs].
+     * Looks up a cached detection list matching [dHash] and [contextKey] within
+     * [maxHammingDistance] (default <= 4) and compatible aspect ratio (within 15%)
+     * that has not expired relative to [nowMs].
      */
-    fun lookup(dHash: Long, cropWidth: Int, cropHeight: Int, nowMs: Long): List<HalalifyDetection>? {
+    fun lookup(
+        dHash: Long,
+        cropWidth: Int,
+        cropHeight: Int,
+        nowMs: Long,
+        contextKey: CacheContextKey = CacheContextKey()
+    ): List<HalalifyDetection>? = lookupWithOrigin(dHash, cropWidth, cropHeight, nowMs, contextKey)?.detections
+
+    fun lookupWithOrigin(
+        dHash: Long,
+        cropWidth: Int,
+        cropHeight: Int,
+        nowMs: Long,
+        contextKey: CacheContextKey = CacheContextKey()
+    ): CachedLookupResult? {
         if (cropWidth <= 0 || cropHeight <= 0) return null
         val queryAspect = cropWidth.toFloat() / cropHeight.toFloat()
 
         synchronized(lock) {
             if (cache.isEmpty()) return null
 
-            var bestKey: Long? = null
+            var bestKey: MapKey? = null
             var bestEntry: CacheEntry? = null
             var bestDistance = Int.MAX_VALUE
 
@@ -106,6 +144,7 @@ class CropDHashCache(
                     iterator.remove()
                     continue
                 }
+                if (entry.contextKey != contextKey) continue
                 if (entry.cropWidth <= 0 || entry.cropHeight <= 0) continue
 
                 val entryAspect = entry.cropWidth.toFloat() / entry.cropHeight.toFloat()
@@ -125,7 +164,12 @@ class CropDHashCache(
             if (bestKey != null && bestEntry != null) {
                 // Touch LRU entry outside active iteration
                 cache[bestKey]
-                return bestEntry.detections
+                return CachedLookupResult(
+                    detections = bestEntry.detections,
+                    originInferenceId = bestEntry.originInferenceId,
+                    sliceKey = bestEntry.sliceKey,
+                    timestampMs = bestEntry.timestampMs
+                )
             }
             return null
         }
@@ -136,16 +180,23 @@ class CropDHashCache(
         cropWidth: Int,
         cropHeight: Int,
         detections: List<HalalifyDetection>,
-        nowMs: Long
+        nowMs: Long,
+        contextKey: CacheContextKey = CacheContextKey(),
+        originInferenceId: Long = nowMs,
+        sliceKey: String = ""
     ) {
         if (cropWidth <= 0 || cropHeight <= 0) return
+        val key = MapKey(dHash = dHash, contextKey = contextKey)
         synchronized(lock) {
-            cache[dHash] = CacheEntry(
+            cache[key] = CacheEntry(
                 dHash = dHash,
                 cropWidth = cropWidth,
                 cropHeight = cropHeight,
                 detections = detections.toList(),
-                timestampMs = nowMs
+                timestampMs = nowMs,
+                contextKey = contextKey,
+                originInferenceId = originInferenceId,
+                sliceKey = sliceKey
             )
         }
     }

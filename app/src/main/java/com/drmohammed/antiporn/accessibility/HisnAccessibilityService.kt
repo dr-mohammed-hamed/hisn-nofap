@@ -28,6 +28,7 @@ import com.drmohammed.antiporn.accessibility.filter.TransientWindowEventFilter
 import com.drmohammed.antiporn.accessibility.guard.RecentsLockGuardModule
 import com.drmohammed.antiporn.accessibility.guard.RecentsLockGuardPackages
 import com.drmohammed.antiporn.accessibility.ui.AccessibilityActivationGate
+import com.drmohammed.antiporn.accessibility.util.AccessibilityTreeWalker
 import com.drmohammed.antiporn.banking.BankingAppRegistry
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.data.repository.PolicyRepository
@@ -203,11 +204,17 @@ class HisnAccessibilityService : AccessibilityService() {
 
         val resolvedInitialPkg = currentForegroundPackage
         if (!resolvedInitialPkg.isNullOrBlank()) {
+            val initialWindowId = resolveActiveWindowIdSafely()
             if (BankingAppRegistry.isAllowed(resolvedInitialPkg)) {
-                eventBus.emitFromAccessibility(resolvedInitialPkg, null, emptySet())
+                eventBus.emitFromAccessibility(resolvedInitialPkg, null, emptySet(), windowId = initialWindowId)
                 OnDemandA11yController.onForegroundObservedByA11y(applicationContext, resolvedInitialPkg, emptySet())
             } else {
-                eventBus.emitFromAccessibility(resolvedInitialPkg, null, visibleApplicationPackages)
+                eventBus.emitFromAccessibility(
+                    resolvedInitialPkg,
+                    null,
+                    visibleApplicationPackages,
+                    windowId = initialWindowId
+                )
                 dispatchForegroundFastAndScheduleBackground(resolvedInitialPkg, null, null, connectEpoch)
                 OnDemandA11yController.onForegroundObservedByA11y(
                     applicationContext,
@@ -224,7 +231,7 @@ class HisnAccessibilityService : AccessibilityService() {
         }
 
         // مزامنة محرك حارس غض البصر المستقل على أندرويد 14+ وفقاً للسياسة النشطة فقط
-        syncStandaloneAiState(policy.isScreenAiEnabledGlobally)
+        syncStandaloneAiState(enabled = policy.isScreenAiEnabledGlobally, policy = policy)
 
         // مزامنة قدرات الجهاز بعد اتصال الخدمة
         val safeAppContext = applicationContext ?: this
@@ -343,7 +350,13 @@ class HisnAccessibilityService : AccessibilityService() {
                 AccessibilityEvent.TYPE_VIEW_SCROLLED -> {
                     if (visionAiDelegate.isListeningForScroll()) {
                         val payload = A11yWindowStateHandler.extractScrollPayload(evt)
-                        visionAiDelegate.onViewScrolled(payload.dx, payload.dy, payload.containerBounds)
+                        visionAiDelegate.onViewScrolled(
+                            scrollDeltaX = payload.dx,
+                            scrollDeltaY = payload.dy,
+                            containerBounds = payload.containerBounds,
+                            windowId = payload.windowId,
+                            timestampMs = payload.timestampMs
+                        )
                     }
                     AccessibilityModuleRegistry.dispatchEvent(this, evt, PAGE_SHIELD_EXCLUDED_IDS)
                     schedulePageShieldEventIfTargeted(evt, eventPkg)
@@ -480,6 +493,20 @@ class HisnAccessibilityService : AccessibilityService() {
         }
     }
 
+    private fun resolveActiveWindowIdSafely(): Int {
+        return try {
+            val root = rootInActiveWindow ?: return ForegroundAppEventBus.UNKNOWN_WINDOW_ID
+            try {
+                root.windowId
+            } finally {
+                AccessibilityTreeWalker.safeRecycle(root)
+            }
+        } catch (e: Exception) {
+            Timber.tag(TAG).d(e, "Failed resolving active window id on connect")
+            ForegroundAppEventBus.UNKNOWN_WINDOW_ID
+        }
+    }
+
     private fun clearSystemUiShadeIfNeeded(pkg: String?) {
         if (!systemUiShadeActive) return
         if (pkg.isNullOrBlank() || pkg == RecentsLockGuardPackages.SYSTEM_UI_PACKAGE) return
@@ -523,6 +550,17 @@ class HisnAccessibilityService : AccessibilityService() {
 
         clearSystemUiShadeIfNeeded(packageName)
 
+        val eventWindowId = try {
+            event.windowId
+        } catch (e: Exception) {
+            Timber.tag(TAG).d(e, "Failed reading event.windowId in handleWindowStateChanged")
+            ForegroundAppEventBus.UNKNOWN_WINDOW_ID
+        }
+        val isImeWindow = className != null && (
+            className.contains("SoftInputWindow", ignoreCase = true) ||
+                className.contains("InputMethod", ignoreCase = true)
+            )
+
         // 2. بوابة فورية للتطبيقات البنكية: تصفير المهام المعلقة وإدخال الخدمة الخمول 0ms بدون أي IPC
         if (BankingAppRegistry.isAllowed(packageName)) {
             backgroundDispatcher.bumpEpochAndCancel()
@@ -536,7 +574,13 @@ class HisnAccessibilityService : AccessibilityService() {
                     visiblePackagesProvider = { emptySet() }
                 )
             }
-            eventBus.emitFromAccessibility(packageName, className, emptySet())
+            eventBus.emitFromAccessibility(
+                packageName = packageName,
+                className = className,
+                visiblePackages = emptySet(),
+                windowId = eventWindowId,
+                isImeWindow = isImeWindow
+            )
             OnDemandA11yController.onForegroundObservedByA11y(applicationContext, packageName, emptySet())
             WordShieldAccessibilityModule.getInstance().onForegroundStateReset(packageName)
             HiddenBrowserShieldAccessibilityModule.getInstance().cancelPendingAndUpdateForeground(packageName)
@@ -557,7 +601,13 @@ class HisnAccessibilityService : AccessibilityService() {
             visibleApplicationPackages
         }
         visibleApplicationPackages = visibleAppPackages
-        eventBus.emitFromAccessibility(packageName, className, visibleAppPackages)
+        eventBus.emitFromAccessibility(
+            packageName = packageName,
+            className = className,
+            visiblePackages = visibleAppPackages,
+            windowId = eventWindowId,
+            isImeWindow = isImeWindow
+        )
 
         // 5. تحديث الحزمة النشطة ومزامنة قدرات الخدمة بشكل ذري
         AccessibilityCapabilitiesManager.withCapabilityLock {
@@ -840,6 +890,11 @@ class HisnAccessibilityService : AccessibilityService() {
         visionAiDelegate.captureCleanWindowBitmap(onResult)
     }
 
+    fun resolveTargetContentBounds(
+        targetPackage: String? = null
+    ): com.drmohammed.antiporn.ai.service.AiSceneSession.SceneWindowBounds =
+        visionAiDelegate.resolveTargetContentBounds(targetPackage)
+
     @Deprecated(
         message = "Use the 3-argument captureCleanWindowBitmap overload and release bitmaps via releaseCleanWindowBitmap().",
         replaceWith = ReplaceWith("captureCleanWindowBitmap { bitmap, bounds, _ -> onResult(bitmap, bounds) }")
@@ -854,8 +909,11 @@ class HisnAccessibilityService : AccessibilityService() {
      * يزامن حالة محرك حارس غض البصر المستقل (API 34+) وفقاً لتفعيل الميزة في السياسة النشطة.
      * محمي بقفل متزامن وفحص مزدوج لضمان عدم تشغيل نسختين من [com.drmohammed.antiporn.ai.service.AiInferenceCoordinator] بالتوازي أبداً.
      */
-    fun syncStandaloneAiState(enabled: Boolean) {
-        visionAiDelegate.syncStandaloneAiState(enabled)
+    fun syncStandaloneAiState(
+        enabled: Boolean,
+        policy: com.drmohammed.antiporn.core.model.DevicePolicyBundle? = null
+    ) {
+        visionAiDelegate.syncStandaloneAiState(enabled = enabled, policy = policy)
         refreshCapabilities()
     }
 

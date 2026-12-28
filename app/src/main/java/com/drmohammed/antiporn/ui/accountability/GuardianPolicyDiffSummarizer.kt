@@ -439,6 +439,8 @@ internal object GuardianPolicyDiffSummarizer {
         a.isScreenAiEnabledGlobally != b.isScreenAiEnabledGlobally ||
             DevicePolicyBundle.normalizeScreenAiSensitivity(a.screenAiSensitivity) !=
             DevicePolicyBundle.normalizeScreenAiSensitivity(b.screenAiSensitivity) ||
+            com.drmohammed.antiporn.ai.core.policy.AiProtectionLevel.normalizeForRoundTrip(a.screenAiProtectionLevel) !=
+            com.drmohammed.antiporn.ai.core.policy.AiProtectionLevel.normalizeForRoundTrip(b.screenAiProtectionLevel) ||
             a.customAiScanPackages != b.customAiScanPackages ||
             a.excludedAiScanPackages != b.excludedAiScanPackages
 

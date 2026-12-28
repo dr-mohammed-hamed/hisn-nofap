@@ -51,7 +51,9 @@ internal object A11yWindowStateHandler {
     internal data class ScrollPayload(
         val dx: Int,
         val dy: Int,
-        val containerBounds: Rect?
+        val containerBounds: Rect?,
+        val windowId: Int = -1,
+        val timestampMs: Long = 0L
     )
 
     fun isSystemUiShadeOrKeyguard(className: String?): Boolean {
@@ -197,7 +199,19 @@ internal object A11yWindowStateHandler {
             Timber.tag(TAG).d(e, "Failed reading scroll container bounds")
             null
         }
-        return ScrollPayload(dx, dy, containerBounds)
+        val windowId = try {
+            evt.windowId
+        } catch (_: Exception) {
+            -1
+        }
+        val timestampMs = try {
+            android.os.SystemClock.elapsedRealtime()
+        } catch (_: RuntimeException) {
+            System.nanoTime() / 1_000_000L
+        } catch (_: LinkageError) {
+            System.nanoTime() / 1_000_000L
+        }
+        return ScrollPayload(dx, dy, containerBounds, windowId, timestampMs)
     }
 
     private fun sanitizeScrollDelta(raw: Int): Int =

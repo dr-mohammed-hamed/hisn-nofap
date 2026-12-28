@@ -3,30 +3,45 @@ package com.drmohammed.antiporn.ai.overlay
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.LinearGradient
-import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
-import android.graphics.Shader
 import android.os.Build
-import android.util.Log
+import android.os.SystemClock
+import android.util.TypedValue
 import android.view.View
 import android.view.accessibility.AccessibilityEvent
+import com.drmohammed.antiporn.R
+import timber.log.Timber
 
 /**
- * عنصر View مخصص لرسم بطاقات الحماية الناعمة (Soft Adaptive Privacy Shield Card)
- * مع إسكات أحداث إمكانية الوصول الذاتية وتعويض إزاحة الشاشة.
+ * عنصر View مخصص لرسم بطاقات الحماية المعتمة بالكامل (100% Opaque Privacy Shield)
+ * والستار الاحترازي المؤقت في رسمة ذرّية واحدة مع إسكات أحداث إمكانية الوصول الذاتية.
  */
 class BlurOverlayView(context: Context) : View(context) {
 
     private val regions = ArrayList<RectF>()
+    private val curtainRegions = ArrayList<RectF>()
     private val screenLocation = IntArray(2)
-    private val shaderMatrix = Matrix()
     private val shieldPath = Path()
 
     @Volatile
     internal var compensateScreenOffset: Boolean = false
+
+    @Volatile
+    private var currentRenderSeq: Long = 0L
+
+    @Volatile
+    private var currentSceneGenerationId: Long = 0L
+
+    @Volatile
+    private var pendingDrawCommit: Boolean = false
+
+    /**
+     * Invoked inside [onDraw] once the current snapshot is actually submitted to the Canvas.
+     * Coordinates are in screen space when [compensateScreenOffset] is active.
+     */
+    var onDrawCommitted: ((renderSeq: Long, sceneGenerationId: Long, drawnAtMs: Long, drawnRegions: List<RectF>) -> Unit)? = null
 
     private val density: Float = try {
         context.resources.displayMetrics.density
@@ -37,23 +52,24 @@ class BlurOverlayView(context: Context) : View(context) {
     private val maxCornerRadius = ScreenBlurOverlayManager.DEFAULT_CORNER_RADIUS_DP * density
     private val minGlyphSizePx = ScreenBlurOverlayManager.MIN_GLYPH_BOX_DP * density
 
-    private val baseGradientShader: LinearGradient? = try {
-        LinearGradient(
-            0f,
-            0f,
-            0f,
-            1f,
-            ScreenBlurOverlayManager.COLOR_OVERLAY_GRADIENT_TOP,
-            ScreenBlurOverlayManager.COLOR_OVERLAY_GRADIENT_BOTTOM,
-            Shader.TileMode.CLAMP
-        )
-    } catch (_: Throwable) {
-        null
-    }
+    internal val resolvedOpaqueFillColor: Int = resolveOpaqueThemeColor(
+        context = context,
+        fallbackColor = ScreenBlurOverlayManager.COLOR_OVERLAY_FILL
+    )
+
+    internal val resolvedOpaqueCurtainColor: Int = resolveOpaqueThemeColor(
+        context = context,
+        fallbackColor = ScreenBlurOverlayManager.COLOR_OVERLAY_GRADIENT_BOTTOM
+    )
 
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = ScreenBlurOverlayManager.COLOR_OVERLAY_FILL
+        color = resolvedOpaqueFillColor
+    }
+
+    private val curtainPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = resolvedOpaqueCurtainColor
     }
 
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -80,7 +96,7 @@ class BlurOverlayView(context: Context) : View(context) {
             }
             visibility = GONE
         } catch (e: Throwable) {
-            Log.w(ScreenBlurOverlayManager.TAG, "Overlay property setup ignored: ${e.message}")
+            Timber.tag(ScreenBlurOverlayManager.TAG).w("Overlay property setup ignored: %s", e.message)
         }
     }
 
@@ -93,52 +109,72 @@ class BlurOverlayView(context: Context) : View(context) {
     }
 
     fun updateRegions(newRegions: List<RectF>) {
-        while (regions.size < newRegions.size) {
-            regions.add(RectF())
-        }
-        while (regions.size > newRegions.size) {
-            regions.removeAt(regions.size - 1)
-        }
-        for (i in newRegions.indices) {
-            val src = newRegions[i]
-            val dst = regions[i]
-            dst.left = src.left
-            dst.top = src.top
-            dst.right = src.right
-            dst.bottom = src.bottom
-        }
-        try {
-            visibility = if (regions.isEmpty()) GONE else VISIBLE
-            invalidate()
-        } catch (e: Throwable) {
-            Log.w(ScreenBlurOverlayManager.TAG, "Overlay property setup ignored: ${e.message}")
-        }
+        updateSnapshot(
+            renderSeq = currentRenderSeq + 1L,
+            sceneGenerationId = currentSceneGenerationId,
+            boxRegions = newRegions,
+            curtainRects = emptyList()
+        )
+    }
+
+    /**
+     * Atomically replaces both confirmed/candidate boxes and precautionary curtain rects
+     * in a single view invalidation / [onDraw] pass (zero gap between curtain lift and boxes).
+     */
+    fun updateSnapshot(
+        renderSeq: Long,
+        sceneGenerationId: Long,
+        boxRegions: List<RectF>,
+        curtainRects: List<RectF>
+    ) {
+        currentRenderSeq = renderSeq
+        currentSceneGenerationId = sceneGenerationId
+        copyRectListInto(boxRegions, regions)
+        copyRectListInto(curtainRects, curtainRegions)
+        val hasAny = regions.isNotEmpty() || curtainRegions.isNotEmpty()
+        commitSnapshotState(
+            hasAny = hasAny,
+            renderSeq = renderSeq,
+            sceneGenerationId = sceneGenerationId,
+            nowMs = safeElapsedMs(),
+            setPendingDrawCommit = { pendingDrawCommit = it },
+            setVisibleAndInvalidate = { visible ->
+                try {
+                    visibility = if (visible) VISIBLE else GONE
+                    invalidate()
+                } catch (e: Throwable) {
+                    Timber.tag(ScreenBlurOverlayManager.TAG).w("Overlay property setup ignored: %s", e.message)
+                }
+            },
+            onDrawCommitted = onDrawCommitted
+        )
     }
 
     fun clearRegions() {
         regions.clear()
+        curtainRegions.clear()
+        pendingDrawCommit = false
         try {
             visibility = GONE
             invalidate()
         } catch (e: Throwable) {
-            Log.w(ScreenBlurOverlayManager.TAG, "Overlay property setup ignored: ${e.message}")
+            Timber.tag(ScreenBlurOverlayManager.TAG).w("Overlay property setup ignored: %s", e.message)
         }
     }
 
-    fun getRegionsSnapshot(): List<RectF> {
-        return regions.map {
-            val copy = RectF()
-            copy.left = it.left
-            copy.top = it.top
-            copy.right = it.right
-            copy.bottom = it.bottom
-            copy
-        }
-    }
+    fun getRegionsSnapshot(): List<RectF> = copyRectList(regions)
+
+    fun getCurtainRegionsSnapshot(): List<RectF> = copyRectList(curtainRegions)
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        if (regions.isEmpty()) return
+        if (regions.isEmpty() && curtainRegions.isEmpty()) {
+            if (pendingDrawCommit) {
+                pendingDrawCommit = false
+                notifyDrawCommitted(emptyList())
+            }
+            return
+        }
 
         var savedCount = -1
         if (compensateScreenOffset) {
@@ -149,34 +185,53 @@ class BlurOverlayView(context: Context) : View(context) {
             }
         }
         try {
+            for (rect in curtainRegions) {
+                drawOpaqueShieldRect(canvas, rect, curtainPaint, drawMotif = false)
+            }
             for (rect in regions) {
-                val w = rect.width()
-                val h = rect.height()
-                if (w <= 0f || h <= 0f) continue
-                val radius = minOf(maxCornerRadius, minOf(w, h) * 0.22f)
-
-                val grad = baseGradientShader
-                if (grad != null) {
-                    shaderMatrix.setScale(1f, h.coerceAtLeast(1f))
-                    shaderMatrix.postTranslate(0f, rect.top)
-                    grad.setLocalMatrix(shaderMatrix)
-                    fillPaint.shader = grad
-                } else {
-                    fillPaint.shader = null
-                }
-
-                canvas.drawRoundRect(rect, radius, radius, fillPaint)
-                canvas.drawRoundRect(rect, radius, radius, strokePaint)
-
-                if (w >= minGlyphSizePx && h >= minGlyphSizePx) {
-                    drawCenteredShieldMotif(canvas, rect, w, h)
-                }
+                drawOpaqueShieldRect(canvas, rect, fillPaint, drawMotif = true)
             }
         } finally {
             if (savedCount >= 0) {
                 canvas.restoreToCount(savedCount)
             }
         }
+
+        if (pendingDrawCommit) {
+            pendingDrawCommit = false
+            val drawn = ArrayList<RectF>(regions.size + curtainRegions.size)
+            for (r in curtainRegions) drawn.add(cloneRect(r))
+            for (r in regions) drawn.add(cloneRect(r))
+            notifyDrawCommitted(drawn)
+        }
+    }
+
+    private fun drawOpaqueShieldRect(
+        canvas: Canvas,
+        rect: RectF,
+        paint: Paint,
+        drawMotif: Boolean
+    ) {
+        val w = rect.width()
+        val h = rect.height()
+        if (w <= 0f || h <= 0f) return
+
+        // Enforce 100% solid opaque fill across the ENTIRE target rectangle (corners included).
+        paint.shader = null
+        paint.alpha = 255
+        canvas.drawRect(rect, paint)
+
+        val radius = minOf(maxCornerRadius, minOf(w, h) * 0.22f)
+        canvas.drawRoundRect(rect, radius, radius, strokePaint)
+
+        if (drawMotif && w >= minGlyphSizePx && h >= minGlyphSizePx) {
+            drawCenteredShieldMotif(canvas, rect, w, h)
+        }
+    }
+
+    private fun notifyDrawCommitted(drawnRegions: List<RectF>) {
+        val listener = onDrawCommitted ?: return
+        listener.invoke(currentRenderSeq, currentSceneGenerationId, safeElapsedMs(), drawnRegions)
     }
 
     private fun drawCenteredShieldMotif(canvas: Canvas, rect: RectF, w: Float, h: Float) {
@@ -196,5 +251,83 @@ class BlurOverlayView(context: Context) : View(context) {
         shieldPath.close()
 
         canvas.drawPath(shieldPath, glyphPaint)
+    }
+
+    companion object {
+        internal const val OPAQUE_ALPHA_MASK: Int = 0xFF000000.toInt()
+
+        internal fun safeElapsedMs(): Long = try {
+            SystemClock.elapsedRealtime()
+        } catch (_: Throwable) {
+            System.nanoTime() / 1_000_000L
+        }
+
+        internal fun commitSnapshotState(
+            hasAny: Boolean,
+            renderSeq: Long,
+            sceneGenerationId: Long,
+            nowMs: Long,
+            setPendingDrawCommit: (Boolean) -> Unit,
+            setVisibleAndInvalidate: (Boolean) -> Unit,
+            onDrawCommitted: ((renderSeq: Long, sceneGenerationId: Long, drawnAtMs: Long, drawnRegions: List<RectF>) -> Unit)?
+        ) {
+            if (!hasAny) {
+                setPendingDrawCommit(false)
+                setVisibleAndInvalidate(false)
+                onDrawCommitted?.invoke(renderSeq, sceneGenerationId, nowMs, emptyList())
+            } else {
+                setPendingDrawCommit(true)
+                setVisibleAndInvalidate(true)
+            }
+        }
+
+        internal fun isFullyOpaqueColor(argb: Int): Boolean = ((argb ushr 24) and 0xFF) == 0xFF
+
+        internal fun forceOpaque(argb: Int): Int = argb or OPAQUE_ALPHA_MASK
+
+        internal fun resolveOpaqueThemeColor(context: Context, fallbackColor: Int): Int {
+            val attrs = intArrayOf(
+                com.google.android.material.R.attr.colorSurfaceContainerHighest,
+                R.attr.colorHeroSurface
+            )
+            return try {
+                val tv = TypedValue()
+                val theme = context.theme
+                for (attr in attrs) {
+                    if (theme != null && theme.resolveAttribute(attr, tv, true) && tv.type >= TypedValue.TYPE_FIRST_COLOR_INT && tv.type <= TypedValue.TYPE_LAST_COLOR_INT) {
+                        return forceOpaque(tv.data)
+                    }
+                }
+                forceOpaque(fallbackColor)
+            } catch (_: Throwable) {
+                forceOpaque(fallbackColor)
+            }
+        }
+
+        private fun cloneRect(src: RectF): RectF = RectF().apply {
+            left = src.left
+            top = src.top
+            right = src.right
+            bottom = src.bottom
+        }
+
+        private fun copyRectList(src: List<RectF>): List<RectF> = src.map { cloneRect(it) }
+
+        private fun copyRectListInto(src: List<RectF>, dst: ArrayList<RectF>) {
+            while (dst.size < src.size) {
+                dst.add(RectF())
+            }
+            while (dst.size > src.size) {
+                dst.removeAt(dst.size - 1)
+            }
+            for (i in src.indices) {
+                val s = src[i]
+                val d = dst[i]
+                d.left = s.left
+                d.top = s.top
+                d.right = s.right
+                d.bottom = s.bottom
+            }
+        }
     }
 }

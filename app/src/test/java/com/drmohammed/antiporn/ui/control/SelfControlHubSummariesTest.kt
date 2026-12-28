@@ -13,6 +13,7 @@ import com.drmohammed.antiporn.pageshield.model.PageShieldConfig
 import com.drmohammed.antiporn.waqfa.model.WaqfaConfig
 import com.drmohammed.antiporn.wordshield.model.WordShieldConfig
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -505,5 +506,107 @@ class SelfControlHubSummariesTest {
         )
         assertEquals("1 fortress • 1 active", enHub.fortressesCounts(1, 1))
         assertEquals("3 fortresses • 2 active", enHub.fortressesCounts(3, 2))
+    }
+
+    @Test
+    fun buildHubSummaries_withAiProfileFormatter_formatsUnifiedArabicSummaryAcrossAllCombinations() {
+        val profileStrings = arabicStrings.copy(
+            sensitivityStrict = "صارمة",
+            sensitivityBalanced = "متوازنة",
+            sensitivityQuiet = "هادئة",
+            protectionBalanced = "متوازنة",
+            protectionStrict = "صارمة",
+            protectionMaximum = "قصوى",
+            aiShieldProfile = { level, sens -> "حماية $level • حساسية $sens" }
+        )
+        val expected = listOf(
+            Triple(DevicePolicyBundle.SCREEN_AI_PROTECTION_LEVEL_BALANCED, DevicePolicyBundle.SCREEN_AI_SENSITIVITY_BALANCED, "حماية متوازنة • حساسية متوازنة"),
+            Triple(DevicePolicyBundle.SCREEN_AI_PROTECTION_LEVEL_STRICT, DevicePolicyBundle.SCREEN_AI_SENSITIVITY_QUIET, "حماية صارمة • حساسية هادئة"),
+            Triple(DevicePolicyBundle.SCREEN_AI_PROTECTION_LEVEL_MAXIMUM, DevicePolicyBundle.SCREEN_AI_SENSITIVITY_STRICT, "حماية قصوى • حساسية صارمة")
+        )
+        expected.forEach { (level, sens, label) ->
+            val policy = DevicePolicyBundle.defaultPolicy().copy(
+                isScreenAiEnabledGlobally = true,
+                screenAiProtectionLevel = level,
+                screenAiSensitivity = sens
+            )
+            val summary = SelfControlViewModel.buildHubSummaries(policy, emptySnapshot(), profileStrings).aiShieldSummary
+            assertEquals(label, summary)
+            assertTrue(summary.length <= 40)
+        }
+    }
+
+    @Test
+    fun buildHubSummaries_englishAiProfileSummaryFitsWithinMaxLengthForAll9Combinations() {
+        val (enStrings, _) = parseStringsXml("src/main/res/values-en/strings.xml")
+        val template = enStrings.getValue("self_control_summary_ai_shield_profile")
+        assertEquals("%1\$s shield • %2\$s sensitivity", template)
+
+        val enProfileStrings = englishStrings.copy(
+            sensitivityQuiet = enStrings.getValue("ai_sensitivity_quiet_short"),
+            sensitivityBalanced = enStrings.getValue("ai_sensitivity_balanced_short"),
+            sensitivityStrict = enStrings.getValue("ai_sensitivity_strict_short"),
+            protectionBalanced = enStrings.getValue("ai_protection_level_balanced"),
+            protectionStrict = enStrings.getValue("ai_protection_level_strict"),
+            protectionMaximum = enStrings.getValue("ai_protection_level_maximum"),
+            aiShieldProfile = { level, sens -> String.format(java.util.Locale.ROOT, template, level, sens) }
+        )
+
+        val levels = listOf(
+            DevicePolicyBundle.SCREEN_AI_PROTECTION_LEVEL_BALANCED,
+            DevicePolicyBundle.SCREEN_AI_PROTECTION_LEVEL_STRICT,
+            DevicePolicyBundle.SCREEN_AI_PROTECTION_LEVEL_MAXIMUM
+        )
+        val sensitivities = listOf(
+            DevicePolicyBundle.SCREEN_AI_SENSITIVITY_QUIET,
+            DevicePolicyBundle.SCREEN_AI_SENSITIVITY_BALANCED,
+            DevicePolicyBundle.SCREEN_AI_SENSITIVITY_STRICT
+        )
+        for (level in levels) {
+            for (sens in sensitivities) {
+                val policy = DevicePolicyBundle.defaultPolicy().copy(
+                    isScreenAiEnabledGlobally = true,
+                    screenAiProtectionLevel = level,
+                    screenAiSensitivity = sens
+                )
+                val summary = SelfControlViewModel.buildHubSummaries(policy, emptySnapshot(), enProfileStrings).aiShieldSummary
+                assertTrue("English AI profile summary exceeds 40 chars: '$summary'", summary.length <= 40)
+                assertFalse("English AI profile summary must not truncate: '$summary'", summary.contains("…"))
+            }
+        }
+    }
+
+    @Test
+    fun applyDiffOntoLatest_preservesAndMergesAiProtectionLevelSensitivityAndMonotonicSchemaVersion() {
+        val baseline = DevicePolicyBundle.defaultPolicy().copy(
+            isCurfewEnabled = false,
+            screenAiSchemaVersion = 2,
+            screenAiProtectionLevel = DevicePolicyBundle.SCREEN_AI_PROTECTION_LEVEL_BALANCED,
+            screenAiSensitivity = DevicePolicyBundle.SCREEN_AI_SENSITIVITY_BALANCED
+        )
+        val latest = baseline.copy(
+            screenAiSchemaVersion = 3,
+            screenAiProtectionLevel = DevicePolicyBundle.SCREEN_AI_PROTECTION_LEVEL_MAXIMUM,
+            screenAiSensitivity = DevicePolicyBundle.SCREEN_AI_SENSITIVITY_STRICT
+        )
+
+        // Unrelated curfew edit in draft must preserve concurrent AI profile & schema v3 on latest
+        val curfewDraft = baseline.copy(isCurfewEnabled = true)
+        val mergedCurfew = SelfControlViewModel.applyDiffOntoLatest(latest, baseline, curfewDraft)
+        assertTrue(mergedCurfew.isCurfewEnabled)
+        assertEquals(DevicePolicyBundle.SCREEN_AI_PROTECTION_LEVEL_MAXIMUM, mergedCurfew.screenAiProtectionLevel)
+        assertEquals(DevicePolicyBundle.SCREEN_AI_SENSITIVITY_STRICT, mergedCurfew.screenAiSensitivity)
+        assertEquals(3, mergedCurfew.screenAiSchemaVersion)
+
+        // Explicit AI profile edit in draft applies onto latest without downgrading schema version
+        val aiDraft = baseline.copy(
+            screenAiSchemaVersion = 2,
+            screenAiProtectionLevel = DevicePolicyBundle.SCREEN_AI_PROTECTION_LEVEL_STRICT,
+            screenAiSensitivity = DevicePolicyBundle.SCREEN_AI_SENSITIVITY_QUIET
+        )
+        val mergedAi = SelfControlViewModel.applyDiffOntoLatest(latest, baseline, aiDraft)
+        assertEquals(DevicePolicyBundle.SCREEN_AI_PROTECTION_LEVEL_STRICT, mergedAi.screenAiProtectionLevel)
+        assertEquals(DevicePolicyBundle.SCREEN_AI_SENSITIVITY_QUIET, mergedAi.screenAiSensitivity)
+        assertEquals(3, mergedAi.screenAiSchemaVersion)
     }
 }

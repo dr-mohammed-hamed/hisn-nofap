@@ -688,7 +688,8 @@ internal class PolicyEnforcementHandler(
                 Timber.tag(TAG).w(e, "Failed stopping ScreenAiProjectionService during policy enforcement")
             }
         }
-        AiInferenceCoordinator.activeInstance?.applySensitivityProfile(bundle.screenAiSensitivity)
+        val policySnapshot = com.drmohammed.antiporn.ai.core.policy.AiEnginePolicySnapshot.fromPolicy(bundle)
+        AiInferenceCoordinator.activeInstance?.applyPolicySnapshot(policySnapshot)
 
         try {
             AccountabilityRepository.getInstance(appContext).syncWardCapabilitiesAsync(recordTamper = false)

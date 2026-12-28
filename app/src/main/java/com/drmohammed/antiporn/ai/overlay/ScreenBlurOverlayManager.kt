@@ -1,33 +1,38 @@
 package com.drmohammed.antiporn.ai.overlay
 
 import android.content.Context
-import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.RectF
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import android.provider.Settings
-import android.view.Gravity
 import android.view.WindowManager
 import androidx.annotation.MainThread
 import androidx.annotation.VisibleForTesting
 import com.drmohammed.antiporn.accessibility.HisnAccessibilityService
+import com.drmohammed.antiporn.ai.core.policy.AiProtectionFallbackReason
 import java.lang.ref.WeakReference
 import java.util.concurrent.atomic.AtomicLong
 import timber.log.Timber
 
 /**
+ * Immutable render payload submitted to [ScreenBlurOverlayManager] for atomic single-draw swaps.
+ */
+data class OverlayRenderSnapshot(
+    val renderSeq: Long,
+    val sceneGenerationId: Long,
+    val boxRegions: List<RectF>,
+    val curtainRegions: List<RectF> = emptyList(),
+    val isAtomicSwap: Boolean = false
+)
+
+/**
  * مدير التعتيم والتظليل الموضعي اللحظي لشاشة الهاتف (ScreenBlurOverlayManager).
  *
- * يقوم بإنشاء نافذة WindowManager عليا فوق جميع التطبيقات بنمط TYPE_APPLICATION_OVERLAY
- * لرسم مستطيلات تظليل داكنة أنيقة ودائرية الأركان فوق المناطق المحددة (العورات/المخالفات).
- *
- * الميزات الجوهرية:
- * 1. عدم استخدام FLAG_SECURE لمنع قيام SurfaceFlinger بتسويد شاشة العرض الافتراضية لـ MediaProjection.
- * 2. عدم اعتراض لمسات ونقرات المستخدم عبر FLAG_NOT_TOUCHABLE بنسبة 100%.
- * 3. ثبات وتنعيم زمني (Smoothing & Persistence) مدته 400ms لتفادي التقطيع بين الإطارات.
- * 4. إدارة دورة حياة آمنة ومحصنة مع تحرير الموارد وتفادي أي استثناءات runtime.
+ * يقوم بإنشاء نافذة WindowManager عليا فوق جميع التطبيقات:
+ * - يفضّل TYPE_ACCESSIBILITY_OVERLAY عند توفر خدمة الوصول (تعتيم 100% + تمرير لمس على أندرويد 12+).
+ * - على أندرويد 12+ يرفض إرفاق TYPE_APPLICATION_OVERLAY معتم يحجب اللمس دون خفض العتامة سرًا.
+ * - يدعم التبديل الذرّي في رسمة واحدة بين الستار الاحترازي والصناديق المؤكدة.
  */
 class ScreenBlurOverlayManager(
     private val context: Context,
@@ -35,16 +40,38 @@ class ScreenBlurOverlayManager(
     handler: Handler? = null,
     scheduler: OverlayScheduler? = null,
     val persistenceMs: Long = DEFAULT_PERSISTENCE_MS,
-    private val canDrawOverlaysChecker: ((Context) -> Boolean)? = null
+    private val canDrawOverlaysChecker: ((Context) -> Boolean)? = null,
+    private val sdkIntProvider: () -> Int = { Build.VERSION.SDK_INT },
+    private val a11yServiceProvider: () -> HisnAccessibilityService? = { HisnAccessibilityService.instance },
+    private val screenSizeProvider: (() -> Pair<Int, Int>)? = null
 ) : AutoCloseable {
 
     constructor(context: Context) : this(context, null, null, null, DEFAULT_PERSISTENCE_MS, null)
 
     private val lock = Any()
     private val activeRegions = mutableListOf<RectF>()
+    private val activeCurtainRegions = mutableListOf<RectF>()
     private val preallocatedMapped = ArrayList<RectF>(32)
     private val clearGeneration = AtomicLong(0L)
     private val persistenceToken = AtomicLong(0L)
+    private val renderSeqCounter = AtomicLong(0L)
+    private val activeSceneGenerationId = AtomicLong(0L)
+    private val lastAppliedRenderSeq = AtomicLong(0L)
+
+    @Volatile
+    var lastDrawnRenderSeq: Long = 0L
+        private set
+
+    @Volatile
+    private var lastDrawnNormalizedMasks: List<RectF> = emptyList()
+
+    @Volatile
+    var lastFallbackReason: AiProtectionFallbackReason = AiProtectionFallbackReason.NONE
+        private set
+
+    var onOverlayAvailabilityChanged: ((isAvailable: Boolean, reason: AiProtectionFallbackReason) -> Unit)? = null
+
+    var onDrawCommittedListener: ((renderSeq: Long, sceneGenerationId: Long, drawnAtMs: Long, normalizedMasks: List<RectF>) -> Unit)? = null
 
     @Volatile
     private var activeClearRunnable: Runnable? = null
@@ -89,6 +116,50 @@ class ScreenBlurOverlayManager(
         private set
 
     @Volatile
+    var isAttachFailedPendingRetry: Boolean = false
+        private set
+
+    private var attachRetryCount: Int = 0
+    private var attachRetryRunnable: Runnable? = null
+
+    private fun cancelAttachRetry() {
+        attachRetryRunnable?.let { overlayScheduler.removeCallbacks(it) }
+        attachRetryRunnable = null
+        attachRetryCount = 0
+    }
+
+    private fun scheduleAttachRetryIfAllowed(expectedGen: Long, expectedSceneGen: Long) {
+        if (isClosed || attachRetryCount >= MAX_ATTACH_RETRIES) return
+        if (attachRetryRunnable != null) return
+        // Only retry transient WindowManager addView failures, never permanent permission/API restrictions.
+        if (lastFallbackReason == AiProtectionFallbackReason.TOUCH_PASSTHROUGH_RESTRICTED) return
+        if (a11yServiceProvider() == null && !canDrawOverlays(context)) return
+        attachRetryCount++
+        val retry = Runnable {
+            attachRetryRunnable = null
+            if (isClosed || expectedGen != clearGeneration.get() || expectedSceneGen != activeSceneGenerationId.get()) {
+                return@Runnable
+            }
+            val (boxes, curtains) = synchronized(lock) {
+                activeRegions.map { copyRect(it) } to activeCurtainRegions.map { copyRect(it) }
+            }
+            if (boxes.isEmpty() && curtains.isEmpty()) return@Runnable
+            if (ensureAttachedForCurrentCapabilities()) {
+                isAttachFailedPendingRetry = false
+                attachRetryCount = 0
+                renderSnapshotToOverlayView(
+                    regionsSnapshot = boxes,
+                    curtainSnapshot = curtains,
+                    renderSeq = renderSeqCounter.incrementAndGet(),
+                    sceneGenerationId = expectedSceneGen
+                )
+            }
+        }
+        attachRetryRunnable = retry
+        overlayScheduler.postDelayed(retry, ATTACH_RETRY_DELAY_MS)
+    }
+
+    @Volatile
     var isClosed: Boolean = false
         private set
 
@@ -109,7 +180,9 @@ class ScreenBlurOverlayManager(
         isPendingClear = false
         synchronized(lock) {
             activeRegions.clear()
+            activeCurtainRegions.clear()
         }
+        lastDrawnNormalizedMasks = emptyList()
         overlayView?.clearRegions()
         onRegionsCleared?.invoke()
         if (currentAttachedType != WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY) {
@@ -136,13 +209,18 @@ class ScreenBlurOverlayManager(
 
         /** مدة الثبات الافتراضية لمنع الرمشة (400 مللي ثانية) */
         const val DEFAULT_PERSISTENCE_MS = 400L
+        internal const val MAX_ATTACH_RETRIES = 2
+        internal const val ATTACH_RETRY_DELAY_MS = 120L
 
-        /** لوحة بطاقة الحماية الناعمة (Soft Adaptive Privacy Shield Card) */
-        internal const val COLOR_OVERLAY_FILL = 0xEB1C2029.toInt()
-        internal const val COLOR_OVERLAY_GRADIENT_TOP = 0xEB232834.toInt()
-        internal const val COLOR_OVERLAY_GRADIENT_BOTTOM = 0xEB161922.toInt()
+        /** لوحة بطاقة الحماية المعتمة بالكامل (100% Opaque Privacy Shield, alpha = 0xFF) */
+        internal const val COLOR_OVERLAY_FILL = 0xFF1C2029.toInt()
+        internal const val COLOR_OVERLAY_GRADIENT_TOP = 0xFF232834.toInt()
+        internal const val COLOR_OVERLAY_GRADIENT_BOTTOM = 0xFF161922.toInt()
         internal const val COLOR_OVERLAY_STROKE = 0x664D5870.toInt()
         internal const val COLOR_OVERLAY_GLYPH = 0x599BA8C2.toInt()
+
+        internal const val FALLBACK_SCREEN_WIDTH_PX = 1080
+        internal const val FALLBACK_SCREEN_HEIGHT_PX = 2400
 
         /** الحد الأقصى لنصف قطر تدوير الأركان المتكيف بالـ DP */
         internal const val DEFAULT_CORNER_RADIUS_DP = 14f
@@ -186,96 +264,23 @@ class ScreenBlurOverlayManager(
             sourceWidth: Int = 320,
             sourceHeight: Int = 320,
             outRect: RectF = RectF()
-        ): RectF {
-            val result = outRect
-            if (targetWidth <= 0 || targetHeight <= 0 ||
-                !box.left.isFinite() || !box.top.isFinite() || !box.right.isFinite() || !box.bottom.isFinite()
-            ) {
-                result.left = 0f; result.top = 0f; result.right = 0f; result.bottom = 0f
-                return result
-            }
-
-            val isNormalized = box.left in 0f..1.05f && box.right in 0f..1.05f &&
-                    box.top in 0f..1.05f && box.bottom in 0f..1.05f
-
-            val l: Float
-            val t: Float
-            val r: Float
-            val b: Float
-
-            when {
-                isNormalized -> {
-                    l = box.left * targetWidth
-                    t = box.top * targetHeight
-                    r = box.right * targetWidth
-                    b = box.bottom * targetHeight
-                }
-                sourceWidth > 0 && sourceHeight > 0 &&
-                        box.right <= (sourceWidth * 1.15f) && box.bottom <= (sourceHeight * 1.15f) &&
-                        (targetWidth != sourceWidth || targetHeight != sourceHeight) -> {
-                    val scaleX = targetWidth.toFloat() / sourceWidth
-                    val scaleY = targetHeight.toFloat() / sourceHeight
-                    l = box.left * scaleX
-                    t = box.top * scaleY
-                    r = box.right * scaleX
-                    b = box.bottom * scaleY
-                }
-                else -> {
-                    l = box.left
-                    t = box.top
-                    r = box.right
-                    b = box.bottom
-                }
-            }
-
-            val minX = minOf(l, r).coerceIn(0f, targetWidth.toFloat())
-            val minY = minOf(t, b).coerceIn(0f, targetHeight.toFloat())
-            val maxX = maxOf(l, r).coerceIn(0f, targetWidth.toFloat())
-            val maxY = maxOf(t, b).coerceIn(0f, targetHeight.toFloat())
-
-            result.left = minX
-            result.top = minY
-            result.right = maxX
-            result.bottom = maxY
-            return result
-        }
+        ): RectF = OverlayRegionMathHelper.mapBoundingBox(
+            box, targetWidth, targetHeight, sourceWidth, sourceHeight, outRect
+        )
 
         /**
          * حساب نسبة التقاطع إلى الاتحاد (IoU) بين مستطيلين لتتبع الصناديق عبر الإطارات.
          */
-        fun calculateRectIoU(a: RectF, b: RectF): Float {
-            val interLeft = maxOf(a.left, b.left)
-            val interTop = maxOf(a.top, b.top)
-            val interRight = minOf(a.right, b.right)
-            val interBottom = minOf(a.bottom, b.bottom)
+        fun calculateRectIoU(a: RectF, b: RectF): Float = OverlayRegionMathHelper.calculateRectIoU(a, b)
 
-            val interWidth = maxOf(0f, interRight - interLeft)
-            val interHeight = maxOf(0f, interBottom - interTop)
-            val interArea = interWidth * interHeight
+        private fun copyRect(l: Float, t: Float, r: Float, b: Float): RectF = OverlayRegionMathHelper.copyRect(l, t, r, b)
 
-            if (interArea <= 0f) return 0f
+        private fun copyRect(src: RectF): RectF = OverlayRegionMathHelper.copyRect(src)
 
-            val areaA = maxOf(0f, a.right - a.left) * maxOf(0f, a.bottom - a.top)
-            val areaB = maxOf(0f, b.right - b.left) * maxOf(0f, b.bottom - b.top)
-            val unionArea = areaA + areaB - interArea
-
-            return if (unionArea > 0f) interArea / unionArea else 0f
-        }
-
-        private fun copyRect(l: Float, t: Float, r: Float, b: Float): RectF = RectF().apply {
-            left = l; top = t; right = r; bottom = b
-        }
-
-        private fun copyRect(src: RectF): RectF = copyRect(src.left, src.top, src.right, src.bottom)
-
-        private fun resolveDesiredWindowType(a11y: HisnAccessibilityService?): Int = when {
-            a11y != null -> WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.O -> WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-            else -> {
-                @Suppress("DEPRECATION")
-                WindowManager.LayoutParams.TYPE_SYSTEM_ALERT
-            }
-        }
+        private fun resolveDesiredWindowType(
+            a11y: HisnAccessibilityService?,
+            sdkInt: Int = Build.VERSION.SDK_INT
+        ): Int = OverlayWindowHelper.resolveDesiredWindowType(a11y, sdkInt)
 
         private fun logI(tag: String, msg: String) {
             try { Timber.tag(tag).i(msg) } catch (_: Throwable) {}
@@ -335,6 +340,130 @@ class ScreenBlurOverlayManager(
         }
     }
 
+    fun nextRenderSeq(): Long = renderSeqCounter.incrementAndGet()
+
+    /**
+     * Advances the manager's scene generation ID and atomically resets [lastAppliedRenderSeq]
+     * so any previously queued draw runnables targeting older scenes are rejected.
+     */
+    fun advanceSceneGeneration(newSceneGenerationId: Long) {
+        synchronized(lock) {
+            val current = activeSceneGenerationId.get()
+            if (newSceneGenerationId <= current) return
+            activeSceneGenerationId.set(newSceneGenerationId)
+            lastAppliedRenderSeq.set(0L)
+        }
+        cancelAttachRetry()
+    }
+
+    fun getActiveSceneGenerationId(): Long = activeSceneGenerationId.get()
+
+    fun getLastDrawnMasks(): List<RectF> = lastDrawnNormalizedMasks.map { copyRect(it) }
+
+    fun getActiveCurtainRegions(): List<RectF> = synchronized(lock) {
+        activeCurtainRegions.map { copyRect(it) }
+    }
+
+    fun isOpaqueApplicationOverlayTouchRestricted(): Boolean =
+        a11yServiceProvider() == null && sdkIntProvider() >= Build.VERSION_CODES.S
+
+    private fun resolveScreenBoundsPx(): Pair<Int, Int> =
+        OverlayWindowHelper.resolveScreenBoundsPx(context, screenSizeProvider)
+
+    /**
+     * Applies an immutable [OverlayRenderSnapshot] atomically on the Main Thread.
+     * Checks both [OverlayRenderSnapshot.sceneGenerationId] and [OverlayRenderSnapshot.renderSeq]
+     * at dispatch AND inside the Main Thread runnable so stale queued updates never paint or wipe newer scenes.
+     */
+    fun applyRenderSnapshot(snapshot: OverlayRenderSnapshot) {
+        if (isClosed) return
+        val acceptedAtDispatch = synchronized(lock) {
+            val currentScene = activeSceneGenerationId.get()
+            when {
+                snapshot.sceneGenerationId < currentScene -> false
+                snapshot.sceneGenerationId == currentScene && snapshot.renderSeq < lastAppliedRenderSeq.get() -> false
+                else -> true
+            }
+        }
+        if (!acceptedAtDispatch) return
+        val gen = clearGeneration.get()
+        postToMainThread {
+            if (isClosed || gen != clearGeneration.get()) return@postToMainThread
+            val shouldApply = synchronized(lock) {
+                val activeScene = activeSceneGenerationId.get()
+                when {
+                    snapshot.sceneGenerationId < activeScene -> false
+                    snapshot.sceneGenerationId == activeScene && snapshot.renderSeq < lastAppliedRenderSeq.get() -> false
+                    snapshot.sceneGenerationId > activeScene -> {
+                        activeSceneGenerationId.set(snapshot.sceneGenerationId)
+                        lastAppliedRenderSeq.set(snapshot.renderSeq)
+                        true
+                    }
+                    else -> {
+                        if (snapshot.renderSeq > lastAppliedRenderSeq.get()) {
+                            lastAppliedRenderSeq.set(snapshot.renderSeq)
+                        }
+                        true
+                    }
+                }
+            }
+            if (!shouldApply) return@postToMainThread
+            applyRenderSnapshotInternal(snapshot)
+        }
+    }
+
+    @MainThread
+    private fun applyRenderSnapshotInternal(snapshot: OverlayRenderSnapshot) {
+        val validBoxes = snapshot.boxRegions.filter { isValidRect(it) }.map { copyRect(it) }
+        val validCurtains = snapshot.curtainRegions.filter { isValidRect(it) }.map { copyRect(it) }
+
+        if (validBoxes.isEmpty() && validCurtains.isEmpty()) {
+            synchronized(lock) {
+                activeRegions.clear()
+                activeCurtainRegions.clear()
+            }
+            isStaticLatch = false
+            isPendingClear = false
+            cancelPendingClearRunnable()
+            lastDrawnNormalizedMasks = emptyList()
+            overlayView?.clearRegions()
+            onRegionsCleared?.invoke()
+            if (currentAttachedType != WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY) {
+                detachOverlay()
+            }
+            return
+        }
+
+        isStaticLatch = false
+        isPendingClear = false
+        synchronized(lock) {
+            activeRegions.clear()
+            activeRegions.addAll(validBoxes)
+            activeCurtainRegions.clear()
+            activeCurtainRegions.addAll(validCurtains)
+        }
+        cancelPendingClearRunnable()
+        if (!isKltTrackingActive && validCurtains.isEmpty()) {
+            scheduleClearRunnable(persistenceMs)
+        }
+
+        if (!ensureAttachedForCurrentCapabilities()) {
+            isAttachFailedPendingRetry = true
+            scheduleAttachRetryIfAllowed(clearGeneration.get(), snapshot.sceneGenerationId)
+            return
+        }
+        isAttachFailedPendingRetry = false
+        attachRetryCount = 0
+        renderSnapshotToOverlayView(
+            regionsSnapshot = validBoxes,
+            curtainSnapshot = validCurtains,
+            renderSeq = snapshot.renderSeq,
+            sceneGenerationId = snapshot.sceneGenerationId
+        )
+    }
+
+    private fun isValidRect(r: RectF): Boolean = OverlayRegionMathHelper.isValidRect(r)
+
     /**
      * تحديث صناديق التعتيم النشطة.
      * يمكن استدعاؤها من أي خيط عمل (Background Worker Thread).
@@ -343,27 +472,36 @@ class ScreenBlurOverlayManager(
      * - عند استلام قائمة غير فارغة: يتم تحديث الإحداثيات وإعادة جدولة مؤقت الإخفاء لمدة persistenceMs.
      * - عند استلام قائمة فارغة: لا يتم مسح الصناديق فوراً بل يُترك المؤقت ليكمل مدته لمنع الرمشة.
      */
-    fun updateRegions(regions: List<RectF>) {
+    @JvmOverloads
+    fun updateRegions(
+        regions: List<RectF>,
+        sceneGenerationId: Long = activeSceneGenerationId.get()
+    ) {
         if (isClosed) return
+        if (sceneGenerationId < activeSceneGenerationId.get()) return
         val gen = clearGeneration.get()
+        val seq = renderSeqCounter.incrementAndGet()
 
         postToMainThread {
-            if (gen != clearGeneration.get()) return@postToMainThread
-            updateRegionsInternal(regions)
+            if (gen != clearGeneration.get() || sceneGenerationId < activeSceneGenerationId.get()) return@postToMainThread
+            updateRegionsInternal(regions, seq, sceneGenerationId)
         }
     }
 
     /**
      * تحديث صناديق التعتيم بعد تحويلها لأبعاد الشاشة المحددة (Zero-Allocation Hot Path).
      */
+    @JvmOverloads
     fun updateRegionsMapped(
         rawRegions: List<RectF>,
         targetWidth: Int,
         targetHeight: Int,
         sourceWidth: Int = 320,
-        sourceHeight: Int = 320
+        sourceHeight: Int = 320,
+        sceneGenerationId: Long = activeSceneGenerationId.get()
     ) {
         if (isClosed) return
+        if (sceneGenerationId < activeSceneGenerationId.get()) return
         synchronized(lock) {
             while (preallocatedMapped.size < rawRegions.size) {
                 preallocatedMapped.add(RectF())
@@ -373,7 +511,7 @@ class ScreenBlurOverlayManager(
                 mapBoundingBox(rawRegions[i], targetWidth, targetHeight, sourceWidth, sourceHeight, preallocatedMapped[i])
                 snapshot.add(copyRect(preallocatedMapped[i]))
             }
-            updateRegions(snapshot)
+            updateRegions(snapshot, sceneGenerationId)
         }
     }
 
@@ -396,46 +534,25 @@ class ScreenBlurOverlayManager(
     @MainThread
     private fun translateRegionsInBoundsInternal(dx: Float, dy: Float, clipBounds: Rect?) {
         if (isClosed) return
+        val (screenW, screenH) = resolveScreenBoundsPx()
         val regionsSnapshot: List<RectF>
         synchronized(lock) {
             if (activeRegions.isEmpty()) return
-            var writeIdx = 0
-            for (i in activeRegions.indices) {
-                val r = activeRegions[i]
-                val cx = (r.left + r.right) * 0.5f
-                val cy = (r.top + r.bottom) * 0.5f
-                val inBounds = clipBounds == null || (
-                    cx >= clipBounds.left && cx <= clipBounds.right &&
-                        cy >= clipBounds.top && cy <= clipBounds.bottom
-                    )
-                if (inBounds) {
-                    r.left += dx
-                    r.top += dy
-                    r.right += dx
-                    r.bottom += dy
-                    if (clipBounds != null) {
-                        r.left = maxOf(r.left, clipBounds.left.toFloat())
-                        r.top = maxOf(r.top, clipBounds.top.toFloat())
-                        r.right = minOf(r.right, clipBounds.right.toFloat())
-                        r.bottom = minOf(r.bottom, clipBounds.bottom.toFloat())
-                    }
-                    if (r.right > r.left + 1f && r.bottom > r.top + 1f) {
-                        activeRegions[writeIdx++] = r
-                    }
-                } else {
-                    activeRegions[writeIdx++] = r
-                }
-            }
-            while (activeRegions.size > writeIdx) {
-                activeRegions.removeAt(activeRegions.size - 1)
-            }
-            regionsSnapshot = activeRegions.map { copyRect(it) }
+            regionsSnapshot = OverlayRegionMathHelper.translateRegionsInPlace(
+                activeRegions = activeRegions,
+                dx = dx,
+                dy = dy,
+                clipBounds = clipBounds,
+                screenW = screenW,
+                screenH = screenH
+            )
         }
 
         if (regionsSnapshot.isEmpty()) {
             isStaticLatch = false
             isPendingClear = false
             cancelPendingClearRunnable()
+            lastDrawnNormalizedMasks = emptyList()
             overlayView?.clearRegions()
             onRegionsCleared?.invoke()
             if (currentAttachedType != WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY) {
@@ -450,24 +567,50 @@ class ScreenBlurOverlayManager(
         if (!isKltTrackingActive) {
             scheduleClearRunnable(persistenceMs)
         }
-        renderSnapshotToOverlayView(regionsSnapshot)
+        renderSnapshotToOverlayView(
+            regionsSnapshot = regionsSnapshot,
+            curtainSnapshot = getActiveCurtainRegions(),
+            renderSeq = renderSeqCounter.incrementAndGet(),
+            sceneGenerationId = activeSceneGenerationId.get()
+        )
     }
 
     @MainThread
-    private fun updateRegionsInternal(regions: List<RectF>) {
+    private fun updateRegionsInternal(
+        regions: List<RectF>,
+        renderSeq: Long = renderSeqCounter.incrementAndGet(),
+        sceneGenerationId: Long = activeSceneGenerationId.get()
+    ) {
         if (isClosed) return
 
-        // تصفية الصناديق السليمة فقط
-        val validRegions = regions.filter { r ->
-            r.left.isFinite() && r.top.isFinite() && r.right.isFinite() && r.bottom.isFinite() &&
-                r.right > r.left && r.bottom > r.top
+        val shouldApply = synchronized(lock) {
+            val activeScene = activeSceneGenerationId.get()
+            when {
+                sceneGenerationId < activeScene -> false
+                sceneGenerationId == activeScene && renderSeq < lastAppliedRenderSeq.get() -> false
+                sceneGenerationId > activeScene -> {
+                    activeSceneGenerationId.set(sceneGenerationId)
+                    lastAppliedRenderSeq.set(renderSeq)
+                    true
+                }
+                else -> {
+                    if (renderSeq > lastAppliedRenderSeq.get()) {
+                        lastAppliedRenderSeq.set(renderSeq)
+                    }
+                    true
+                }
+            }
         }
+        if (!shouldApply) return
+
+        // تصفية الصناديق السليمة فقط
+        val validRegions = regions.filter { isValidRect(it) }
 
         if (validRegions.isEmpty()) {
             // فك القفل الثباتي وجدولة مؤقت الإزالة (persistenceMs) لمنع تعليق المربع (Ghost Box)
             isStaticLatch = false
             synchronized(lock) {
-                if (activeRegions.isNotEmpty()) {
+                if (activeRegions.isNotEmpty() || activeCurtainRegions.isNotEmpty()) {
                     isPendingClear = true
                     scheduleClearRunnable(persistenceMs)
                 } else {
@@ -481,49 +624,14 @@ class ScreenBlurOverlayManager(
         isStaticLatch = false
         isPendingClear = false
 
-        val processedRegions = ArrayList<RectF>(validRegions.size)
-
+        val processedRegions: ArrayList<RectF>
         synchronized(lock) {
-            if (isKltTrackingActive) {
-                // رسم مباشر دقيق 100% دون تأخير EMA مزدوج لمنع تأخر المربع خلف حركة KLT السريعة
-                for (newBox in validRegions) {
-                    processedRegions.add(copyRect(newBox))
-                }
-            } else {
-                val usedPrev = BooleanArray(activeRegions.size)
-                for (newBox in validRegions) {
-                    var bestMatchIdx = -1
-                    var bestIou = 0.25f // عتبة مطابقة الصناديق عبر الإطارات
-
-                    for (prevIdx in activeRegions.indices) {
-                        if (usedPrev[prevIdx]) continue
-                        val iou = calculateRectIoU(activeRegions[prevIdx], newBox)
-                        if (iou > bestIou) {
-                            bestIou = iou
-                            bestMatchIdx = prevIdx
-                        }
-                    }
-
-                    if (bestMatchIdx >= 0) {
-                        usedPrev[bestMatchIdx] = true
-                        val bestMatch = activeRegions[bestMatchIdx]
-                        // تنعيم أحادي خفيف (0.85) بمطابقة ثنائية حصرية (Bijective) دون أي EMA مزدوج
-                        val alpha = SINGLE_STAGE_EMA_ALPHA
-                        processedRegions.add(
-                            copyRect(
-                                bestMatch.left + alpha * (newBox.left - bestMatch.left),
-                                bestMatch.top + alpha * (newBox.top - bestMatch.top),
-                                bestMatch.right + alpha * (newBox.right - bestMatch.right),
-                                bestMatch.bottom + alpha * (newBox.bottom - bestMatch.bottom)
-                            )
-                        )
-                    } else {
-                        // صندوق جديد أو انتقال مكاني كبير: استجابة فورية 100% دون أي تأخير
-                        processedRegions.add(copyRect(newBox))
-                    }
-                }
-            }
-
+            processedRegions = OverlayRegionMathHelper.smoothRegionsWithEma(
+                activeRegions = activeRegions,
+                validRegions = validRegions,
+                isKltTrackingActive = isKltTrackingActive,
+                alpha = SINGLE_STAGE_EMA_ALPHA
+            )
             activeRegions.clear()
             activeRegions.addAll(processedRegions)
         }
@@ -535,9 +643,26 @@ class ScreenBlurOverlayManager(
             scheduleClearRunnable(persistenceMs)
         }
 
-        // التأكد من ربط الـ Overlay بالـ WindowManager أو ترقية نوع النافذة إذا تم تفعيل AccessibilityService
-        val a11y = HisnAccessibilityService.instance
-        val desiredType = resolveDesiredWindowType(a11y)
+        if (!ensureAttachedForCurrentCapabilities()) {
+            isAttachFailedPendingRetry = true
+            scheduleAttachRetryIfAllowed(clearGeneration.get(), sceneGenerationId)
+            return
+        }
+        isAttachFailedPendingRetry = false
+        attachRetryCount = 0
+
+        renderSnapshotToOverlayView(
+            regionsSnapshot = processedRegions,
+            curtainSnapshot = getActiveCurtainRegions(),
+            renderSeq = renderSeq,
+            sceneGenerationId = sceneGenerationId
+        )
+    }
+
+    @MainThread
+    private fun ensureAttachedForCurrentCapabilities(): Boolean {
+        val a11y = a11yServiceProvider()
+        val desiredType = resolveDesiredWindowType(a11y, sdkIntProvider())
 
         if (isAttached && currentAttachedType == WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY) {
             if (a11y == null || attachedA11yServiceRef?.get() !== a11y) {
@@ -546,58 +671,31 @@ class ScreenBlurOverlayManager(
             }
         }
 
-        if (!isAttached || currentAttachedType != desiredType) {
-            val attached = attachOverlay()
-            if (!attached) return
+        return if (!isAttached || currentAttachedType != desiredType) {
+            attachOverlay()
+        } else {
+            true
         }
-
-        renderSnapshotToOverlayView(processedRegions)
     }
 
     @MainThread
-    private fun renderSnapshotToOverlayView(regionsSnapshot: List<RectF>) {
-        overlayView?.compensateScreenOffset =
+    private fun renderSnapshotToOverlayView(
+        regionsSnapshot: List<RectF>,
+        curtainSnapshot: List<RectF> = emptyList(),
+        renderSeq: Long = renderSeqCounter.get(),
+        sceneGenerationId: Long = activeSceneGenerationId.get()
+    ) {
+        val view = overlayView ?: return
+        view.compensateScreenOffset =
             (currentAttachedType == WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY)
-
-        // تحديث الرسم في الـ View وحصر النافذة إذا كانت TYPE_APPLICATION_OVERLAY على أندرويد 12+
-        if (currentAttachedType == WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            if (regionsSnapshot.isNotEmpty()) {
-                val minL = regionsSnapshot.minOf { it.left }
-                val minT = regionsSnapshot.minOf { it.top }
-                val maxR = regionsSnapshot.maxOf { it.right }
-                val maxB = regionsSnapshot.maxOf { it.bottom }
-                val boxX = minL.toInt().coerceAtLeast(0)
-                val boxY = minT.toInt().coerceAtLeast(0)
-                val boxW = (maxR - minL).toInt().coerceAtLeast(1)
-                val boxH = (maxB - minT).toInt().coerceAtLeast(1)
-
-                val params = currentLayoutParams ?: createLayoutParams(currentAttachedType).also { currentLayoutParams = it }
-                params.x = boxX
-                params.y = boxY
-                params.width = boxW
-                params.height = boxH
-                params.alpha = 1.0f
-                try {
-                    activeWm?.updateViewLayout(overlayView, params)
-                } catch (e: Exception) {
-                    logW(TAG, "Failed to update view layout for bounded overlay: ${e.message}")
-                }
-
-                val relativeRegions = regionsSnapshot.map {
-                    copyRect(
-                        it.left - boxX.toFloat(),
-                        it.top - boxY.toFloat(),
-                        it.right - boxX.toFloat(),
-                        it.bottom - boxY.toFloat()
-                    )
-                }
-                overlayView?.updateRegions(relativeRegions)
-            } else {
-                overlayView?.clearRegions()
-            }
-        } else {
-            overlayView?.updateRegions(regionsSnapshot)
-        }
+        // Always enforce solid 1.0f alpha — never reduce opacity secretly.
+        currentLayoutParams?.alpha = 1.0f
+        view.updateSnapshot(
+            renderSeq = renderSeq,
+            sceneGenerationId = sceneGenerationId,
+            boxRegions = regionsSnapshot,
+            curtainRects = curtainSnapshot
+        )
     }
 
     /**
@@ -652,13 +750,21 @@ class ScreenBlurOverlayManager(
      * مسح فوري لجميع صناديق التعتيم دون انتظار المؤقت.
      */
     fun clearImmediate() {
-        clearGeneration.incrementAndGet()
+        val gen = clearGeneration.incrementAndGet()
         isStaticLatch = false
         isPendingClear = false
+        isAttachFailedPendingRetry = false
+        cancelAttachRetry()
         synchronized(lock) {
             activeRegions.clear()
+            activeCurtainRegions.clear()
         }
+        lastDrawnNormalizedMasks = emptyList()
         postToMainThread {
+            if (gen != clearGeneration.get()) return@postToMainThread
+            if (synchronized(lock) { activeRegions.isNotEmpty() || activeCurtainRegions.isNotEmpty() }) {
+                return@postToMainThread
+            }
             cancelPendingClearRunnable()
             overlayView?.clearRegions()
             onRegionsCleared?.invoke()
@@ -680,82 +786,25 @@ class ScreenBlurOverlayManager(
     val hasActiveRegions: Boolean
         get() = synchronized(lock) { activeRegions.isNotEmpty() }
 
+    val hasActiveOverlay: Boolean
+        get() = synchronized(lock) { activeRegions.isNotEmpty() || activeCurtainRegions.isNotEmpty() }
+
     /**
      * التحقق من منح إذن نافذة النظام SYSTEM_ALERT_WINDOW ومحاولة منحها تلقائياً عبر Device Owner
      */
-    fun canDrawOverlays(context: Context): Boolean {
-        val checker = canDrawOverlaysChecker
-        if (checker != null) {
-            return checker(context)
-        }
-        return try {
-            if (Settings.canDrawOverlays(context)) {
-                true
-            } else {
-                tryAutoGrantDeviceOwner(context)
-                Settings.canDrawOverlays(context)
-            }
-        } catch (e: Exception) {
-            logE(TAG, "Error checking Settings.canDrawOverlays", e)
-            false
-        }
-    }
-
-    private fun tryAutoGrantDeviceOwner(context: Context) {
-        try {
-            if (com.drmohammed.antiporn.telemetry.SafeDpmGateway.isDeviceOwner(context)) {
-                com.drmohammed.antiporn.telemetry.SafeDpmGateway.setPermissionGrantStateBlocking(
-                    context = context,
-                    packageName = context.packageName,
-                    permission = android.Manifest.permission.SYSTEM_ALERT_WINDOW,
-                    grantState = android.app.admin.DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED
-                )
-            }
-        } catch (e: Throwable) {
-            logW(TAG, "Failed to auto-grant overlay permission via DeviceOwner", e)
-        }
-    }
+    fun canDrawOverlays(context: Context): Boolean =
+        OverlayWindowHelper.canDrawOverlays(context, canDrawOverlaysChecker)
 
     /**
      * إنشاء معلمات النافذة القياسية LayoutParams
      */
     fun createLayoutParams(
-        windowType: Int = resolveDesiredWindowType(HisnAccessibilityService.instance)
-    ): WindowManager.LayoutParams {
-        val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.MATCH_PARENT,
-            windowType,
-            MANDATORY_FLAGS,
-            PixelFormat.TRANSLUCENT
-        ).apply {
-            this.width = WindowManager.LayoutParams.MATCH_PARENT
-            this.height = WindowManager.LayoutParams.MATCH_PARENT
-            this.type = windowType
-            this.flags = MANDATORY_FLAGS
-            this.format = PixelFormat.TRANSLUCENT
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                this.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-                this.fitInsetsTypes = 0
-                this.fitInsetsSides = 0
-            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                this.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-            }
-            // شفافية صلبة 1.0f دائماً لمنع أي تسريب بصري للمناطق الحساسة
-            this.alpha = 1.0f
-        }
-        try {
-            params.gravity = Gravity.TOP or Gravity.START
-        } catch (e: Throwable) {
-            logW(TAG, "Overlay property setup ignored: ${e.message}")
-        }
-        try {
-            params.title = "AntiPornScreenBlurOverlay"
-        } catch (e: Throwable) {
-            logW(TAG, "Overlay property setup ignored: ${e.message}")
-        }
-        return params
-    }
+        windowType: Int = resolveDesiredWindowType(a11yServiceProvider(), sdkIntProvider())
+    ): WindowManager.LayoutParams = OverlayWindowHelper.createLayoutParams(
+        windowType = windowType,
+        sdkInt = sdkIntProvider(),
+        mandatoryFlags = MANDATORY_FLAGS
+    )
 
     /**
      * ربط الـ View بالـ WindowManager بأمان.
@@ -765,8 +814,8 @@ class ScreenBlurOverlayManager(
     fun attachOverlay(): Boolean {
         if (isClosed) return false
 
-        val a11y = HisnAccessibilityService.instance
-        val desiredType = resolveDesiredWindowType(a11y)
+        val a11y = a11yServiceProvider()
+        val desiredType = resolveDesiredWindowType(a11y, sdkIntProvider())
 
         if (isAttached) {
             if (currentAttachedType == WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY) {
@@ -784,19 +833,37 @@ class ScreenBlurOverlayManager(
             }
         }
 
+        // Android 12+ (API 31+): never silently drop alpha or attach an opaque TYPE_APPLICATION_OVERLAY
+        // that blocks user touch passthrough. Require the supported TYPE_ACCESSIBILITY_OVERLAY path.
+        if (desiredType != WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY && isOpaqueApplicationOverlayTouchRestricted()) {
+            logW(TAG, "Refusing opaque TYPE_APPLICATION_OVERLAY on API 31+ to preserve touch passthrough; Accessibility path required.")
+            lastFallbackReason = AiProtectionFallbackReason.TOUCH_PASSTHROUGH_RESTRICTED
+            onOverlayAvailabilityChanged?.invoke(false, AiProtectionFallbackReason.TOUCH_PASSTHROUGH_RESTRICTED)
+            return false
+        }
+
         if (a11y == null && !canDrawOverlays(context)) {
             logW(TAG, "Cannot attach overlay: Settings.canDrawOverlays is false and A11y not connected")
+            lastFallbackReason = AiProtectionFallbackReason.OVERLAY_UNAVAILABLE
+            onOverlayAvailabilityChanged?.invoke(false, AiProtectionFallbackReason.OVERLAY_UNAVAILABLE)
             return false
         }
 
         val targetContext = a11y ?: context
         val wm = (targetContext.getSystemService(Context.WINDOW_SERVICE) as? WindowManager) ?: wmInstance ?: run {
             logE(TAG, "Cannot attach overlay: WindowManager not available")
+            lastFallbackReason = AiProtectionFallbackReason.OVERLAY_UNAVAILABLE
+            onOverlayAvailabilityChanged?.invoke(false, AiProtectionFallbackReason.OVERLAY_UNAVAILABLE)
             return false
         }
 
         return try {
-            val view = BlurOverlayView(targetContext).also { overlayView = it }
+            val view = BlurOverlayView(targetContext).also { created ->
+                created.onDrawCommitted = { renderSeq, sceneGenId, drawnAtMs, drawnPixelRegions ->
+                    handleViewDrawCommitted(renderSeq, sceneGenId, drawnAtMs, drawnPixelRegions)
+                }
+                overlayView = created
+            }
             val params = createLayoutParams(desiredType)
             wm.addView(view, params)
             activeWm = wm
@@ -808,13 +875,43 @@ class ScreenBlurOverlayManager(
                 null
             }
             isAttached = true
+            lastFallbackReason = AiProtectionFallbackReason.NONE
+            onOverlayAvailabilityChanged?.invoke(true, AiProtectionFallbackReason.NONE)
             logI(TAG, "ScreenBlurOverlay attached successfully with type: $desiredType (A11yActive=${a11y != null})")
             true
         } catch (e: Exception) {
             logE(TAG, "Failed to attach overlay view to WindowManager", e)
+            lastFallbackReason = AiProtectionFallbackReason.OVERLAY_UNAVAILABLE
+            onOverlayAvailabilityChanged?.invoke(false, AiProtectionFallbackReason.OVERLAY_UNAVAILABLE)
             resetAttachedState()
             false
         }
+    }
+
+    internal fun handleViewDrawCommitted(
+        renderSeq: Long,
+        sceneGenerationId: Long,
+        drawnAtMs: Long,
+        drawnPixelRegions: List<RectF>
+    ) {
+        lastDrawnRenderSeq = renderSeq
+        val (sw, sh) = resolveScreenBoundsPx()
+        val invW = if (sw > 0) 1f / sw.toFloat() else 0f
+        val invH = if (sh > 0) 1f / sh.toFloat() else 0f
+        val normalized = if (invW > 0f && invH > 0f) {
+            drawnPixelRegions.map { r ->
+                copyRect(
+                    (r.left * invW).coerceIn(0f, 1f),
+                    (r.top * invH).coerceIn(0f, 1f),
+                    (r.right * invW).coerceIn(0f, 1f),
+                    (r.bottom * invH).coerceIn(0f, 1f)
+                )
+            }
+        } else {
+            emptyList()
+        }
+        lastDrawnNormalizedMasks = normalized
+        onDrawCommittedListener?.invoke(renderSeq, sceneGenerationId, drawnAtMs, normalized)
     }
 
     private fun resetAttachedState() {
@@ -824,6 +921,7 @@ class ScreenBlurOverlayManager(
         currentAttachedType = 0
         currentLayoutParams = null
         attachedA11yServiceRef = null
+        lastDrawnNormalizedMasks = emptyList()
     }
 
     /**
@@ -831,7 +929,19 @@ class ScreenBlurOverlayManager(
      */
     @MainThread
     fun detachOverlay() {
+        val currentLooper = try { Looper.myLooper() } catch (_: Throwable) { null }
+        val mainLooper = try { Looper.getMainLooper() } catch (_: Throwable) { null }
+        if (mainLooper != null && currentLooper != mainLooper) {
+            overlayScheduler.post(Runnable { detachOverlayInternal() })
+            return
+        }
+        detachOverlayInternal()
+    }
+
+    @MainThread
+    private fun detachOverlayInternal() {
         cancelPendingClearRunnable()
+        cancelAttachRetry()
         if (!isAttached && overlayView == null) return
 
         try {
@@ -859,7 +969,9 @@ class ScreenBlurOverlayManager(
         isPendingClear = false
         synchronized(lock) {
             activeRegions.clear()
+            activeCurtainRegions.clear()
         }
+        lastDrawnNormalizedMasks = emptyList()
         postToMainThread {
             cancelPendingClearRunnable()
             detachOverlay()

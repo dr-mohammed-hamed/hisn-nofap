@@ -99,13 +99,16 @@ internal class A11yCaptureHandler(
     private val thermalBudgetProvider: (Context) -> VisionThermalGovernor.ThermalBudget = { VisionThermalGovernor.evaluate(it) },
     private val mediaPreGate: AccessibilityMediaPreGate = AccessibilityMediaPreGate(),
     private val accessibilityServiceProvider: () -> AccessibilityService? = { HisnAccessibilityService.instance },
-    private val onTextOnlyPreGateSkipped: () -> Unit = {}
+    private val hasSuspicionOrActiveTracks: () -> Boolean = { false },
+    private val onCleanWindowVerifiedChanged: (Boolean) -> Unit = {},
+    private val onCleanWindowBoundsObserved: (Rect) -> Unit = {}
 ) {
     companion object {
         private const val TAG = "A11yCaptureHandler"
         internal const val IN_FLIGHT_WATCHDOG_TIMEOUT_MS = 5_000L
         internal const val MIN_OS_COOLDOWN_FLOOR_MS = 350L
         internal const val POST_SCROLL_COOLDOWN_MS = 360L
+        internal const val CANDIDATE_CONFIRM_INTERVAL_MS = 450L
 
         private fun safeLogD(msg: String) {
             try {
@@ -138,6 +141,7 @@ internal class A11yCaptureHandler(
     private val pendingPostScrollSweepFlag = AtomicBoolean(false)
 
     private val isCaptureScheduled = AtomicBoolean(false)
+    private val pendingSceneEntryBypass = AtomicBoolean(true)
 
     val pendingPostScrollSweep: Boolean
         get() = pendingPostScrollSweepFlag.get()
@@ -160,6 +164,10 @@ internal class A11yCaptureHandler(
     }
     private val postScrollSettleRunnable = Runnable { executePostScrollSettleSweep() }
 
+    fun markSceneEntryForBypass() {
+        pendingSceneEntryBypass.set(true)
+    }
+
     fun reset() {
         activeCaptureToken.set(0L)
         captureInFlightSinceMs = 0L
@@ -167,6 +175,7 @@ internal class A11yCaptureHandler(
         isCaptureInFlight.set(false)
         isCaptureScheduled.set(false)
         pendingPostScrollSweepFlag.set(false)
+        pendingSceneEntryBypass.set(true)
         adaptiveIntervalMs = AiInferenceCoordinator.BASE_ADAPTIVE_INTERVAL_MS
         lastAnchorCheckTimeMs = 0L
         mediaPreGate.reset()
@@ -285,7 +294,12 @@ internal class A11yCaptureHandler(
         )
         val thermalBudget = thermalBudgetProvider(context)
         cleanBitmapHandler.maxCropsOverride = thermalBudget.maxCropsPerFrame
-        val thermalScaled = (baseDelayMs * thermalBudget.intervalMultiplier).toLong()
+        val requestedBase = if (getKltTracker()?.hasPendingCandidates() == true) {
+            minOf(baseDelayMs, CANDIDATE_CONFIRM_INTERVAL_MS)
+        } else {
+            baseDelayMs
+        }
+        val thermalScaled = (requestedBase * thermalBudget.intervalMultiplier).toLong()
         return maxOf(MIN_OS_COOLDOWN_FLOOR_MS, thermalScaled)
     }
 
@@ -329,6 +343,7 @@ internal class A11yCaptureHandler(
             if (errorCode == StandaloneVisionAiDelegate.ERROR_BITMAP_CONVERSION_FAILED) {
                 metricsTracker.recordBitmapConversionFailure()
             }
+            metricsTracker.recordSkipReason(CleanBitmapInferenceHandler.EvaluationOutcome.CAPTURE_ERROR.name)
             safeLogD("A11y capture null (code $errorCode), ignoring silently")
         }
     }
@@ -388,23 +403,31 @@ internal class A11yCaptureHandler(
     internal fun triggerAdaptiveA11yCapture() {
         if (!canScheduleCapture()) return
         if (!captureGateway.isCleanCaptureAvailable()) return
+        if (isCaptureInFlight.get()) return
 
         val captureTimestamp = nowElapsedMsProvider()
-        val gateDecision = mediaPreGate.evaluateActiveWindow(
-            service = accessibilityServiceProvider(),
-            targetPackage = getTargetPackage(),
-            nowMs = captureTimestamp
-        )
-        if (gateDecision == AccessibilityMediaPreGate.MediaGateDecision.TEXT_OR_UI_ONLY) {
-            metricsTracker.recordSkippedTextOnlyFrame()
-            onTextOnlyPreGateSkipped()
-            lastAnchorCheckTimeMs = captureTimestamp
-            scheduleNextA11yCapture(computeTargetIntervalMs())
-            return
+        val isSceneEntry = pendingSceneEntryBypass.get()
+        val bypassPreGate = isSceneEntry || hasSuspicionOrActiveTracks()
+        if (!bypassPreGate) {
+            val gateDecision = mediaPreGate.evaluateActiveWindow(
+                service = accessibilityServiceProvider(),
+                targetPackage = getTargetPackage(),
+                nowMs = captureTimestamp
+            )
+            if (gateDecision == AccessibilityMediaPreGate.MediaGateDecision.TEXT_OR_UI_ONLY) {
+                metricsTracker.recordSkippedTextOnlyFrame()
+                // Never treat a heuristic text-only pre-gate skip as a confirmed clean negative.
+                lastAnchorCheckTimeMs = captureTimestamp
+                scheduleNextA11yCapture(computeTargetIntervalMs())
+                return
+            }
         }
 
         val token = acquireCaptureSlot(captureTimestamp)
         if (token == 0L) return
+        if (isSceneEntry) {
+            pendingSceneEntryBypass.set(false)
+        }
 
         val captureGen = getSceneGenerationId()
         val (startScrollX, startScrollY) = getScrollDelta()
@@ -413,7 +436,7 @@ internal class A11yCaptureHandler(
             captureGateway.captureCleanWindowBitmap { cleanBitmap, windowBounds, errorCode ->
                 handleCaptureResult(
                     token = token,
-                    isFullSweep = false,
+                    isFullSweep = isSceneEntry,
                     cleanBitmap = cleanBitmap,
                     windowBounds = windowBounds,
                     errorCode = errorCode,
@@ -446,10 +469,15 @@ internal class A11yCaptureHandler(
             metricsTracker.recordCaptureDuration(captureDoneMs - captureTimestamp)
 
             if (cleanBitmap == null) {
+                onCleanWindowVerifiedChanged(false)
                 handleCaptureFailureErrorCode(errorCode, captureDoneMs)
                 releaseCaptureSlot(token, captureDoneMs)
                 scheduleNextCaptureOrPendingSweep()
                 return
+            }
+            onCleanWindowVerifiedChanged(true)
+            if (windowBounds.right > windowBounds.left && windowBounds.bottom > windowBounds.top) {
+                onCleanWindowBoundsObserved(windowBounds)
             }
 
             adaptiveIntervalMs = AiInferenceCoordinator.computeNextAdaptiveIntervalMs(
@@ -471,14 +499,22 @@ internal class A11yCaptureHandler(
                     if (isCoordinatorRunning() && captureGen == getSceneGenerationId()) {
                         val (frameW, frameH) = getFrameDimensions()
                         val (curScrollX, curScrollY) = getScrollDelta()
+                        val dtXPx = com.drmohammed.antiporn.ai.core.tracking.MotionResolver.toPixelDelta(
+                            curScrollX - startScrollX,
+                            frameW
+                        )
+                        val dtYPx = com.drmohammed.antiporn.ai.core.tracking.MotionResolver.toPixelDelta(
+                            curScrollY - startScrollY,
+                            frameH
+                        )
                         if (isFullSweep) {
                             cleanBitmapHandler.runFullSweep(
                                 cleanBitmap = cleanBitmap,
                                 windowBounds = windowBounds,
                                 captureGen = captureGen,
                                 captureTimestamp = captureTimestamp,
-                                dtX = curScrollX - startScrollX,
-                                dtY = curScrollY - startScrollY,
+                                dtX = dtXPx,
+                                dtY = dtYPx,
                                 frameWidth = frameW,
                                 frameHeight = frameH,
                                 adaptiveIntervalMs = adaptiveIntervalMs,
@@ -496,8 +532,8 @@ internal class A11yCaptureHandler(
                                 windowBounds = windowBounds,
                                 captureGen = captureGen,
                                 captureTimestamp = captureTimestamp,
-                                dtX = curScrollX - startScrollX,
-                                dtY = curScrollY - startScrollY,
+                                dtX = dtXPx,
+                                dtY = dtYPx,
                                 frameWidth = frameW,
                                 frameHeight = frameH,
                                 adaptiveIntervalMs = adaptiveIntervalMs,

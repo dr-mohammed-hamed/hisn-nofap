@@ -90,10 +90,11 @@ internal object KltMathHelper {
     }
 
     /**
-     * التحقق مما إذا كان صندوقان مؤهلين للدمج المكاني (Cross-Tile Spatial Merge):
-     * 1. تداخل أفقي >= 50% من عرض الصندوق الأصغر.
-     * 2. تلامس أو تداخل رأسي، أو وجود فجوة رأسية لا تتجاوز maxGapNorm (افتراضياً 40px / frameHeight).
-     * 3. أو احتواء أحد الصندوقين للآخر بنسبة >= 70%.
+     * التحقق مما إذا كان صندوقان مؤهلين للدمج المكاني (Cross-Tile Spatial Merge) دون ضم شخصين متجاورين:
+     * 1. احتواء أحد الصندوقين للآخر بنسبة >= 70% (تكرار نفس الهدف عبر شريحة شاملة وجزئية).
+     * 2. أو تداخل أفقي مرتفع (>= 70%) مع تقارب العرض (>= 70%) وتلامس/فجوة رأسية ضيقة
+     *    (أجزاء لنفس الشخص مقطوعة عند حد شريحة).
+     * لا يُدمج شخصان متجاوران أفقيًا أو بمجرد القرب المكاني.
      */
     fun canMergeSpatially(a: RectF, b: RectF, maxGapNorm: Float): Boolean {
         val wA = maxOf(0.001f, a.right - a.left)
@@ -111,9 +112,11 @@ internal object KltMathHelper {
             return true
         }
 
-        if (horizOverlapRatio >= 0.60f) {
+        // Cross-tile fragment merge only when horizontal alignment & widths strongly match
+        // AND the vertical gap is tiny (never merging adjacent distinct people).
+        if (horizOverlapRatio >= 0.70f) {
             val widthRatio = minW / maxOf(wA, wB)
-            if (widthRatio >= 0.60f) {
+            if (widthRatio >= 0.70f) {
                 val verticalGap = if (a.bottom <= b.top) {
                     b.top - a.bottom
                 } else if (b.bottom <= a.top) {
@@ -200,7 +203,8 @@ internal object KltMathHelper {
         prevLuma: ByteArray,
         currLuma: ByteArray,
         width: Int,
-        height: Int
+        height: Int,
+        occludedMasks: List<MotionResolver.MaskRect> = emptyList()
     ): Float {
         if (prevLuma.isEmpty() || currLuma.isEmpty() || width <= 0 || height <= 0) return 0f
         val padX = (rawBox.right - rawBox.left) * TrackedModestyBox.DEFAULT_SAFETY_PADDING_RATIO
@@ -224,12 +228,27 @@ internal object KltMathHelper {
         var changedCount = 0
         var sampleCount = 0
         val step = 4
+        val invW = 1f / width.toFloat()
+        val invH = 1f / height.toFloat()
 
         for (y in t..b step step) {
             val rowOffset = y * width
+            val yNorm = y * invH
             for (x in l..r step step) {
                 // استبعاد أي نقطة تقع داخل مساحة التعتيم المرسومة فعلياً
                 if (x in rBoxL..rBoxR && y in rBoxT..rBoxB) continue
+                // استبعاد أي نقطة تقع داخل أي قناع تعتيم نشط آخر
+                if (occludedMasks.isNotEmpty()) {
+                    val xNorm = x * invW
+                    var covered = false
+                    for (m in occludedMasks.indices) {
+                        if (occludedMasks[m].containsPoint(xNorm, yNorm)) {
+                            covered = true
+                            break
+                        }
+                    }
+                    if (covered) continue
+                }
 
                 val idx = rowOffset + x
                 if (idx < prevLuma.size && idx < currLuma.size) {
@@ -243,6 +262,7 @@ internal object KltMathHelper {
             }
         }
 
-        return if (sampleCount > 0) changedCount.toFloat() / sampleCount.toFloat() else 0f
+        // Return -1f sentinel when zero unoccluded outer-ring samples were available (UNKNOWN_OCCLUDED).
+        return if (sampleCount > 0) changedCount.toFloat() / sampleCount.toFloat() else -1f
     }
 }

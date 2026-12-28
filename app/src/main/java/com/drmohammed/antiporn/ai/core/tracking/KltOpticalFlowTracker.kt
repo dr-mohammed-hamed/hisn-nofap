@@ -3,7 +3,6 @@ package com.drmohammed.antiporn.ai.core.tracking
 import android.graphics.RectF
 import com.drmohammed.antiporn.ai.core.model.HalalifyDetection
 import java.nio.ByteBuffer
-import kotlin.math.sqrt
 
 /**
  * محرك تتبع التدفق البصري فائق السرعة والخالي تماماً من تخصيص الذاكرة (Zero-Allocation KLT Tracker).
@@ -70,15 +69,58 @@ class KltOpticalFlowTracker(
 
     @Volatile
     var instantConfidenceThreshold: Float = DEFAULT_INSTANT_CONFIDENCE_THRESHOLD
+        set(value) {
+            field = value
+            entryHysteresisHandler.instantThreshold = value
+        }
+
+    @Volatile
+    var candidateConfidenceThreshold: Float = TrackRetentionPolicy.DEFAULT_CANDIDATE_THRESHOLD
+        set(value) {
+            field = value
+            entryHysteresisHandler.candidateThreshold = value
+        }
+
+    @Volatile
+    var protectionLevel: com.drmohammed.antiporn.ai.core.policy.AiProtectionLevel =
+        com.drmohammed.antiporn.ai.core.policy.AiProtectionLevel.BALANCED
+        set(value) {
+            field = value
+            entryHysteresisHandler.protectionLevel = value
+        }
 
     @Volatile
     var enableEntryHysteresis: Boolean = true
+        set(value) {
+            field = value
+            entryHysteresisHandler.enableEntryHysteresis = value
+        }
+
+    @Volatile
+    private var activeMasks: List<MotionResolver.MaskRect> = emptyList()
+
+    fun setActiveMasks(masks: List<MotionResolver.MaskRect>) {
+        activeMasks = masks
+    }
+
+    @Synchronized
+    fun hasPendingCandidates(): Boolean = entryHysteresisHandler.hasPendingCandidates()
+
+    @Synchronized
+    fun hasRenderableBoxes(): Boolean =
+        activeTracks.isNotEmpty() ||
+            entryHysteresisHandler.getProtectedCandidateBoxes(TrackedModestyBox.DEFAULT_SAFETY_PADDING_RATIO).isNotEmpty()
+
+    @Synchronized
+    fun getInconclusiveCandidateCount(): Int = entryHysteresisHandler.inconclusiveCandidateCount
 
     // مصفوفات الخدش المؤقتة لتتبع الخلفية والحركة العامة والمحلية (Local Neighborhood Flow)
     private val scratchBgPointsX = FloatArray(MAX_BG_POINTS)
     private val scratchBgPointsY = FloatArray(MAX_BG_POINTS)
     private val scratchBgDeltasX = FloatArray(MAX_BG_POINTS)
     private val scratchBgDeltasY = FloatArray(MAX_BG_POINTS)
+    private val scratchBgSortX = FloatArray(MAX_BG_POINTS)
+    private val scratchBgSortY = FloatArray(MAX_BG_POINTS)
     private val scratchLocalDeltasX = FloatArray(MAX_BG_POINTS)
     private val scratchLocalDeltasY = FloatArray(MAX_BG_POINTS)
 
@@ -167,20 +209,25 @@ class KltOpticalFlowTracker(
 
     /**
      * إرجاع صناديق الحياء النشطة مع نسبة توسيع الأمان كقائمة متزامنة وآمنة (Atomic Snapshot Read).
+     * في مستويي STRICT/MAXIMUM يشمل أيضاً المرشحين المقبولين قيد التأكيد مع توسعة آمنة داخل حدود المحتوى.
      */
     @Synchronized
     fun getPaddedBoxes(
         paddingRatio: Float = TrackedModestyBox.DEFAULT_SAFETY_PADDING_RATIO,
         outList: MutableList<RectF>? = null
     ): List<RectF> {
-        if (activeTracks.isEmpty()) return emptyList()
-        val result = outList ?: ArrayList<RectF>(activeTracks.size)
+        val candidateBoxes = entryHysteresisHandler.getProtectedCandidateBoxes(paddingRatio)
+        if (activeTracks.isEmpty() && candidateBoxes.isEmpty()) return emptyList()
+        val result = outList ?: ArrayList<RectF>(activeTracks.size + candidateBoxes.size)
         if (outList != null) {
             outList.clear()
         }
         for (i in activeTracks.indices) {
             val padded = activeTracks[i].withSafetyPadding(paddingRatio)
             result.add(TrackedModestyBox.createRectF(padded.left, padded.top, padded.right, padded.bottom))
+        }
+        for (i in candidateBoxes.indices) {
+            result.add(candidateBoxes[i])
         }
         return result
     }
@@ -195,6 +242,8 @@ class KltOpticalFlowTracker(
         hasPrevFrame = false
         lastFrameWidth = 0
         lastFrameHeight = 0
+        lastGlobalDeltaX = 0f
+        lastGlobalDeltaY = 0f
     }
 
     /**
@@ -288,7 +337,11 @@ class KltOpticalFlowTracker(
         frameHeight: Int,
         timestampMs: Long,
         isCleanSource: Boolean = false,
-        confidences: List<Float>? = null
+        confidences: List<Float>? = null,
+        snapshotId: Long = TrackRetentionPolicy.UNSPECIFIED_SNAPSHOT_ID,
+        sliceKey: String = "",
+        contentBoundsNorm: RectF? = null,
+        inspectedCropNormRects: List<RectF>? = null
     ) {
         initOrUpdateAnchorsInternal(
             detections = detections,
@@ -298,7 +351,11 @@ class KltOpticalFlowTracker(
             timestampMs = timestampMs,
             targetTileRect = tileNormRect,
             isCleanSource = isCleanSource,
-            confidences = confidences
+            confidences = confidences,
+            snapshotId = snapshotId,
+            sliceKey = sliceKey,
+            contentBoundsNorm = contentBoundsNorm,
+            inspectedCropNormRects = inspectedCropNormRects
         )
     }
 
@@ -313,7 +370,11 @@ class KltOpticalFlowTracker(
         timestampMs: Long,
         targetTileRect: RectF? = null,
         isCleanSource: Boolean = false,
-        confidences: List<Float>? = null
+        confidences: List<Float>? = null,
+        snapshotId: Long = TrackRetentionPolicy.UNSPECIFIED_SNAPSHOT_ID,
+        sliceKey: String = "",
+        contentBoundsNorm: RectF? = null,
+        inspectedCropNormRects: List<RectF>? = null
     ) {
         val safeWidth = if (frameWidth > 0) frameWidth else 1
         val safeHeight = if (frameHeight > 0) frameHeight else 1
@@ -382,32 +443,53 @@ class KltOpticalFlowTracker(
                 val rawRight = smoothCoordWithTileGuard(detBox.right, track.boundingBox.right, targetTileRect?.right, false, alpha)
                 val rawBottom = smoothCoordWithTileGuard(detBox.bottom, track.boundingBox.bottom, targetTileRect?.bottom, false, alpha)
 
-                val sLeft = rawLeft.coerceIn(0f, 1f)
-                val sTop = rawTop.coerceIn(0f, 1f)
+                val sLeft = rawLeft.coerceIn(0f, 0.999f)
+                val sTop = rawTop.coerceIn(0f, 0.999f)
                 val sRight = rawRight.coerceIn(sLeft + 0.001f, 1f)
                 val sBottom = rawBottom.coerceIn(sTop + 0.001f, 1f)
 
                 TrackedModestyBox.setRect(track.boundingBox, sLeft, sTop, sRight, sBottom)
                 syncRawBoundingBox(track, rawW.toFloat(), rawH.toFloat())
                 track.lastAnchorTimestampMs = timestampMs
+                track.lastVerifiedStabilityMs = timestampMs
+                val detConf = mergedConfidences.getOrNull(bestDetIdx) ?: track.detectionConfidence
+                track.detectionConfidence = detConf
+                track.trackingQuality = 1.0f
                 track.confidence = 1.0f
                 track.validInliers = MAX_POINTS_PER_BOX
                 track.ageFrames = 0
+                track.missedAnchorVotes = 0
+                track.cleanAbsenceSnapshotIds.clear()
+                if (contentBoundsNorm != null) {
+                    track.containerBoundsNorm = TrackedModestyBox.createRectF(
+                        contentBoundsNorm.left,
+                        contentBoundsNorm.top,
+                        contentBoundsNorm.right,
+                        contentBoundsNorm.bottom
+                    )
+                }
             } else {
                 break
             }
         }
 
-        // 3. إنشاء مسارات جديدة للكشوفات التي لم تتطابق مع أي مسار قائم (مع بوابة 2-Tier Entry Hysteresis للثقة الحدودية)
+        // 3. إنشاء مسارات جديدة للكشوفات التي لم تتطابق مع أي مسار قائم (نفس بوابة التأكيد على كلا المصدرين)
         for (j in 0 until numDetections) {
             if (!matchedDetectionFlags[j] && activeTracks.size < MAX_TRACKS) {
                 val detBox = scratchNormalizedDetections[j]
                 val detConfidence = mergedConfidences.getOrNull(j) ?: 1.0f
-                val isBorderline = isCleanSource &&
-                    enableEntryHysteresis &&
-                    detConfidence < instantConfidenceThreshold
-
-                if (!entryHysteresisHandler.confirmOrDefer(detBox, detConfidence, timestampMs, isBorderline)) {
+                val effectiveSliceKey = sliceKey.ifBlank {
+                    targetTileRect?.let { "${it.left},${it.top},${it.right},${it.bottom}" } ?: ""
+                }
+                if (!entryHysteresisHandler.confirmOrDefer(
+                        detBox = detBox,
+                        detConfidence = detConfidence,
+                        timestampMs = timestampMs,
+                        snapshotId = snapshotId,
+                        sliceKey = effectiveSliceKey,
+                        contentBoundsNorm = contentBoundsNorm
+                    )
+                ) {
                     continue
                 }
 
@@ -426,53 +508,65 @@ class KltOpticalFlowTracker(
                     ageFrames = 0,
                     lastAnchorTimestampMs = timestampMs,
                     isFemale = isFemale,
-                    wasMatchedInCurrentAnchor = true
+                    wasMatchedInCurrentAnchor = true,
+                    detectionConfidence = detConfidence,
+                    trackingQuality = 1.0f,
+                    lifecycleState = TrackRetentionPolicy.TrackLifecycleState.CONFIRMED,
+                    lastVerifiedStabilityMs = timestampMs,
+                    containerBoundsNorm = contentBoundsNorm?.let {
+                        TrackedModestyBox.createRectF(it.left, it.top, it.right, it.bottom)
+                    }
                 )
                 activeTracks.add(newTrack)
             }
         }
 
-        // دمج المسارات النشطة مكانياً لتوحيد أجزاء الجسم المنفصلة
+        // دمج المسارات النشطة مكانياً لتوحيد أجزاء الجسم المنفصلة (دون ضم شخصين متجاورين)
         mergeActiveTracksSpatially(safeHeight)
 
-        // 4. مكافحة الصناديق الزومبي واعية الاحتواء (Containment-Aware Anti-Zombie Latch):
-        // لا نحسب غياب الصندوق إلا إذا كانت الشريحة المفحوصة تغطي 80% أو أكثر من مساحته
-        if (targetTileRect != null) {
+        // 4. مكافحة الصناديق الزومبي واعية الاحتواء عبر سياسة الاحتفاظ (TrackRetentionPolicy)
+        val effectiveInspectedRects = when {
+            inspectedCropNormRects != null -> inspectedCropNormRects
+            targetTileRect != null -> listOf(targetTileRect)
+            else -> emptyList()
+        }
+        if (effectiveInspectedRects.isNotEmpty()) {
+            val masks = activeMasks
             for (track in activeTracks) {
                 if (!track.wasMatchedInCurrentAnchor) {
-                    val interArea = KltMathHelper.calculateIntersectionArea(track.boundingBox, targetTileRect)
                     val trackArea = KltMathHelper.calculateArea(track.boundingBox)
-                    val coverage = if (trackArea > 0f) interArea / trackArea else 0f
-
-                    if (coverage >= 0.80f) {
-                        if (isCleanSource) {
-                            // على مصادر اللقطات النظيفة (أندرويد 14+): الكشف قطعي ولا وجود للتعتيم الذاتي
-                            // الصندوق غير المطابق داخل الشريحة الكاملة يُسقط بعد إخفاق واحد لمنع الصناديق الشبحية
-                            track.ageFrames += 2
-                            if (track.ageFrames >= 2) {
-                                track.confidence = 0f
-                            }
-                        } else {
-                            val ringChange = maxOf(track.lastOuterRingChangeRatio, track.maxRingChangeSinceLastAnchor)
-                            track.maxRingChangeSinceLastAnchor = 0f
-
-                            if (ringChange < 0.20f) {
-                                // سكون تام للمحيط الخارجي (صورة ثابتة): تمديد الصلاحية لمنع وميض الـ 2.5s
-                                track.lastAnchorTimestampMs = timestampMs
-                                track.ageFrames = 0
-                            } else if (ringChange >= 0.40f && lastGeneralChangeRatio >= 0.45f) {
-                                // تغير بنيوي شامل للمشهد: إسقاط سريع لتفادي الزومبي
-                                track.ageFrames += 2
-                            } else if (ringChange >= 0.20f) {
-                                // حركة فيديو اعتيادية: زيادة تدريجية ناعمة مع مهلة 8 نبضات (~1.6 ثانية)
-                                track.ageFrames += 1
-                            }
-
-                            if (track.ageFrames >= 8) {
-                                track.confidence = 0f
-                            }
+                    var bestCoverage = 0f
+                    if (trackArea > 0f) {
+                        for (r in effectiveInspectedRects.indices) {
+                            val interArea = KltMathHelper.calculateIntersectionArea(track.boundingBox, effectiveInspectedRects[r])
+                            val cov = interArea / trackArea
+                            if (cov > bestCoverage) bestCoverage = cov
                         }
                     }
+
+                    val ringChange = if (track.lastOuterRingChangeRatio < 0f && track.maxRingChangeSinceLastAnchor <= 0f) {
+                        -1f
+                    } else {
+                        maxOf(track.lastOuterRingChangeRatio, track.maxRingChangeSinceLastAnchor)
+                    }
+                    if (!isCleanSource) {
+                        track.maxRingChangeSinceLastAnchor = 0f
+                    }
+                    val cx = (track.boundingBox.left + track.boundingBox.right) * 0.5f
+                    val cy = (track.boundingBox.top + track.boundingBox.bottom) * 0.5f
+                    val occluded = track.isOccluded || masks.any { it.containsPoint(cx, cy) }
+                    val pixelState = TrackRetentionPolicy.classifyProjectionPixelState(ringChange, occluded)
+
+                    entryHysteresisHandler.retentionPolicy.evaluateMissedCoverage(
+                        track = track,
+                        coverage = bestCoverage,
+                        isCleanSource = isCleanSource,
+                        timestampMs = timestampMs,
+                        snapshotId = snapshotId,
+                        ringChangeRatio = ringChange,
+                        generalSceneChangeRatio = lastGeneralChangeRatio,
+                        pixelState = pixelState
+                    )
                 }
             }
         }
@@ -483,39 +577,13 @@ class KltOpticalFlowTracker(
     }
 
     private fun mergeActiveTracksSpatially(safeHeight: Int) {
-        if (activeTracks.size <= 1) return
-        val maxGapNorm = 40f / safeHeight
-        var mergedAny = true
-        while (mergedAny) {
-            mergedAny = false
-            var i = 0
-            while (i < activeTracks.size) {
-                var j = i + 1
-                while (j < activeTracks.size) {
-                    val a = activeTracks[i]
-                    val b = activeTracks[j]
-                    if (KltMathHelper.canMergeSpatially(a.boundingBox, b.boundingBox, maxGapNorm)) {
-                        val newL = minOf(a.boundingBox.left, b.boundingBox.left)
-                        val newT = minOf(a.boundingBox.top, b.boundingBox.top)
-                        val newR = maxOf(a.boundingBox.right, b.boundingBox.right)
-                        val newB = maxOf(a.boundingBox.bottom, b.boundingBox.bottom)
-                        TrackedModestyBox.setRect(a.boundingBox, newL, newT, newR, newB)
-                        val fw = if (lastFrameWidth > 0) lastFrameWidth.toFloat() else 1f
-                        val fh = if (lastFrameHeight > 0) lastFrameHeight.toFloat() else 1f
-                        syncRawBoundingBox(a, fw, fh)
-                        a.confidence = maxOf(a.confidence, b.confidence)
-                        a.validInliers = maxOf(a.validInliers, b.validInliers)
-                        a.ageFrames = minOf(a.ageFrames, b.ageFrames)
-                        a.wasMatchedInCurrentAnchor = (a.wasMatchedInCurrentAnchor || b.wasMatchedInCurrentAnchor)
-                        activeTracks.removeAt(j)
-                        mergedAny = true
-                    } else {
-                        j++
-                    }
-                }
-                i++
-            }
-        }
+        KltOpticalFlowStepHelper.mergeActiveTracksSpatially(
+            activeTracks = activeTracks,
+            safeHeight = safeHeight,
+            lastFrameWidth = lastFrameWidth,
+            lastFrameHeight = lastFrameHeight,
+            syncRawBoundingBox = ::syncRawBoundingBox
+        )
     }
 
     /**
@@ -530,10 +598,10 @@ class KltOpticalFlowTracker(
         pixelStride: Int,
         timestampMs: Long
     ): List<TrackedModestyBox> {
-        if (width <= 0 || height <= 0 || width > MAX_BUFFER_DIM || height > MAX_BUFFER_DIM ||
+        if (width < 4 || height < 4 || width > MAX_BUFFER_DIM || height > MAX_BUFFER_DIM ||
             rowStride <= 0 || pixelStride <= 0
         ) {
-            return activeTracks
+            return if (activeTracks.isEmpty()) emptyList() else getActiveTracks()
         }
 
         pruneExpiredTracks(timestampMs)
@@ -560,67 +628,42 @@ class KltOpticalFlowTracker(
             lastFrameHeight = height
             lastGlobalDeltaX = 0f
             lastGlobalDeltaY = 0f
-            return activeTracks
+            return if (activeTracks.isEmpty()) emptyList() else getActiveTracks()
         }
 
         if (activeTracks.isEmpty()) {
             swapLumaBuffers()
             lastGlobalDeltaX = 0f
             lastGlobalDeltaY = 0f
-            return activeTracks
+            return emptyList()
         }
 
         // 2. تتبع حركة الخلفية والتمرير العام (Background Motion Flow Vector dx, dy)
-        // استبعاد هوامش النظام الثابتة (أعلى 10% لشريط الحالة وأسفل 10% لشريط التنقل)
-        var bgValidCount = 0
-        val topUiMargin = height * 0.10f
-        val bottomUiMargin = height * 0.90f
-        val leftUiMargin = width * 0.05f
-        val rightUiMargin = width * 0.95f
-
-        val stepX = (rightUiMargin - leftUiMargin) / (BG_GRID_X + 1)
-        val stepY = (bottomUiMargin - topUiMargin) / (BG_GRID_Y + 1)
-
-        for (gy in 1..BG_GRID_Y) {
-            val py = topUiMargin + gy * stepY
-            for (gx in 1..BG_GRID_X) {
-                val px = leftUiMargin + gx * stepX
-
-                // استبعاد أي نقطة تقع داخل أو بجوار صناديق التعتيم النشطة متضمناً هامش الحماية
-                var insideBox = false
-                for (t in activeTracks) {
-                    val box = t.rawBoundingBox
-                    val padX = (box.right - box.left) * TrackedModestyBox.DEFAULT_SAFETY_PADDING_RATIO + 8f
-                    val padY = (box.bottom - box.top) * TrackedModestyBox.DEFAULT_SAFETY_PADDING_RATIO + 8f
-                    if (px >= (box.left - padX) && px <= (box.right + padX) &&
-                        py >= (box.top - padY) && py <= (box.bottom + padY)
-                    ) {
-                        insideBox = true
-                        break
-                    }
-                }
-                if (insideBox) continue
-
-                val tracked = solver.trackPointPyramidalMulti(
-                    prevPyramid, currPyramid, px, py, width, height, scratchL0Delta, numPyramidLevels
-                )
-                if (tracked) {
-                    scratchBgPointsX[bgValidCount] = px
-                    scratchBgPointsY[bgValidCount] = py
-                    scratchBgDeltasX[bgValidCount] = scratchL0Delta[0]
-                    scratchBgDeltasY[bgValidCount] = scratchL0Delta[1]
-                    bgValidCount++
-                }
-            }
-        }
+        val bgValidCount = KltOpticalFlowStepHelper.collectBackgroundMotion(
+            solver = solver,
+            prevPyramid = prevPyramid,
+            currPyramid = currPyramid,
+            numPyramidLevels = numPyramidLevels,
+            width = width,
+            height = height,
+            activeTracks = activeTracks,
+            activeMasks = activeMasks,
+            scratchBgPointsX = scratchBgPointsX,
+            scratchBgPointsY = scratchBgPointsY,
+            scratchBgDeltasX = scratchBgDeltasX,
+            scratchBgDeltasY = scratchBgDeltasY,
+            scratchL0Delta = scratchL0Delta
+        )
 
         var globalDx = 0f
         var globalDy = 0f
         if (bgValidCount >= 4) {
-            KltMathHelper.insertionSortFloats(scratchBgDeltasX, bgValidCount)
-            KltMathHelper.insertionSortFloats(scratchBgDeltasY, bgValidCount)
-            val rawDx = scratchBgDeltasX[bgValidCount / 2]
-            val rawDy = scratchBgDeltasY[bgValidCount / 2]
+            System.arraycopy(scratchBgDeltasX, 0, scratchBgSortX, 0, bgValidCount)
+            System.arraycopy(scratchBgDeltasY, 0, scratchBgSortY, 0, bgValidCount)
+            KltMathHelper.insertionSortFloats(scratchBgSortX, bgValidCount)
+            KltMathHelper.insertionSortFloats(scratchBgSortY, bgValidCount)
+            val rawDx = scratchBgSortX[bgValidCount / 2]
+            val rawDy = scratchBgSortY[bgValidCount / 2]
 
             // Deadband filter: إذا كانت الحركة أقل من 0.5 بكسل نعتبرها سكوناً تاماً لمنع الزحف
             if (kotlin.math.abs(rawDx) >= 0.5f) globalDx = rawDx
@@ -636,71 +679,78 @@ class KltOpticalFlowTracker(
             val track = activeTracks[trackIdx]
             val rawBox = track.rawBoundingBox
 
-            // حساب التغير في الحزام المحيط خارج الصندوق لتغذية منطق مكافحة الزومبي والتعتيم الذاتي
-            val ringRatio = KltMathHelper.calculateOuterRingChangeRatio(rawBox, prevLuma, currLuma, width, height)
+            // حساب التغير في الحزام المحيط خارج الصندوق مع استبعاد الأقنعة المعتمة
+            val ringRatio = KltMathHelper.calculateOuterRingChangeRatio(
+                rawBox = rawBox,
+                prevLuma = prevLuma,
+                currLuma = currLuma,
+                width = width,
+                height = height,
+                occludedMasks = activeMasks
+            )
             track.lastOuterRingChangeRatio = ringRatio
-            track.maxRingChangeSinceLastAnchor = maxOf(track.maxRingChangeSinceLastAnchor, ringRatio)
+            if (ringRatio >= 0f) {
+                track.maxRingChangeSinceLastAnchor = maxOf(track.maxRingChangeSinceLastAnchor, ringRatio)
+            }
+            if (ringRatio < TrackRetentionPolicy.STABLE_RING_THRESHOLD) {
+                track.lastVerifiedStabilityMs = timestampMs
+            }
 
             // تجميع نقاط الخلفية الواقعة في الجوار المحلي للصندوق
-            val trackCenterY = (rawBox.top + rawBox.bottom) * 0.5f
-            var localBgCount = 0
-            val boxH = rawBox.bottom - rawBox.top
-            val localBandY = minOf(height * 0.15f, maxOf(boxH * 1.0f, height * 0.08f))
-            val localBandX = width * 0.25f
-
-            for (k in 0 until bgValidCount) {
-                val px = scratchBgPointsX[k]
-                val py = scratchBgPointsY[k]
-                if (kotlin.math.abs(py - trackCenterY) <= localBandY &&
-                    px >= (rawBox.left - localBandX) && px <= (rawBox.right + localBandX)
-                ) {
-                    scratchLocalDeltasX[localBgCount] = scratchBgDeltasX[k]
-                    scratchLocalDeltasY[localBgCount] = scratchBgDeltasY[k]
-                    localBgCount++
-                }
-            }
-
-            val trackDx: Float
-            val trackDy: Float
-            if (localBgCount >= 3) {
-                KltMathHelper.insertionSortFloats(scratchLocalDeltasX, localBgCount)
-                KltMathHelper.insertionSortFloats(scratchLocalDeltasY, localBgCount)
-                val rawLocDx = scratchLocalDeltasX[localBgCount / 2]
-                val rawLocDy = scratchLocalDeltasY[localBgCount / 2]
-                trackDx = if (kotlin.math.abs(rawLocDx) >= 0.5f) rawLocDx else 0f
-                trackDy = if (kotlin.math.abs(rawLocDy) >= 0.5f) rawLocDy else 0f
-            } else if (hasGlobalScroll) {
-                // الرجوع لحركة التمرير العامة للشاشة عند نقص نقاط الجوار المحلي (مثل المنشورات الكبيرة التي تشغل معظم الشاشة)
-                trackDx = globalDx
-                trackDy = globalDy
-            } else {
-                trackDx = 0f
-                trackDy = 0f
-            }
+            KltOpticalFlowStepHelper.resolveLocalTrackMotion(
+                rawBox = rawBox,
+                width = width,
+                height = height,
+                bgValidCount = bgValidCount,
+                globalDx = globalDx,
+                globalDy = globalDy,
+                hasGlobalScroll = hasGlobalScroll,
+                scratchBgPointsX = scratchBgPointsX,
+                scratchBgPointsY = scratchBgPointsY,
+                scratchBgDeltasX = scratchBgDeltasX,
+                scratchBgDeltasY = scratchBgDeltasY,
+                scratchLocalDeltasX = scratchLocalDeltasX,
+                scratchLocalDeltasY = scratchLocalDeltasY,
+                outDelta = scratchL0Delta
+            )
+            val trackDx = scratchL0Delta[0]
+            val trackDy = scratchL0Delta[1]
 
             val hasTrackMotion = trackDx != 0f || trackDy != 0f
 
             // إذا تحرك الجوار المحلي للصندوق، يتحرك الصندوق معه فوراً وبسلاسة
             if (hasTrackMotion) {
+                val fw = width.toFloat()
+                val fh = height.toFloat()
                 val newL = rawBox.left + trackDx
                 val newT = rawBox.top + trackDy
                 val newR = rawBox.right + trackDx
                 val newB = rawBox.bottom + trackDy
 
                 // إذا خرج الصندوق بالكامل من حدود الشاشة، يُحذف فوراً
-                if (newB <= 0f || newT >= height.toFloat() || newR <= 0f || newL >= width.toFloat()) {
+                if (newB <= 0f || newT >= fh || newR <= 0f || newL >= fw) {
                     track.confidence = 0f
                     track.validInliers = 0
                     continue
                 }
 
-                TrackedModestyBox.setRect(rawBox, newL, newT, newR, newB)
+                val clampedL = newL.coerceIn(0f, fw)
+                val clampedT = newT.coerceIn(0f, fh)
+                val clampedR = newR.coerceIn(0f, fw)
+                val clampedB = newB.coerceIn(0f, fh)
+                if (clampedR - clampedL < 2f || clampedB - clampedT < 2f) {
+                    track.confidence = 0f
+                    track.validInliers = 0
+                    continue
+                }
+
+                TrackedModestyBox.setRect(rawBox, clampedL, clampedT, clampedR, clampedB)
                 TrackedModestyBox.setRect(
                     track.boundingBox,
-                    newL / width,
-                    newT / height,
-                    newR / width,
-                    newB / height
+                    clampedL / fw,
+                    clampedT / fh,
+                    clampedR / fw,
+                    clampedB / fh
                 )
                 track.confidence = 1.0f
                 val motionMagnitude = kotlin.math.hypot(trackDx.toDouble(), trackDy.toDouble())
@@ -711,120 +761,28 @@ class KltOpticalFlowTracker(
             }
 
             // الشاشة ساكنة دون تمرير عام: فحص حركة الهدف الموضعي إن وُجد
-            val boxW = rawBox.right - rawBox.left
-
-            if (boxW < 8f || boxH < 8f) {
-                track.ageFrames++
-                continue
-            }
-
-            val marginX = boxW * 0.15f
-            val marginY = boxH * 0.15f
-            val startX = rawBox.left + marginX
-            val spanX = boxW - 2f * marginX
-            val startY = rawBox.top + marginY
-            val spanY = boxH - 2f * marginY
-
-            var pointIdx = 0
-            for (gy in 0 until GRID_SIDE) {
-                val py = startY + spanY * (gy.toFloat() / (GRID_SIDE - 1).toFloat())
-                for (gx in 0 until GRID_SIDE) {
-                    val px = startX + spanX * (gx.toFloat() / (GRID_SIDE - 1).toFloat())
-                    scratchPrevPointsX[pointIdx] = px
-                    scratchPrevPointsY[pointIdx] = py
-                    pointIdx++
-                }
-            }
-
-            var validInlierCount = 0
-            for (i in 0 until MAX_POINTS_PER_BOX) {
-                val px = scratchPrevPointsX[i]
-                val py = scratchPrevPointsY[i]
-
-                val success = solver.trackPointPyramidalMulti(
-                    prevPyramid, currPyramid, px, py, width, height, scratchL0Delta, numPyramidLevels
-                )
-
-                if (success) {
-                    val dx = scratchL0Delta[0]
-                    val dy = scratchL0Delta[1]
-                    scratchCurrPointsX[i] = px + dx
-                    scratchCurrPointsY[i] = py + dy
-                    scratchDeltasX[validInlierCount] = dx
-                    scratchDeltasY[validInlierCount] = dy
-                    scratchPointValid[i] = true
-                    validInlierCount++
-                } else {
-                    scratchPointValid[i] = false
-                }
-            }
-
-            if (validInlierCount >= minInliers) {
-                KltMathHelper.insertionSortFloats(scratchDeltasX, validInlierCount)
-                KltMathHelper.insertionSortFloats(scratchDeltasY, validInlierCount)
-                val medDeltaX = scratchDeltasX[validInlierCount / 2]
-                val medDeltaY = scratchDeltasY[validInlierCount / 2]
-
-                var scalePairCount = 0
-                for (i in 0 until MAX_POINTS_PER_BOX) {
-                    if (!scratchPointValid[i]) continue
-                    val pxi = scratchPrevPointsX[i]
-                    val pyi = scratchPrevPointsY[i]
-                    val cxi = scratchCurrPointsX[i]
-                    val cyi = scratchCurrPointsY[i]
-
-                    for (j in (i + 1) until MAX_POINTS_PER_BOX) {
-                        if (!scratchPointValid[j]) continue
-                        val pxj = scratchPrevPointsX[j]
-                        val pyj = scratchPrevPointsY[j]
-                        val cxj = scratchCurrPointsX[j]
-                        val cyj = scratchCurrPointsY[j]
-
-                        val dPrevX = pxi - pxj
-                        val dPrevY = pyi - pyj
-                        val distPrevSq = dPrevX * dPrevX + dPrevY * dPrevY
-
-                        if (distPrevSq < 16f) continue
-
-                        val dCurrX = cxi - cxj
-                        val dCurrY = cyi - cyj
-                        val distCurrSq = dCurrX * dCurrX + dCurrY * dCurrY
-
-                        val distPrev = sqrt(distPrevSq)
-                        val distCurr = sqrt(distCurrSq)
-                        if (distPrev > 0.001f) {
-                            scratchScales[scalePairCount++] = distCurr / distPrev
-                        }
-                    }
-                }
-
-                val scaleChange = if (scalePairCount >= 4) {
-                    KltMathHelper.insertionSortFloats(scratchScales, scalePairCount)
-                    scratchScales[scalePairCount / 2].coerceIn(scaleMinClamp, scaleMaxClamp)
-                } else {
-                    1.0f
-                }
-
-                val centerX = (rawBox.left + rawBox.right) * 0.5f + medDeltaX
-                val centerY = (rawBox.top + rawBox.bottom) * 0.5f + medDeltaY
-                val newHalfW = (boxW * 0.5f * scaleChange).coerceAtLeast(4f)
-                val newHalfH = (boxH * 0.5f * scaleChange).coerceAtLeast(4f)
-
-                val newLeft = (centerX - newHalfW).coerceIn(0f, (width - 2).toFloat())
-                val newTop = (centerY - newHalfH).coerceIn(0f, (height - 2).toFloat())
-                val newRight = (centerX + newHalfW).coerceIn(newLeft + 2f, width.toFloat())
-                val newBottom = (centerY + newHalfH).coerceIn(newTop + 2f, height.toFloat())
-
-                TrackedModestyBox.setRect(rawBox, newLeft, newTop, newRight, newBottom)
-                TrackedModestyBox.setRect(track.boundingBox, newLeft / width, newTop / height, newRight / width, newBottom / height)
-                track.validInliers = validInlierCount
-                track.confidence = (validInlierCount.toFloat() / MAX_POINTS_PER_BOX.toFloat()).coerceIn(0f, 1f)
-                track.ageFrames++
-            } else {
-                // النقاط داخل المربع محجوبة بالتعتيم: الاحتفاظ التام بموقع الصندوق دون إسقاط الثقة
-                track.validInliers = validInlierCount
-                track.ageFrames++
-            }
+            KltOpticalFlowStepHelper.trackBoxLocalPoints(
+                track = track,
+                solver = solver,
+                prevPyramid = prevPyramid,
+                currPyramid = currPyramid,
+                numPyramidLevels = numPyramidLevels,
+                width = width,
+                height = height,
+                masks = activeMasks,
+                minInliers = minInliers,
+                scaleMinClamp = scaleMinClamp,
+                scaleMaxClamp = scaleMaxClamp,
+                scratchPrevPointsX = scratchPrevPointsX,
+                scratchPrevPointsY = scratchPrevPointsY,
+                scratchCurrPointsX = scratchCurrPointsX,
+                scratchCurrPointsY = scratchCurrPointsY,
+                scratchPointValid = scratchPointValid,
+                scratchDeltasX = scratchDeltasX,
+                scratchDeltasY = scratchDeltasY,
+                scratchScales = scratchScales,
+                scratchL0Delta = scratchL0Delta
+            )
         }
 
         compactActiveTracks()
@@ -833,7 +791,7 @@ class KltOpticalFlowTracker(
         lastFrameWidth = width
         lastFrameHeight = height
 
-        return activeTracks
+        return if (activeTracks.isEmpty()) emptyList() else getActiveTracks()
     }
 
     private fun swapLumaBuffers() {
@@ -880,11 +838,22 @@ class KltOpticalFlowTracker(
     }
 
     private fun pruneExpiredTracks(currentTimestampMs: Long) {
+        // Confirmed tracks on static/occluded screens must NEVER be dropped purely due to TTL expiry.
+        // Evidence-based eviction happens in evaluateMissedCoverage / off-screen exit / compactActiveTracks.
         var writeIdx = 0
         for (readIdx in 0 until activeTracks.size) {
             val track = activeTracks[readIdx]
-            val isLive = (currentTimestampMs - track.lastAnchorTimestampMs) <= maxTtlMs
-            if (isLive) {
+            val expiredByTtl = (currentTimestampMs - track.lastAnchorTimestampMs) > maxTtlMs
+            val shouldEvict = if (expiredByTtl) {
+                entryHysteresisHandler.retentionPolicy.shouldEvictConfirmedTrackOnTimeout(
+                    track = track,
+                    hasConfirmedCleanNegative = track.trackingQuality <= 0.01f,
+                    hasConfirmedSceneExit = false
+                )
+            } else {
+                false
+            }
+            if (!shouldEvict) {
                 if (writeIdx != readIdx) {
                     activeTracks[writeIdx] = track
                 }

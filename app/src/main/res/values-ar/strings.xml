@@ -3059,12 +3059,32 @@
     <string name="ai_shield_badge_error">تنبيه</string>
     <string name="ai_shield_badge_stopped">متوقف</string>
     <string name="ai_sensitivity_title">حساسية الرصد</string>
-    <string name="ai_sensitivity_balanced">متوازن (موصى به)</string>
-    <string name="ai_sensitivity_strict">صارم</string>
-    <string name="ai_sensitivity_quiet">هادئ</string>
-    <string name="ai_sensitivity_desc_balanced">يوازن بين سرعة التعتيم وتقليل الإنذارات الخاطئة.</string>
-    <string name="ai_sensitivity_desc_strict">تعتيم فوري وأوسع لأي اشتباه بأقل عتبة ثقة.</string>
-    <string name="ai_sensitivity_desc_quiet">يتحقق بثقة أعلى لتقليل التعتيم غير المقصود.</string>
+    <string name="ai_sensitivity_balanced">متوازنة (موصى بها)</string>
+    <string name="ai_sensitivity_balanced_short">متوازنة</string>
+    <string name="ai_sensitivity_strict">صارمة</string>
+    <string name="ai_sensitivity_strict_short">صارمة</string>
+    <string name="ai_sensitivity_quiet">هادئة</string>
+    <string name="ai_sensitivity_quiet_short">هادئة</string>
+    <string name="ai_sensitivity_desc_balanced">توازن بين دقة الرصد وسرعة التغطية دون مبالغة.</string>
+    <string name="ai_sensitivity_desc_strict">ترصد الاشتباه بدرجة ثقة أقل لتقليل التمرير.</string>
+    <string name="ai_sensitivity_desc_quiet">تتطلب ثقة أعلى لتقليل الإنذارات غير المقصودة.</string>
+    <string name="ai_protection_level_title">مستوى الحماية</string>
+    <string name="ai_protection_level_balanced">متوازنة</string>
+    <string name="ai_protection_level_strict">صارمة</string>
+    <string name="ai_protection_level_maximum">قصوى</string>
+    <string name="ai_protection_level_desc_balanced">يفحص المحتوى ويغطي اللقطات المؤكدة فقط دون ستار عام.</string>
+    <string name="ai_protection_level_desc_strict">يعطي أولوية للمناطق الجديدة ويغطي المشتبه به مؤقتًا أثناء التأكيد.</string>
+    <string name="ai_protection_level_desc_maximum">كل مزايا الصارمة مع ستار احترازي قصير على المحتوى الجديد عند توفر الالتقاط.</string>
+    <string name="ai_protection_level_unsupported_notice">قيمة مستوى الحماية المحفوظة (%1$s) غير مدعومة في هذا الإصدار؛ تعمل الحماية المتوازنة مؤقتًا دون تعديل القيمة المحفوظة.</string>
+    <string name="ai_shield_badge_degraded">مؤقت</string>
+    <string name="ai_shield_status_degraded_strict_temp">تعمل الحماية الصارمة مؤقتًا</string>
+    <string name="ai_shield_status_degraded_strict_reason_capture">تعذر تفعيل الستار الاحترازي لأن طريقة الالتقاط الحالية لا تدعمه؛ تبقى «قصوى» محفوظة وتعود تلقائيًا عند توفره.</string>
+    <string name="ai_shield_status_degraded_strict_reason_overlay">تعذر رسم الستار الاحترازي حاليًا؛ تبقى «قصوى» محفوظة وتعود تلقائيًا عند توفر طبقة العرض.</string>
+    <string name="ai_shield_status_degraded_strict_reason_flag">ميزة الستار الاحترازي معطلة مؤقتًا في هذا الإصدار؛ تعمل الحماية الصارمة حاليًا.</string>
+    <string name="ai_shield_status_scanner_stopped">الفحص متوقف</string>
+    <string name="ai_shield_status_overlay_unavailable">تعذر تطبيق الغطاء</string>
+    <string name="ai_shield_status_touch_restricted">تعذر تطبيق الغطاء بسبب قيود مرور اللمس؛ فعّل مسار إمكانية الوصول المدعوم.</string>
+    <string name="ai_diagnostics_protection_level_label">المستوى الفعلي</string>
     <string name="ai_diagnostics_backend_label">المسرّع النشط</string>
     <string name="ai_diagnostics_capture_label">وضع الالتقاط</string>
     <string name="ai_diagnostics_latency_label">السرعة والكمون</string>
@@ -3078,6 +3098,7 @@
     <string name="ai_diagnostics_capture_a11y">A11y Clean</string>
     <string name="ai_diagnostics_capture_projection">MediaProjection</string>
     <string name="ai_diagnostics_capture_idle">خامل (IDLE)</string>
+    <string name="ai_diagnostics_effective_level_format">%1$s / %2$s</string>
     <string name="ai_diagnostics_latency_format">%1$.1f FPS · الاستدلال %2$d ms · الالتقاط %3$d ms</string>
     <string name="ai_diagnostics_probe_format">%1$s (%2$s)</string>
     <string name="ai_diagnostics_benchmark_format">GPU: %1$d ms · XNNPACK: %2$d ms</string>
@@ -3884,6 +3905,7 @@
     <string name="self_control_summary_page_shield_active">مفعّل على %1$d صفحة</string>
     <string name="self_control_summary_word_shield_active">%1$d كلمة محظورة</string>
     <string name="self_control_summary_ai_shield_active">مفعّل • حساسية %1$s</string>
+    <string name="self_control_summary_ai_shield_profile">حماية %1$s • حساسية %2$s</string>
     <string name="self_control_approval_reject_confirm_title">رفض وتجميد التطبيق؟</string>
     <string name="self_control_approval_reject_confirm_msg">سيبقى %1$s مجمّداً ولن يُسمح بتشغيله حتى تفك تجميده من إدارة التطبيقات.</string>
     <string name="self_control_approval_rejected_feedback">تم رفض %1$s وإبقاؤه مجمّداً</string>
@@ -3951,7 +3973,12 @@
         <item quantity="other">مقيّد (%1$d قسم مسموح)</item>
     </plurals>
     <string name="guardian_tile_self_control_perms_summary_off">التحكم الذاتي معطّل</string>
-    <string name="guardian_ai_sheet_saved_feedback">تم تحديث إعدادات الدرع الذكي وإرسالها للمكفول</string>
+    <string name="guardian_ai_sheet_saved_feedback">حُفظت إعدادات الدرع الذكي وأُرسلت للمكفول</string>
+    <string name="guardian_ai_sheet_saved_unconfirmed">حُفظت التعديلات — لم يتأكد التطبيق على الجهاز</string>
+    <string name="guardian_ai_sheet_saved_applied">حُفظت التعديلات وطُبّقت على جهاز المكفول</string>
+    <string name="guardian_ai_sheet_conflict_reload">تغيّر هذا الإعداد على الخادم أثناء التعديل. أعد التحميل لمراجعة أحدث حالة.</string>
+    <string name="guardian_ai_sheet_reload_action">إعادة تحميل</string>
+    <string name="guardian_ai_sheet_invalid_input">القيمة المختارة غير مدعومة.</string>
     <string name="guardian_ward_status_subtitle">إشراف مفعّل</string>
     <string name="dialog_confirm_reject_lock_title">رفض طلب فتح القفل؟</string>
     <string name="dialog_confirm_reject_lock_msg">سيبقى قفل «%1$s» مفعّلاً على جهاز %2$s.</string>
@@ -4402,7 +4429,7 @@
     <string name="status_draft_badge">مسودة</string>
     <string name="ai_shield_remote_policy_requested">مطلوب في سياسة المكفول — يعتمد التشغيل على موافقة الجهاز</string>
     <string name="ai_shield_remote_badge_requested">مطلوب</string>
-    <string name="ai_shield_remote_scope_note">يتحكم المشرف في التفعيل والحساسية، ويحدّد المكفول التطبيقات المشمولة والمستثناة من جهازه.</string>
+    <string name="ai_shield_remote_scope_note">يتحكم المشرف في التفعيل ومستوى الحماية والحساسية، ويحدّد المكفول التطبيقات المشمولة والمستثناة من جهازه.</string>
 
     <!-- PAR-03: Remote Selected Mode vs Local VPN Fallback Telemetry -->
     <string name="web_engine_status_remote_selected_light">الوضع المختار: حماية DNS الخاصة</string>
@@ -4578,7 +4605,7 @@
         <item quantity="other">تغيّر %1$d حصن</item>
     </plurals>
     <string name="guardian_diff_curfew_changed">تغيّر الموعد أو التفعيل</string>
-    <string name="guardian_diff_ai_changed">تغيّر التفعيل أو الحساسية</string>
+    <string name="guardian_diff_ai_changed">تغيّر التفعيل أو مستوى الحماية أو الحساسية</string>
     <string name="guardian_diff_other_changed">تغيّرت إعدادات النظام</string>
     <string name="guardian_diff_toggled">تغيّر التفعيل أو الإعدادات</string>
     <string name="other_settings_device_specific_section_title">إعدادات خاصة ببعض الأجهزة</string>

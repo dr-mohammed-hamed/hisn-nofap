@@ -13,6 +13,12 @@ import com.drmohammed.antiporn.accessibility.control.OnDemandA11yController
 import com.drmohammed.antiporn.ai.core.inference.AiAcceleratorDecision
 import com.drmohammed.antiporn.ai.core.inference.AiAcceleratorPolicyStore
 import com.drmohammed.antiporn.ai.core.inference.AiProbeStatus
+import com.drmohammed.antiporn.ai.core.policy.AiEngineFlags
+import com.drmohammed.antiporn.ai.core.policy.AiEnginePolicySnapshot
+import com.drmohammed.antiporn.ai.core.policy.AiPolicyMergeOutcome
+import com.drmohammed.antiporn.ai.core.policy.AiProtectionFallbackReason
+import com.drmohammed.antiporn.ai.core.policy.AiProtectionLevel
+import com.drmohammed.antiporn.ai.core.policy.AiSensitivity
 import com.drmohammed.antiporn.ai.core.telemetry.VisionAiMetricsSnapshot
 import com.drmohammed.antiporn.ai.service.AiAcceleratorProbeCoordinator
 import com.drmohammed.antiporn.ai.service.AiInferenceCoordinator
@@ -73,7 +79,6 @@ class SettingsViewModel(
     private val activeScope: CoroutineScope
         get() = coroutineScopeOverride ?: viewModelScope
 
-    private val aiRefreshMutex = Mutex()
     private val aiTickerLock = Any()
     private var aiTickerObserverCount = 0
     private var aiMetricsTickerJob: Job? = null
@@ -126,6 +131,16 @@ class SettingsViewModel(
     }
 
     @VisibleForTesting
+    internal var localAiProfileUpdater: suspend (newProtectionLevel: String?, newSensitivity: String?) -> AiPolicyMergeOutcome = { level, sens ->
+        policyRepository.updateLocalScreenAiProfile(
+            newProtectionLevel = level,
+            newSensitivity = sens,
+            awaitCloudSync = false,
+            requireDeviceOwner = false
+        )
+    }
+
+    @VisibleForTesting
     internal var isDeviceOwnerProvider: (Context) -> Boolean = { ProtectionEngine.isDeviceOwner(it) }
 
     @VisibleForTesting
@@ -133,6 +148,11 @@ class SettingsViewModel(
 
     @VisibleForTesting
     internal var projectionRunningProvider: () -> Boolean = { ScreenAiProjectionService.isRunning }
+
+    @VisibleForTesting
+    internal var projectionStateProvider: () -> ScreenAiProjectionService.Companion.ProjectionState = {
+        ScreenAiProjectionService.projectionStateFlow.value
+    }
 
     @VisibleForTesting
     internal var standaloneActiveProvider: () -> Boolean = { HisnAccessibilityService.isStandaloneAiActive }
@@ -196,6 +216,35 @@ class SettingsViewModel(
         AiInferenceCoordinator.activeInstance
     }
 
+    private val aiProfileHandler = SettingsAiProfileHandler(
+        uiState = _uiState,
+        scopeProvider = { activeScope },
+        ioDispatcherProvider = { ioDispatcher },
+        mainDispatcherProvider = { mainDispatcher },
+        currentPolicyProvider = { currentPolicyProvider },
+        localAiProfileUpdaterProvider = { localAiProfileUpdater },
+        activeCoordinatorProvider = { activeCoordinatorProvider }
+    )
+
+    private val aiMetricsLoader = SettingsAiMetricsLoader(
+        application = getApplication(),
+        uiState = _uiState,
+        currentPolicyProvider = { currentPolicyProvider },
+        projectionRunningProvider = { projectionRunningProvider },
+        projectionStateProvider = { projectionStateProvider },
+        standaloneActiveProvider = { standaloneActiveProvider },
+        projectionInitErrorProvider = { projectionInitErrorProvider },
+        standaloneInitErrorProvider = { standaloneInitErrorProvider },
+        projectionFpsProvider = { projectionFpsProvider },
+        standaloneFpsProvider = { standaloneFpsProvider },
+        projectionLastDetectionProvider = { projectionLastDetectionProvider },
+        standaloneLastDetectionProvider = { standaloneLastDetectionProvider },
+        modelNameProvider = { modelNameProvider },
+        standbyHealthyProvider = { standbyHealthyProvider },
+        metricsSnapshotProvider = { metricsSnapshotProvider },
+        acceleratorDecisionProvider = { acceleratorDecisionProvider }
+    )
+
     init {
         if (coroutineScopeOverride == null) {
             loadAppVersion()
@@ -210,6 +259,11 @@ class SettingsViewModel(
     private fun observeAiEngineState() {
         activeScope.launch {
             ScreenAiProjectionService.isRunningFlow.collect {
+                refreshAiState()
+            }
+        }
+        activeScope.launch {
+            ScreenAiProjectionService.projectionStateFlow.collect {
                 refreshAiState()
             }
         }
@@ -302,14 +356,25 @@ class SettingsViewModel(
             unlockAt = policy.deactivationUnlockAt,
             nowMs = now
         )
-        val isAiLocked = policy.isSupervised && !policy.isSelfControlAllowed
+        val isAiLocked = policy.isEffectivelySupervised && !policy.isSelfControlAllowed
+        val aiSnapshot = AiEnginePolicySnapshot.fromPolicy(
+            bundle = policy,
+            engineV2Enabled = AiEngineFlags.isEngineV2Enabled
+        )
+        val preservedLevel = AiProtectionLevel.normalizeForRoundTrip(policy.screenAiProtectionLevel)
         if (window.phase == DeactivationWindowPhase.EXPIRED) {
             triggerAutoCancelExpiredDeactivation()
             _uiState.update { current ->
+                val keepLiveEffective = current.isAiEngineActiveNow && !aiSnapshot.isUnsupportedConfiguredLevel
                 current.copy(
                     isAiControlLocked = isAiLocked,
                     isAiEnabledInPolicy = policy.isScreenAiEnabledGlobally,
                     aiSensitivity = DevicePolicyBundle.normalizeScreenAiSensitivity(policy.screenAiSensitivity),
+                    aiProtectionLevel = preservedLevel,
+                    aiEffectiveProtectionLevel = if (keepLiveEffective) current.aiEffectiveProtectionLevel else aiSnapshot.effectiveLevel.wireValue,
+                    aiIsUnsupportedProtectionLevel = aiSnapshot.isUnsupportedConfiguredLevel,
+                    aiRawProtectionLevel = aiSnapshot.rawConfiguredLevel,
+                    aiEngineV2Enabled = aiSnapshot.engineV2Enabled,
                     isDeviceOwner = isDo ?: current.isDeviceOwner,
                     isSupervised = policy.isSupervised,
                     isSelfControlAllowed = policy.isSelfControlAllowed,
@@ -328,10 +393,16 @@ class SettingsViewModel(
         val isPending = window.phase == DeactivationWindowPhase.COOLING_DOWN ||
             window.phase == DeactivationWindowPhase.READY_TO_EXECUTE
         _uiState.update { current ->
+            val keepLiveEffective = current.isAiEngineActiveNow && !aiSnapshot.isUnsupportedConfiguredLevel
             current.copy(
                 isAiControlLocked = isAiLocked,
                 isAiEnabledInPolicy = policy.isScreenAiEnabledGlobally,
                 aiSensitivity = DevicePolicyBundle.normalizeScreenAiSensitivity(policy.screenAiSensitivity),
+                aiProtectionLevel = preservedLevel,
+                aiEffectiveProtectionLevel = if (keepLiveEffective) current.aiEffectiveProtectionLevel else aiSnapshot.effectiveLevel.wireValue,
+                aiIsUnsupportedProtectionLevel = aiSnapshot.isUnsupportedConfiguredLevel,
+                aiRawProtectionLevel = aiSnapshot.rawConfiguredLevel,
+                aiEngineV2Enabled = aiSnapshot.engineV2Enabled,
                 isDeviceOwner = isDo ?: current.isDeviceOwner,
                 isSupervised = policy.isSupervised,
                 isSelfControlAllowed = policy.isSelfControlAllowed,
@@ -498,51 +569,15 @@ class SettingsViewModel(
         FAILED
     }
 
+    fun setAiProtectionLevel(
+        level: String,
+        onResult: ((AiSensitivitySaveResult) -> Unit)? = null
+    ) = aiProfileHandler.setAiProtectionLevel(level, onResult)
+
     fun setAiSensitivity(
         sensitivity: String,
         onResult: ((AiSensitivitySaveResult) -> Unit)? = null
-    ) {
-        val normalized = DevicePolicyBundle.normalizeScreenAiSensitivity(sensitivity)
-        activeScope.launch(ioDispatcher) {
-            val currentPolicy = currentPolicyProvider()
-            if (currentPolicy.isSupervised && !currentPolicy.isSelfControlAllowed) {
-                _uiState.update {
-                    it.copy(
-                        isAiControlLocked = true,
-                        aiSensitivity = DevicePolicyBundle.normalizeScreenAiSensitivity(currentPolicy.screenAiSensitivity)
-                    )
-                }
-                if (onResult != null) {
-                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
-                        onResult(AiSensitivitySaveResult.LOCKED)
-                    }
-                }
-                return@launch
-            }
-            val saved = selfPolicyPatcher { latest ->
-                latest.copy(screenAiSensitivity = normalized)
-            }
-            val outcome = if (saved != null) {
-                val appliedSensitivity = DevicePolicyBundle.normalizeScreenAiSensitivity(saved.screenAiSensitivity)
-                activeCoordinatorProvider()?.applySensitivityProfile(appliedSensitivity)
-                _uiState.update {
-                    it.copy(
-                        aiSensitivity = appliedSensitivity,
-                        isAiEnabledInPolicy = saved.isScreenAiEnabledGlobally
-                    )
-                }
-                AiSensitivitySaveResult.SAVED
-            } else {
-                loadAiStateOnce()
-                AiSensitivitySaveResult.FAILED
-            }
-            if (onResult != null) {
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
-                    onResult(outcome)
-                }
-            }
-        }
-    }
+    ) = aiProfileHandler.setAiSensitivity(sensitivity, onResult)
 
     fun triggerGpuReprobe() {
         if (!gpuReprobeInFlight.compareAndSet(false, true)) return
@@ -601,97 +636,8 @@ class SettingsViewModel(
         }
     }
 
-    private suspend fun loadAiStateOnce(policyOverride: DevicePolicyBundle? = null) {
-        aiRefreshMutex.withLock {
-            val app = getApplication<Application>()
-            val policy = policyOverride ?: currentPolicyProvider()
-            val isProjectionRunning = projectionRunningProvider()
-            val isStandalone = standaloneActiveProvider()
-            val engineActive = isProjectionRunning || isStandalone
-            val standbyHealthy = if (policy.isScreenAiEnabledGlobally) {
-                runCatching { standbyHealthyProvider(app) }.getOrDefault(false)
-            } else {
-                false
-            }
-            val isStandbyReady = policy.isScreenAiEnabledGlobally && !engineActive && standbyHealthy
-            val isRunning = engineActive || isStandbyReady
-            val isAiLocked = policy.isSupervised && !policy.isSelfControlAllowed
-            val initError = projectionInitErrorProvider().ifBlank { standaloneInitErrorProvider() }
-            val snapshot = metricsSnapshotProvider()
-            val decision = runCatching { acceleratorDecisionProvider(app) }.getOrNull()
-
-            val fps = if (isProjectionRunning) {
-                projectionFpsProvider()
-            } else {
-                val standaloneFps = standaloneFpsProvider()
-                if (standaloneFps > 0f) standaloneFps else snapshot.effectiveFps
-            }
-            val lastDetection = if (isProjectionRunning) {
-                projectionLastDetectionProvider()
-            } else {
-                standaloneLastDetectionProvider()
-            }
-            val modelName = modelNameProvider()
-
-            val resolvedCaptureMode = when {
-                engineActive && snapshot.mode.isNotBlank() && snapshot.mode != "IDLE" -> snapshot.mode
-                isProjectionRunning -> "MEDIA_PROJECTION"
-                isStandalone -> "STANDALONE_A11Y"
-                else -> "IDLE"
-            }
-
-            val resolvedDelegate = when {
-                engineActive && snapshot.delegateName.isNotBlank() && snapshot.delegateName != "UNKNOWN" ->
-                    snapshot.delegateName
-                decision?.status == AiProbeStatus.GPU_FP16_VERIFIED -> "GPU_FP16"
-                decision?.status == AiProbeStatus.GPU_FP32_VERIFIED -> "GPU_FP32"
-                decision?.status == AiProbeStatus.XNNPACK_ONLY -> "XNNPACK"
-                else -> snapshot.delegateName.ifBlank { "UNKNOWN" }
-            }
-
-            val resolvedProbeStatus = when {
-                engineActive && snapshot.probeStatus.isNotBlank() && snapshot.probeStatus != "UNKNOWN" ->
-                    snapshot.probeStatus
-                decision != null -> decision.status.name
-                else -> snapshot.probeStatus
-            }
-            val resolvedProbeReason = when {
-                engineActive && snapshot.probeReason.isNotBlank() && snapshot.probeReason != "NONE" ->
-                    snapshot.probeReason
-                decision != null -> decision.reason.name
-                else -> snapshot.probeReason
-            }
-            val resolvedGpuMs = if (snapshot.benchmarkGpuMs > 0L) snapshot.benchmarkGpuMs else (decision?.gpuMedianMs ?: 0L)
-            val resolvedXnnpackMs = if (snapshot.benchmarkXnnpackMs > 0L) snapshot.benchmarkXnnpackMs else (decision?.xnnpackMedianMs ?: 0L)
-            val normalizedSensitivity = DevicePolicyBundle.normalizeScreenAiSensitivity(policy.screenAiSensitivity)
-
-            _uiState.update { current ->
-                current.copy(
-                    isAiRunning = isRunning,
-                    isAiEngineActiveNow = engineActive,
-                    isAiStandbyReady = isStandbyReady,
-                    isAiEnabledInPolicy = policy.isScreenAiEnabledGlobally,
-                    isAiControlLocked = isAiLocked,
-                    aiInitError = initError,
-                    aiFps = fps,
-                    aiLastDetectionLabel = lastDetection.label,
-                    aiLastDetectionConfidence = lastDetection.confidence,
-                    aiModelName = modelName,
-                    aiCaptureMode = resolvedCaptureMode,
-                    aiDelegateName = resolvedDelegate,
-                    aiAvgInferenceMs = snapshot.avgInferenceMs,
-                    aiAvgCaptureMs = snapshot.avgCaptureMs,
-                    aiProbeStatus = resolvedProbeStatus,
-                    aiProbeReason = resolvedProbeReason,
-                    aiBenchmarkGpuMs = resolvedGpuMs,
-                    aiBenchmarkXnnpackMs = resolvedXnnpackMs,
-                    aiSkippedStaticFrames = snapshot.skippedStaticFrames,
-                    aiSkippedTextFrames = snapshot.skippedTextOnlyFrames,
-                    aiSensitivity = normalizedSensitivity
-                )
-            }
-        }
-    }
+    private suspend fun loadAiStateOnce(policyOverride: DevicePolicyBundle? = null) =
+        aiMetricsLoader.loadAiStateOnce(policyOverride)
 
     fun refreshGoogleState() {
         val isLinked = googleAuthManager?.isLinkedWithGoogle() ?: false

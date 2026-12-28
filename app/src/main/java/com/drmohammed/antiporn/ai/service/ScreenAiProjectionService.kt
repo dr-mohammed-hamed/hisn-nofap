@@ -16,9 +16,9 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
-import android.util.Log
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
+import timber.log.Timber
 import com.drmohammed.antiporn.MainActivity
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.accessibility.HisnAccessibilityService
@@ -36,6 +36,7 @@ class ScreenAiProjectionService : Service() {
 
     private var mediaProjection: MediaProjection? = null
     private var projectionCallback: MediaProjection.Callback? = null
+    private var lastConsumedProjectionToken: IBinder? = null
 
     private lateinit var streamManager: ScreenFrameStreamManager
     private lateinit var inferenceCoordinator: AiInferenceCoordinator
@@ -45,6 +46,7 @@ class ScreenAiProjectionService : Service() {
 
     companion object {
         private const val TAG = "ScreenAiProjectionSvc"
+        private const val EXTRA_MEDIA_PROJECTION_TOKEN = "android.media.projection.extra.EXTRA_MEDIA_PROJECTION"
         private const val CHANNEL_ID = NotificationRegistry.CHANNEL_ID_AI
         private const val NOTIFICATION_ID = NotificationRegistry.FGS_AI_PROJECTION_ID
 
@@ -53,9 +55,29 @@ class ScreenAiProjectionService : Service() {
         const val EXTRA_RESULT_CODE = "extra_result_code"
         const val EXTRA_DATA = "extra_data"
 
+        enum class ProjectionState {
+            IDLE,
+            ACTIVE,
+            STOPPED_BY_USER,
+            STOPPED_NEEDS_CONSENT,
+            ERROR
+        }
+
         @Volatile
         var isRunning: Boolean = false
             private set
+
+        @Volatile
+        var projectionState: ProjectionState = ProjectionState.IDLE
+            private set
+
+        private val _projectionStateFlow = MutableStateFlow(ProjectionState.IDLE)
+        val projectionStateFlow: StateFlow<ProjectionState> = _projectionStateFlow.asStateFlow()
+
+        private fun updateProjectionState(state: ProjectionState) {
+            projectionState = state
+            _projectionStateFlow.value = state
+        }
 
         private val _isRunningFlow = MutableStateFlow(false)
         val isRunningFlow: StateFlow<Boolean> = _isRunningFlow.asStateFlow()
@@ -101,7 +123,7 @@ class ScreenAiProjectionService : Service() {
     override fun onCreate() {
         super.onCreate()
         initError = ""
-        Log.i(TAG, "ScreenAiProjectionService onCreate")
+        Timber.tag(TAG).i("ScreenAiProjectionService onCreate")
 
         streamManager = ScreenFrameStreamManager(
             context = applicationContext,
@@ -118,6 +140,9 @@ class ScreenAiProjectionService : Service() {
             },
             onSceneChangeRatio = { ratio ->
                 inferenceCoordinator.setGeneralChangeRatio(ratio)
+            },
+            onDisplayMetadataChanged = { displayId, rotation ->
+                inferenceCoordinator.onDisplayMetadataChanged(displayId, rotation)
             }
         )
 
@@ -137,6 +162,7 @@ class ScreenAiProjectionService : Service() {
                 lastConfidence = confidence
             }
         )
+        coordinator.onOverlayMasksDrawn = { masks -> streamManager.setVisibleMasks(masks) }
         inferenceCoordinator = coordinator
         coordinator.initialize { success ->
             if (inferenceCoordinator !== coordinator) return@initialize
@@ -154,11 +180,11 @@ class ScreenAiProjectionService : Service() {
             } else if (isRunning) {
                 pendingStartAfterInit = false
                 val errorMsg = initError.ifBlank { "AI detectors failed to initialize" }
-                Log.e(TAG, "Async detector initialization failed while service is running: $errorMsg")
+                Timber.tag(TAG).e("Async detector initialization failed while service is running: %s", errorMsg)
                 mainHandler.post {
                     Toast.makeText(applicationContext, errorMsg, Toast.LENGTH_LONG).show()
                     if (isRunning && inferenceCoordinator === coordinator) {
-                        handleStopAction()
+                        handleStopAction(ProjectionState.ERROR)
                     }
                 }
             }
@@ -168,7 +194,7 @@ class ScreenAiProjectionService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val action = intent?.action
         if (action == null) {
-            Log.w(TAG, "onStartCommand received null intent/action; satisfying FGS contract and stopping cleanly")
+            Timber.tag(TAG).w("onStartCommand received null intent/action; satisfying FGS contract and stopping cleanly")
             if (!isRunning) {
                 stopSafelyWithFgsContract()
             }
@@ -183,7 +209,7 @@ class ScreenAiProjectionService : Service() {
         if (action == ACTION_START) {
             handleStartAction(intent)
         } else {
-            Log.w(TAG, "onStartCommand received unknown action=$action; stopping cleanly")
+            Timber.tag(TAG).w("onStartCommand received unknown action=%s; stopping cleanly", action)
             if (!isRunning) {
                 stopSafelyWithFgsContract()
             }
@@ -194,23 +220,23 @@ class ScreenAiProjectionService : Service() {
 
     private fun handleStartAction(intent: Intent) {
         if (isRunning) {
-            Log.w(TAG, "Duplicate/reentrant ACTION_START ignored; already running")
+            Timber.tag(TAG).w("Duplicate/reentrant ACTION_START ignored; already running")
             return
         }
 
         if (isStopping) {
-            Log.i(TAG, "ACTION_START received while stopping; resetting state and re-initializing inference coordinator")
+            Timber.tag(TAG).i("ACTION_START received while stopping; resetting state and re-initializing inference coordinator")
             isStopping = false
             initError = ""
             initializeInferenceCoordinator()
         }
 
         if (initError.isNotEmpty()) {
-            Log.e(TAG, "Refusing START: detectors not ready: $initError")
+            Timber.tag(TAG).e("Refusing START: detectors not ready: %s", initError)
             mainHandler.post {
                 Toast.makeText(applicationContext, initError, Toast.LENGTH_LONG).show()
             }
-            stopSafelyWithFgsContract()
+            stopSafelyWithFgsContract(ProjectionState.ERROR)
             return
         }
 
@@ -223,45 +249,76 @@ class ScreenAiProjectionService : Service() {
         }
 
         if (resultCode == android.app.Activity.RESULT_OK && resultData != null) {
+            val projectionToken: IBinder? = try {
+                resultData.extras?.getBinder(EXTRA_MEDIA_PROJECTION_TOKEN)
+            } catch (e: Exception) {
+                Timber.tag(TAG).d(e, "Unable to inspect MediaProjection binder token")
+                null
+            }
+            if (projectionToken != null && projectionToken == lastConsumedProjectionToken) {
+                Timber.tag(TAG).w("Refusing already-consumed MediaProjection consent token")
+                stopSafelyWithFgsContract(ProjectionState.STOPPED_NEEDS_CONSENT)
+                return
+            }
             // Unconditionally stop any active or in-flight standalone A11y coordinator before starting projection
             HisnAccessibilityService.instance?.syncStandaloneAiState(false)
             startForegroundWithNotification()
             // Re-assert after isRunning=true so no concurrent init callback can start a second coordinator
             HisnAccessibilityService.instance?.syncStandaloneAiState(false)
-            initMediaProjection(resultCode, resultData)
+            initMediaProjection(resultCode, resultData, projectionToken)
         } else {
-            Log.e(TAG, "Invalid projection token parameters")
-            stopSafelyWithFgsContract()
+            Timber.tag(TAG).e("Invalid projection token parameters")
+            stopSafelyWithFgsContract(ProjectionState.STOPPED_NEEDS_CONSENT)
         }
     }
 
-    private fun stopSafelyWithFgsContract() {
+    private fun stopSafelyWithFgsContract(nextState: ProjectionState = ProjectionState.STOPPED_BY_USER) {
         try {
             startForegroundWithNotification(markRunning = false)
         } catch (e: Exception) {
-            Log.w(TAG, "Failed startForeground fallback before stopping", e)
+            Timber.tag(TAG).w(e, "Failed startForeground fallback before stopping")
         }
         updateRunningState(false)
+        updateProjectionState(nextState)
         isStopping = false
+        releaseMediaProjectionResources()
         try {
             stopForeground(Service.STOP_FOREGROUND_REMOVE)
         } catch (e: Exception) {
-            Log.w(TAG, "Failed stopForeground fallback", e)
+            Timber.tag(TAG).w(e, "Failed stopForeground fallback")
         }
         stopSelf()
     }
 
-    private fun handleStopAction() {
+    private fun handleStopAction(nextState: ProjectionState = ProjectionState.STOPPED_BY_USER) {
         if (isStopping) return
         updateRunningState(false)
+        updateProjectionState(nextState)
         isStopping = true
         pendingStartAfterInit = false
 
         streamManager.stop()
         inferenceCoordinator.stop()
+        releaseMediaProjectionResources()
 
         stopForeground(Service.STOP_FOREGROUND_REMOVE)
         stopSelf()
+    }
+
+    private fun releaseMediaProjectionResources() {
+        try {
+            projectionCallback?.let { mediaProjection?.unregisterCallback(it) }
+        } catch (e: Exception) {
+            Timber.tag(TAG).d(e, "unregisterCallback non-critical")
+        }
+        projectionCallback = null
+
+        try {
+            mediaProjection?.stop()
+        } catch (e: Exception) {
+            Timber.tag(TAG).e(e, "Error stopping media projection")
+        }
+        mediaProjection = null
     }
 
     private fun startForegroundWithNotification(markRunning: Boolean = true) {
@@ -286,28 +343,27 @@ class ScreenAiProjectionService : Service() {
         }
     }
 
-    private fun initMediaProjection(resultCode: Int, resultData: Intent) {
+    private fun initMediaProjection(resultCode: Int, resultData: Intent, projectionToken: IBinder?) {
         val mpManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager
         if (mpManager == null) {
-            updateRunningState(false)
-            isStopping = false
-            stopSelf()
+            stopSafelyWithFgsContract(ProjectionState.ERROR)
             return
         }
 
         try {
             val mp = mpManager.getMediaProjection(resultCode, resultData) ?: run {
-                Log.e(TAG, "getMediaProjection returned null")
-                updateRunningState(false)
-                isStopping = false
-                stopSelf()
+                Timber.tag(TAG).e("getMediaProjection returned null")
+                stopSafelyWithFgsContract(ProjectionState.STOPPED_NEEDS_CONSENT)
                 return
+            }
+            if (projectionToken != null) {
+                lastConsumedProjectionToken = projectionToken
             }
             mediaProjection = mp
 
             val callback = object : MediaProjection.Callback() {
                 override fun onStop() {
-                    Log.w(TAG, "MediaProjection stopped by system (e.g. screen lock on Android 15+)")
+                    Timber.tag(TAG).w("MediaProjection stopped by system (e.g. screen lock on Android 15+)")
                     com.drmohammed.antiporn.telemetry.BlackBoxRecorder.recordShield(
                         context = applicationContext,
                         shieldId = "SCREEN_AI_PROJECTION",
@@ -315,11 +371,12 @@ class ScreenAiProjectionService : Service() {
                         details = "MediaProjection stopped by system"
                     )
                     showResumeNotificationOnUnlock()
-                    handleStopAction()
+                    handleStopAction(ProjectionState.STOPPED_NEEDS_CONSENT)
                 }
             }
             projectionCallback = callback
             mp.registerCallback(callback, mainHandler)
+            updateProjectionState(ProjectionState.ACTIVE)
 
             // Guarantee mutual exclusion even if standalone coordinator was mid-initialization
             HisnAccessibilityService.instance?.syncStandaloneAiState(false)
@@ -330,11 +387,12 @@ class ScreenAiProjectionService : Service() {
             } else {
                 pendingStartAfterInit = true
             }
+        } catch (e: SecurityException) {
+            Timber.tag(TAG).e(e, "MediaProjection consent token rejected")
+            stopSafelyWithFgsContract(ProjectionState.STOPPED_NEEDS_CONSENT)
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to initialize MediaProjection", e)
-            updateRunningState(false)
-            isStopping = false
-            stopSelf()
+            Timber.tag(TAG).e(e, "Failed to initialize MediaProjection")
+            stopSafelyWithFgsContract(ProjectionState.ERROR)
         }
     }
 
@@ -369,7 +427,7 @@ class ScreenAiProjectionService : Service() {
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
             nm?.notify(1002, notification)
         } catch (e: Exception) {
-            Log.w(TAG, "Failed to show resume notification: ${e.message}")
+            Timber.tag(TAG).w(e, "Failed to show resume notification")
         }
     }
 
@@ -406,7 +464,7 @@ class ScreenAiProjectionService : Service() {
         runCatching {
             NotificationPrivacyHelper.applyLockScreenPrivacy(this, builder, CHANNEL_ID, R.drawable.ic_stat_hisn)
         }.onFailure { e ->
-            Log.w(TAG, "Failed applying lock-screen privacy to AI service notification", e)
+            Timber.tag(TAG).w(e, "Failed applying lock-screen privacy to AI service notification")
         }
         return builder.build()
     }
@@ -428,26 +486,17 @@ class ScreenAiProjectionService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
-        Log.i(TAG, "ScreenAiProjectionService onDestroy")
+        Timber.tag(TAG).i("ScreenAiProjectionService onDestroy")
         updateRunningState(false)
         isStopping = false
+        lastConsumedProjectionToken = null
 
         streamManager.stop()
         inferenceCoordinator.stop()
-
-        try {
-            projectionCallback?.let { mediaProjection?.unregisterCallback(it) }
-        } catch (e: Exception) {
-            Log.d(TAG, "unregisterCallback non-critical", e)
+        releaseMediaProjectionResources()
+        if (projectionState == ProjectionState.ACTIVE) {
+            updateProjectionState(ProjectionState.STOPPED_NEEDS_CONSENT)
         }
-        projectionCallback = null
-
-        try {
-            mediaProjection?.stop()
-        } catch (e: Exception) {
-            Log.e(TAG, "Error stopping media projection", e)
-        }
-        mediaProjection = null
         mainHandler.removeCallbacksAndMessages(null)
     }
 

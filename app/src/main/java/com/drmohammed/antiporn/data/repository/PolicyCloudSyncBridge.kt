@@ -2,13 +2,14 @@ package com.drmohammed.antiporn.data.repository
 
 import android.content.Context
 import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.ai.core.policy.AiPolicyMergeOutcome
+import com.drmohammed.antiporn.ai.core.policy.RemoteAiPolicyPatchRequest
 import com.drmohammed.antiporn.cloud.CloudSyncManager
 import com.drmohammed.antiporn.cloud.auth.FirebaseAuthCoordinator
 import com.drmohammed.antiporn.cloud.fcm.AntiPornFirebaseMessagingService
 import com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.network.NetworkConnectivityMonitor
-import com.drmohammed.antiporn.core.policy.AppPolicyRegistry
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.curfew.LegacyCurfewWhitelistMigrator
 import com.drmohammed.antiporn.data.local.db.dao.PartnerDao
@@ -285,21 +286,11 @@ internal class PolicyCloudSyncBridge(
                 )
 
                 val isUnchanged = !(isVersionNewer || isTimeNewer || supervisoryChanged || statusChanged || supervisionChanged)
-                val hasLocalAheadSelfControlEdits = isFromGuardian &&
-                    candidateCloudPolicy.version <= cur.version &&
-                    candidateCloudPolicy.remoteSelfControlResetRequestedAt == cur.remoteSelfControlResetRequestedAt &&
-                    cur.isSelfControlAllowed &&
-                    ((cur.selfControlCurfewAllowed &&
-                        (cur.customCurfewWhitelistPackages != candidateCloudPolicy.customCurfewWhitelistPackages ||
-                            cur.curfewVpnBypassPackages != candidateCloudPolicy.curfewVpnBypassPackages ||
-                            cur.curfewAppMode != candidateCloudPolicy.curfewAppMode ||
-                            cur.customCurfewBlacklistPackages != candidateCloudPolicy.customCurfewBlacklistPackages)) ||
-                        (cur.selfControlFortressesAllowed &&
-                            candidateCloudPolicy.fortressesConfig.getCustomFortresses().isEmpty() &&
-                            cur.fortressesConfig.getCustomFortresses().isNotEmpty()) ||
-                        (cur.selfControlAppsAllowed &&
-                            (cur.appTimerConfig != candidateCloudPolicy.appTimerConfig ||
-                                cur.appScheduleConfig != candidateCloudPolicy.appScheduleConfig)))
+                val hasLocalAheadSelfControlEdits = PolicySupervisoryDiffHelper.hasLocalAheadSelfControlEdits(
+                    candidateCloudPolicy = candidateCloudPolicy,
+                    cur = cur,
+                    isFromGuardian = isFromGuardian
+                )
                 if (isUnchanged) {
                     if (preservedOfflineLocalFallback || hasLocalAheadSelfControlEdits) {
                         val resyncKey = "$uid:${cur.version}:${cur.updatedAt}:$preservedOfflineLocalFallback:$hasLocalAheadSelfControlEdits"
@@ -411,7 +402,15 @@ internal class PolicyCloudSyncBridge(
                 }
 
                 if (adopted && isFromGuardian) {
-                    acknowledgeCloudPolicyAsync(uid, maskedUid, candidateCloudPolicy, enforced, isTransitionToSupervised, protectedPolicy != candidateCloudPolicy || preservedOfflineLocalFallback)
+                    acknowledgeCloudPolicyAsync(
+                        uid = uid,
+                        maskedUid = maskedUid,
+                        cloudPolicy = candidateCloudPolicy,
+                        enforcedPolicy = enforced,
+                        isTransitionToSupervised = isTransitionToSupervised,
+                        wasReconciled = protectedPolicy != candidateCloudPolicy || preservedOfflineLocalFallback,
+                        preservedAiTuning = preservation.preservedAiTuning
+                    )
                 }
             }
         } catch (e: Exception) {
@@ -424,132 +423,7 @@ internal class PolicyCloudSyncBridge(
         cloudPolicy: DevicePolicyBundle,
         current: DevicePolicyBundle,
         migratedExemptPackages: Set<String> = emptySet()
-    ): Boolean {
-        return cloudPolicy.isSelfControlAllowed != current.isSelfControlAllowed ||
-            cloudPolicy.selfControlCurfewAllowed != current.selfControlCurfewAllowed ||
-            cloudPolicy.selfControlWebAllowed != current.selfControlWebAllowed ||
-            cloudPolicy.selfControlAppsAllowed != current.selfControlAppsAllowed ||
-            cloudPolicy.selfControlWaqfaAllowed != current.selfControlWaqfaAllowed ||
-            cloudPolicy.selfControlNewAppsAllowed != current.selfControlNewAppsAllowed ||
-            cloudPolicy.isCurfewEnabled != current.isCurfewEnabled ||
-            cloudPolicy.curfewStartHour != current.curfewStartHour ||
-            cloudPolicy.curfewStartMinute != current.curfewStartMinute ||
-            cloudPolicy.curfewEndHour != current.curfewEndHour ||
-            cloudPolicy.curfewEndMinute != current.curfewEndMinute ||
-            cloudPolicy.isWeekendCurfewEnabled != current.isWeekendCurfewEnabled ||
-            cloudPolicy.weekendCurfewStartHour != current.weekendCurfewStartHour ||
-            cloudPolicy.weekendCurfewStartMinute != current.weekendCurfewStartMinute ||
-            cloudPolicy.weekendCurfewEndHour != current.weekendCurfewEndHour ||
-            cloudPolicy.weekendCurfewEndMinute != current.weekendCurfewEndMinute ||
-            cloudPolicy.isVpnBlackholeEnabled != current.isVpnBlackholeEnabled ||
-            cloudPolicy.isIncognitoBlocked != current.isIncognitoBlocked ||
-            cloudPolicy.effectiveNewInstallFreezeConfig() != current.effectiveNewInstallFreezeConfig() ||
-            cloudPolicy.isScreenAiEnabledGlobally != current.isScreenAiEnabledGlobally ||
-            cloudPolicy.customBlacklistPackages != current.customBlacklistPackages ||
-            isCurfewListSupervisoryDiff(cloudPolicy, current, migratedExemptPackages) ||
-            cloudPolicy.customAiScanPackages != current.customAiScanPackages ||
-            cloudPolicy.excludedAiScanPackages != current.excludedAiScanPackages ||
-            cloudPolicy.protectedAppPackages != current.protectedAppPackages ||
-            cloudPolicy.isDateTimeLocked != current.isDateTimeLocked ||
-            cloudPolicy.isClearAppDataAllowed != current.isClearAppDataAllowed ||
-            cloudPolicy.isDualAppsAllowed != current.isDualAppsAllowed ||
-            cloudPolicy.isGalaxyStoreVisible != current.isGalaxyStoreVisible ||
-            cloudPolicy.isBackgroundKeepAliveEnabled != current.isBackgroundKeepAliveEnabled ||
-            cloudPolicy.isRecentsLockGuardEnabled != current.isRecentsLockGuardEnabled ||
-            cloudPolicy.isTetheringBlocked != current.isTetheringBlocked ||
-            cloudPolicy.timeZoneId != current.timeZoneId ||
-            cloudPolicy.dnsHost != current.dnsHost ||
-            cloudPolicy.browserFilterMode != current.browserFilterMode ||
-            cloudPolicy.isFullSystemFilteringEnabled != current.isFullSystemFilteringEnabled ||
-            cloudPolicy.isYouTubeRestrictedModeEnabled != current.isYouTubeRestrictedModeEnabled ||
-            cloudPolicy.isForceGoogleSearchEnabled != current.isForceGoogleSearchEnabled ||
-            cloudPolicy.isAdBlockingEnabled != current.isAdBlockingEnabled ||
-            cloudPolicy.isLocalVpnFallbackEnabled != current.isLocalVpnFallbackEnabled ||
-            cloudPolicy.isTelegramWebBlocked != current.isTelegramWebBlocked ||
-            cloudPolicy.isBlockExternalVpnEnabled != current.isBlockExternalVpnEnabled ||
-            cloudPolicy.customBlockedUrls != current.customBlockedUrls ||
-            cloudPolicy.customAllowedUrls != current.customAllowedUrls ||
-            cloudPolicy.guardianUid != current.guardianUid ||
-            cloudPolicy.waqfaConfig != current.waqfaConfig ||
-            cloudPolicy.pageShieldConfig != current.pageShieldConfig ||
-            cloudPolicy.selfControlPageShieldAllowed != current.selfControlPageShieldAllowed ||
-            cloudPolicy.wordShieldConfig != current.wordShieldConfig ||
-            cloudPolicy.selfControlWordShieldAllowed != current.selfControlWordShieldAllowed ||
-            cloudPolicy.hiddenBrowserShieldConfig != current.hiddenBrowserShieldConfig ||
-            cloudPolicy.unmanagedBrowserGuardConfig != current.unmanagedBrowserGuardConfig ||
-            cloudPolicy.selfControlHiddenBrowserAllowed != current.selfControlHiddenBrowserAllowed ||
-            isAppTimerSupervisoryDiff(cloudPolicy, current) ||
-            isAppScheduleSupervisoryDiff(cloudPolicy, current) ||
-            cloudPolicy.selfControlFortressesAllowed != current.selfControlFortressesAllowed ||
-            cloudPolicy.selfControlFortressUnlockAllowed != current.selfControlFortressUnlockAllowed ||
-            cloudPolicy.selfControlOtherSettingsAllowed != current.selfControlOtherSettingsAllowed ||
-            cloudPolicy.selfControlLockSettingsAllowed != current.selfControlLockSettingsAllowed ||
-            isFortressSupervisoryDiff(cloudPolicy, current) ||
-            cloudPolicy.remoteModeUnlockTarget != current.remoteModeUnlockTarget ||
-            cloudPolicy.remoteModeUnlockRequestedAt != current.remoteModeUnlockRequestedAt ||
-            cloudPolicy.remoteSelfControlResetRequestedAt != current.remoteSelfControlResetRequestedAt ||
-            cloudPolicy.remoteSelfControlResetTarget != current.remoteSelfControlResetTarget ||
-            cloudPolicy.remoteTeardownRequestedAt != current.remoteTeardownRequestedAt ||
-            cloudPolicy.guardianLockedTargets != current.guardianLockedTargets
-    }
-
-    private fun isAppTimerSupervisoryDiff(cloudPolicy: DevicePolicyBundle, current: DevicePolicyBundle): Boolean {
-        if (cloudPolicy.appTimerConfig.normalized() == current.appTimerConfig.normalized()) return false
-        val isNotReset = cloudPolicy.remoteSelfControlResetRequestedAt == current.remoteSelfControlResetRequestedAt
-        val allowWardSelfTimers = isNotReset &&
-            current.isSelfControlAllowed &&
-            current.selfControlAppsAllowed &&
-            cloudPolicy.version <= current.version &&
-            cloudPolicy.appTimerConfig.guardianFloorLimitsMinutes == current.appTimerConfig.guardianFloorLimitsMinutes
-        return !allowWardSelfTimers
-    }
-
-    private fun isAppScheduleSupervisoryDiff(cloudPolicy: DevicePolicyBundle, current: DevicePolicyBundle): Boolean {
-        if (cloudPolicy.appScheduleConfig.normalized() == current.appScheduleConfig.normalized()) return false
-        val isNotReset = cloudPolicy.remoteSelfControlResetRequestedAt == current.remoteSelfControlResetRequestedAt
-        val allowWardSelfSchedules = isNotReset &&
-            current.isSelfControlAllowed &&
-            current.selfControlAppsAllowed &&
-            cloudPolicy.version <= current.version &&
-            cloudPolicy.appScheduleConfig.guardianLockedSchedules == current.appScheduleConfig.guardianLockedSchedules
-        return !allowWardSelfSchedules
-    }
-
-    private fun isFortressSupervisoryDiff(cloudPolicy: DevicePolicyBundle, current: DevicePolicyBundle): Boolean {
-        if (cloudPolicy.fortressesConfig == current.fortressesConfig) return false
-        val isNotReset = cloudPolicy.remoteSelfControlResetRequestedAt == current.remoteSelfControlResetRequestedAt
-        val allowWardSelfFortresses = isNotReset && current.isSelfControlAllowed && current.selfControlFortressesAllowed
-        return !(allowWardSelfFortresses && cloudPolicy.version <= current.version)
-    }
-
-    private fun isCurfewListSupervisoryDiff(
-        cloudPolicy: DevicePolicyBundle,
-        current: DevicePolicyBundle,
-        migratedExemptPackages: Set<String> = emptySet()
-    ): Boolean {
-        if (cloudPolicy.customCurfewWhitelistPackages == current.customCurfewWhitelistPackages &&
-            cloudPolicy.curfewVpnBypassPackages == current.curfewVpnBypassPackages &&
-            cloudPolicy.curfewAppMode == current.curfewAppMode &&
-            cloudPolicy.customCurfewBlacklistPackages == current.customCurfewBlacklistPackages
-        ) return false
-        val isNotReset = cloudPolicy.remoteSelfControlResetRequestedAt == current.remoteSelfControlResetRequestedAt
-        val allowWardSelfCurfew = isNotReset && current.isSelfControlAllowed && current.selfControlCurfewAllowed
-        if (allowWardSelfCurfew && cloudPolicy.version <= current.version) return false
-        if (isNotReset &&
-            cloudPolicy.version <= current.version &&
-            migratedExemptPackages.isNotEmpty() &&
-            cloudPolicy.curfewVpnBypassPackages == current.curfewVpnBypassPackages &&
-            cloudPolicy.curfewAppMode == current.curfewAppMode &&
-            cloudPolicy.customCurfewBlacklistPackages == current.customCurfewBlacklistPackages
-        ) {
-            val symmetricDiff = (current.customCurfewWhitelistPackages - cloudPolicy.customCurfewWhitelistPackages) +
-                (cloudPolicy.customCurfewWhitelistPackages - current.customCurfewWhitelistPackages)
-            if (symmetricDiff.all { it in migratedExemptPackages && AppPolicyRegistry.isExemptFromCurfew(it) }) {
-                return false
-            }
-        }
-        return true
-    }
+    ): Boolean = PolicySupervisoryDiffHelper.hasSupervisoryDiff(cloudPolicy, current, migratedExemptPackages)
 
     private fun saveDetectedGuardianPartner(adoptedPolicy: DevicePolicyBundle, maskedGuardianUid: String) {
         val guardianUid = adoptedPolicy.guardianUid ?: return
@@ -582,7 +456,8 @@ internal class PolicyCloudSyncBridge(
         cloudPolicy: DevicePolicyBundle,
         enforcedPolicy: DevicePolicyBundle,
         isTransitionToSupervised: Boolean,
-        wasReconciled: Boolean
+        wasReconciled: Boolean,
+        preservedAiTuning: Boolean = false
     ) {
         repositoryScope.launch {
             try {
@@ -607,7 +482,8 @@ internal class PolicyCloudSyncBridge(
                 (enforcedPolicy.isSelfControlAllowed && (
                     enforcedPolicy.selfControlCurfewAllowed ||
                     enforcedPolicy.selfControlAppsAllowed ||
-                    enforcedPolicy.selfControlFortressesAllowed
+                    enforcedPolicy.selfControlFortressesAllowed ||
+                    preservedAiTuning
                 )) ||
                 isTransitionToSupervised
             if (wasReconciled && canSyncReconciledToCloud) {
@@ -653,8 +529,14 @@ internal class PolicyCloudSyncBridge(
             return null
         }
         val cloudVersion = snap?.getLong("version") ?: 0L
+        val cloudSchemaVersion = snap?.getLong("screenAiSchemaVersion")?.toInt() ?: 0
         val targetVersion = if (bundle.version > cloudVersion) bundle.version else cloudVersion + 1L
         val policyToPush = bundle.copy(
+            screenAiSchemaVersion = maxOf(
+                bundle.screenAiSchemaVersion,
+                cloudSchemaVersion,
+                DevicePolicyBundle.CURRENT_SCREEN_AI_SCHEMA_VERSION
+            ),
             version = targetVersion,
             updatedAt = TrustedTimeProvider.currentTimeMillis(appContext)
         )
@@ -781,6 +663,11 @@ internal class PolicyCloudSyncBridge(
             ?: fallbackPolicy.guardianName?.takeIf { it.isNotBlank() }
             ?: guardianNameFallback?.takeIf { it.isNotBlank() }
         val updatedPolicy = transformedPolicy.copy(
+            screenAiSchemaVersion = maxOf(
+                basePolicy.screenAiSchemaVersion,
+                transformedPolicy.screenAiSchemaVersion,
+                DevicePolicyBundle.CURRENT_SCREEN_AI_SCHEMA_VERSION
+            ),
             isSupervised = true,
             guardianUid = resolvedGuardianUid,
             guardianName = resolvedGuardianName,
@@ -789,6 +676,27 @@ internal class PolicyCloudSyncBridge(
         )
         return pushPolicyToWardWithResult(wardUid, updatedPolicy)
     }
+
+    /**
+     * Atomically merges modified AI settings into the latest server policy document inside a
+     * Firestore transaction. Performs zero UI side effects inside the retriable block, detects
+     * same-field conflicts without overwriting, and preserves unknown fields and future schema
+     * versions (>= 3).
+     */
+    suspend fun mergeAndPushRemoteAiPolicyPatch(
+        request: RemoteAiPolicyPatchRequest,
+        fallbackPolicy: DevicePolicyBundle,
+        guardianUidFallback: String?,
+        guardianNameFallback: String?
+    ): AiPolicyMergeOutcome = PolicyCloudAiPatchHandler.mergeAndPushRemoteAiPolicyPatch(
+        appContext = appContext,
+        request = request,
+        fallbackPolicy = fallbackPolicy,
+        guardianUidFallback = guardianUidFallback,
+        guardianNameFallback = guardianNameFallback,
+        isOfflinePushFailure = ::isOfflinePushFailure,
+        setLastRemotePushFailureWasOffline = { lastRemotePushFailureWasOffline = it }
+    )
 
     internal fun currentListenerGeneration(): Long = listenerGeneration.get()
 
@@ -897,13 +805,33 @@ internal class PolicyCloudSyncBridge(
         val preservedCustomFortresses: Boolean,
         val preservedCurfewLists: Boolean,
         val preservedAppTimers: Boolean = false,
-        val preservedAppSchedules: Boolean = false
+        val preservedAppSchedules: Boolean = false,
+        val preservedAiTuning: Boolean = false
     )
 
     companion object {
         private const val TAG = "AntiPorn_PolicyRepo"
         private const val REMOTE_SERVER_READ_TIMEOUT_MS = 10_000L
         private const val REMOTE_SERVER_WRITE_TIMEOUT_MS = 12_000L
+
+        internal fun isAiTuningSupervisoryDiff(
+            cloudPolicy: DevicePolicyBundle,
+            current: DevicePolicyBundle
+        ): Boolean = PolicySupervisoryDiffHelper.isAiTuningSupervisoryDiff(cloudPolicy, current)
+
+        internal fun buildRemoteAiPatchMap(
+            request: RemoteAiPolicyPatchRequest,
+            finalPolicy: DevicePolicyBundle,
+            rawCloudSchemaVersion: Int,
+            resolvedGuardianUid: String?,
+            resolvedGuardianName: String?
+        ): MutableMap<String, Any?> = PolicyCloudAiPatchHandler.buildRemoteAiPatchMap(
+            request = request,
+            finalPolicy = finalPolicy,
+            rawCloudSchemaVersion = rawCloudSchemaVersion,
+            resolvedGuardianUid = resolvedGuardianUid,
+            resolvedGuardianName = resolvedGuardianName
+        )
 
         @androidx.annotation.VisibleForTesting
         internal fun shouldAbortRemotePolicyPatch(

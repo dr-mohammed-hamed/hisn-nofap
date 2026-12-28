@@ -2,9 +2,12 @@ package com.drmohammed.antiporn.data.repository
 
 import android.content.Context
 import androidx.annotation.VisibleForTesting
-import androidx.core.content.edit
 import timber.log.Timber
-import com.drmohammed.antiporn.accessibility.control.AccessibilityPolicyCoordinator
+import com.drmohammed.antiporn.ai.core.policy.AiPolicyMergeOutcome
+import com.drmohammed.antiporn.ai.core.policy.AiPolicyPatchMerger
+import com.drmohammed.antiporn.ai.core.policy.AiProtectionLevel
+import com.drmohammed.antiporn.ai.core.policy.AiSensitivity
+import com.drmohammed.antiporn.ai.core.policy.RemoteAiPolicyPatchRequest
 import com.drmohammed.antiporn.cloud.CloudSyncManager
 import com.drmohammed.antiporn.core.engine.DeviceOwnerTeardownManager
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
@@ -12,18 +15,14 @@ import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.curfew.CurfewAppResolver
 import com.drmohammed.antiporn.curfew.CurfewConfig
 import com.drmohammed.antiporn.curfew.CurfewEnforcer
-import com.drmohammed.antiporn.curfew.LegacyCurfewWhitelistMigrator
 import com.drmohammed.antiporn.data.local.db.HisnRoomDatabase
 import com.drmohammed.antiporn.data.local.db.dao.DevicePolicyDao
 import com.drmohammed.antiporn.data.local.db.dao.PartnerDao
 import com.drmohammed.antiporn.data.local.db.entity.DevicePolicyEntity
-import com.drmohammed.antiporn.data.local.db.entity.PartnerEntity
 import com.drmohammed.antiporn.accessibility.core.AccessibilityCoreBootstrap
 import com.drmohammed.antiporn.accessibility.core.AccessibilityModuleRegistry
-import com.drmohammed.antiporn.telemetry.AiTelemetryReporter
 import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
 import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
-import com.drmohammed.antiporn.waqfa.engine.WaqfaSessionManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -173,31 +172,7 @@ class PolicyRepository(
                 effectivePolicyAfterReconcile = effectivePolicy
                 // Fast cache write is handled serially inside persistPolicyBundle under policyPersistMutex.
                 if (adopted || effectivePolicy != initialPolicy) {
-                    runCatching { AccessibilityModuleRegistry.notifyPolicyUpdated(effectivePolicy) }
-                        .onFailure { Timber.tag(TAG).w(it, "Failed notifying accessibility modules after cold-start Room reconcile") }
-                    runCatching { WaqfaSessionManager.getInstance(appContext).updateConfig(effectivePolicy.waqfaConfig) }
-                        .onFailure { Timber.tag(TAG).w(it, "Failed updating Waqfa config after cold-start Room reconcile") }
-                    runCatching {
-                        if (AccessibilityPolicyCoordinator.isAccessibilityRequired(effectivePolicy)) {
-                            com.drmohammed.antiporn.accessibility.control.OnDemandA11yController
-                                .clearStandbyState(appContext)
-                        }
-                        AccessibilityPolicyCoordinator.reconcile(appContext, effectivePolicy)
-                    }
-                        .onFailure { Timber.tag(TAG).w(it, "Failed reconciling accessibility after cold-start Room reconcile") }
-                    runCatching {
-                        com.drmohammed.antiporn.appschedule.engine.AppScheduleCoordinator
-                            .resolve(appContext)
-                            .onPolicyUpdatedAsync(effectivePolicy)
-                    }
-                        .onFailure { Timber.tag(TAG).w(it, "Failed reconciling app schedules after cold-start Room reconcile") }
-                    runCatching {
-                        com.drmohammed.antiporn.telegramlink.TelegramLinkRouterCoordinator
-                            .reconcile(appContext, effectivePolicy)
-                    }.onFailure {
-                        if (it is kotlinx.coroutines.CancellationException) throw it
-                        Timber.tag(TAG).w(it, "Failed reconciling TelegramLinkRouter after cold-start Room reconcile")
-                    }
+                    PolicyColdStartReconciler.notifyPostReconcileListeners(appContext, effectivePolicy)
                 }
                 if (adopted) {
                     remoteTeardownHandler.checkAndApplyRemoteSelfControlReset(reconciled)
@@ -249,35 +224,11 @@ class PolicyRepository(
         Timber.tag(TAG).w("%s", message)
     }
 
-    private fun loadFastPolicyFromCache(): DevicePolicyBundle? {
-        try {
-            val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            val cachedJson = prefs.getString(KEY_CACHED_POLICY_JSON, null)
-            if (!cachedJson.isNullOrBlank()) {
-                val parsed = DevicePolicyBundle.fromJsonOrNull(cachedJson)
-                if (parsed != null) {
-                    Timber.tag(TAG).d("Fast synchronous policy loaded from SharedPreferences cache (version=%d)", parsed.version)
-                    return parsed
-                }
-                Timber.tag(TAG).w("Corrupted fast policy cache JSON; awaiting asynchronous Room reconcile")
-            }
-        } catch (e: Exception) {
-            Timber.tag(TAG).w(e, "Failed reading fast policy cache from SharedPreferences")
-        }
-        return null
-    }
+    private fun loadFastPolicyFromCache(): DevicePolicyBundle? =
+        PolicyColdStartReconciler.loadFastPolicyFromCache(appContext)
 
-    private fun saveFastPolicyCache(bundle: DevicePolicyBundle, syncCommit: Boolean = false) {
-        try {
-            val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            val shouldCommit = syncCommit || android.os.Looper.myLooper() != android.os.Looper.getMainLooper()
-            prefs.edit(commit = shouldCommit) {
-                putString(KEY_CACHED_POLICY_JSON, bundle.toJson())
-            }
-        } catch (e: Exception) {
-            Timber.tag(TAG).w(e, "Failed saving policy to fast SharedPreferences cache")
-        }
-    }
+    private fun saveFastPolicyCache(bundle: DevicePolicyBundle, syncCommit: Boolean = false) =
+        PolicyColdStartReconciler.saveFastPolicyCache(appContext, bundle, syncCommit)
 
     private fun schedulePolicyPersistenceLocked(bundle: DevicePolicyBundle) {
         val seq = persistSequence.incrementAndGet()
@@ -290,111 +241,26 @@ class PolicyRepository(
         }
     }
 
-    private suspend fun persistPolicyBundle(seq: Long, bundle: DevicePolicyBundle) {
-        policyPersistMutex.withLock {
-            if (seq < persistSequence.get()) {
-                Timber.tag(TAG).d("Skipping superseded disk persistence for policy v%d (seq=%d < %d)", bundle.version, seq, persistSequence.get())
-                return@withLock
-            }
-            saveFastPolicyCache(bundle, syncCommit = true)
-            val entity = DevicePolicyEntity.fromBundle(bundle)
-            var lastError: Exception? = null
-            for (attempt in 0..2) {
-                if (seq < persistSequence.get()) {
-                    Timber.tag(TAG).d("Aborting superseded Room retry for policy v%d (seq=%d < %d)", bundle.version, seq, persistSequence.get())
-                    return@withLock
-                }
-                try {
-                    policyDao.saveDevicePolicyBlocking(entity)
-                    return@withLock
-                } catch (e: Exception) {
-                    if (e is CancellationException) throw e
-                    lastError = e
-                    if (attempt < 2) {
-                        kotlinx.coroutines.delay(150L * (attempt + 1))
-                    }
-                }
-            }
-            Timber.tag(TAG).e(lastError, "Failed persisting device policy v%d to Room after retries", bundle.version)
-        }
-    }
-
-    private data class ReconcileResult(
-        val policy: DevicePolicyBundle,
-        val needsSave: Boolean,
-        val didMigrateLegacyWhitelist: Boolean
-    )
+    private suspend fun persistPolicyBundle(seq: Long, bundle: DevicePolicyBundle) =
+        PolicyColdStartReconciler.persistPolicyBundle(
+            appContext = appContext,
+            policyDao = policyDao,
+            policyPersistMutex = policyPersistMutex,
+            latestSequenceProvider = { persistSequence.get() },
+            seq = seq,
+            bundle = bundle
+        )
 
     private suspend fun loadAndReconcilePolicy(
         initialPolicy: DevicePolicyBundle,
         hasCachedPolicy: Boolean
-    ): ReconcileResult {
-        return try {
-            val roomBundle = policyDao.getDevicePolicyBlocking()?.toBundle()
-            val hasPersistedPolicy = roomBundle != null || hasCachedPolicy
-            val loaded = roomBundle ?: initialPolicy
-            val hasGuardians = try {
-                partnerDao.getPartnersByRoleBlocking(PartnerEntity.ROLE_GUARDIAN).isNotEmpty()
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                Timber.tag(TAG).w(e, "Failed checking guardians in SQLite during cold boot reconcile")
-                false
-            }
-            if (loaded.isSupervised && !loaded.guardianUid.isNullOrBlank() && !hasGuardians) {
-                try {
-                    val guardian = PartnerEntity(
-                        id = loaded.guardianUid,
-                        pairingCode = AccountabilityRepository.CODE_LOCKED,
-                        displayName = loaded.guardianName ?: appContext.getString(com.drmohammed.antiporn.R.string.guardian_default_name),
-                        role = PartnerEntity.ROLE_GUARDIAN,
-                        status = PartnerEntity.STATUS_ACTIVE,
-                        createdAt = loaded.updatedAt,
-                        lastSyncAt = loaded.updatedAt
-                    )
-                    partnerDao.savePartnerBlocking(guardian)
-                    Timber.tag(TAG).i("Reconciled missing guardian in SQLite on cold boot: %s", AiTelemetryReporter.maskIdentifier(loaded.guardianName))
-                } catch (e: Exception) {
-                    if (e is CancellationException) throw e
-                    Timber.tag(TAG).e(e, "Failed reconciling missing guardian in SQLite")
-                }
-            }
-
-            var workingPolicy = loaded
-            var needsSave = false
-            if (!hasGuardians && workingPolicy.version == 1L && workingPolicy.isVpnBlackholeEnabled != CurfewConfig.DEFAULT_VPN_BLACKHOLE_ENABLED) {
-                workingPolicy = workingPolicy.copy(isVpnBlackholeEnabled = CurfewConfig.DEFAULT_VPN_BLACKHOLE_ENABLED)
-                needsSave = true
-            }
-            if (!hasGuardians &&
-                !workingPolicy.isSupervised &&
-                workingPolicy.guardianUid.isNullOrBlank() &&
-                !workingPolicy.hasAllSelfControlPermissionsEnabled()
-            ) {
-                workingPolicy = workingPolicy.withAllSelfControlPermissionsEnabled()
-                needsSave = true
-            }
-            var didMigrateLegacyWhitelist = false
-            val migration = LegacyCurfewWhitelistMigrator.migrateIfNeeded(appContext, workingPolicy, hasPersistedPolicy)
-            if (migration.addedPackages.isNotEmpty()) {
-                workingPolicy = migration.policy
-                needsSave = true
-                didMigrateLegacyWhitelist = true
-            }
-            if (needsSave) {
-                val reconciled = workingPolicy.copy(
-                    updatedAt = maxOf(TrustedTimeProvider.currentTimeMillis(appContext), workingPolicy.updatedAt)
-                )
-                Timber.tag(TAG).i("Prepared standalone device policy reconciliation on cold boot (version=%d)", reconciled.version)
-                ReconcileResult(reconciled, needsSave = true, didMigrateLegacyWhitelist = didMigrateLegacyWhitelist)
-            } else {
-                ReconcileResult(loaded, needsSave = false, didMigrateLegacyWhitelist = false)
-            }
-        } catch (e: Exception) {
-            if (e is CancellationException) throw e
-            Timber.tag(TAG).e(e, "Error in loadAndReconcilePolicy")
-            ReconcileResult(initialPolicy, needsSave = false, didMigrateLegacyWhitelist = false)
-        }
-    }
+    ): PolicyColdStartReconciler.ReconcileResult = PolicyColdStartReconciler.loadAndReconcilePolicy(
+        appContext = appContext,
+        policyDao = policyDao,
+        partnerDao = partnerDao,
+        initialPolicy = initialPolicy,
+        hasCachedPolicy = hasCachedPolicy
+    )
 
     suspend fun awaitInitialPolicy(): DevicePolicyBundle {
         initialPolicyReady.await()
@@ -581,6 +447,140 @@ class PolicyRepository(
         transform = transform
     )
 
+    suspend fun mergeAndPushRemoteAiPolicyPatch(
+        request: RemoteAiPolicyPatchRequest,
+        fallbackPolicy: DevicePolicyBundle,
+        guardianUidFallback: String?,
+        guardianNameFallback: String?
+    ): AiPolicyMergeOutcome = cloudSyncBridge.mergeAndPushRemoteAiPolicyPatch(
+        request = request,
+        fallbackPolicy = fallbackPolicy,
+        guardianUidFallback = guardianUidFallback,
+        guardianNameFallback = guardianNameFallback
+    )
+
+    /**
+     * Safely updates `screenAiProtectionLevel` and/or `screenAiSensitivity` locally with
+     * strict write validation and a second-pass supervision permission check under `policyStateLock`.
+     */
+    suspend fun updateLocalScreenAiProfile(
+        newProtectionLevel: String? = null,
+        newSensitivity: String? = null,
+        awaitCloudSync: Boolean = false,
+        requireDeviceOwner: Boolean = true
+    ): AiPolicyMergeOutcome = withContext(Dispatchers.IO) {
+        try {
+            if (requireDeviceOwner && !isDeviceOwnerProvider(appContext)) {
+                Timber.tag(TAG).w("Rejected updateLocalScreenAiProfile: Device Owner is not active")
+                return@withContext AiPolicyMergeOutcome.Unauthorized("device_owner_not_active")
+            }
+            initialPolicyReady.await()
+            val outcomeTriple = synchronized(policyStateLock) {
+                val repoSupervised = try {
+                    AccountabilityRepository.getInstance(appContext).isSupervised()
+                } catch (e: Exception) {
+                    Timber.tag(TAG).w(e, "Failed to query accountability supervision in updateLocalScreenAiProfile")
+                    false
+                }
+                val current = _currentPolicyFlow.value
+                val isEffectivelySupervised = current.isEffectivelySupervised || repoSupervised
+                val mergeOutcome = AiPolicyPatchMerger.mergeLocalSelfAiPatch(
+                    current = current,
+                    isEffectivelySupervised = isEffectivelySupervised,
+                    newProtectionLevel = newProtectionLevel,
+                    newSensitivity = newSensitivity
+                )
+                if (mergeOutcome !is AiPolicyMergeOutcome.Merged) {
+                    return@synchronized Triple<AiPolicyMergeOutcome, DevicePolicyBundle?, List<String>>(
+                        mergeOutcome,
+                        null,
+                        emptyList()
+                    )
+                }
+                if (mergeOutcome.changedFields.isEmpty()) {
+                    return@synchronized Triple<AiPolicyMergeOutcome, DevicePolicyBundle?, List<String>>(
+                        mergeOutcome,
+                        null,
+                        emptyList()
+                    )
+                }
+                val effectiveBaseline = if (isEffectivelySupervised && !current.isSupervised) {
+                    current.copy(isSupervised = true)
+                } else {
+                    current
+                }
+                val candidatePolicy = mergeOutcome.policy.copy(isSupervised = isEffectivelySupervised)
+                if (isEffectivelySupervised) {
+                    val grantStore = guardianGrantStoreProvider()
+                    val sanitization = GuardianLockedTargetSanitizer.sanitize(
+                        sanitized = candidatePolicy,
+                        current = effectiveBaseline,
+                        hasValidReadyGrant = { targetId -> grantStore?.hasValidReadyGrant(targetId) == true }
+                    )
+                    _lastBlockedGuardianTargets.value = sanitization.blockedTargetIds
+                    if (sanitization.blockedTargetIds.isNotEmpty()) {
+                        Timber.tag(TAG).w(
+                            "Rejected updateLocalScreenAiProfile due to guardian-locked targets: %s",
+                            sanitization.blockedTargetIds.joinToString()
+                        )
+                        return@synchronized Triple<AiPolicyMergeOutcome, DevicePolicyBundle?, List<String>>(
+                            AiPolicyMergeOutcome.Unauthorized("guardian_target_locked"),
+                            null,
+                            emptyList()
+                        )
+                    }
+                } else {
+                    _lastBlockedGuardianTargets.value = emptySet()
+                }
+                val now = TrustedTimeProvider.currentTimeMillis(appContext)
+                val newPolicy = candidatePolicy.copy(
+                    isSupervised = isEffectivelySupervised,
+                    guardianPolicySnapshot = if (isEffectivelySupervised) {
+                        current.guardianPolicySnapshot ?: current.toJson()
+                    } else {
+                        null
+                    },
+                    lastSelfModifiedAt = if (isEffectivelySupervised) now else null,
+                    version = current.version + 1,
+                    updatedAt = now
+                )
+                val consumedTargetIds = if (isEffectivelySupervised) {
+                    consumeAuthorizedGuardianGrantsLocked(effectiveBaseline, newPolicy)
+                } else {
+                    emptyList()
+                }
+                _currentPolicyFlow.value = newPolicy
+                schedulePolicyPersistenceLocked(newPolicy)
+                enforcementHandler.enqueueApply(newPolicy, current)
+                Triple<AiPolicyMergeOutcome, DevicePolicyBundle?, List<String>>(
+                    AiPolicyMergeOutcome.Merged(
+                        policy = newPolicy,
+                        changedFields = mergeOutcome.changedFields,
+                        savedVersion = newPolicy.version,
+                        wardAckConfirmed = true
+                    ),
+                    newPolicy,
+                    consumedTargetIds
+                )
+            }
+
+            val (outcome, updated, consumedTargetIds) = outcomeTriple
+            if (updated != null) {
+                ackConsumedGuardianGrantsRemotely(consumedTargetIds)
+                val myUid = AccountabilityRepository.getInstance(appContext).getCachedUid()
+                val syncJob = cloudSyncBridge.syncPolicyToCloudAsync(myUid, updated)
+                if (awaitCloudSync) {
+                    syncJob?.join()
+                }
+            }
+            outcome
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Timber.tag(TAG).e(e, "Error in updateLocalScreenAiProfile")
+            AiPolicyMergeOutcome.Error(e.message ?: "unknown_error", e)
+        }
+    }
+
     suspend fun saveAndEnforceSelfPolicy(bundle: DevicePolicyBundle): Boolean =
         mergeAndSaveSelfPolicyPatch { bundle } != null
 
@@ -642,8 +642,38 @@ class PolicyRepository(
                         _lastBlockedGuardianTargets.value = emptySet()
                     }
 
+                    val normalizedLevel = when {
+                        sanitized.screenAiProtectionLevel != current.screenAiProtectionLevel &&
+                            !AiProtectionLevel.isSupportedWireValue(sanitized.screenAiProtectionLevel) -> {
+                            Timber.tag(TAG).w(
+                                "Rejected unsupported screenAiProtectionLevel write '%s' in mergeAndSaveSelfPolicyPatch",
+                                sanitized.screenAiProtectionLevel
+                            )
+                            current.screenAiProtectionLevel
+                        }
+                        else -> AiProtectionLevel.normalizeForRoundTrip(sanitized.screenAiProtectionLevel)
+                    }
+                    val normalizedSensitivity = when {
+                        sanitized.screenAiSensitivity != current.screenAiSensitivity &&
+                            !AiSensitivity.isSupportedWireValue(sanitized.screenAiSensitivity) -> {
+                            Timber.tag(TAG).w(
+                                "Rejected unsupported screenAiSensitivity write '%s' in mergeAndSaveSelfPolicyPatch",
+                                sanitized.screenAiSensitivity
+                            )
+                            current.screenAiSensitivity
+                        }
+                        else -> AiSensitivity.normalizeForRoundTrip(sanitized.screenAiSensitivity)
+                    }
+
                     val now = TrustedTimeProvider.currentTimeMillis(appContext)
                     val newPolicy = sanitized.copy(
+                        screenAiSchemaVersion = maxOf(
+                            current.screenAiSchemaVersion,
+                            sanitized.screenAiSchemaVersion,
+                            DevicePolicyBundle.CURRENT_SCREEN_AI_SCHEMA_VERSION
+                        ),
+                        screenAiProtectionLevel = normalizedLevel,
+                        screenAiSensitivity = normalizedSensitivity,
                         fortressesConfig = sanitized.fortressesConfig.normalized(),
                         wordShieldConfig = sanitized.wordShieldConfig.normalized(),
                         hiddenBrowserShieldConfig = sanitized.hiddenBrowserShieldConfig.normalized(),
@@ -745,124 +775,13 @@ class PolicyRepository(
         bundle: DevicePolicyBundle,
         current: DevicePolicyBundle
     ): DevicePolicyBundle {
-        var sanitized = bundle.copy(
-            screenAiSchemaVersion = maxOf(
-                current.screenAiSchemaVersion,
-                DevicePolicyBundle.CURRENT_SCREEN_AI_SCHEMA_VERSION
-            ),
-            breakoutStatus = current.breakoutStatus,
-            breakoutRequestedAt = current.breakoutRequestedAt,
-            breakoutUnlockAt = current.breakoutUnlockAt,
-            deactivationStatus = current.deactivationStatus,
-            deactivationRequestedAt = current.deactivationRequestedAt,
-            deactivationUnlockAt = current.deactivationUnlockAt,
-            deactivationHasQr = current.deactivationHasQr,
-            remoteSelfControlResetRequestedAt = current.remoteSelfControlResetRequestedAt,
-            remoteSelfControlResetTarget = current.remoteSelfControlResetTarget,
-            remoteTeardownRequestedAt = current.remoteTeardownRequestedAt,
-            remoteModeUnlockTarget = current.remoteModeUnlockTarget,
-            remoteModeUnlockRequestedAt = current.remoteModeUnlockRequestedAt
-        )
-        if (!current.selfControlOtherSettingsAllowed) {
-            sanitized = sanitized.copy(
-                isDateTimeLocked = current.isDateTimeLocked,
-                isClearAppDataAllowed = current.isClearAppDataAllowed,
-                isDualAppsAllowed = current.isDualAppsAllowed,
-                isGalaxyStoreVisible = current.isGalaxyStoreVisible,
-                isBackgroundKeepAliveEnabled = current.isBackgroundKeepAliveEnabled,
-                isRecentsLockGuardEnabled = current.isRecentsLockGuardEnabled,
-                isTetheringBlocked = current.isTetheringBlocked,
-                timeZoneId = current.timeZoneId
-            )
-        }
-        if (!current.selfControlCurfewAllowed) {
-            sanitized = sanitized.copy(
-                curfewStartHour = current.curfewStartHour,
-                curfewStartMinute = current.curfewStartMinute,
-                curfewEndHour = current.curfewEndHour,
-                curfewEndMinute = current.curfewEndMinute,
-                isCurfewEnabled = current.isCurfewEnabled,
-                isWeekendCurfewEnabled = current.isWeekendCurfewEnabled,
-                weekendCurfewStartHour = current.weekendCurfewStartHour,
-                weekendCurfewStartMinute = current.weekendCurfewStartMinute,
-                weekendCurfewEndHour = current.weekendCurfewEndHour,
-                weekendCurfewEndMinute = current.weekendCurfewEndMinute,
-                isVpnBlackholeEnabled = current.isVpnBlackholeEnabled,
-                customCurfewWhitelistPackages = current.customCurfewWhitelistPackages,
-                curfewVpnBypassPackages = current.curfewVpnBypassPackages,
-                curfewAppMode = current.curfewAppMode,
-                customCurfewBlacklistPackages = current.customCurfewBlacklistPackages
-            )
-        }
-        if (!current.selfControlWebAllowed) {
-            sanitized = sanitized.copy(
-                browserFilterMode = current.browserFilterMode,
-                isFullSystemFilteringEnabled = current.isFullSystemFilteringEnabled,
-                customBlockedUrls = current.customBlockedUrls,
-                customAllowedUrls = current.customAllowedUrls,
-                dnsHost = current.dnsHost,
-                isYouTubeRestrictedModeEnabled = current.isYouTubeRestrictedModeEnabled,
-                isForceGoogleSearchEnabled = current.isForceGoogleSearchEnabled,
-                isAdBlockingEnabled = current.isAdBlockingEnabled,
-                isLocalVpnFallbackEnabled = current.isLocalVpnFallbackEnabled,
-                isTelegramWebBlocked = current.isTelegramWebBlocked,
-                isIncognitoBlocked = current.isIncognitoBlocked,
-                isBlockExternalVpnEnabled = current.isBlockExternalVpnEnabled,
-                unmanagedBrowserGuardConfig = current.unmanagedBrowserGuardConfig
-            )
-        }
-        if (!current.selfControlAppsAllowed) {
-            sanitized = sanitized.copy(
-                isScreenAiEnabledGlobally = current.isScreenAiEnabledGlobally,
-                customBlacklistPackages = current.customBlacklistPackages,
-                customAiScanPackages = current.customAiScanPackages,
-                excludedAiScanPackages = current.excludedAiScanPackages,
-                protectedAppPackages = current.protectedAppPackages
-            )
-        }
-        sanitized = sanitized.copy(
-            appTimerConfig = AppTimerPolicySanitizer.sanitizeForWard(sanitized, current),
-            appScheduleConfig = AppSchedulePolicySanitizer.sanitizeForWard(sanitized, current)
-        )
-        if (!current.selfControlWaqfaAllowed) {
-            sanitized = sanitized.copy(waqfaConfig = current.waqfaConfig)
-        }
-        if (!current.selfControlPageShieldAllowed) {
-            sanitized = sanitized.copy(pageShieldConfig = current.pageShieldConfig)
-        }
-        if (!current.selfControlWordShieldAllowed) {
-            sanitized = sanitized.copy(wordShieldConfig = current.wordShieldConfig)
-        }
-        if (!current.selfControlHiddenBrowserAllowed) {
-            sanitized = sanitized.copy(hiddenBrowserShieldConfig = current.hiddenBrowserShieldConfig)
-        }
-        if (!current.selfControlNewAppsAllowed) {
-            val tightenedConfig = com.drmohammed.antiporn.core.policy.NewInstallFreezeEvaluator.tightenMerge(
-                current = current.effectiveNewInstallFreezeConfig(),
-                proposed = sanitized.effectiveNewInstallFreezeConfig()
-            )
-            sanitized = sanitized.copy(
-                lockNewInstallsUntilApproved = (tightenedConfig.mode == com.drmohammed.antiporn.core.model.NewInstallFreezeMode.ALL),
-                newInstallFreezeConfig = tightenedConfig
-            )
-        }
-        if (!current.selfControlFortressesAllowed) {
-            sanitized = sanitized.copy(fortressesConfig = current.fortressesConfig)
-        }
-        val grantStore = guardianGrantStoreProvider()
-        val lockSanitization = GuardianLockedTargetSanitizer.sanitize(
-            sanitized = sanitized,
+        val result = PolicySupervisorySanitizer.sanitizeSupervisedSelfPolicy(
+            bundle = bundle,
             current = current,
-            hasValidReadyGrant = { targetId -> grantStore?.hasValidReadyGrant(targetId) == true }
+            grantStore = guardianGrantStoreProvider()
         )
-        if (lockSanitization.blockedTargetIds.isNotEmpty()) {
-            Timber.tag(TAG).w(
-                "Blocked weakening of guardian-locked targets: %s",
-                lockSanitization.blockedTargetIds.joinToString()
-            )
-        }
-        _lastBlockedGuardianTargets.value = lockSanitization.blockedTargetIds
-        return lockSanitization.policy
+        _lastBlockedGuardianTargets.value = result.blockedTargetIds
+        return result.policy
     }
 
     private data class SavedPolicyResult(
@@ -874,49 +793,18 @@ class PolicyRepository(
     private fun consumeAuthorizedGuardianGrantsLocked(
         previous: DevicePolicyBundle,
         updated: DevicePolicyBundle
-    ): List<String> {
-        if (!previous.isEffectivelySupervised) return emptyList()
-        val grantStore = guardianGrantStoreProvider() ?: return emptyList()
-        val localGuardianTargets = selfControlLockStoreProvider()?.let { store ->
-            store.getAllLockedTargetIds().filterTo(mutableSetOf()) { targetId ->
-                com.drmohammed.antiporn.ui.control.gate.model.SelfControlLockType.GUARDIAN_APPROVAL in
-                    store.getRuleFor(targetId).activeLocks
-            }
-        }.orEmpty()
-        val toConsume = GuardianLockedTargetSanitizer.findTargetsToConsumeAfterSave(
-            previous = previous,
-            updated = updated,
-            candidateTargetIds = localGuardianTargets,
-            hasValidReadyGrant = { targetId -> grantStore.hasValidReadyGrant(targetId) }
-        )
-        if (toConsume.isEmpty()) return emptyList()
-        val consumed = mutableListOf<String>()
-        toConsume.forEach { targetId ->
-            try {
-                if (grantStore.consumeGrant(targetId) != null) {
-                    consumed += targetId
-                }
-            } catch (e: Exception) {
-                Timber.tag(TAG).w(e, "Failed consuming local guardian grant for target=%s", targetId)
-            }
-        }
-        return consumed
-    }
+    ): List<String> = PolicySupervisorySanitizer.consumeAuthorizedGuardianGrantsLocked(
+        previous = previous,
+        updated = updated,
+        grantStore = guardianGrantStoreProvider(),
+        lockStore = selfControlLockStoreProvider()
+    )
 
-    private suspend fun ackConsumedGuardianGrantsRemotely(consumedTargetIds: List<String>) {
-        if (consumedTargetIds.isEmpty()) return
-        val unlockRepo = unlockRequestRepositoryProvider() ?: return
-        withContext(kotlinx.coroutines.NonCancellable) {
-            consumedTargetIds.forEach { targetId ->
-                try {
-                    unlockRepo.markRemoteConsumed(targetId)
-                } catch (e: Exception) {
-                    if (e is CancellationException) throw e
-                    Timber.tag(TAG).w(e, "Failed marking remote guardian grant consumed for target=%s", targetId)
-                }
-            }
-        }
-    }
+    private suspend fun ackConsumedGuardianGrantsRemotely(consumedTargetIds: List<String>) =
+        PolicySupervisorySanitizer.ackConsumedGuardianGrantsRemotely(
+            unlockRepo = unlockRequestRepositoryProvider(),
+            consumedTargetIds = consumedTargetIds
+        )
 
     suspend fun addAppToCurfewWhitelist(packageName: String): Boolean = withContext(Dispatchers.IO) {
         if (packageName.isBlank()) return@withContext false

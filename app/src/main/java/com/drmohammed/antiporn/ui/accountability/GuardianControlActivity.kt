@@ -156,10 +156,37 @@ class GuardianControlActivity : AppCompatActivity() {
             if (!resultWardId.isNullOrBlank() && resultWardId != activeWardId) {
                 return@setFragmentResultListener
             }
-            val enabled = bundle.getBoolean(AiShieldSettingsBottomSheet.RESULT_REMOTE_AI_ENABLED, false)
-            val sensitivity = bundle.getString(AiShieldSettingsBottomSheet.RESULT_REMOTE_AI_SENSITIVITY)
-                ?: DevicePolicyBundle.SCREEN_AI_SENSITIVITY_BALANCED
-            viewModel.updateScreenAiSettingsFromSheet(enabled, sensitivity)
+            val enabled = if (bundle.containsKey(AiShieldSettingsBottomSheet.RESULT_REMOTE_AI_ENABLED)) {
+                bundle.getBoolean(AiShieldSettingsBottomSheet.RESULT_REMOTE_AI_ENABLED)
+            } else {
+                null
+            }
+            val sensitivity = if (bundle.containsKey(AiShieldSettingsBottomSheet.RESULT_REMOTE_AI_SENSITIVITY)) {
+                bundle.getString(AiShieldSettingsBottomSheet.RESULT_REMOTE_AI_SENSITIVITY)
+            } else {
+                null
+            }
+            val protectionLevel = if (bundle.containsKey(AiShieldSettingsBottomSheet.RESULT_REMOTE_AI_PROTECTION_LEVEL)) {
+                bundle.getString(AiShieldSettingsBottomSheet.RESULT_REMOTE_AI_PROTECTION_LEVEL)
+            } else {
+                null
+            }
+            val baseEnabled = if (bundle.containsKey(AiShieldSettingsBottomSheet.RESULT_REMOTE_BASE_ENABLED)) {
+                bundle.getBoolean(AiShieldSettingsBottomSheet.RESULT_REMOTE_BASE_ENABLED)
+            } else {
+                null
+            }
+            val baseSensitivity = bundle.getString(AiShieldSettingsBottomSheet.RESULT_REMOTE_BASE_SENSITIVITY)
+            val baseProtectionLevel = bundle.getString(AiShieldSettingsBottomSheet.RESULT_REMOTE_BASE_PROTECTION_LEVEL)
+            viewModel.updateScreenAiSettingsFromSheet(
+                enabled = enabled,
+                sensitivity = sensitivity,
+                protectionLevel = protectionLevel,
+                targetWardIdOverride = resultWardId,
+                baseEnabledOverride = baseEnabled,
+                baseSensitivityOverride = baseSensitivity,
+                baseProtectionLevelOverride = baseProtectionLevel
+            )
         }
     }
 
@@ -352,7 +379,8 @@ class GuardianControlActivity : AppCompatActivity() {
             AiShieldSettingsBottomSheet.newRemoteInstance(
                 wardId = state.wardId,
                 initialEnabled = currentPolicy.isScreenAiEnabledGlobally,
-                initialSensitivity = currentPolicy.screenAiSensitivity
+                initialSensitivity = currentPolicy.screenAiSensitivity,
+                initialProtectionLevel = currentPolicy.screenAiProtectionLevel
             )
         }
     }
@@ -504,6 +532,15 @@ class GuardianControlActivity : AppCompatActivity() {
         when (event) {
             is GuardianControlEvent.ShowFeedbackRes -> {
                 HisnFeedback.show(rootView, event.resId, event.severity)
+            }
+            is GuardianControlEvent.ShowActionFeedbackRes -> {
+                HisnFeedback.show(
+                    rootView,
+                    event.resId,
+                    event.severity,
+                    actionTextRes = event.actionResId,
+                    onAction = { viewModel.loadWardPolicy() }
+                )
             }
             is GuardianControlEvent.ShowFeedbackString -> {
                 HisnFeedback.show(rootView, event.message, event.severity)

@@ -617,6 +617,79 @@ class DevicePolicyBundleTest {
     }
 
     @Test
+    fun screenAiProtectionLevel_defaultsNormalizesAndPreservesUnknownFutureValue() {
+        assertEquals(
+            DevicePolicyBundle.SCREEN_AI_PROTECTION_LEVEL_BALANCED,
+            DevicePolicyBundle.defaultPolicy().screenAiProtectionLevel
+        )
+        assertEquals(
+            DevicePolicyBundle.SCREEN_AI_PROTECTION_LEVEL_BALANCED,
+            DevicePolicyBundle.fromMap(emptyMap()).screenAiProtectionLevel
+        )
+        assertEquals(
+            DevicePolicyBundle.SCREEN_AI_PROTECTION_LEVEL_BALANCED,
+            DevicePolicyBundle.fromJson("{}").screenAiProtectionLevel
+        )
+        assertEquals(
+            DevicePolicyBundle.SCREEN_AI_PROTECTION_LEVEL_BALANCED,
+            DevicePolicyBundle.fromJson("""{"screenAiProtectionLevel": null}""").screenAiProtectionLevel
+        )
+        assertEquals(
+            DevicePolicyBundle.SCREEN_AI_PROTECTION_LEVEL_STRICT,
+            DevicePolicyBundle.normalizeScreenAiProtectionLevelForRoundTrip(" strict ")
+        )
+        assertEquals(
+            DevicePolicyBundle.SCREEN_AI_PROTECTION_LEVEL_MAXIMUM,
+            DevicePolicyBundle.normalizeScreenAiProtectionLevelForRoundTrip("  mAxImUm ")
+        )
+        assertEquals(
+            "ULTRA",
+            DevicePolicyBundle.normalizeScreenAiProtectionLevelForRoundTrip("  ULTRA  ")
+        )
+        val unknownFromMap = DevicePolicyBundle.fromMap(mapOf("screenAiProtectionLevel" to "ULTRA"))
+        assertEquals("ULTRA", unknownFromMap.screenAiProtectionLevel)
+        assertEquals("ULTRA", unknownFromMap.toMap()["screenAiProtectionLevel"])
+        val unknownFromJson = requireNotNull(DevicePolicyBundle.fromJsonOrNull(unknownFromMap.toJson()))
+        assertEquals("ULTRA", unknownFromJson.screenAiProtectionLevel)
+
+        assertTrue(DevicePolicyBundle.isValidScreenAiProtectionLevel("balanced"))
+        assertTrue(DevicePolicyBundle.isValidScreenAiProtectionLevel(" STRICT "))
+        assertTrue(DevicePolicyBundle.isValidScreenAiProtectionLevel("MAXIMUM"))
+        assertFalse(DevicePolicyBundle.isValidScreenAiProtectionLevel("ULTRA"))
+        assertFalse(DevicePolicyBundle.isValidScreenAiProtectionLevel(""))
+        assertFalse(DevicePolicyBundle.isValidScreenAiProtectionLevel(null))
+    }
+
+    @Test
+    fun screenAiProtectionLevelAndSensitivity_roundTripAllNineCombinations() {
+        val levels = listOf(
+            DevicePolicyBundle.SCREEN_AI_PROTECTION_LEVEL_BALANCED,
+            DevicePolicyBundle.SCREEN_AI_PROTECTION_LEVEL_STRICT,
+            DevicePolicyBundle.SCREEN_AI_PROTECTION_LEVEL_MAXIMUM
+        )
+        val sensitivities = listOf(
+            DevicePolicyBundle.SCREEN_AI_SENSITIVITY_QUIET,
+            DevicePolicyBundle.SCREEN_AI_SENSITIVITY_BALANCED,
+            DevicePolicyBundle.SCREEN_AI_SENSITIVITY_STRICT
+        )
+        for (level in levels) {
+            for (sensitivity in sensitivities) {
+                val bundle = DevicePolicyBundle(
+                    screenAiProtectionLevel = level,
+                    screenAiSensitivity = sensitivity
+                )
+                val fromMap = DevicePolicyBundle.fromMap(bundle.toMap())
+                assertEquals(level, fromMap.screenAiProtectionLevel)
+                assertEquals(sensitivity, fromMap.screenAiSensitivity)
+
+                val fromJson = requireNotNull(DevicePolicyBundle.fromJsonOrNull(bundle.toJson()))
+                assertEquals(level, fromJson.screenAiProtectionLevel)
+                assertEquals(sensitivity, fromJson.screenAiSensitivity)
+            }
+        }
+    }
+
+    @Test
     fun defaultPolicy_leavesCustomBlockedUrlsEmptyAndFilterOff() {
         val policy = DevicePolicyBundle.defaultPolicy()
         assertEquals(DevicePolicyBundle.BROWSER_FILTER_OFF, policy.browserFilterMode)

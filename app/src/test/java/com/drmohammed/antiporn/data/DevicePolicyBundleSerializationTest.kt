@@ -423,18 +423,33 @@ class DevicePolicyBundleSerializationTest {
         assertTrue(fromV2Json.isScreenAiEnabledGlobally)
         assertEquals(2, fromV2Json.screenAiSchemaVersion)
 
-        // Future schema version (>= 2) also preserved
+        // Future schema version (>= 2) also preserved alongside future protection level
         val v3Bundle = DevicePolicyBundle(
             isScreenAiEnabledGlobally = true,
-            screenAiSchemaVersion = 3
+            screenAiSchemaVersion = 3,
+            screenAiProtectionLevel = "ULTRA"
         )
         val v3RoundTripMap = DevicePolicyBundle.fromMap(v3Bundle.toMap())
         assertTrue(v3RoundTripMap.isScreenAiEnabledGlobally)
         assertEquals(3, v3RoundTripMap.screenAiSchemaVersion)
+        assertEquals("ULTRA", v3RoundTripMap.screenAiProtectionLevel)
 
         val v3RoundTripJson = DevicePolicyBundle.fromJson(v3Bundle.toJson())
         assertTrue(v3RoundTripJson.isScreenAiEnabledGlobally)
         assertEquals(3, v3RoundTripJson.screenAiSchemaVersion)
+        assertEquals("ULTRA", v3RoundTripJson.screenAiProtectionLevel)
+
+        // Disabled v2 also preserves explicit level
+        val v2Disabled = DevicePolicyBundle(
+            isScreenAiEnabledGlobally = false,
+            screenAiSchemaVersion = 2,
+            screenAiProtectionLevel = DevicePolicyBundle.SCREEN_AI_PROTECTION_LEVEL_MAXIMUM
+        )
+        assertEquals(
+            DevicePolicyBundle.SCREEN_AI_PROTECTION_LEVEL_MAXIMUM,
+            DevicePolicyBundle.fromMap(v2Disabled.toMap()).screenAiProtectionLevel
+        )
+        assertFalse(DevicePolicyBundle.fromJson(v2Disabled.toJson()).isScreenAiEnabledGlobally)
     }
 
     @Test

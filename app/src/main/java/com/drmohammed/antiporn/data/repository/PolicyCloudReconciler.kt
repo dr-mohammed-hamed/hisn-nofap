@@ -240,12 +240,64 @@ internal object PolicyCloudReconciler {
             )
         }
 
+        val baseline = current.guardianPolicySnapshot?.takeIf { it.isNotBlank() }
+            ?.let { DevicePolicyBundle.fromJsonOrNull(it) }
+        val wardAiEditNotOlderThanCloud =
+            (current.lastSelfModifiedAt == null || current.lastSelfModifiedAt >= updatedPolicy.updatedAt) &&
+                updatedPolicy.updatedAt <= current.updatedAt
+        var preservedAiTuning = false
+        if (isFromGuardian && isNotReset && current.isSelfControlAllowed && updatedPolicy.isSelfControlAllowed) {
+            if (baseline != null) {
+                // Three-way per-field merge against last guardian-acked baseline so independent
+                // local & remote edits (e.g., sensitivity vs protection level) never clobber each other.
+                val wardChangedLevel = current.screenAiProtectionLevel != baseline.screenAiProtectionLevel
+                val remoteChangedLevel = updatedPolicy.screenAiProtectionLevel != baseline.screenAiProtectionLevel
+                if (wardChangedLevel && !remoteChangedLevel) {
+                    updatedPolicy = updatedPolicy.copy(screenAiProtectionLevel = current.screenAiProtectionLevel)
+                    preservedAiTuning = true
+                } else if (wardChangedLevel && remoteChangedLevel &&
+                    candidateCloudVersion <= current.version && wardAiEditNotOlderThanCloud
+                ) {
+                    updatedPolicy = updatedPolicy.copy(screenAiProtectionLevel = current.screenAiProtectionLevel)
+                    preservedAiTuning = true
+                }
+
+                val wardChangedSens = current.screenAiSensitivity != baseline.screenAiSensitivity
+                val remoteChangedSens = updatedPolicy.screenAiSensitivity != baseline.screenAiSensitivity
+                if (wardChangedSens && !remoteChangedSens) {
+                    updatedPolicy = updatedPolicy.copy(screenAiSensitivity = current.screenAiSensitivity)
+                    preservedAiTuning = true
+                } else if (wardChangedSens && remoteChangedSens &&
+                    candidateCloudVersion <= current.version && wardAiEditNotOlderThanCloud
+                ) {
+                    updatedPolicy = updatedPolicy.copy(screenAiSensitivity = current.screenAiSensitivity)
+                    preservedAiTuning = true
+                }
+            } else if (candidateCloudVersion <= current.version &&
+                wardAiEditNotOlderThanCloud &&
+                (current.screenAiProtectionLevel != updatedPolicy.screenAiProtectionLevel ||
+                    current.screenAiSensitivity != updatedPolicy.screenAiSensitivity)
+            ) {
+                updatedPolicy = updatedPolicy.copy(
+                    screenAiProtectionLevel = current.screenAiProtectionLevel,
+                    screenAiSensitivity = current.screenAiSensitivity
+                )
+                preservedAiTuning = true
+            }
+        }
+        val shouldPreserveWardAiTuning = preservedAiTuning
+
+        if (current.screenAiSchemaVersion > updatedPolicy.screenAiSchemaVersion) {
+            updatedPolicy = updatedPolicy.copy(screenAiSchemaVersion = current.screenAiSchemaVersion)
+        }
+
         return PolicyCloudSyncBridge.EqualVersionPreservationResult(
             policy = updatedPolicy,
             preservedCustomFortresses = shouldPreserveWardCustomFortresses,
             preservedCurfewLists = actuallyPreservedCurfewLists,
             preservedAppTimers = preservedTimers,
-            preservedAppSchedules = preservedSchedules
+            preservedAppSchedules = preservedSchedules,
+            preservedAiTuning = shouldPreserveWardAiTuning
         )
     }
 }

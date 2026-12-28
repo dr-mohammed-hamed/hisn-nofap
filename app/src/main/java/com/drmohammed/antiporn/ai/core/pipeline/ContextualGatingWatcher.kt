@@ -17,7 +17,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import timber.log.Timber
 
@@ -35,22 +34,10 @@ class ContextualGatingWatcher internal constructor(
     injectedEventBus: ForegroundAppEventBus? = null,
     private val targetCheckerOverride: ((String) -> Boolean)? = null
 ) {
-    constructor(
-        context: Context,
-        checkIntervalMs: Long = 1000L,
-        onStateChanged: ((Boolean, String) -> Unit)? = null
-    ) : this(
-        context = context,
-        checkIntervalMs = checkIntervalMs,
-        onStateChanged = onStateChanged,
-        injectedUsageStatsManager = null,
-        injectedEventBus = null,
-        targetCheckerOverride = null
-    )
+    constructor(context: Context, checkIntervalMs: Long = 1000L, onStateChanged: ((Boolean, String) -> Unit)? = null) :
+        this(context, checkIntervalMs, onStateChanged, null, null, null)
 
-    init {
-        require(checkIntervalMs >= 500L) { "checkIntervalMs must be >= 500ms" }
-    }
+    init { require(checkIntervalMs >= 500L) { "checkIntervalMs must be >= 500ms" } }
 
     private val context = context.applicationContext ?: context
     private var watcherThread: HandlerThread? = null
@@ -62,6 +49,7 @@ class ContextualGatingWatcher internal constructor(
     private var watcherScope: CoroutineScope? = null
     private var busCollectorJob: Job? = null
     private var stateCollectorJob: Job? = null
+    private val callbackLock = Any()
 
     @Volatile
     var isTargetAppForeground: Boolean = false
@@ -69,6 +57,10 @@ class ContextualGatingWatcher internal constructor(
 
     @Volatile
     var currentForegroundPackage: String = ""
+        private set
+
+    @Volatile
+    var currentForegroundWindowId: Int = -1
         private set
 
     @Volatile
@@ -81,6 +73,14 @@ class ContextualGatingWatcher internal constructor(
 
     @Volatile
     private var isRunning = false
+
+    @Volatile
+    private var hasEverStarted = false
+
+    @Volatile
+    private var hasStopped = false
+
+    private fun isCallbackAllowed(): Boolean = isRunning || (!hasEverStarted && !hasStopped)
 
     private val checkRunnable = object : Runnable {
         override fun run() {
@@ -107,12 +107,25 @@ class ContextualGatingWatcher internal constructor(
     fun start() {
         if (isRunning) return
         isRunning = true
+        hasEverStarted = true
+        hasStopped = false
 
         // Initialize HandlerThread/Handler BEFORE launching collectors so immediate emissions can post safely.
-        val thread = HandlerThread("AiGatingWatcher", Process.THREAD_PRIORITY_BACKGROUND).apply { start() }
-        watcherThread = thread
-        val h = Handler(thread.looper)
-        handler = h
+        val h = try {
+            val thread = HandlerThread("AiGatingWatcher", Process.THREAD_PRIORITY_BACKGROUND).apply { start() }
+            val looper = thread.looper
+            if (looper != null) {
+                val createdHandler = Handler(looper)
+                watcherThread = thread
+                handler = createdHandler
+                createdHandler
+            } else {
+                thread.quitSafely()
+                null
+            }
+        } catch (_: RuntimeException) {
+            null
+        }
 
         val scope = CoroutineScope(Dispatchers.Default)
         watcherScope = scope
@@ -123,9 +136,15 @@ class ContextualGatingWatcher internal constructor(
                 if (active) {
                     handler?.removeCallbacks(checkRunnable)
                     Timber.tag(TAG).d("HisnAccessibilityService connected: AI Gating loop stopped (Zero-Polling Active)")
-                    val currentPkg = eventBus.activePackage.value
+                    val snapshot = eventBus.foregroundSnapshot.value
+                    val currentPkg = snapshot.packageName
                     if (!currentPkg.isNullOrBlank() && isRunning) {
-                        evaluatePackageDirectly(currentPkg, eventBus.visiblePackages.value)
+                        evaluatePackageDirectly(
+                            pkg = currentPkg,
+                            visiblePackages = snapshot.visiblePackages,
+                            windowId = snapshot.windowId,
+                            isImeWindow = snapshot.isImeWindow
+                        )
                     }
                 } else if (isRunning) {
                     Timber.tag(TAG).d("HisnAccessibilityService disconnected: Starting AI Gating fallback loop")
@@ -137,17 +156,21 @@ class ContextualGatingWatcher internal constructor(
 
         // استقبال أحداث التطبيق النشط والنوافذ المرئية اللحظية من الناقل المركزي في 0ms
         busCollectorJob = scope.launch {
-            combine(eventBus.activePackage, eventBus.visiblePackages) { pkg, visible ->
-                pkg to visible
-            }.collect { (pkg, visible) ->
+            eventBus.foregroundSnapshot.collect { snapshot ->
+                val pkg = snapshot.packageName
                 if (!pkg.isNullOrBlank() && eventBus.isAccessibilityActive.value && isRunning) {
-                    evaluatePackageDirectly(pkg, visible)
+                    evaluatePackageDirectly(
+                        pkg = pkg,
+                        visiblePackages = snapshot.visiblePackages,
+                        windowId = snapshot.windowId,
+                        isImeWindow = snapshot.isImeWindow
+                    )
                 }
             }
         }
 
         if (!eventBus.isAccessibilityActive.value) {
-            h.post(checkRunnable)
+            h?.post(checkRunnable)
             Timber.tag(TAG).d("Contextual gating watcher started in fallback mode on background HandlerThread")
         } else {
             Timber.tag(TAG).d("Contextual gating watcher started in dormant event-driven mode (0ms Active)")
@@ -157,6 +180,7 @@ class ContextualGatingWatcher internal constructor(
     @Synchronized
     fun stop() {
         isRunning = false
+        hasStopped = true
         handler?.removeCallbacks(checkRunnable)
         handler = null
         watcherThread?.quitSafely()
@@ -171,18 +195,51 @@ class ContextualGatingWatcher internal constructor(
 
         isTargetAppForeground = false
         currentForegroundPackage = ""
+        currentForegroundWindowId = -1
         Timber.tag(TAG).d("Contextual gating watcher stopped")
+    }
+
+    fun reevaluateCurrentForeground() {
+        val pkg: String
+        val windowId: Int
+        synchronized(this) {
+            if (!isRunning) return
+            pkg = currentForegroundPackage
+            windowId = currentForegroundWindowId
+        }
+        if (pkg.isNotBlank()) {
+            evaluatePackageDirectly(
+                pkg = pkg,
+                visiblePackages = eventBus.visiblePackages.value,
+                windowId = windowId
+            )
+        }
     }
 
     @VisibleForTesting
     internal fun evaluatePackageDirectly(
         pkg: String,
-        visiblePackages: Set<String> = eventBus.visiblePackages.value
+        visiblePackages: Set<String> = eventBus.visiblePackages.value,
+        windowId: Int = -1,
+        isImeWindow: Boolean = false
     ) {
-        var stateChangeToNotify: Pair<Boolean, String>? = null
+        if (com.drmohammed.antiporn.ai.service.AiSceneSession.isNoisePackageOrOverlay(
+                packageName = pkg,
+                ownPackageName = context.packageName,
+                isImeWindow = isImeWindow
+            ) && pkg != context.packageName
+        ) {
+            return
+        }
+        var stateChangeToNotify: Triple<Boolean, String, Int>? = null
         synchronized(this) {
+            if (!isCallbackAllowed()) return
             lastQueryFailed = false
             lastQueryTimeMs = System.currentTimeMillis()
+
+            val previousPkg = currentForegroundPackage
+            val previousWindowId = currentForegroundWindowId
+            val previousIsTarget = isTargetAppForeground
 
             val isBanking = BankingAppRegistry.isAllowed(pkg)
             val hasVisibleTargetWindow = if (isBanking) {
@@ -192,6 +249,11 @@ class ContextualGatingWatcher internal constructor(
             }
 
             currentForegroundPackage = pkg
+            if (windowId != -1) {
+                currentForegroundWindowId = windowId
+            } else if (pkg != previousPkg) {
+                currentForegroundWindowId = -1
+            }
             val newIsTarget = if (isBanking) {
                 false
             } else {
@@ -203,17 +265,32 @@ class ContextualGatingWatcher internal constructor(
                 }
             }
 
-            if (newIsTarget != isTargetAppForeground) {
+            val packageChangedWhileTargeted = newIsTarget && previousIsTarget && pkg.isNotBlank() && pkg != previousPkg
+            val windowChangedWhileTargeted = newIsTarget && previousIsTarget &&
+                windowId != -1 && previousWindowId != -1 && windowId != previousWindowId
+
+            if (newIsTarget != previousIsTarget || packageChangedWhileTargeted || windowChangedWhileTargeted) {
                 isTargetAppForeground = newIsTarget
                 Timber.tag(TAG).d(
-                    "Foreground changed -> Target: $newIsTarget (pkg: $pkg, multiWindowTarget=$hasVisibleTargetWindow)"
+                    "Foreground changed -> Target: $newIsTarget (pkg: $pkg, prevPkg: $previousPkg, multiWindowTarget=$hasVisibleTargetWindow)"
                 )
-                stateChangeToNotify = newIsTarget to pkg
+                stateChangeToNotify = Triple(newIsTarget, pkg, currentForegroundWindowId)
             }
         }
         // Invoke callback outside this monitor to eliminate AB-BA deadlock with AiInferenceCoordinator.stop().
-        stateChangeToNotify?.let { (isTarget, notifiedPkg) ->
-            onStateChanged?.invoke(isTarget, notifiedPkg)
+        stateChangeToNotify?.let { (isTarget, notifiedPkg, notifiedWindowId) ->
+            synchronized(callbackLock) {
+                val windowStillMatches = notifiedWindowId == -1 ||
+                    currentForegroundWindowId == -1 ||
+                    currentForegroundWindowId == notifiedWindowId
+                if (isCallbackAllowed() &&
+                    isTargetAppForeground == isTarget &&
+                    currentForegroundPackage == notifiedPkg &&
+                    windowStillMatches
+                ) {
+                    onStateChanged?.invoke(isTarget, notifiedPkg)
+                }
+            }
         }
     }
 
@@ -350,6 +427,7 @@ class ContextualGatingWatcher internal constructor(
     private fun failClosed(reason: String) {
         Timber.tag(TAG).w("Gating fail-closed: $reason")
         val stateChangeToNotify: Pair<Boolean, String>? = synchronized(this) {
+            if (!isCallbackAllowed()) return@synchronized null
             lastQueryFailed = true
             if (currentForegroundPackage == context.packageName) {
                 if (isTargetAppForeground) {
@@ -366,7 +444,11 @@ class ContextualGatingWatcher internal constructor(
             }
         }
         stateChangeToNotify?.let { (isTarget, pkg) ->
-            onStateChanged?.invoke(isTarget, pkg)
+            synchronized(callbackLock) {
+                if (isCallbackAllowed() && isTargetAppForeground == isTarget && currentForegroundPackage == pkg) {
+                    onStateChanged?.invoke(isTarget, pkg)
+                }
+            }
         }
     }
 

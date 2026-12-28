@@ -1,5 +1,7 @@
 package com.drmohammed.antiporn.data.repository
 
+import com.drmohammed.antiporn.ai.core.policy.AiProtectionLevel
+import com.drmohammed.antiporn.ai.core.policy.AiSensitivity
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.fortress.model.FortressAppMode
 import com.drmohammed.antiporn.fortress.model.FortressProfile
@@ -106,6 +108,8 @@ object GuardianLockedTargetSanitizer {
                         (it.startsWith(PREFIX_APP) && !it.endsWith(SUFFIX_CURFEW_ALLOW))
                 } ||
                     (current.isScreenAiEnabledGlobally && !draft.isScreenAiEnabledGlobally) ||
+                    isScreenAiProtectionLevelWeakened(current.screenAiProtectionLevel, draft.screenAiProtectionLevel) ||
+                    isScreenAiSensitivityWeakened(current.screenAiSensitivity, draft.screenAiSensitivity) ||
                     !draft.customAiScanPackages.containsAll(current.customAiScanPackages) ||
                     draft.excludedAiScanPackages.any { it !in current.excludedAiScanPackages }
             LockTargetIds.PAGE_APP_GROUPS -> weakened.any { it.startsWith(PREFIX_APP_GROUP) }
@@ -115,6 +119,46 @@ object GuardianLockedTargetSanitizer {
             LockTargetIds.PAGE_OTHER_SETTINGS -> weakened.any { it in OTHER_SETTINGS_TARGETS }
             else -> false
         }
+    }
+
+    private fun isScreenAiProtectionLevelWeakened(currentRaw: String, draftRaw: String): Boolean {
+        val currentNorm = AiProtectionLevel.normalizeForRoundTrip(currentRaw)
+        val draftNorm = AiProtectionLevel.normalizeForRoundTrip(draftRaw)
+        if (currentNorm == draftNorm) return false
+        val currentLevel = AiProtectionLevel.parseStrictOrNull(currentNorm)
+        val draftLevel = AiProtectionLevel.parseStrictOrNull(draftNorm)
+        if (currentLevel == null || draftLevel == null) return true
+        return protectionLevelRank(draftLevel) < protectionLevelRank(currentLevel)
+    }
+
+    private fun protectionLevelRank(level: AiProtectionLevel): Int = when (level) {
+        AiProtectionLevel.BALANCED -> 0
+        AiProtectionLevel.STRICT -> 1
+        AiProtectionLevel.MAXIMUM -> 2
+    }
+
+    private fun isScreenAiSensitivityWeakened(currentRaw: String, draftRaw: String): Boolean {
+        val currentTrimmed = currentRaw.trim()
+        val draftTrimmed = draftRaw.trim()
+        if (currentTrimmed.equals(draftTrimmed, ignoreCase = true)) return false
+        val currentSensitivity = if (currentTrimmed.isEmpty()) {
+            AiSensitivity.BALANCED
+        } else {
+            AiSensitivity.parseStrictOrNull(currentTrimmed)
+        }
+        val draftSensitivity = if (draftTrimmed.isEmpty()) {
+            AiSensitivity.BALANCED
+        } else {
+            AiSensitivity.parseStrictOrNull(draftTrimmed)
+        }
+        if (currentSensitivity == null || draftSensitivity == null) return true
+        return sensitivityRank(draftSensitivity) < sensitivityRank(currentSensitivity)
+    }
+
+    private fun sensitivityRank(sensitivity: AiSensitivity): Int = when (sensitivity) {
+        AiSensitivity.QUIET -> 0
+        AiSensitivity.BALANCED -> 1
+        AiSensitivity.STRICT -> 2
     }
 
     private fun isPageShieldWeakened(initial: PageShieldConfig, draft: PageShieldConfig): Boolean {
@@ -180,6 +224,8 @@ object GuardianLockedTargetSanitizer {
             appTimerConfig = current.appTimerConfig,
             appScheduleConfig = current.appScheduleConfig,
             isScreenAiEnabledGlobally = current.isScreenAiEnabledGlobally,
+            screenAiProtectionLevel = current.screenAiProtectionLevel,
+            screenAiSensitivity = current.screenAiSensitivity,
             customAiScanPackages = current.customAiScanPackages,
             excludedAiScanPackages = current.excludedAiScanPackages
         )

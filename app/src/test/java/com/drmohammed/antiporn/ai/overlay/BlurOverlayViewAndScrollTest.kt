@@ -445,4 +445,83 @@ class BlurOverlayViewAndScrollTest {
         assertTrue("Stale timer task must NOT clear newer regions", manager.hasActiveRegions)
         assertEquals(1, manager.getActiveRegions().size)
     }
+
+    @Test
+    fun testBlurOverlayView_emptySnapshot_triggersDrawCommittedWithEmptyList() {
+        var pendingCommit = true
+        var lastVisible: Boolean? = null
+        var callbackCount = 0
+        var lastSeq = -1L
+        var lastSceneGen = -1L
+        var lastDrawnAt = -1L
+        var lastRegions: List<RectF>? = null
+
+        BlurOverlayView.commitSnapshotState(
+            hasAny = false,
+            renderSeq = 42L,
+            sceneGenerationId = 9L,
+            nowMs = 1234L,
+            setPendingDrawCommit = { pendingCommit = it },
+            setVisibleAndInvalidate = { lastVisible = it },
+            onDrawCommitted = { seq, sceneGen, drawnAt, regions ->
+                callbackCount++
+                lastSeq = seq
+                lastSceneGen = sceneGen
+                lastDrawnAt = drawnAt
+                lastRegions = regions
+            }
+        )
+
+        assertFalse("Empty snapshot must clear pendingDrawCommit", pendingCommit)
+        assertEquals("Empty snapshot must hide view", false, lastVisible)
+        assertEquals("Empty snapshot MUST invoke onDrawCommitted directly even when GONE", 1, callbackCount)
+        assertEquals(42L, lastSeq)
+        assertEquals(9L, lastSceneGen)
+        assertEquals(1234L, lastDrawnAt)
+        assertTrue(lastRegions?.isEmpty() == true)
+
+        // Non-empty snapshot waits for onDraw() commit instead of notifying immediately.
+        BlurOverlayView.commitSnapshotState(
+            hasAny = true,
+            renderSeq = 43L,
+            sceneGenerationId = 9L,
+            nowMs = 1300L,
+            setPendingDrawCommit = { pendingCommit = it },
+            setVisibleAndInvalidate = { lastVisible = it },
+            onDrawCommitted = { _, _, _, _ -> callbackCount++ }
+        )
+        assertTrue(pendingCommit)
+        assertEquals(true, lastVisible)
+        assertEquals(1, callbackCount)
+    }
+
+    @Test
+    fun testHasActiveOverlayAndDestroy_clearsCurtainAndMasks() {
+        val scheduler = TestOverlayScheduler()
+        val manager = ScreenBlurOverlayManager(
+            context = stubContext,
+            scheduler = scheduler,
+            canDrawOverlaysChecker = { false },
+            screenSizeProvider = { 1000 to 2000 }
+        )
+
+        manager.applyRenderSnapshot(
+            OverlayRenderSnapshot(
+                renderSeq = 1L,
+                sceneGenerationId = 3L,
+                boxRegions = emptyList(),
+                curtainRegions = listOf(createRect(0f, 0f, 1000f, 2000f))
+            )
+        )
+        manager.handleViewDrawCommitted(1L, 3L, 100L, listOf(createRect(0f, 0f, 1000f, 2000f)))
+
+        assertFalse(manager.hasActiveRegions)
+        assertTrue("Curtain-only overlay must count as active overlay", manager.hasActiveOverlay)
+        assertEquals(1, manager.getLastDrawnMasks().size)
+
+        manager.destroy()
+        assertFalse(manager.hasActiveOverlay)
+        assertTrue(manager.getActiveCurtainRegions().isEmpty())
+        assertTrue(manager.getLastDrawnMasks().isEmpty())
+    }
 }
