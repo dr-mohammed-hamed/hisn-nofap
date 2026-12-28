@@ -744,7 +744,7 @@
 
     <string name="provisioning_prompt_title">الرمز جاهز — اكتب الـ 6 أرقام هنا</string>
 
-    <string name="provisioning_prompt_desc">تم تجهيز الاتصال (%1$d). اضغط «إدخال الرمز» واكتب الـ 6 أرقام دون إغلاق الإعدادات.</string>
+    <string name="provisioning_prompt_desc">تم تجهيز الاتصال (%1$d). اسحب الإشعار للأسفل إن لم يظهر الزر، ثم اضغط «إدخال الرمز» واكتب الـ 6 أرقام دون إغلاق الإعدادات.</string>
 
     <string name="provisioning_input_label">أدخل رمز الـ 6 أرقام</string>
 
@@ -807,6 +807,10 @@
     <string name="provisioning_notif_health_headsup_desc">أهمية إشعار الاقتران أقل من «مرتفعة» وقد لا يظهر منبثقاً فوق الإعدادات. ارفع الأهمية أو استخدم تقسيم الشاشة.</string>
     <string name="provisioning_notif_health_dnd_title">وضع عدم الإزعاج مفعّل</string>
     <string name="provisioning_notif_health_dnd_desc">قد يمنع وضع عدم الإزعاج ظهور إشعار رمز الاقتران أعلى الشاشة. أوقفه مؤقتاً أو استخدم تقسيم الشاشة.</string>
+    <string name="provisioning_notif_tips_title">تنبيهات مساعدة لظهور رمز الاقتران</string>
+    <string name="provisioning_hint_mobile_data_always_on">تنبيه: خيار «بيانات الجوال نشطة دائمًا» مفعّل في خيارات المطور، وقد يمنع التقاط رمز الاقتران. أوقفه إذا تأخر ظهور الإشعار.</string>
+    <string name="provisioning_hint_samsung_detailed_popup">لهواتف سامسونج: إذا لم يظهر حقل كتابة الرمز في الإشعار المنبثق، اسحب الإشعار للأسفل أو غيّر نمط الإشعارات المنبثقة إلى «مفصّل» (Detailed).</string>
+    <string name="provisioning_hint_xiaomi_floating_notif">لهواتف شاومي (HyperOS/MIUI): تأكد من تفعيل «الإشعارات العائمة» واختيار نمط إشعارات «Android» لتظهر خانة إدخال الرمز.</string>
     <string name="provisioning_test_heads_up_title">اختبار الإشعار نجح</string>
     <string name="provisioning_test_heads_up_desc">ممتاز! سيظهر إشعار إدخال رمز الاقتران بهذا الشكل أعلى الشاشة.</string>
     <string name="provisioning_stuck_fallback_title">هل تواجه صعوبة في إرسال الرمز من الإشعار؟</string>
@@ -3733,6 +3737,9 @@
     <string name="coach_notif_ask_hint">اكتب سؤالك عن الشاشة الحالية…</string>
     <string name="coach_notif_reply_title">إرشاد مساعد التفعيل</string>
     <string name="coach_notif_reply_error">تعذّر الرد الآن. تأكد من الإنترنت وحاول مرة أخرى.</string>
+    <string name="coach_notif_pairing_code_redirect">هذا مكان أسئلة المساعد فقط. أدخل رمز الاقتران (6 أرقام) في إشعار «إدخال الرمز» بعد فتح نافذة الاقتران برمز.</string>
+    <string name="provisioning_local_network_perm_denied">يلزم منح إذن الشبكة المحلية لاكتشاف منفذ الاقتران تلقائياً. افتح إعدادات التطبيق لمنحه.</string>
+    <string name="provisioning_open_app_settings">فتح الإعدادات</string>
     <string name="coach_error_offline">لا يوجد اتصال بالإنترنت حالياً.</string>
     <string name="coach_error_rate_limited">بلغت الحد اليومي مؤقتاً. جرّب لاحقاً.</string>
     <string name="coach_error_service_paused">المساعد الذكي متوقف مؤقتاً للصيانة.</string>

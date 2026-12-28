@@ -31,6 +31,7 @@ app/keystore/*
 # Antigravity & Agent tools
 .agents/
 .codex/
+.codex-attachments/
 .specify/
 graphify-out/
 HISN_CONTEXT.md

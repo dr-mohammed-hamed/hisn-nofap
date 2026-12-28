@@ -30,6 +30,7 @@ import com.drmohammed.antiporn.provisioning.engine.AdbSecondaryUserInspector
 import com.drmohammed.antiporn.provisioning.engine.BlockingSecondaryUser
 import com.drmohammed.antiporn.provisioning.engine.DeviceOwnerPromoter
 import com.drmohammed.antiporn.provisioning.engine.LedgerReadResult
+import com.drmohammed.antiporn.provisioning.engine.LocalNetworkPermissionHelper
 import com.drmohammed.antiporn.provisioning.engine.NotificationBlockReason
 import com.drmohammed.antiporn.provisioning.engine.NotificationDiagnosticSnapshot
 import com.drmohammed.antiporn.provisioning.engine.NotificationReadiness
@@ -47,6 +48,7 @@ import com.drmohammed.antiporn.provisioning.service.AdbPairingOutcomeDispatcher
 import com.drmohammed.antiporn.provisioning.service.ConnectRecoveryStore
 import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
+import com.drmohammed.antiporn.ui.common.HisnFeedback
 import com.drmohammed.antiporn.ui.common.hasActiveOrPendingDialog
 import com.drmohammed.antiporn.ui.common.showSafely
 import com.drmohammed.antiporn.ui.guide.FeatureGuideBottomSheet
@@ -87,6 +89,8 @@ class ProvisioningWizardActivity : AppCompatActivity() {
 
     private var isWifiValid = false
     private var hasAutoLaunchedAdjacent = false
+    private var hasPromptedLocalNetworkPerm = false
+    private var pendingLaunchWirelessDebuggingAfterPerm = false
     private var autoDiscoveryEscalationJob: Job? = null
     private var dangerAckCheckJob: Job? = null
     private var lastNotifDiagnostic: NotificationDiagnosticSnapshot? = null
@@ -98,8 +102,76 @@ class ProvisioningWizardActivity : AppCompatActivity() {
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { isGranted ->
-        if (isGranted) AdbPairingNotificationService.start(this)
+        if (LocalNetworkPermissionHelper.isGranted(this)) {
+            if (isGranted) AdbPairingNotificationService.start(this)
+        } else if (!hasPromptedLocalNetworkPerm) {
+            launchLocalNetworkPermissionIfNeeded()
+        }
         refreshNotificationHealthBanner()
+    }
+
+    private val localNetworkPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { isGranted ->
+        if (isGranted) {
+            val needsRecoveryAdb = recoveryCoordinator.hasPendingFreezeRecovery ||
+                ProvisioningFreezeRecoveryStore.readPendingLedgerResult(this) !is LedgerReadResult.Empty
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && (!ProtectionEngine.isDeviceOwner(this) || needsRecoveryAdb)) {
+                AdbPairingNotificationService.start(this)
+            }
+        } else {
+            showLocalNetworkPermissionDeniedFeedback()
+        }
+        syncAutoDiscoveryEscalation(viewModel.uiState.value)
+        if (pendingLaunchWirelessDebuggingAfterPerm) {
+            pendingLaunchWirelessDebuggingAfterPerm = false
+            openWirelessDebuggingSettingsNow()
+        }
+    }
+
+    private fun launchLocalNetworkPermissionIfNeeded(launchWirelessAfter: Boolean = false): Boolean {
+        val permission = LocalNetworkPermissionHelper.requiredPermission(this) ?: return false
+        hasPromptedLocalNetworkPerm = true
+        if (launchWirelessAfter) pendingLaunchWirelessDebuggingAfterPerm = true
+        return try {
+            localNetworkPermissionLauncher.launch(permission)
+            true
+        } catch (e: Exception) {
+            if (launchWirelessAfter) pendingLaunchWirelessDebuggingAfterPerm = false
+            Timber.tag(TAG).w(e, "Failed launching local network permission prompt: $permission")
+            false
+        }
+    }
+
+    private fun showLocalNetworkPermissionDeniedFeedback() {
+        val anchor = findViewById<android.view.View>(R.id.layoutWizardContent) ?: return
+        HisnFeedback.show(
+            anchorContainer = anchor,
+            messageRes = R.string.provisioning_local_network_perm_denied,
+            severity = HisnFeedback.Severity.WARNING,
+            actionTextRes = R.string.provisioning_open_app_settings,
+            onAction = { openAppSettings() }
+        )
+    }
+
+    private fun openAppSettings() {
+        try {
+            startActivity(
+                Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    android.net.Uri.fromParts("package", packageName, null)
+                )
+            )
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Failed opening app details settings for local network permission")
+            findViewById<android.view.View>(R.id.layoutWizardContent)?.let { anchor ->
+                HisnFeedback.show(
+                    anchorContainer = anchor,
+                    messageRes = R.string.toast_open_settings_failed,
+                    severity = HisnFeedback.Severity.ERROR
+                )
+            }
+        }
     }
 
     private val provisioningReceiver = object : BroadcastReceiver() {
@@ -193,6 +265,8 @@ class ProvisioningWizardActivity : AppCompatActivity() {
         if (isSplitScreenMode()) handleMultiWindowChange(true)
         if (savedInstanceState != null) {
             hasAutoLaunchedAdjacent = savedInstanceState.getBoolean(KEY_HAS_AUTO_LAUNCHED_ADJACENT, false)
+            hasPromptedLocalNetworkPerm = savedInstanceState.getBoolean(KEY_HAS_PROMPTED_LOCAL_NETWORK_PERM, false)
+            pendingLaunchWirelessDebuggingAfterPerm = savedInstanceState.getBoolean(KEY_PENDING_LAUNCH_WIRELESS_DEBUGGING, false)
             postSuccessHandler.restoreState(savedInstanceState)
             if (savedInstanceState.getBoolean(KEY_AUTO_DISCOVERY_EXHAUSTED, false)) viewModel.setAutoDiscoveryExhausted(true)
             if (savedInstanceState.getBoolean(KEY_MANUAL_PORT_EXPANDED, false)) viewModel.setManualPortExpanded(true)
@@ -272,6 +346,8 @@ class ProvisioningWizardActivity : AppCompatActivity() {
         outState.putBoolean(KEY_OEM_UNKNOWN_ACK, state.isOemUnknownAcknowledged)
         outState.putBoolean(KEY_ALTERNATIVES_EXPANDED, state.isAlternativeMethodsExpanded)
         outState.putBoolean(KEY_HAS_AUTO_LAUNCHED_ADJACENT, hasAutoLaunchedAdjacent)
+        outState.putBoolean(KEY_HAS_PROMPTED_LOCAL_NETWORK_PERM, hasPromptedLocalNetworkPerm)
+        outState.putBoolean(KEY_PENDING_LAUNCH_WIRELESS_DEBUGGING, pendingLaunchWirelessDebuggingAfterPerm)
         postSuccessHandler.saveState(outState)
         outcomeDialogs.saveState(outState)
         recoveryCoordinator.saveState(outState)
@@ -684,6 +760,17 @@ class ProvisioningWizardActivity : AppCompatActivity() {
     }
 
     private fun launchWirelessDebuggingScreen() {
+        if (!LocalNetworkPermissionHelper.isGranted(this)) {
+            if (!hasPromptedLocalNetworkPerm) {
+                if (launchLocalNetworkPermissionIfNeeded(launchWirelessAfter = true)) return
+            } else {
+                showLocalNetworkPermissionDeniedFeedback()
+            }
+        }
+        openWirelessDebuggingSettingsNow()
+    }
+
+    private fun openWirelessDebuggingSettingsNow() {
         coachBridge.onLeavingToSettings { coachPipController.armForSettingsLaunch() }
         OemDeveloperSettingNavigator.openWirelessDebuggingHighlighted(this)
     }
@@ -712,7 +799,10 @@ class ProvisioningWizardActivity : AppCompatActivity() {
         if (autoDiscoveryEscalationJob?.isActive == true) return
         autoDiscoveryEscalationJob = lifecycleScope.launch {
             delay(AUTO_REFRESH_MDNS_DELAY_MS)
-            if (isWifiValid && viewModel.uiState.value.discoveredPairingPort <= 0) {
+            if (isWifiValid &&
+                viewModel.uiState.value.discoveredPairingPort <= 0 &&
+                LocalNetworkPermissionHelper.isGranted(this@ProvisioningWizardActivity)
+            ) {
                 AdbPairingNotificationService.refreshMdns(this@ProvisioningWizardActivity)
             }
             delay(MANUAL_FALLBACK_REVEAL_DELAY_MS)
@@ -751,8 +841,12 @@ class ProvisioningWizardActivity : AppCompatActivity() {
         val needsRecoveryAdb = recoveryCoordinator.hasPendingFreezeRecovery ||
             ProvisioningFreezeRecoveryStore.readPendingLedgerResult(this) !is LedgerReadResult.Empty
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && (!ProtectionEngine.isDeviceOwner(this) || needsRecoveryAdb)) {
-            checkNotificationPermission()
-            AdbPairingNotificationService.start(this)
+            val launchedNotifPerm = checkNotificationPermission()
+            if (LocalNetworkPermissionHelper.isGranted(this)) {
+                AdbPairingNotificationService.start(this)
+            } else if (!launchedNotifPerm && !hasPromptedLocalNetworkPerm) {
+                launchLocalNetworkPermissionIfNeeded()
+            }
         }
         isWifiValid = wifiWatcher.isWifiConnectedAndValidated()
         viewBinder.updateWifiWarning(isWifiValid)
@@ -856,7 +950,7 @@ class ProvisioningWizardActivity : AppCompatActivity() {
         if (isFinishing || isDestroyed) return
         val snapshot = ProvisioningNotificationHealthChecker.inspect(this)
         lastNotifDiagnostic = snapshot
-        viewBinder.updateNotificationHealth(this, snapshot.readiness)
+        viewBinder.updateNotificationHealth(this, snapshot.readiness, snapshot.isMobileDataAlwaysOn)
         applyChecklistPlan()
     }
 
@@ -969,12 +1063,14 @@ class ProvisioningWizardActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
-    private fun checkNotificationPermission() {
+    private fun checkNotificationPermission(): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(this, android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
             notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+            return true
         }
+        return false
     }
 
     private fun isDevOptionsEnabled(): Boolean = try {
@@ -1033,6 +1129,8 @@ class ProvisioningWizardActivity : AppCompatActivity() {
         private const val KEY_OEM_UNKNOWN_ACK = "key_oem_unknown_ack"
         private const val KEY_ALTERNATIVES_EXPANDED = "key_alternatives_expanded"
         private const val KEY_HAS_AUTO_LAUNCHED_ADJACENT = "key_has_auto_launched_adjacent"
+        private const val KEY_HAS_PROMPTED_LOCAL_NETWORK_PERM = "key_has_prompted_local_network_perm"
+        private const val KEY_PENDING_LAUNCH_WIRELESS_DEBUGGING = "key_pending_launch_wireless_debugging"
         private const val DANGER_ACTION_NONE = "danger_action_none"
         private const val DANGER_ACTION_DEV_OPTIONS = "danger_action_dev_options"
         private const val DANGER_ACTION_ADJACENT = "danger_action_adjacent"

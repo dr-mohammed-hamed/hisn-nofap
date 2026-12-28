@@ -398,9 +398,9 @@ internal class PolicyEnforcementHandler(
                 val failed = com.drmohammed.antiporn.core.freeze.PackageFreezeEngine
                     .freezePackagesBlocking(appContext, packagesToSuspend)
                 if (failed.isEmpty()) {
-                    Timber.tag(TAG).i("Enforced 24/7 custom blacklist freeze for %d packages", packagesToSuspend.size)
+                    Timber.tag(TAG).i("Enforced 24/7 custom blacklist freeze for ${packagesToSuspend.size} packages")
                 } else {
-                    Timber.tag(TAG).w("Enforced 24/7 custom blacklist freeze with failed packages: %s", failed)
+                    Timber.tag(TAG).w("Enforced 24/7 custom blacklist freeze with failed packages: $failed")
                 }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
@@ -459,9 +459,9 @@ internal class PolicyEnforcementHandler(
                     val failed = com.drmohammed.antiporn.core.freeze.PackageFreezeEngine
                         .unfreezePackagesBlocking(appContext, packagesToUnsuspend)
                     if (failed.isEmpty()) {
-                        Timber.tag(TAG).i("Unfroze %d removed blacklist packages", packagesToUnsuspend.size)
+                        Timber.tag(TAG).i("Unfroze ${packagesToUnsuspend.size} removed blacklist packages")
                     } else {
-                        Timber.tag(TAG).w("Unfroze removed blacklist packages with failures: %s", failed)
+                        Timber.tag(TAG).w("Unfroze removed blacklist packages with failures: $failed")
                     }
                 } catch (e: Exception) {
                     if (e is CancellationException) throw e
@@ -526,9 +526,9 @@ internal class PolicyEnforcementHandler(
                 val failed = com.drmohammed.antiporn.core.freeze.PackageFreezeEngine
                     .unfreezePackagesBlocking(appContext, whitelistedToUnsuspend)
                 if (failed.isEmpty()) {
-                    Timber.tag(TAG).i("Daytime release for %d newly whitelisted packages", whitelistedToUnsuspend.size)
+                    Timber.tag(TAG).i("Daytime release for ${whitelistedToUnsuspend.size} newly whitelisted packages")
                 } else {
-                    Timber.tag(TAG).w("Daytime release for newly whitelisted packages had failures: %s", failed)
+                    Timber.tag(TAG).w("Daytime release for newly whitelisted packages had failures: $failed")
                 }
                 AppInventoryManager.getInstance(appContext).syncInventoryToCloudAsync(force = true)
             } catch (e: Exception) {

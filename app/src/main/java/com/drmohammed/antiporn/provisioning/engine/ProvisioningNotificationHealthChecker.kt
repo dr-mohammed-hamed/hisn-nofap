@@ -36,7 +36,8 @@ data class NotificationDiagnosticSnapshot(
     val isPostNotificationsGranted: Boolean,
     val channelImportance: Int?,
     val isChannelGroupBlocked: Boolean,
-    val readiness: NotificationReadiness
+    val readiness: NotificationReadiness,
+    val isMobileDataAlwaysOn: Boolean = false
 ) {
     fun readinessTag(): String = when (val current = readiness) {
         NotificationReadiness.Ready -> "READY"
@@ -120,8 +121,16 @@ object ProvisioningNotificationHealthChecker {
             isPostNotificationsGranted = isPostGranted,
             channelImportance = channelImportance,
             isChannelGroupBlocked = isChannelGroupBlocked,
-            readiness = readiness
+            readiness = readiness,
+            isMobileDataAlwaysOn = isMobileDataAlwaysOnEnabled(appCtx)
         )
+    }
+
+    fun isMobileDataAlwaysOnEnabled(context: Context): Boolean = try {
+        Settings.Global.getInt(context.contentResolver, "mobile_data_always_on", 0) == 1
+    } catch (e: Exception) {
+        Timber.tag(TAG).w(e, "Failed reading mobile_data_always_on setting")
+        false
     }
 
     @VisibleForTesting

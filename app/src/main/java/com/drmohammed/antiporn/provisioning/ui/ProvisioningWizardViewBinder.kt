@@ -334,6 +334,7 @@ internal class ProvisioningWizardViewBinder {
             cardNotificationHealthWarning = cardNotificationHealthWarning,
             tvNotifHealthTitle = tvNotifHealthTitle,
             tvNotifHealthDesc = tvNotifHealthDesc,
+            btnFixNotificationSettings = btnFixNotificationSettings,
             cardNotificationTip = cardNotificationTip,
             cardXiaomiSplitHint = cardXiaomiSplitHint,
             cardOemWarning = cardOemWarning,
@@ -467,14 +468,20 @@ internal class ProvisioningWizardViewBinder {
         btnOpenDevOptions.isEnabled = isValid
     }
 
-    fun updateNotificationHealth(context: Context, readiness: NotificationReadiness) {
-        guidanceHelper.updateNotificationHealth(readiness)
+    fun updateNotificationHealth(
+        context: Context,
+        readiness: NotificationReadiness,
+        isMobileDataAlwaysOn: Boolean = false
+    ) {
+        guidanceHelper.updateNotificationHealth(context, readiness, isMobileDataAlwaysOn)
     }
 
     fun applyChecklistPlan(context: Context, plan: WizardChecklistPlan) {
         lastChecklistPlan = plan
         cardWifiWarning.visibility = if (plan.showWifiCard) View.VISIBLE else View.GONE
-        cardNotificationHealthWarning.visibility = if (plan.showNotificationHealthCard) View.VISIBLE else View.GONE
+        val showNotifCard = plan.showNotificationHealthCard ||
+            (guidanceHelper.hasAdvisoryHints && !plan.showWifiCard)
+        cardNotificationHealthWarning.visibility = if (showNotifCard) View.VISIBLE else View.GONE
         cardStep1?.visibility = if (plan.showLegacyAccountsCard) View.VISIBLE else View.GONE
         cardStep2.visibility = if (plan.showDevOptionsCard) View.VISIBLE else View.GONE
         cardStep3.visibility = if (plan.showWirelessPairingCard) View.VISIBLE else View.GONE

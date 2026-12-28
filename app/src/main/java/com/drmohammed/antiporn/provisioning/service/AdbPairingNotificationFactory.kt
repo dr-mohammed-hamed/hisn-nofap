@@ -9,10 +9,16 @@ import android.content.Intent
 import android.media.AudioAttributes
 import android.media.RingtoneManager
 import android.os.Build
+import android.os.Bundle
+import android.text.InputType
+import androidx.annotation.VisibleForTesting
 import androidx.core.app.NotificationCompat
 import androidx.core.app.Person
 import androidx.core.app.RemoteInput
 import androidx.core.content.ContextCompat
+import androidx.core.content.pm.ShortcutInfoCompat
+import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.core.graphics.drawable.IconCompat
 import com.drmohammed.antiporn.MainActivity
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.notification.manager.NotificationPrivacyHelper
@@ -35,16 +41,22 @@ internal object AdbPairingNotificationFactory {
     const val LEGACY_CHANNEL_ID_HEADS_UP_V2 = "provisioning_pairing_heads_up_v2"
     const val GROUP_PAIRING_SILENT = "hisn_pairing_silent_group"
     const val GROUP_PAIRING_URGENT = "hisn_pairing_urgent_group"
+    internal const val PAIRING_CONVERSATION_SHORTCUT_ID = "hisn_adb_pairing_conversation"
+    internal const val EXTRA_REMOTE_INPUT_TYPE_SUPPORT = "android.support.remoteinput.EXTRA_INPUT_TYPE"
+    internal const val EXTRA_REMOTE_INPUT_TYPE_PLATFORM = "android.content.extra.input_type"
     private const val TEST_HEADS_UP_TIMEOUT_MS = 8_000L
     private const val LOCAL_USER_KEY = "hisn_local_user"
     private val promptTimestampLock = Any()
+    private val pushedShortcutKeys = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private var lastPromptToken: String? = null
     private var lastPromptTimestampMs: Long = 0L
 
     internal data class PairingPromptNotificationSpec(
         val senderKey: String,
         val localUserKey: String,
+        val shortcutId: String,
         val remoteInputKey: String,
+        val remoteInputType: Int,
         val priority: Int,
         val category: String,
         val ongoing: Boolean,
@@ -57,7 +69,9 @@ internal object AdbPairingNotificationFactory {
         PairingPromptNotificationSpec(
             senderKey = "hisn_adb_pairing_prompt",
             localUserKey = LOCAL_USER_KEY,
+            shortcutId = PAIRING_CONVERSATION_SHORTCUT_ID,
             remoteInputKey = PairingCodeReceiver.EXTRA_PAIRING_CODE,
+            remoteInputType = InputType.TYPE_CLASS_NUMBER,
             priority = NotificationCompat.PRIORITY_MAX,
             category = NotificationCompat.CATEGORY_MESSAGE,
             ongoing = false,
@@ -65,6 +79,108 @@ internal object AdbPairingNotificationFactory {
             groupConversation = false,
             hasDeleteIntent = true
         )
+
+    internal enum class PairingPromptRenderMode {
+        INLINE_REMOTE_INPUT,
+        MISSING_PORT_REOPEN,
+        DANGER_ACK_REQUIRED
+    }
+
+    internal data class PairingPromptRenderPlan(
+        val mode: PairingPromptRenderMode,
+        val includesRemoteInput: Boolean,
+        val remoteInputKey: String?,
+        val usesMessagingStyle: Boolean,
+        val attachesShortcutId: Boolean,
+        val priority: Int
+    )
+
+    @VisibleForTesting
+    internal fun resolvePairingPromptRenderPlan(
+        capturedPairingPort: Int,
+        allowNotificationSubmit: Boolean,
+        shortcutReady: Boolean
+    ): PairingPromptRenderPlan {
+        if (capturedPairingPort !in 1..65535) {
+            return PairingPromptRenderPlan(
+                mode = PairingPromptRenderMode.MISSING_PORT_REOPEN,
+                includesRemoteInput = false,
+                remoteInputKey = null,
+                usesMessagingStyle = false,
+                attachesShortcutId = false,
+                priority = NotificationCompat.PRIORITY_HIGH
+            )
+        }
+        if (!allowNotificationSubmit) {
+            return PairingPromptRenderPlan(
+                mode = PairingPromptRenderMode.DANGER_ACK_REQUIRED,
+                includesRemoteInput = false,
+                remoteInputKey = null,
+                usesMessagingStyle = false,
+                attachesShortcutId = false,
+                priority = NotificationCompat.PRIORITY_MAX
+            )
+        }
+        val spec = pairingPromptNotificationSpec()
+        return PairingPromptRenderPlan(
+            mode = PairingPromptRenderMode.INLINE_REMOTE_INPUT,
+            includesRemoteInput = true,
+            remoteInputKey = spec.remoteInputKey,
+            usesMessagingStyle = true,
+            attachesShortcutId = shortcutReady,
+            priority = spec.priority
+        )
+    }
+
+    @VisibleForTesting
+    internal fun clearShortcutCacheForTest() {
+        pushedShortcutKeys.clear()
+    }
+
+    @VisibleForTesting
+    internal fun isShortcutCachedForTest(cacheKey: String): Boolean =
+        pushedShortcutKeys.contains(cacheKey)
+
+    @VisibleForTesting
+    internal fun ensurePairingConversationShortcutWithPusher(
+        cacheKey: String,
+        pushAction: () -> Boolean
+    ): Boolean {
+        if (pushedShortcutKeys.contains(cacheKey)) return true
+        return try {
+            val pushed = pushAction()
+            if (pushed) {
+                pushedShortcutKeys.add(cacheKey)
+                true
+            } else {
+                Timber.tag("Hisn_PairingNotif").w("pushDynamicShortcut returned false for pairing conversation shortcut")
+                false
+            }
+        } catch (e: Exception) {
+            Timber.tag("Hisn_PairingNotif").w(e, "Failed pushing pairing conversation shortcut")
+            false
+        }
+    }
+
+    private fun ensurePairingConversationShortcut(context: Context, sender: Person, shortcutId: String): Boolean {
+        val label = sender.name?.toString()?.takeIf { it.isNotBlank() } ?: "Hisn"
+        val cacheKey = "$shortcutId|$label"
+        return ensurePairingConversationShortcutWithPusher(cacheKey) {
+            val shortcutIntent = Intent(context, ProvisioningWizardActivity::class.java).apply {
+                action = Intent.ACTION_VIEW
+            }
+            val shortcut = ShortcutInfoCompat.Builder(context, shortcutId)
+                .setShortLabel(label)
+                .setPerson(sender)
+                .setLongLived(true)
+                .setIntent(shortcutIntent)
+                .apply {
+                    sender.icon?.let { setIcon(it) }
+                }
+                .build()
+            ShortcutManagerCompat.pushDynamicShortcut(context, shortcut)
+        }
+    }
 
     internal fun resolvePromptTimestampMs(
         attemptToken: String,
@@ -593,8 +709,14 @@ internal object AdbPairingNotificationFactory {
         val isSilentUpgrade = flowMode == WirelessAdbFlowMode.SILENT_PERMISSION_UPGRADE
         val titleRes = if (isSilentUpgrade) R.string.silent_upgrade_prompt_title else R.string.provisioning_prompt_title
 
+        val preliminaryPlan = resolvePairingPromptRenderPlan(
+            capturedPairingPort = capturedPairingPort,
+            allowNotificationSubmit = true,
+            shortcutReady = false
+        )
+
         // N10: Never display "port 0" or attach a broken RemoteInput when no live pairing port exists.
-        if (capturedPairingPort !in 1..65535) {
+        if (preliminaryPlan.mode == PairingPromptRenderMode.MISSING_PORT_REOPEN) {
             val targetActivity = if (isSilentUpgrade) {
                 SilentActivationUpgradeActivity::class.java
             } else {
@@ -618,7 +740,7 @@ internal object AdbPairingNotificationFactory {
                 .setContentTitle(context.getString(titleRes))
                 .setContentText(missingDesc)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(missingDesc))
-                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setPriority(preliminaryPlan.priority)
                 .setCategory(NotificationCompat.CATEGORY_REMINDER)
                 .setOnlyAlertOnce(alertOnce)
                 .setColor(ContextCompat.getColor(context, R.color.md_theme_light_primary))
@@ -634,7 +756,13 @@ internal object AdbPairingNotificationFactory {
                 ProvisioningAckStore.hasValidAck(context)
             )
 
-        if (!allowNotificationSubmit) {
+        val ackCheckPlan = resolvePairingPromptRenderPlan(
+            capturedPairingPort = capturedPairingPort,
+            allowNotificationSubmit = allowNotificationSubmit,
+            shortcutReady = false
+        )
+
+        if (ackCheckPlan.mode == PairingPromptRenderMode.DANGER_ACK_REQUIRED) {
             val ackWizardIntent = Intent(context, ProvisioningWizardActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
                 putExtra(ProvisioningWizardActivity.EXTRA_REQUIRE_DANGER_ACK, true)
@@ -651,7 +779,7 @@ internal object AdbPairingNotificationFactory {
                 .setContentTitle(context.getString(R.string.provisioning_prompt_ack_required_title))
                 .setContentText(promptDesc)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(promptDesc))
-                .setPriority(NotificationCompat.PRIORITY_MAX)
+                .setPriority(ackCheckPlan.priority)
                 .setCategory(NotificationCompat.CATEGORY_REMINDER)
                 .setVibrate(VIBRATION_PATTERN)
                 .setOnlyAlertOnce(alertOnce)
@@ -663,9 +791,15 @@ internal object AdbPairingNotificationFactory {
         }
 
         val spec = pairingPromptNotificationSpec()
+        // Non-mandatory hint only: SystemUI may ignore numeric input-type extras, so pairing must not rely on auto-opening a numeric keypad.
+        val numericExtras = Bundle().apply {
+            putInt(EXTRA_REMOTE_INPUT_TYPE_SUPPORT, spec.remoteInputType)
+            putInt(EXTRA_REMOTE_INPUT_TYPE_PLATFORM, spec.remoteInputType)
+        }
         val remoteInput = RemoteInput.Builder(spec.remoteInputKey)
             .setLabel(context.getString(R.string.provisioning_input_label))
             .setAllowFreeFormInput(true)
+            .addExtras(numericExtras)
             .build()
 
         // W02: Explicit component + distinct action & requestCode per mode; NEVER FLAG_CANCEL_CURRENT on benign updates.
@@ -719,10 +853,24 @@ internal object AdbPairingNotificationFactory {
             .setName(localUserName)
             .setKey(spec.localUserKey)
             .build()
+        val senderIcon = try {
+            IconCompat.createWithResource(context, R.mipmap.ic_launcher)
+        } catch (e: Exception) {
+            Timber.tag("Hisn_PairingNotif").w(e, "Failed loading launcher icon for pairing sender")
+            null
+        }
         val sender = Person.Builder()
             .setName(fallbackAppName)
             .setKey(spec.senderKey)
+            .setImportant(true)
+            .apply { senderIcon?.let { setIcon(it) } }
             .build()
+        val shortcutReady = ensurePairingConversationShortcut(context, sender, spec.shortcutId)
+        val renderPlan = resolvePairingPromptRenderPlan(
+            capturedPairingPort = capturedPairingPort,
+            allowNotificationSubmit = allowNotificationSubmit,
+            shortcutReady = shortcutReady
+        )
         val messagingStyle = NotificationCompat.MessagingStyle(localUser)
         messagingStyle.setGroupConversation(spec.groupConversation)
         if (!errorHint.isNullOrBlank()) {
@@ -745,7 +893,7 @@ internal object AdbPairingNotificationFactory {
             .setContentTitle(title)
             .setContentText(promptDesc)
             .setStyle(messagingStyle)
-            .setPriority(spec.priority)
+            .setPriority(renderPlan.priority)
             .setCategory(spec.category)
             .setWhen(messageTimeMs)
             .setShowWhen(true)
@@ -755,6 +903,9 @@ internal object AdbPairingNotificationFactory {
             .addAction(submitAction)
             .setOngoing(spec.ongoing)
             .setAutoCancel(spec.autoCancel)
+        if (renderPlan.attachesShortcutId) {
+            builder.setShortcutId(spec.shortcutId)
+        }
         if (spec.hasDeleteIntent) {
             val dismissIntent = Intent(context, AdbPairingNotificationService::class.java).apply {
                 action = AdbPairingNotificationService.ACTION_PAIRING_PROMPT_DISMISSED

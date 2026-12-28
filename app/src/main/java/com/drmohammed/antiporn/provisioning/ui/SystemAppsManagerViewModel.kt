@@ -435,10 +435,8 @@ class SystemAppsManagerViewModel(
                     }.getOrDefault(false)
                     if (isStillBlacklisted || hasTempFreeze) {
                         Timber.tag(TAG).w(
-                            "Manually unhid %s while still frozen by policy (blacklisted=%b, tempFreeze=%b); next enforcement may re-hide it",
-                            item.packageName,
-                            isStillBlacklisted,
-                            hasTempFreeze
+                            "Manually unhid ${item.packageName} while still frozen by policy " +
+                                "(blacklisted=$isStillBlacklisted, tempFreeze=$hasTempFreeze); next enforcement may re-hide it"
                         )
                     }
                 }

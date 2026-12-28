@@ -189,7 +189,7 @@
     <string name="provisioning_radar_active_title">Device Owner Pairing Radar Active</string>
     <string name="provisioning_radar_active_desc">Waiting for \"Pair device with pairing code\" screen in Developer Options...</string>
     <string name="provisioning_prompt_title">Code ready — enter the 6 digits here</string>
-    <string name="provisioning_prompt_desc">Ready to pair (%1$d). Tap \"Enter code\" and type the 6 digits without leaving Settings.</string>
+    <string name="provisioning_prompt_desc">Ready to pair (%1$d). Swipe down to expand if needed, tap \"Enter code\", and type the 6 digits without leaving Settings.</string>
     <string name="provisioning_input_label">Enter 6-digit code</string>
     <string name="provisioning_action_submit">Enter code</string>
     <string name="provisioning_channel_name">Device Owner Setup Wizard</string>
@@ -264,6 +264,10 @@
     <string name="provisioning_notif_health_headsup_desc">The pairing notification importance is below High, so it may not pop up over Settings. Raise its importance or use Split-Screen.</string>
     <string name="provisioning_notif_health_dnd_title">Do Not Disturb is enabled</string>
     <string name="provisioning_notif_health_dnd_desc">Do Not Disturb may hide the pairing code banner. Pause it briefly or use Split Screen.</string>
+    <string name="provisioning_notif_tips_title">Helpful tips for pairing notification</string>
+    <string name="provisioning_hint_mobile_data_always_on">Tip: \"Mobile data always active\" is enabled in Developer Options and can block pairing discovery. Turn it off if the notification does not appear.</string>
+    <string name="provisioning_hint_samsung_detailed_popup">Samsung tip: If the code input box is hidden in the pop-up banner, swipe the notification down or switch Notification pop-up style to \"Detailed\".</string>
+    <string name="provisioning_hint_xiaomi_floating_notif">Xiaomi (HyperOS/MIUI) tip: Enable \"Floating notifications\" and set Notification shade style to \"Android\" so the code input box is visible.</string>
     <string name="provisioning_test_heads_up_title">Notification popup test</string>
     <string name="provisioning_test_heads_up_desc">Great! The pairing code prompt will appear like this at the top of your screen.</string>
     <string name="provisioning_stuck_fallback_title">Having trouble submitting from the notification?</string>
@@ -3418,6 +3422,9 @@
     <string name="coach_notif_ask_hint">Type your question about this screen…</string>
     <string name="coach_notif_reply_title">Activation assistant tip</string>
     <string name="coach_notif_reply_error">Could not reply right now. Check your connection and try again.</string>
+    <string name="coach_notif_pairing_code_redirect">This box is for assistant questions only. Enter the 6-digit pairing code in the \"Enter code\" notification after opening Pair device with pairing code.</string>
+    <string name="provisioning_local_network_perm_denied">Local network permission is required to discover the pairing port automatically. Open app settings to allow it.</string>
+    <string name="provisioning_open_app_settings">Open settings</string>
     <string name="coach_error_offline">No internet connection right now.</string>
     <string name="coach_error_rate_limited">Daily limit reached temporarily. Try again later.</string>
     <string name="coach_error_service_paused">AI assistant is temporarily paused for maintenance.</string>

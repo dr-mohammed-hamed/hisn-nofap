@@ -33,6 +33,8 @@ class AdbPairingNotificationFactoryTest {
         assertEquals(NotificationCompat.CATEGORY_MESSAGE, spec.category)
         assertEquals(PairingCodeReceiver.EXTRA_PAIRING_CODE, spec.remoteInputKey)
         assertEquals("hisn_adb_pairing_prompt", spec.senderKey)
+        assertEquals(AdbPairingNotificationFactory.PAIRING_CONVERSATION_SHORTCUT_ID, spec.shortcutId)
+        assertEquals(android.text.InputType.TYPE_CLASS_NUMBER, spec.remoteInputType)
     }
 
     @Test
@@ -62,5 +64,83 @@ class AdbPairingNotificationFactoryTest {
         assertEquals(1_000L, refreshedSameAttempt)
         assertEquals(9_000L, newAttempt)
         assertEquals(12_000L, realertSameAttempt)
+    }
+
+    @Test
+    fun resolvePairingPromptRenderPlan_includesRemoteInputOnlyForValidPortAndAllowedSubmit() {
+        val readyWithShortcut = AdbPairingNotificationFactory.resolvePairingPromptRenderPlan(
+            capturedPairingPort = 37123,
+            allowNotificationSubmit = true,
+            shortcutReady = true
+        )
+        assertEquals(AdbPairingNotificationFactory.PairingPromptRenderMode.INLINE_REMOTE_INPUT, readyWithShortcut.mode)
+        assertTrue(readyWithShortcut.includesRemoteInput)
+        assertEquals(PairingCodeReceiver.EXTRA_PAIRING_CODE, readyWithShortcut.remoteInputKey)
+        assertTrue(readyWithShortcut.usesMessagingStyle)
+        assertTrue(readyWithShortcut.attachesShortcutId)
+        assertEquals(NotificationCompat.PRIORITY_MAX, readyWithShortcut.priority)
+
+        val readyWithoutShortcut = AdbPairingNotificationFactory.resolvePairingPromptRenderPlan(
+            capturedPairingPort = 37123,
+            allowNotificationSubmit = true,
+            shortcutReady = false
+        )
+        assertEquals(AdbPairingNotificationFactory.PairingPromptRenderMode.INLINE_REMOTE_INPUT, readyWithoutShortcut.mode)
+        assertTrue(readyWithoutShortcut.includesRemoteInput)
+        assertEquals(PairingCodeReceiver.EXTRA_PAIRING_CODE, readyWithoutShortcut.remoteInputKey)
+        assertTrue(readyWithoutShortcut.usesMessagingStyle)
+        assertFalse(readyWithoutShortcut.attachesShortcutId)
+        assertEquals(NotificationCompat.PRIORITY_MAX, readyWithoutShortcut.priority)
+
+        val missingPort = AdbPairingNotificationFactory.resolvePairingPromptRenderPlan(
+            capturedPairingPort = 0,
+            allowNotificationSubmit = true,
+            shortcutReady = true
+        )
+        assertEquals(AdbPairingNotificationFactory.PairingPromptRenderMode.MISSING_PORT_REOPEN, missingPort.mode)
+        assertFalse(missingPort.includesRemoteInput)
+        assertEquals(null, missingPort.remoteInputKey)
+        assertFalse(missingPort.attachesShortcutId)
+
+        val ackRequired = AdbPairingNotificationFactory.resolvePairingPromptRenderPlan(
+            capturedPairingPort = 37123,
+            allowNotificationSubmit = false,
+            shortcutReady = true
+        )
+        assertEquals(AdbPairingNotificationFactory.PairingPromptRenderMode.DANGER_ACK_REQUIRED, ackRequired.mode)
+        assertFalse(ackRequired.includesRemoteInput)
+        assertEquals(null, ackRequired.remoteInputKey)
+        assertFalse(ackRequired.attachesShortcutId)
+    }
+
+    @Test
+    fun ensurePairingConversationShortcutWithPusher_doesNotCacheWhenPushReturnsFalse() {
+        AdbPairingNotificationFactory.clearShortcutCacheForTest()
+        val key = "test_shortcut|Hisn"
+
+        var pushAttempts = 0
+        val firstResult = AdbPairingNotificationFactory.ensurePairingConversationShortcutWithPusher(key) {
+            pushAttempts++
+            false
+        }
+        assertFalse(firstResult)
+        assertFalse(AdbPairingNotificationFactory.isShortcutCachedForTest(key))
+        assertEquals(1, pushAttempts)
+
+        val secondResult = AdbPairingNotificationFactory.ensurePairingConversationShortcutWithPusher(key) {
+            pushAttempts++
+            true
+        }
+        assertTrue(secondResult)
+        assertTrue(AdbPairingNotificationFactory.isShortcutCachedForTest(key))
+        assertEquals(2, pushAttempts)
+
+        val thirdResult = AdbPairingNotificationFactory.ensurePairingConversationShortcutWithPusher(key) {
+            pushAttempts++
+            false
+        }
+        assertTrue("Cached shortcut must return true without re-pushing", thirdResult)
+        assertEquals(2, pushAttempts)
+        AdbPairingNotificationFactory.clearShortcutCacheForTest()
     }
 }

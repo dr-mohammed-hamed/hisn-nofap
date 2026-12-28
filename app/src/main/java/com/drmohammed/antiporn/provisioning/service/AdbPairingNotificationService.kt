@@ -52,6 +52,7 @@ class AdbPairingNotificationService : Service() {
     private val serviceJob = SupervisorJob()
     private val serviceScope = CoroutineScope(Dispatchers.Main + serviceJob)
     private val mainHandler = Handler(Looper.getMainLooper())
+    private var pendingRadarNudgeRunnable: Runnable? = null
     private val companionSyncLock = Any()
     private val promptState = AdbPairingPromptState()
 
@@ -77,6 +78,8 @@ class AdbPairingNotificationService : Service() {
     private var currentAttemptToken: String = ""
     @Volatile
     private var isRadarRunning: Boolean = false
+    @Volatile
+    private var isPairingDiscoveryHealthy: Boolean = true
     @Volatile
     private var activeRadarFlowMode: WirelessAdbFlowMode? = null
     @Volatile
@@ -168,7 +171,7 @@ class AdbPairingNotificationService : Service() {
                 val parsedMode = WirelessAdbFlowMode.fromIntentOrNull(intent)
                 if (parsedMode == null) {
                     Timber.tag(TAG).w("ACTION_START_SERVICE rejected: missing or unknown flowMode")
-                    if (!isRadarRunning && !promptState.isPromoting && !DeviceOwnerPromoter.isPromotionActive) {
+                    if (!isRadarRunning && !promptState.isPromoting && !DeviceOwnerPromoter.isPromotionActive && pendingSubmissionCheckJob?.isActive != true) {
                         ensureForegroundPromotedSafely()
                         stopForegroundAndSelf()
                     }
@@ -274,7 +277,22 @@ class AdbPairingNotificationService : Service() {
                 return START_NOT_STICKY
             }
             ACTION_ASK_COACH_TEXT -> {
-                CoachNotificationReplyHandler.handle(this, intent) {
+                CoachNotificationReplyHandler.handle(
+                    context = this,
+                    intent = intent,
+                    onPairingCodeDetected = { code ->
+                        val ports = promptState.currentPorts()
+                        if (ports.first in 1..65535 &&
+                            !promptState.isPromoting &&
+                            !DeviceOwnerPromoter.isPromotionActive
+                        ) {
+                            handlePairingCodeSubmission(code, ports.first, ports.second, currentFlowMode)
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                ) {
                     mainHandler.post {
                         if (isServiceDestroyed) return@post
                         if (isForegroundPromoted) {
@@ -284,7 +302,7 @@ class AdbPairingNotificationService : Service() {
                                 currentFlowMode
                             )
                         }
-                        if (!isRadarRunning && !promptState.isPromoting && !DeviceOwnerPromoter.isPromotionActive) {
+                        if (!isRadarRunning && !promptState.isPromoting && !DeviceOwnerPromoter.isPromotionActive && pendingSubmissionCheckJob?.isActive != true) {
                             stopForegroundAndSelf()
                         }
                     }
@@ -310,8 +328,8 @@ class AdbPairingNotificationService : Service() {
             }
         }
         isStopping = false
-        // N06: Make ACTION_START_SERVICE idempotent when live discovery is already active for the same flow mode.
-        if (action == ACTION_START_SERVICE && isRadarRunning && mdnsDiscovery != null && activeRadarFlowMode == currentFlowMode) {
+        // N06: Make ACTION_START_SERVICE idempotent when live discovery is already active and pairing channel is healthy for the same flow mode.
+        if (action == ACTION_START_SERVICE && isRadarRunning && isPairingDiscoveryHealthy && mdnsDiscovery != null && activeRadarFlowMode == currentFlowMode) {
             Timber.tag(TAG).d("mDNS radar already active for flowMode=$currentFlowMode; skipping restart")
             val currentSnapshot = promptState.currentPortSnapshot(DeviceOwnerPromoter.isPromotionActive)
             if (currentSnapshot.pairingPort > 0 || currentSnapshot.connectPort > 0) {
@@ -365,7 +383,7 @@ class AdbPairingNotificationService : Service() {
                 targetMode,
                 if (targetMode == currentFlowMode) currentAllowDirectEnable else false
             )
-            if (!isRadarRunning && !promptState.isPromoting && !DeviceOwnerPromoter.isPromotionActive) {
+            if (!isRadarRunning && !promptState.isPromoting && !DeviceOwnerPromoter.isPromotionActive && pendingSubmissionCheckJob?.isActive != true) {
                 ensureForegroundPromotedSafely()
                 stopForegroundAndSelf()
             }
@@ -566,10 +584,28 @@ class AdbPairingNotificationService : Service() {
                     Timber.tag(TAG).i("Observed adb_wifi_enabled change: $isEnabled (prev=$prev)")
                     coachStateStore()?.updateWirelessAdbEnabled(isEnabled)
                     AdbPairingOutcomeDispatcher.notifyGuideStatus(this@AdbPairingNotificationService, isEnabled, currentFlowMode)
-                    // N06: When adb_wifi_enabled transitions to 1 and no pairing port is active, nudge stalled discovery.
+                    // N06: When adb_wifi_enabled transitions to 1 and no pairing port is active,
+                    // stop any existing discovery now and start a fresh instance after 250ms so
+                    // asynchronous NsdManager.stopServiceDiscovery() finishes before restarting.
                     if (isEnabled && prev != true && !promptState.isPromoting && promptState.capturedPairingPort <= 0) {
-                        Timber.tag(TAG).i("adb_wifi_enabled turned ON with no pairing port; nudging mDNS radar")
-                        mdnsDiscovery?.restartDiscovery() ?: startMdnsRadar()
+                        Timber.tag(TAG).i("adb_wifi_enabled turned ON with no pairing port; scheduling settled mDNS radar restart")
+                        pendingRadarNudgeRunnable?.let { mainHandler.removeCallbacks(it) }
+                        val stoppedGeneration = radarGeneration.incrementAndGet()
+                        mdnsDiscovery?.stopDiscovery()
+                        mdnsDiscovery = null
+                        isRadarRunning = false
+                        activeRadarFlowMode = null
+                        val nudge = Runnable {
+                            pendingRadarNudgeRunnable = null
+                            if (!isStopping && !isServiceDestroyed &&
+                                radarGeneration.get() == stoppedGeneration &&
+                                !promptState.isPromoting && promptState.capturedPairingPort <= 0
+                            ) {
+                                startMdnsRadar()
+                            }
+                        }
+                        pendingRadarNudgeRunnable = nudge
+                        mainHandler.postDelayed(nudge, 250L)
                     }
                 }
             }
@@ -596,6 +632,7 @@ class AdbPairingNotificationService : Service() {
         mdnsDiscovery?.stopDiscovery()
         mdnsDiscovery = null
         isRadarRunning = true
+        isPairingDiscoveryHealthy = true
         activeRadarFlowMode = currentFlowMode
         AdbPairingOutcomeDispatcher.cancelStaleReplyReopenNotification(this)
 
@@ -677,16 +714,24 @@ class AdbPairingNotificationService : Service() {
                     )
                 }
             },
+            onPairingDiscoveryFailed = {
+                postMdnsEventOnMain(generation) {
+                    Timber.tag(TAG).w("Pairing mDNS discovery channel failed; marking pairing discovery unhealthy so next entry retries")
+                    isPairingDiscoveryHealthy = false
+                }
+            },
             onAllDiscoveryFailed = {
                 postMdnsEventOnMain(generation) {
                     Timber.tag(TAG).w("All mDNS discovery channels failed; clearing isRadarRunning so next entry retries")
                     isRadarRunning = false
+                    isPairingDiscoveryHealthy = false
                     activeRadarFlowMode = null
                 }
             }
         ).also { discovery ->
             if (!discovery.startDiscovery()) {
                 isRadarRunning = false
+                isPairingDiscoveryHealthy = false
                 activeRadarFlowMode = null
             }
         }
@@ -763,10 +808,13 @@ class AdbPairingNotificationService : Service() {
         isStopping = true
         isForegroundPromoted = false
         isRadarRunning = false
+        isPairingDiscoveryHealthy = true
         activeRadarFlowMode = null
         radarGeneration.incrementAndGet()
         clearPersistedFlowState()
         unregisterAdbWifiObserver()
+        pendingRadarNudgeRunnable?.let { mainHandler.removeCallbacks(it) }
+        pendingRadarNudgeRunnable = null
         try {
             AdbPairingOutcomeDispatcher.cancelPairingPromptNotification(this)
             stopForeground(STOP_FOREGROUND_REMOVE)
@@ -782,10 +830,13 @@ class AdbPairingNotificationService : Service() {
         isServiceDestroyed = true
         isForegroundPromoted = false
         isRadarRunning = false
+        isPairingDiscoveryHealthy = true
         activeRadarFlowMode = null
         radarGeneration.incrementAndGet()
         AdbPairingServiceController.pendingStopBeforeBind = false
         lastKnownConnectPortBeforeDestroy = capturedConnectPort
+        pendingRadarNudgeRunnable?.let { mainHandler.removeCallbacks(it) }
+        pendingRadarNudgeRunnable = null
         mainHandler.removeCallbacksAndMessages(null)
         if (activeInstance?.get() === this) activeInstance = null
         serviceJob.cancel()

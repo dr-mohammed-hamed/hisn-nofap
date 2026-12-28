@@ -216,4 +216,16 @@ class ProvisioningNotificationHealthCheckerTest {
             assertEquals(reason.name, blockedSnapshot.readinessTag())
         }
     }
+
+    @Test
+    fun `snapshot default isMobileDataAlwaysOn false preserves backward compatibility`() {
+        val snapshot = NotificationDiagnosticSnapshot(
+            areNotificationsEnabled = true,
+            isPostNotificationsGranted = true,
+            channelImportance = NotificationManager.IMPORTANCE_HIGH,
+            isChannelGroupBlocked = false,
+            readiness = NotificationReadiness.Ready
+        )
+        assertEquals(false, snapshot.isMobileDataAlwaysOn)
+    }
 }

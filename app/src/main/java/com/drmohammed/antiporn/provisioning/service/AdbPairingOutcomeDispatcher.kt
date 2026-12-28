@@ -173,9 +173,7 @@ internal object AdbPairingOutcomeDispatcher {
         attemptToken: String = ""
     ) {
         if (!snapshot.cleared || isServicePromoting || DeviceOwnerPromoter.isPromotionActive) return
-        val nm = notificationManager(context) ?: return
         invalidatePendingPrompt()
-        nm.cancel(AdbPairingNotificationService.PAIRING_PROMPT_NOTIFICATION_ID)
         if (snapshot.shouldRefreshPrompt) {
             notifyPairingPrompt(
                 context = context,
@@ -186,6 +184,8 @@ internal object AdbPairingOutcomeDispatcher {
                 allowDirectEnable = allowDirectEnable,
                 attemptToken = attemptToken
             )
+        } else {
+            notificationManager(context)?.cancel(AdbPairingNotificationService.PAIRING_PROMPT_NOTIFICATION_ID)
         }
     }
 
@@ -283,10 +283,9 @@ internal object AdbPairingOutcomeDispatcher {
     ) = synchronized(promptNotifyLock) {
         if (promptGeneration.get() != token) return@synchronized
         cancelStaleReplyReopenNotification(appCtx)
-        val nm = notificationManager(appCtx)
-        if (!alertOnce) {
-            nm?.cancel(AdbPairingNotificationService.PAIRING_PROMPT_NOTIFICATION_ID)
-        }
+        // Do NOT call nm.cancel(PAIRING_PROMPT_NOTIFICATION_ID) before notify():
+        // cancel-then-notify causes One UI and HyperOS to swallow the Heads-Up banner.
+        // Rely on setOnlyAlertOnce(alertOnce) + fresh timestamp for new ports/attempts.
         safeNotify(
             appCtx,
             AdbPairingNotificationService.PAIRING_PROMPT_NOTIFICATION_ID,

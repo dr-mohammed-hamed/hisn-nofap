@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.view.View
 import android.widget.ImageView
 import android.widget.TextView
@@ -21,6 +22,8 @@ import com.drmohammed.antiporn.provisioning.engine.OemPermissionType
 import com.drmohammed.antiporn.provisioning.engine.OemPreFlightInspection
 import com.drmohammed.antiporn.provisioning.engine.OemPreFlightStatus
 import com.drmohammed.antiporn.provisioning.engine.OemProvisioningHelper
+import com.drmohammed.antiporn.provisioning.profiles.ActivationProfileRegistry
+import com.drmohammed.antiporn.provisioning.profiles.OemFamily
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.color.MaterialColors
@@ -40,6 +43,7 @@ internal class ProvisioningWizardGuidanceHelper(
     private val cardNotificationHealthWarning: MaterialCardView,
     private val tvNotifHealthTitle: TextView,
     private val tvNotifHealthDesc: TextView,
+    private val btnFixNotificationSettings: MaterialButton? = null,
     private val cardNotificationTip: View,
     private val cardXiaomiSplitHint: View,
     private val cardOemWarning: MaterialCardView,
@@ -61,13 +65,44 @@ internal class ProvisioningWizardGuidanceHelper(
     private var hasLoadedWarnings: Boolean = false
     private var oemGuidanceJob: Job? = null
     private var preFlightJob: Job? = null
+    var hasAdvisoryHints: Boolean = false
+        private set
 
-    fun updateNotificationHealth(readiness: NotificationReadiness) {
+    fun updateNotificationHealth(
+        context: Context,
+        readiness: NotificationReadiness,
+        isMobileDataAlwaysOn: Boolean = false,
+        oemFamily: OemFamily = ActivationProfileRegistry.currentProfile().oemFamily
+    ) {
+        val extraHints = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            buildList {
+                if (isMobileDataAlwaysOn) {
+                    add(context.getString(R.string.provisioning_hint_mobile_data_always_on))
+                }
+                when (oemFamily) {
+                    OemFamily.SAMSUNG -> add(context.getString(R.string.provisioning_hint_samsung_detailed_popup))
+                    OemFamily.XIAOMI -> add(context.getString(R.string.provisioning_hint_xiaomi_floating_notif))
+                    else -> Unit
+                }
+            }
+        } else {
+            emptyList()
+        }
         when (readiness) {
             NotificationReadiness.Ready -> {
-                cardNotificationHealthWarning.visibility = View.GONE
+                btnFixNotificationSettings?.visibility = View.GONE
+                hasAdvisoryHints = extraHints.isNotEmpty()
+                if (extraHints.isEmpty()) {
+                    cardNotificationHealthWarning.visibility = View.GONE
+                } else {
+                    tvNotifHealthTitle.setText(R.string.provisioning_notif_tips_title)
+                    tvNotifHealthDesc.text = extraHints.joinToString("\n\n")
+                    cardNotificationHealthWarning.visibility = View.VISIBLE
+                }
             }
             is NotificationReadiness.Blocked -> {
+                hasAdvisoryHints = false
+                btnFixNotificationSettings?.visibility = View.VISIBLE
                 val (titleRes, descRes) = when (readiness.reason) {
                     NotificationBlockReason.POST_PERMISSION_DENIED ->
                         R.string.provisioning_notif_health_perm_title to R.string.provisioning_notif_health_perm_desc
@@ -83,7 +118,17 @@ internal class ProvisioningWizardGuidanceHelper(
                         R.string.provisioning_notif_health_dnd_title to R.string.provisioning_notif_health_dnd_desc
                 }
                 tvNotifHealthTitle.setText(titleRes)
-                tvNotifHealthDesc.setText(descRes)
+                tvNotifHealthDesc.text = if (extraHints.isEmpty()) {
+                    context.getString(descRes)
+                } else {
+                    buildString {
+                        append(context.getString(descRes))
+                        extraHints.forEach { hint ->
+                            append("\n\n")
+                            append(hint)
+                        }
+                    }
+                }
                 cardNotificationHealthWarning.visibility = View.VISIBLE
             }
         }
