@@ -14,6 +14,7 @@ import com.drmohammed.antiporn.data.local.db.entity.DevicePolicyEntity
 import com.drmohammed.antiporn.data.local.db.entity.PartnerEntity
 import com.drmohammed.antiporn.telemetry.AiTelemetryReporter
 import com.drmohammed.antiporn.waqfa.engine.WaqfaSessionManager
+import com.drmohammed.antiporn.waqfa.migration.WaqfaDefaultsMigrator
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
@@ -30,7 +31,10 @@ internal object PolicyColdStartReconciler {
     internal data class ReconcileResult(
         val policy: DevicePolicyBundle,
         val needsSave: Boolean,
-        val didMigrateLegacyWhitelist: Boolean
+        val didMigrateLegacyWhitelist: Boolean,
+        val didMigrateWaqfaDefaults: Boolean = false,
+        val preDhikrMigrated: Boolean = false,
+        val autoSeededWaqfa: Boolean = false
     )
 
     fun loadFastPolicyFromCache(appContext: Context): DevicePolicyBundle? {
@@ -107,7 +111,12 @@ internal object PolicyColdStartReconciler {
         hasCachedPolicy: Boolean
     ): ReconcileResult {
         return try {
-            val roomBundle = policyDao.getDevicePolicyBlocking()?.toBundle()
+            val roomEntity = policyDao.getDevicePolicyBlocking()
+            val roomBundle = roomEntity?.toBundle()
+            val rawPolicyJson = roomEntity?.policyJson ?: runCatching {
+                appContext.getSharedPreferences(PolicyRepository.PREFS_NAME, Context.MODE_PRIVATE)
+                    .getString(PolicyRepository.KEY_CACHED_POLICY_JSON, null)
+            }.getOrNull()
             val hasPersistedPolicy = roomBundle != null || hasCachedPolicy
             val loaded = roomBundle ?: initialPolicy
             val hasGuardians = try {
@@ -157,14 +166,41 @@ internal object PolicyColdStartReconciler {
                 needsSave = true
                 didMigrateLegacyWhitelist = true
             }
+            var didMigrateWaqfaDefaults = false
+            val waqfaMigration = WaqfaDefaultsMigrator.migrateOnColdStart(
+                context = appContext,
+                policy = workingPolicy,
+                rawPolicyJson = rawPolicyJson,
+                hasPersistedPolicy = hasPersistedPolicy,
+                hasGuardians = hasGuardians,
+                deferCompletionFlag = true
+            )
+            if (waqfaMigration.changed) {
+                workingPolicy = waqfaMigration.policy
+                needsSave = true
+                didMigrateWaqfaDefaults = true
+            }
             if (needsSave) {
                 val reconciled = workingPolicy.copy(
+                    version = if (didMigrateWaqfaDefaults) workingPolicy.version + 1L else workingPolicy.version,
                     updatedAt = maxOf(TrustedTimeProvider.currentTimeMillis(appContext), workingPolicy.updatedAt)
                 )
                 Timber.tag(TAG).i("Prepared standalone device policy reconciliation on cold boot (version=%d)", reconciled.version)
-                ReconcileResult(reconciled, needsSave = true, didMigrateLegacyWhitelist = didMigrateLegacyWhitelist)
+                ReconcileResult(
+                    reconciled,
+                    needsSave = true,
+                    didMigrateLegacyWhitelist = didMigrateLegacyWhitelist,
+                    didMigrateWaqfaDefaults = didMigrateWaqfaDefaults,
+                    preDhikrMigrated = waqfaMigration.preDhikrMigrated,
+                    autoSeededWaqfa = waqfaMigration.autoSeeded
+                )
             } else {
-                ReconcileResult(loaded, needsSave = false, didMigrateLegacyWhitelist = false)
+                ReconcileResult(
+                    loaded,
+                    needsSave = false,
+                    didMigrateLegacyWhitelist = false,
+                    didMigrateWaqfaDefaults = false
+                )
             }
         } catch (e: Exception) {
             if (e is CancellationException) throw e

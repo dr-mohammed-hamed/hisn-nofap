@@ -6,6 +6,7 @@ import com.drmohammed.antiporn.waqfa.model.WaqfaConfig
 import com.drmohammed.antiporn.waqfa.model.WaqfaDhikrOption
 import com.drmohammed.antiporn.waqfa.model.WaqfaIntentType
 import com.drmohammed.antiporn.waqfa.model.WaqfaPauseMode
+import com.drmohammed.antiporn.waqfa.model.WaqfaRapidTapAction
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -37,7 +38,7 @@ class WaqfaGateViewModelTest {
         ).apply {
             coroutineScopeOverride = scope
             breathingTickMs = tickMs
-            configLoaderOverride = { WaqfaConfig() }
+            configLoaderOverride = { WaqfaConfig(pauseMode = WaqfaPauseMode.TIMED_BREATHING) }
             weeklyRetreatCountOverride = { weeklyCount }
             recordRetreatOverride = {
                 onRecordRetreat()
@@ -230,7 +231,12 @@ class WaqfaGateViewModelTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         try {
             val vm = createViewModel(scope, tickMs = 500L)
-            vm.configLoaderOverride = { WaqfaConfig(isProgressiveDelayEnabled = true) }
+            vm.configLoaderOverride = {
+                WaqfaConfig(
+                    pauseMode = WaqfaPauseMode.TIMED_BREATHING,
+                    isProgressiveDelayEnabled = true
+                )
+            }
             vm.recordDailyOpenOverride = { 3 }
 
             vm.init("com.example.app", "Example")
@@ -387,6 +393,7 @@ class WaqfaGateViewModelTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         try {
             val previewConfig = WaqfaConfig(
+                pauseMode = WaqfaPauseMode.TIMED_BREATHING,
                 isReasonRequired = true,
                 quickDurationsMinutes = listOf(5, 20)
             )
@@ -647,7 +654,8 @@ class WaqfaGateViewModelTest {
                 WaqfaConfig(
                     pauseMode = WaqfaPauseMode.DHIKR_COUNTER,
                     dhikrTargetCount = 10,
-                    dhikrOptionId = WaqfaDhikrOption.SUBHANALLAH.id
+                    dhikrOptionId = WaqfaDhikrOption.SUBHANALLAH.id,
+                    dhikrRapidTapAction = WaqfaRapidTapAction.WARN_ONLY
                 )
             }
             vm.elapsedRealtimeProvider = { nowMs }
@@ -691,7 +699,8 @@ class WaqfaGateViewModelTest {
                 WaqfaConfig(
                     pauseMode = WaqfaPauseMode.DHIKR_COUNTER,
                     dhikrTargetCount = 10,
-                    dhikrOptionId = WaqfaDhikrOption.SUBHANALLAH.id
+                    dhikrOptionId = WaqfaDhikrOption.SUBHANALLAH.id,
+                    dhikrRapidTapAction = WaqfaRapidTapAction.WARN_ONLY
                 )
             }
             vm.elapsedRealtimeProvider = { nowMs }
@@ -734,7 +743,8 @@ class WaqfaGateViewModelTest {
             val previewConfig = WaqfaConfig(
                 pauseMode = WaqfaPauseMode.DHIKR_COUNTER,
                 dhikrTargetCount = 10,
-                dhikrOptionId = WaqfaDhikrOption.SALAWAT.id
+                dhikrOptionId = WaqfaDhikrOption.SALAWAT.id,
+                dhikrRapidTapAction = WaqfaRapidTapAction.WARN_ONLY
             )
             val vm = createViewModel(scope, tickMs = 0L) {
                 retreatWrites++
@@ -785,7 +795,8 @@ class WaqfaGateViewModelTest {
                 WaqfaConfig(
                     pauseMode = WaqfaPauseMode.DHIKR_COUNTER,
                     dhikrTargetCount = 10,
-                    dhikrOptionId = WaqfaDhikrOption.SUBHANALLAH.id
+                    dhikrOptionId = WaqfaDhikrOption.SUBHANALLAH.id,
+                    dhikrRapidTapAction = WaqfaRapidTapAction.WARN_ONLY
                 )
             }
             vm.elapsedRealtimeProvider = { nowMs }
@@ -901,7 +912,8 @@ class WaqfaGateViewModelTest {
                 WaqfaConfig(
                     pauseMode = WaqfaPauseMode.DHIKR_COUNTER,
                     dhikrTargetCount = 10,
-                    dhikrOptionId = WaqfaDhikrOption.SUBHANALLAH.id
+                    dhikrOptionId = WaqfaDhikrOption.SUBHANALLAH.id,
+                    dhikrRapidTapAction = WaqfaRapidTapAction.WARN_ONLY
                 )
             }
             vm.elapsedRealtimeProvider = { nowMs }

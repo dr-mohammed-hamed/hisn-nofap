@@ -368,8 +368,8 @@ class WaqfaSettingsViewModelTest {
         )
         assertFalse(viewModel.uiState.value.hasUnsavedChanges)
 
-        viewModel.setPauseMode(WaqfaPauseMode.DHIKR_COUNTER)
-        assertEquals(WaqfaPauseMode.DHIKR_COUNTER, viewModel.uiState.value.config.pauseMode)
+        viewModel.setPauseMode(WaqfaPauseMode.TIMED_BREATHING)
+        assertEquals(WaqfaPauseMode.TIMED_BREATHING, viewModel.uiState.value.config.pauseMode)
         assertTrue(viewModel.uiState.value.hasUnsavedChanges)
 
         viewModel.setDhikrTargetCount(5)
@@ -390,9 +390,9 @@ class WaqfaSettingsViewModelTest {
         assertEquals(60, viewModel.uiState.value.config.dhikrCustomPhrase.length)
 
         // Revert all back to initial defaults -> hasUnsavedChanges becomes false
-        viewModel.setPauseMode(WaqfaPauseMode.TIMED_BREATHING)
+        viewModel.setPauseMode(WaqfaPauseMode.DHIKR_COUNTER)
         viewModel.setDhikrTargetCount(WaqfaConfig.DEFAULT_DHIKR_TARGET_COUNT)
-        viewModel.setDhikrOptionId(WaqfaDhikrOption.SUBHANALLAH.id)
+        viewModel.setDhikrOptionId(WaqfaDhikrOption.RANDOM.id)
         viewModel.setDhikrCustomPhrase("")
         assertFalse(viewModel.uiState.value.hasUnsavedChanges)
     }
@@ -491,7 +491,7 @@ class WaqfaSettingsViewModelTest {
 
         // Revert all back to defaults -> clean
         viewModel.setDhikrHapticEnabled(true)
-        viewModel.setDhikrRapidTapAction(WaqfaRapidTapAction.WARN_ONLY)
+        viewModel.setDhikrRapidTapAction(WaqfaRapidTapAction.IGNORE_RAPID_TAP)
         viewModel.setDhikrRapidTapMessage("")
         viewModel.setShowGateStatsDuringPause(false)
         assertFalse(viewModel.uiState.value.hasUnsavedChanges)

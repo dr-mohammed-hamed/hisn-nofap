@@ -20,19 +20,20 @@ class WaqfaConfigTest {
         val config = WaqfaConfig()
         assertFalse(config.isEnabled)
         assertTrue(config.targetPackages.isEmpty())
-        assertEquals(listOf(10, 15, 30), config.quickDurationsMinutes)
+        assertEquals(listOf(5, 10, 15), config.quickDurationsMinutes)
         assertFalse(config.isReasonRequired)
-        assertEquals(WaqfaTimeoutReactionType.EXIT_ONLY, config.timeoutReactionType)
+        assertEquals(WaqfaTimeoutReactionType.EXIT_AND_FREEZE, config.timeoutReactionType)
         assertEquals(3, config.cooldownMinutes)
         assertFalse(config.allowOpenSession)
         assertTrue(config.allowCustomDuration)
         assertTrue(config.isProgressiveDelayEnabled)
-        assertEquals(WaqfaPauseMode.TIMED_BREATHING, config.pauseMode)
+        assertEquals(WaqfaPauseMode.DHIKR_COUNTER, config.pauseMode)
+        assertEquals(10, config.dhikrTargetCount)
         assertEquals(WaqfaConfig.DEFAULT_DHIKR_TARGET_COUNT, config.dhikrTargetCount)
-        assertEquals(WaqfaDhikrOption.SUBHANALLAH.id, config.dhikrOptionId)
+        assertEquals(WaqfaDhikrOption.RANDOM.id, config.dhikrOptionId)
         assertEquals("", config.dhikrCustomPhrase)
         assertTrue(config.dhikrHapticEnabled)
-        assertEquals(WaqfaRapidTapAction.WARN_ONLY, config.dhikrRapidTapAction)
+        assertEquals(WaqfaRapidTapAction.IGNORE_RAPID_TAP, config.dhikrRapidTapAction)
         assertEquals("", config.dhikrRapidTapMessage)
         assertFalse(config.showGateStatsDuringPause)
     }
@@ -113,9 +114,11 @@ class WaqfaConfigTest {
     fun `test WaqfaConfig backward compatibility with null or empty inputs`() {
         val fromNullMap = WaqfaConfig.fromMap(null)
         assertFalse(fromNullMap.isEnabled)
-        assertEquals(WaqfaPauseMode.TIMED_BREATHING, fromNullMap.pauseMode)
-        assertEquals(WaqfaConfig.DEFAULT_DHIKR_TARGET_COUNT, fromNullMap.dhikrTargetCount)
-        assertEquals(WaqfaDhikrOption.SUBHANALLAH.id, fromNullMap.dhikrOptionId)
+        assertEquals(WaqfaTimeoutReactionType.EXIT_AND_FREEZE, fromNullMap.timeoutReactionType)
+        assertEquals(WaqfaPauseMode.DHIKR_COUNTER, fromNullMap.pauseMode)
+        assertEquals(10, fromNullMap.dhikrTargetCount)
+        assertEquals(WaqfaDhikrOption.RANDOM.id, fromNullMap.dhikrOptionId)
+        assertEquals(WaqfaRapidTapAction.IGNORE_RAPID_TAP, fromNullMap.dhikrRapidTapAction)
         assertEquals("", fromNullMap.dhikrCustomPhrase)
 
         val fromNullJson = WaqfaConfig.fromJson(null)
@@ -123,12 +126,37 @@ class WaqfaConfigTest {
 
         val fromEmptyJson = WaqfaConfig.fromJson(JSONObject())
         assertFalse(fromEmptyJson.isEnabled)
-        assertEquals(WaqfaTimeoutReactionType.EXIT_ONLY, fromEmptyJson.timeoutReactionType)
+        assertEquals(WaqfaTimeoutReactionType.EXIT_AND_FREEZE, fromEmptyJson.timeoutReactionType)
         assertTrue(fromEmptyJson.isProgressiveDelayEnabled)
-        assertEquals(WaqfaPauseMode.TIMED_BREATHING, fromEmptyJson.pauseMode)
-        assertEquals(WaqfaConfig.DEFAULT_DHIKR_TARGET_COUNT, fromEmptyJson.dhikrTargetCount)
-        assertEquals(WaqfaDhikrOption.SUBHANALLAH.id, fromEmptyJson.dhikrOptionId)
+        assertEquals(WaqfaPauseMode.DHIKR_COUNTER, fromEmptyJson.pauseMode)
+        assertEquals(10, fromEmptyJson.dhikrTargetCount)
+        assertEquals(WaqfaDhikrOption.RANDOM.id, fromEmptyJson.dhikrOptionId)
+        assertEquals(WaqfaRapidTapAction.IGNORE_RAPID_TAP, fromEmptyJson.dhikrRapidTapAction)
         assertEquals("", fromEmptyJson.dhikrCustomPhrase)
+
+        val explicitLegacyMap = mapOf(
+            "pauseMode" to "TIMED_BREATHING",
+            "timeoutReactionType" to "EXIT_ONLY",
+            "dhikrOptionId" to "subhanallah",
+            "dhikrRapidTapAction" to "WARN_ONLY"
+        )
+        val restoredLegacyMap = WaqfaConfig.fromMap(explicitLegacyMap)
+        assertEquals(WaqfaPauseMode.TIMED_BREATHING, restoredLegacyMap.pauseMode)
+        assertEquals(WaqfaTimeoutReactionType.EXIT_ONLY, restoredLegacyMap.timeoutReactionType)
+        assertEquals(WaqfaDhikrOption.SUBHANALLAH.id, restoredLegacyMap.dhikrOptionId)
+        assertEquals(WaqfaRapidTapAction.WARN_ONLY, restoredLegacyMap.dhikrRapidTapAction)
+
+        val explicitLegacyJson = JSONObject().apply {
+            put("pauseMode", "TIMED_BREATHING")
+            put("timeoutReactionType", "EXIT_ONLY")
+            put("dhikrOptionId", "subhanallah")
+            put("dhikrRapidTapAction", "WARN_ONLY")
+        }
+        val restoredLegacyJson = WaqfaConfig.fromJson(explicitLegacyJson)
+        assertEquals(WaqfaPauseMode.TIMED_BREATHING, restoredLegacyJson.pauseMode)
+        assertEquals(WaqfaTimeoutReactionType.EXIT_ONLY, restoredLegacyJson.timeoutReactionType)
+        assertEquals(WaqfaDhikrOption.SUBHANALLAH.id, restoredLegacyJson.dhikrOptionId)
+        assertEquals(WaqfaRapidTapAction.WARN_ONLY, restoredLegacyJson.dhikrRapidTapAction)
     }
 
     @Test
@@ -141,7 +169,7 @@ class WaqfaConfigTest {
             "dhikrCustomPhrase" to longCustom
         )
         val restoredLow = WaqfaConfig.fromMap(mapLow)
-        assertEquals(WaqfaPauseMode.TIMED_BREATHING, restoredLow.pauseMode)
+        assertEquals(WaqfaPauseMode.DHIKR_COUNTER, restoredLow.pauseMode)
         assertEquals(WaqfaConfig.MIN_DHIKR_TARGET_COUNT, restoredLow.dhikrTargetCount)
         assertEquals(WaqfaDhikrOption.SUBHANALLAH.id, restoredLow.dhikrOptionId)
         assertEquals(WaqfaConfig.MAX_DHIKR_CUSTOM_LENGTH, restoredLow.dhikrCustomPhrase.length)
@@ -153,7 +181,7 @@ class WaqfaConfigTest {
             put("dhikrCustomPhrase", longCustom)
         }
         val restoredHigh = WaqfaConfig.fromJson(jsonHigh)
-        assertEquals(WaqfaPauseMode.TIMED_BREATHING, restoredHigh.pauseMode)
+        assertEquals(WaqfaPauseMode.DHIKR_COUNTER, restoredHigh.pauseMode)
         assertEquals(WaqfaConfig.MAX_DHIKR_TARGET_COUNT, restoredHigh.dhikrTargetCount)
         assertEquals(WaqfaDhikrOption.SUBHANALLAH.id, restoredHigh.dhikrOptionId)
         assertEquals(WaqfaConfig.MAX_DHIKR_CUSTOM_LENGTH, restoredHigh.dhikrCustomPhrase.length)
@@ -164,8 +192,8 @@ class WaqfaConfigTest {
             put("dhikrCustomPhrase", JSONObject.NULL)
         }
         val restoredNullFields = WaqfaConfig.fromJson(jsonNullFields)
-        assertEquals(WaqfaPauseMode.TIMED_BREATHING, restoredNullFields.pauseMode)
-        assertEquals(WaqfaDhikrOption.SUBHANALLAH.id, restoredNullFields.dhikrOptionId)
+        assertEquals(WaqfaPauseMode.DHIKR_COUNTER, restoredNullFields.pauseMode)
+        assertEquals(WaqfaDhikrOption.RANDOM.id, restoredNullFields.dhikrOptionId)
         assertEquals("", restoredNullFields.dhikrCustomPhrase)
     }
 
@@ -270,7 +298,7 @@ class WaqfaConfigTest {
         )
         val fromMap = WaqfaConfig.fromMap(legacyMap)
         assertTrue(fromMap.dhikrHapticEnabled)
-        assertEquals(WaqfaRapidTapAction.WARN_ONLY, fromMap.dhikrRapidTapAction)
+        assertEquals(WaqfaRapidTapAction.IGNORE_RAPID_TAP, fromMap.dhikrRapidTapAction)
         assertEquals("", fromMap.dhikrRapidTapMessage)
         assertFalse(fromMap.showGateStatsDuringPause)
 
@@ -281,7 +309,7 @@ class WaqfaConfigTest {
         }
         val fromJson = WaqfaConfig.fromJson(legacyJson)
         assertTrue(fromJson.dhikrHapticEnabled)
-        assertEquals(WaqfaRapidTapAction.WARN_ONLY, fromJson.dhikrRapidTapAction)
+        assertEquals(WaqfaRapidTapAction.IGNORE_RAPID_TAP, fromJson.dhikrRapidTapAction)
         assertEquals("", fromJson.dhikrRapidTapMessage)
         assertFalse(fromJson.showGateStatsDuringPause)
 
@@ -293,7 +321,7 @@ class WaqfaConfigTest {
         }
         val fromNullJson = WaqfaConfig.fromJson(nullJson)
         assertTrue(fromNullJson.dhikrHapticEnabled)
-        assertEquals(WaqfaRapidTapAction.WARN_ONLY, fromNullJson.dhikrRapidTapAction)
+        assertEquals(WaqfaRapidTapAction.IGNORE_RAPID_TAP, fromNullJson.dhikrRapidTapAction)
         assertEquals("", fromNullJson.dhikrRapidTapMessage)
         assertFalse(fromNullJson.showGateStatsDuringPause)
     }

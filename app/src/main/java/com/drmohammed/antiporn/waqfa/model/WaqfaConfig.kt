@@ -12,18 +12,18 @@ data class WaqfaConfig(
     val targetPackages: Set<String> = emptySet(),
     val quickDurationsMinutes: List<Int> = DEFAULT_DURATIONS,
     val isReasonRequired: Boolean = false,
-    val timeoutReactionType: WaqfaTimeoutReactionType = WaqfaTimeoutReactionType.EXIT_ONLY,
+    val timeoutReactionType: WaqfaTimeoutReactionType = WaqfaTimeoutReactionType.EXIT_AND_FREEZE,
     val cooldownMinutes: Int = DEFAULT_COOLDOWN_MINUTES,
     val allowOpenSession: Boolean = false,
     val allowCustomDuration: Boolean = true,
     val useInstantAccessibilityMode: Boolean = false,
     val isProgressiveDelayEnabled: Boolean = true,
-    val pauseMode: WaqfaPauseMode = WaqfaPauseMode.TIMED_BREATHING,
+    val pauseMode: WaqfaPauseMode = WaqfaPauseMode.DHIKR_COUNTER,
     val dhikrTargetCount: Int = DEFAULT_DHIKR_TARGET_COUNT,
-    val dhikrOptionId: String = WaqfaDhikrOption.SUBHANALLAH.id,
+    val dhikrOptionId: String = WaqfaDhikrOption.RANDOM.id,
     val dhikrCustomPhrase: String = "",
     val dhikrHapticEnabled: Boolean = true,
-    val dhikrRapidTapAction: WaqfaRapidTapAction = WaqfaRapidTapAction.WARN_ONLY,
+    val dhikrRapidTapAction: WaqfaRapidTapAction = WaqfaRapidTapAction.IGNORE_RAPID_TAP,
     val dhikrRapidTapMessage: String = "",
     val showGateStatsDuringPause: Boolean = false
 ) {
@@ -70,12 +70,12 @@ data class WaqfaConfig(
     }
 
     companion object {
-        val DEFAULT_DURATIONS: List<Int> = listOf(10, 15, 30)
+        val DEFAULT_DURATIONS: List<Int> = listOf(5, 10, 15)
         const val DEFAULT_COOLDOWN_MINUTES: Int = 3
         const val MAX_DURATION_MINUTES: Int = 180
         const val MIN_DHIKR_TARGET_COUNT: Int = 10
         const val MAX_DHIKR_TARGET_COUNT: Int = 100
-        const val DEFAULT_DHIKR_TARGET_COUNT: Int = 33
+        const val DEFAULT_DHIKR_TARGET_COUNT: Int = 10
         const val MAX_DHIKR_CUSTOM_LENGTH: Int = 60
         const val MAX_DHIKR_WARNING_LENGTH: Int = 80
         val DHIKR_PRESET_COUNTS: List<Int> = listOf(10, 20, 33, 50, 100)
@@ -117,6 +117,12 @@ data class WaqfaConfig(
             return truncatePreservingSurrogatePairs(cleaned, maxLength).trimEnd()
         }
 
+        private fun parseDhikrOptionId(raw: String?): String {
+            val trimmed = raw?.trim().orEmpty()
+            if (trimmed.isEmpty()) return WaqfaDhikrOption.RANDOM.id
+            return WaqfaDhikrOption.fromId(trimmed).id
+        }
+
         fun fromMap(map: Any?): WaqfaConfig {
             val typedMap = map as? Map<*, *> ?: return WaqfaConfig()
             val pkgs = (typedMap["targetPackages"] as? List<*>)
@@ -131,21 +137,25 @@ data class WaqfaConfig(
                 ?.sorted()
                 ?: DEFAULT_DURATIONS
 
-            val reactionStr = typedMap["timeoutReactionType"] as? String ?: WaqfaTimeoutReactionType.EXIT_ONLY.name
+            val reactionStr = (typedMap["timeoutReactionType"] as? String)
+                ?.takeIf { it.isNotBlank() }
+                ?: WaqfaTimeoutReactionType.EXIT_AND_FREEZE.name
             val reaction = runCatching { WaqfaTimeoutReactionType.valueOf(reactionStr) }
-                .getOrDefault(WaqfaTimeoutReactionType.EXIT_ONLY)
+                .getOrDefault(WaqfaTimeoutReactionType.EXIT_AND_FREEZE)
 
             val cooldown = ((typedMap["cooldownMinutes"] as? Number)?.toInt() ?: DEFAULT_COOLDOWN_MINUTES)
                 .coerceIn(1, MAX_DURATION_MINUTES)
 
-            val pauseModeStr = typedMap["pauseMode"] as? String ?: WaqfaPauseMode.TIMED_BREATHING.name
+            val pauseModeStr = (typedMap["pauseMode"] as? String)
+                ?.takeIf { it.isNotBlank() }
+                ?: WaqfaPauseMode.DHIKR_COUNTER.name
             val pauseMode = runCatching { WaqfaPauseMode.valueOf(pauseModeStr) }
-                .getOrDefault(WaqfaPauseMode.TIMED_BREATHING)
+                .getOrDefault(WaqfaPauseMode.DHIKR_COUNTER)
 
             val dhikrTargetCount = ((typedMap["dhikrTargetCount"] as? Number)?.toInt() ?: DEFAULT_DHIKR_TARGET_COUNT)
                 .coerceIn(MIN_DHIKR_TARGET_COUNT, MAX_DHIKR_TARGET_COUNT)
 
-            val dhikrOptionId = WaqfaDhikrOption.fromId(typedMap["dhikrOptionId"] as? String).id
+            val dhikrOptionId = parseDhikrOptionId(typedMap["dhikrOptionId"] as? String)
             val dhikrCustomPhrase = sanitizeCustomPhrase(typedMap["dhikrCustomPhrase"] as? String)
             val dhikrHapticEnabled = typedMap["dhikrHapticEnabled"] as? Boolean ?: true
             val dhikrRapidTapAction = WaqfaRapidTapAction.fromNameOrDefault(typedMap["dhikrRapidTapAction"] as? String)
@@ -193,25 +203,33 @@ data class WaqfaConfig(
             }
             val normalizedDurations = durations.distinct().sorted()
 
-            val reactionStr = json.optString("timeoutReactionType", WaqfaTimeoutReactionType.EXIT_ONLY.name)
+            val reactionStr = if (json.isNull("timeoutReactionType")) {
+                WaqfaTimeoutReactionType.EXIT_AND_FREEZE.name
+            } else {
+                json.optString("timeoutReactionType", WaqfaTimeoutReactionType.EXIT_AND_FREEZE.name)
+                    .takeIf { it.isNotBlank() }
+                    ?: WaqfaTimeoutReactionType.EXIT_AND_FREEZE.name
+            }
             val reaction = runCatching { WaqfaTimeoutReactionType.valueOf(reactionStr) }
-                .getOrDefault(WaqfaTimeoutReactionType.EXIT_ONLY)
+                .getOrDefault(WaqfaTimeoutReactionType.EXIT_AND_FREEZE)
 
             val cooldown = json.optInt("cooldownMinutes", DEFAULT_COOLDOWN_MINUTES).coerceIn(1, MAX_DURATION_MINUTES)
 
             val pauseModeStr = if (json.isNull("pauseMode")) {
-                WaqfaPauseMode.TIMED_BREATHING.name
+                WaqfaPauseMode.DHIKR_COUNTER.name
             } else {
-                json.optString("pauseMode", WaqfaPauseMode.TIMED_BREATHING.name)
+                json.optString("pauseMode", WaqfaPauseMode.DHIKR_COUNTER.name)
+                    .takeIf { it.isNotBlank() }
+                    ?: WaqfaPauseMode.DHIKR_COUNTER.name
             }
             val pauseMode = runCatching { WaqfaPauseMode.valueOf(pauseModeStr) }
-                .getOrDefault(WaqfaPauseMode.TIMED_BREATHING)
+                .getOrDefault(WaqfaPauseMode.DHIKR_COUNTER)
 
             val dhikrTargetCount = json.optInt("dhikrTargetCount", DEFAULT_DHIKR_TARGET_COUNT)
                 .coerceIn(MIN_DHIKR_TARGET_COUNT, MAX_DHIKR_TARGET_COUNT)
 
             val rawOptionId = if (json.isNull("dhikrOptionId")) null else json.optString("dhikrOptionId", "")
-            val dhikrOptionId = WaqfaDhikrOption.fromId(rawOptionId).id
+            val dhikrOptionId = parseDhikrOptionId(rawOptionId)
 
             val rawCustom = if (json.isNull("dhikrCustomPhrase")) "" else json.optString("dhikrCustomPhrase", "")
             val dhikrCustomPhrase = sanitizeCustomPhrase(rawCustom)

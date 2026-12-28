@@ -432,6 +432,13 @@ object ProtectionEngine {
                 isDeviceOwnerFn(appContext)
             ) {
                 prepareSelfAndBrandingFn(appContext)
+                runCatching {
+                    com.drmohammed.antiporn.data.repository.PolicyRepository
+                        .getInstance(appContext)
+                        .enqueueWaqfaAutoSeedIfNeeded()
+                }.onFailure { e ->
+                    Timber.tag(TAG).w(e, "Non-fatal error scheduling one-time Waqfa auto-seed in applyAllSync")
+                }
             }
             val localShields = shields.filter { it !== DnsShield }
             var notDeviceOwnerResult: List<ShieldResult>? = null

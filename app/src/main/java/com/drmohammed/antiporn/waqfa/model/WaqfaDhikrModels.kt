@@ -23,12 +23,15 @@ enum class WaqfaRapidTapAction(val strictnessRank: Int) {
     RETREAT_HOME(3);
 
     companion object {
-        fun fromNameOrDefault(raw: String?): WaqfaRapidTapAction {
-            if (raw.isNullOrBlank()) return WARN_ONLY
+        fun fromNameOrDefault(
+            raw: String?,
+            default: WaqfaRapidTapAction = IGNORE_RAPID_TAP
+        ): WaqfaRapidTapAction {
+            if (raw.isNullOrBlank()) return default
             val normalized = raw.trim().uppercase(Locale.ROOT)
-            return entries.firstOrNull { it.name == normalized } ?: WARN_ONLY.also {
+            return entries.firstOrNull { it.name == normalized } ?: default.also {
                 Timber.tag("WaqfaRapidTapAction")
-                    .w("Unknown rapid tap action '%s', defaulting to WARN_ONLY", raw)
+                    .w("Unknown rapid tap action '%s', defaulting to %s", raw, default.name)
             }
         }
     }

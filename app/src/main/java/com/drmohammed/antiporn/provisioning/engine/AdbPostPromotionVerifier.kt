@@ -192,6 +192,16 @@ internal object AdbPostPromotionVerifier {
             )
         }
 
+        if (caps.hasWriteSecureSettings) {
+            runCatching {
+                com.drmohammed.antiporn.data.repository.PolicyRepository
+                    .getInstance(appContext)
+                    .ensureWaqfaAutoSeededAfterActivation()
+            }.onFailure { e ->
+                Timber.tag(TAG).w(e, "Non-fatal error auto-seeding Waqfa after DO+WSS verification")
+            }
+        }
+
         // 5. Apply all shields and heal pre-installed OEM stores on Dispatchers.IO
         // (D11: NEVER skip ProtectionEngine.applyAllSync when WRITE_SECURE_SETTINGS or GET_USAGE_STATS fails!)
         applyEnforcement(appContext)

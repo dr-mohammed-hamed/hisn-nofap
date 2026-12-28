@@ -19,10 +19,12 @@ import com.drmohammed.antiporn.data.local.db.HisnRoomDatabase
 import com.drmohammed.antiporn.data.local.db.dao.DevicePolicyDao
 import com.drmohammed.antiporn.data.local.db.dao.PartnerDao
 import com.drmohammed.antiporn.data.local.db.entity.DevicePolicyEntity
+import com.drmohammed.antiporn.data.local.db.entity.PartnerEntity
 import com.drmohammed.antiporn.accessibility.core.AccessibilityCoreBootstrap
 import com.drmohammed.antiporn.accessibility.core.AccessibilityModuleRegistry
 import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
 import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
+import com.drmohammed.antiporn.waqfa.migration.WaqfaDefaultsMigrator
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -139,10 +141,19 @@ class PolicyRepository(
 
         repositoryScope.launch {
             var didMigrateLegacyWhitelist = false
+            var didMigrateWaqfaDefaults = false
+            var preDhikrMigrated = false
+            var autoSeededWaqfa = false
+            var wasAdopted = false
             var effectivePolicyAfterReconcile = initialPolicy
             try {
-                val (reconciled, needsSave, migratedLegacy) = loadAndReconcilePolicy(initialPolicy, hasCachedPolicy)
-                didMigrateLegacyWhitelist = migratedLegacy
+                val reconcileResult = loadAndReconcilePolicy(initialPolicy, hasCachedPolicy)
+                val reconciled = reconcileResult.policy
+                val needsSave = reconcileResult.needsSave
+                didMigrateLegacyWhitelist = reconcileResult.didMigrateLegacyWhitelist
+                didMigrateWaqfaDefaults = reconcileResult.didMigrateWaqfaDefaults
+                preDhikrMigrated = reconcileResult.preDhikrMigrated
+                autoSeededWaqfa = reconcileResult.autoSeededWaqfa
                 val (adopted, effectivePolicy) = synchronized(policyStateLock) {
                     val current = _currentPolicyFlow.value
                     val noConcurrentUpdate = current == initialPolicy
@@ -169,7 +180,16 @@ class PolicyRepository(
                     isInitialPolicyLoaded = true
                     didAdopt to _currentPolicyFlow.value
                 }
+                wasAdopted = adopted
                 effectivePolicyAfterReconcile = effectivePolicy
+                if (wasAdopted) {
+                    if (preDhikrMigrated) {
+                        WaqfaDefaultsMigrator.markPreDhikrMigrated(appContext)
+                    }
+                    if (autoSeededWaqfa) {
+                        WaqfaDefaultsMigrator.markPostActivationSeeded(appContext)
+                    }
+                }
                 // Fast cache write is handled serially inside persistPolicyBundle under policyPersistMutex.
                 if (adopted || effectivePolicy != initialPolicy) {
                     PolicyColdStartReconciler.notifyPostReconcileListeners(appContext, effectivePolicy)
@@ -196,6 +216,15 @@ class PolicyRepository(
                 if (CloudSyncManager.isCloudSyncEnabled(appContext) &&
                     (!effectivePolicyAfterReconcile.isSupervised ||
                         (effectivePolicyAfterReconcile.isSelfControlAllowed && effectivePolicyAfterReconcile.selfControlCurfewAllowed))
+                ) {
+                    cloudSyncBridge.syncPolicyToCloudAsync(
+                        AccountabilityRepository.getInstance(appContext).getCachedUid(),
+                        effectivePolicyAfterReconcile
+                    )
+                }
+            } else if (didMigrateWaqfaDefaults && wasAdopted) {
+                if (CloudSyncManager.isCloudSyncEnabled(appContext) &&
+                    !effectivePolicyAfterReconcile.isEffectivelySupervised
                 ) {
                     cloudSyncBridge.syncPolicyToCloudAsync(
                         AccountabilityRepository.getInstance(appContext).getCachedUid(),
@@ -294,6 +323,49 @@ class PolicyRepository(
         withContext(Dispatchers.IO) {
             persistPolicyBundle(seq, bundle)
         }
+    }
+
+    /**
+     * Dispatches [ensureWaqfaAutoSeededAfterActivation] on [repositoryScope] so callers like
+     * ProtectionEngine.applyAllSync never block on Room/SharedPreferences/PackageManager IPC.
+     */
+    fun enqueueWaqfaAutoSeedIfNeeded() {
+        repositoryScope.launch {
+            runCatching {
+                ensureWaqfaAutoSeededAfterActivation()
+            }.onFailure { e ->
+                Timber.tag(TAG).w(e, "Non-fatal error in background Waqfa auto-seed check")
+            }
+        }
+    }
+
+    /**
+     * Idempotently auto-seeds Waqfa with installed recommended infinite-scroll apps once
+     * Device Owner + WRITE_SECURE_SETTINGS are both active on a standalone device.
+     * Safe to call from any background thread (e.g. post-promotion verifier).
+     */
+    fun ensureWaqfaAutoSeededAfterActivation(): Boolean {
+        if (!isInitialPolicyLoaded) return false
+        val current = _currentPolicyFlow.value
+        val hasGuardians = runCatching {
+            partnerDao.getPartnersByRoleBlocking(PartnerEntity.ROLE_GUARDIAN).isNotEmpty()
+        }.getOrDefault(false)
+        val result = WaqfaDefaultsMigrator.seedAfterActivationIfNeeded(
+            context = appContext,
+            policy = current,
+            hasGuardians = hasGuardians,
+            deferCompletionFlag = true
+        )
+        if (!result.changed) return false
+        val updated = result.policy.copy(
+            version = current.version + 1L,
+            updatedAt = maxOf(TrustedTimeProvider.currentTimeMillis(appContext), current.updatedAt + 1L)
+        )
+        val applied = updateLocalPolicyAndEnforce(updated)
+        if (applied) {
+            WaqfaDefaultsMigrator.markPostActivationSeeded(appContext)
+        }
+        return applied
     }
 
     fun updateLocalPolicyAndEnforce(bundle: DevicePolicyBundle, forceSovereignOverride: Boolean = false): Boolean {
