@@ -1,5 +1,7 @@
 package com.drmohammed.antiporn.ui.control.gate
 
+import com.drmohammed.antiporn.ui.control.gate.engine.LockHashUtils
+import com.drmohammed.antiporn.ui.control.gate.engine.SecretCodeCredentialStore
 import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore
 import com.drmohammed.antiporn.ui.control.gate.model.EmergencyDelayBounds
 import com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds
@@ -1034,5 +1036,32 @@ class SelfControlLockStoreTest {
             seedStore.getRuleFor(standardTarget).isLocked
         )
         assertTrue(seedStore.isEmergencyRecoveryRequested(SelfControlLockType.RANDOM_SECRET_CODE))
+    }
+
+    @Test
+    fun newSecretCodeVerifiesCaseInsensitivelyWithOrWithoutDashes() = runBlocking {
+        val store = createStore()
+        val versionBefore = store.stateVersion.value
+        assertTrue(store.saveSecretCode("A7K9-M2P4-X8Q3"))
+        assertTrue(store.stateVersion.value > versionBefore)
+        assertTrue(store.isSecretCodeCaseInsensitive())
+        assertTrue(store.verifySecretCode("a7k9 m2p4 x8q3"))
+        assertTrue(store.verifySecretCode("A7K9M2P4X8Q3"))
+    }
+
+    @Test
+    fun preExistingLegacy15CharSecretCodeRemainsCaseSensitiveWithoutFlag() = runBlocking {
+        val salt = LockHashUtils.generateSaltHex()
+        val legacyHash = LockHashUtils.hashSecret(salt, "Ab3#Cd5%Ef7@Gh9")
+            ?: throw IllegalStateException("PBKDF2 failed")
+        storePrefs.edit()
+            .putString(SecretCodeCredentialStore.KEY_SECRET_SALT, salt)
+            .putString(SecretCodeCredentialStore.KEY_SECRET_HASH, legacyHash)
+            .commit()
+
+        val store = createStore()
+        assertFalse(store.isSecretCodeCaseInsensitive())
+        assertFalse(store.verifySecretCode("ab3#cd5%ef7@gh9"))
+        assertTrue(store.verifySecretCode("Ab3#C - d5%Ef - 7@Gh9"))
     }
 }

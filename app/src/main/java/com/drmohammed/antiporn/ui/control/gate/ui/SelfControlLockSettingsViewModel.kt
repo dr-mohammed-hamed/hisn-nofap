@@ -55,6 +55,7 @@ data class LockSettingsUiState(
     val timeLockRemainingMs: Long = 0L,
     val hasSecretCode: Boolean = false,
     val isLegacyPin: Boolean = false,
+    val isSecretCodeCaseInsensitive: Boolean = false,
     val hasNfcTag: Boolean = false,
     val nfcTagLabel: String? = null,
     val hasQrToken: Boolean = false,
@@ -96,6 +97,11 @@ class SelfControlLockSettingsViewModel(
     fun getOrCreatePendingSecretCode(generator: () -> String): String {
         val existing = pendingSecretCode
         if (!existing.isNullOrEmpty()) return existing
+        return generator().also { pendingSecretCode = it }
+    }
+
+    fun regeneratePendingSecretCode(generator: () -> String): String {
+        pendingSecretConfirmStep = false
         return generator().also { pendingSecretCode = it }
     }
 
@@ -270,6 +276,7 @@ class SelfControlLockSettingsViewModel(
             timeLockRemainingMs = vaultStatus.remainingMs,
             hasSecretCode = lockStore.hasSecretCodeConfigured(),
             isLegacyPin = lockStore.isLegacyPinMode(),
+            isSecretCodeCaseInsensitive = lockStore.isSecretCodeCaseInsensitive(),
             hasNfcTag = lockStore.hasNfcTagConfigured(),
             nfcTagLabel = lockStore.getNfcTagLabel(),
             hasQrToken = qrSetupState == SelfControlQrManager.QrSetupState.READY,

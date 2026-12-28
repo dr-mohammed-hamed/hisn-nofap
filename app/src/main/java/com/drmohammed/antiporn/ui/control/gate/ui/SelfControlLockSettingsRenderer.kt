@@ -130,7 +130,8 @@ internal object SelfControlLockSettingsRenderer {
         binding.tvSecretCodeSummary.setText(
             when {
                 state.isLegacyPin -> R.string.lock_secret_legacy_pin_active
-                state.hasSecretCode -> R.string.lock_secret_configured
+                state.hasSecretCode && state.isSecretCodeCaseInsensitive -> R.string.lock_secret_configured
+                state.hasSecretCode -> R.string.lock_secret_configured_legacy_15
                 else -> R.string.lock_secret_not_configured
             }
         )

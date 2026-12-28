@@ -49,6 +49,7 @@ class SecretCodeSetupDialog : BottomSheetDialogFragment() {
     private var isConfirmStep: Boolean = false
     private var completed: Boolean = false
     private var isSubmitting: Boolean = false
+    private var confirmWatcher: android.text.TextWatcher? = null
 
     private val requestKey: String by lazy {
         arguments?.getString(EXTRA_REQUEST_KEY) ?: DEFAULT_REQUEST_KEY
@@ -83,7 +84,8 @@ class SecretCodeSetupDialog : BottomSheetDialogFragment() {
         binding.etSecretConfirm.apply {
             inputType = InputType.TYPE_CLASS_TEXT or
                 InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or
-                InputType.TYPE_TEXT_VARIATION_PASSWORD
+                InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or
+                InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
                 imeOptions = imeOptions or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
@@ -95,7 +97,43 @@ class SecretCodeSetupDialog : BottomSheetDialogFragment() {
             setOnDragListener { _, _ -> true }
         }
 
+        confirmWatcher = SecretCodeInputFormatter.attach(binding.etSecretConfirm) { cleanLength ->
+            _binding?.tvSecretConfirmCounter?.apply {
+                text = getString(
+                    R.string.gate_secret_char_counter,
+                    cleanLength,
+                    RandomSecretCodeGenerator.CODE_LENGTH
+                )
+                contentDescription = getString(
+                    R.string.gate_secret_char_counter_cd,
+                    cleanLength,
+                    RandomSecretCodeGenerator.CODE_LENGTH
+                )
+            }
+            if (cleanLength > 0) {
+                _binding?.tilSecretConfirm?.error = null
+            }
+        }
+
         renderStep()
+
+        binding.btnSecretRegenerate.setOnClickListener {
+            if (completed || isSubmitting || isConfirmStep) return@setOnClickListener
+            generatedCode = settingsViewModel.regeneratePendingSecretCode { RandomSecretCodeGenerator.generate() }
+            binding.tvGeneratedSecretCode.text = RandomSecretCodeGenerator.formatForDisplay(generatedCode)
+            binding.cbSecretSetupAck.isChecked = false
+            binding.etSecretConfirm.text?.clear()
+            binding.tilSecretConfirm.error = null
+            renderStep()
+        }
+
+        binding.btnSecretSetupBack.setOnClickListener {
+            if (completed || isSubmitting || !isConfirmStep) return@setOnClickListener
+            isConfirmStep = false
+            settingsViewModel.setPendingSecretConfirmStep(false)
+            binding.tilSecretConfirm.error = null
+            renderStep()
+        }
 
         binding.cbSecretSetupAck.setOnCheckedChangeListener { _, checked ->
             if (!isConfirmStep && !isSubmitting) {
@@ -131,6 +169,8 @@ class SecretCodeSetupDialog : BottomSheetDialogFragment() {
         val b = _binding ?: return
         b.groupSecretStep1.isVisible = !isConfirmStep
         b.groupSecretStep2.isVisible = isConfirmStep
+        b.btnSecretRegenerate.isEnabled = !isSubmitting
+        b.btnSecretSetupBack.isEnabled = !isSubmitting
         if (isConfirmStep) {
             b.btnSecretSetupPrimary.setText(R.string.gate_secret_setup_activate)
             b.btnSecretSetupPrimary.isEnabled = !isSubmitting
@@ -138,6 +178,7 @@ class SecretCodeSetupDialog : BottomSheetDialogFragment() {
             b.btnSecretSetupPrimary.setText(R.string.gate_secret_setup_next)
             b.btnSecretSetupPrimary.isEnabled = b.cbSecretSetupAck.isChecked && !isSubmitting
         }
+        b.btnSecretSetupCancel.isEnabled = !isSubmitting
     }
 
     private fun saveConfirmedSecretCode() {
@@ -149,10 +190,8 @@ class SecretCodeSetupDialog : BottomSheetDialogFragment() {
         }
         b.tilSecretConfirm.error = null
         isSubmitting = true
-        b.btnSecretSetupPrimary.isEnabled = false
-        b.btnSecretSetupCancel.isEnabled = false
+        renderStep()
         val codeToSave = generatedCode
-        b.etSecretConfirm.text?.clear()
 
         viewLifecycleOwner.lifecycleScope.launch {
             try {
@@ -166,6 +205,12 @@ class SecretCodeSetupDialog : BottomSheetDialogFragment() {
                         } else {
                             true
                         }
+                    }.also { ok ->
+                        if (ok) {
+                            withContext(Dispatchers.Main.immediate + NonCancellable) {
+                                settingsViewModel.clearPendingSecretSetup()
+                            }
+                        }
                     }
                 } catch (e: CancellationException) {
                     throw e
@@ -173,12 +218,10 @@ class SecretCodeSetupDialog : BottomSheetDialogFragment() {
                     Timber.tag(TAG).e(e, "Failed to save secret code")
                     false
                 }
-                if (saved) {
-                    settingsViewModel.clearPendingSecretSetup()
-                }
                 if (!isAdded || _binding == null) return@launch
                 if (saved) {
                     completed = true
+                    binding.etSecretConfirm.text?.clear()
                     parentFragmentManager.setFragmentResult(
                         requestKey,
                         bundleOf(RESULT_KEY_CONFIGURED to true)
@@ -192,8 +235,7 @@ class SecretCodeSetupDialog : BottomSheetDialogFragment() {
             } finally {
                 isSubmitting = false
                 if (isAdded && _binding != null && !completed) {
-                    binding.btnSecretSetupPrimary.isEnabled = true
-                    binding.btnSecretSetupCancel.isEnabled = true
+                    renderStep()
                 }
             }
         }
@@ -207,6 +249,8 @@ class SecretCodeSetupDialog : BottomSheetDialogFragment() {
     }
 
     override fun onDestroyView() {
+        confirmWatcher?.let { _binding?.etSecretConfirm?.removeTextChangedListener(it) }
+        confirmWatcher = null
         _binding?.etSecretConfirm?.text?.clear()
         _binding = null
         super.onDestroyView()

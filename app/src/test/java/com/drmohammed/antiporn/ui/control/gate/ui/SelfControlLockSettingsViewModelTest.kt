@@ -230,4 +230,17 @@ class SelfControlLockSettingsViewModelTest {
             observerScope.cancel()
         }
     }
+
+    @Test
+    fun regeneratePendingSecretCodeReplacesCodeAndResetsConfirmStep() {
+        val initial = viewModel.getOrCreatePendingSecretCode { "OLD12CHARCODE" }
+        assertEquals("OLD12CHARCODE", initial)
+        viewModel.setPendingSecretConfirmStep(true)
+        assertTrue(viewModel.pendingSecretConfirmStep)
+
+        val regenerated = viewModel.regeneratePendingSecretCode { "NEW12CHARCODE" }
+        assertEquals("NEW12CHARCODE", regenerated)
+        assertEquals("NEW12CHARCODE", viewModel.pendingSecretCode)
+        assertFalse(viewModel.pendingSecretConfirmStep)
+    }
 }

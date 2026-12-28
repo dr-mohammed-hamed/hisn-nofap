@@ -873,9 +873,11 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
         return secretStore.hasConfigured()
     }
     fun isLegacyPinMode(): Boolean = secretStore.isLegacyPinMode()
+    fun isSecretCodeCaseInsensitive(): Boolean = secretStore.isCaseInsensitiveMode()
     suspend fun saveSecretCode(code: String): Boolean {
         if (!isDeviceOwnerProvider()) return false
         secretStore.save(code)
+        notifyStateMutated()
         return true
     }
     suspend fun verifySecretCode(input: String): Boolean = secretStore.verify(input)

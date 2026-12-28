@@ -52,6 +52,8 @@ class SecretCodeUnlockDialog : BottomSheetDialogFragment() {
     private var cancelEmitted = false
     private var isSubmitting = false
     private var isLegacyPinMode: Boolean = false
+    private var isCaseInsensitiveMode: Boolean = false
+    private var unlockWatcher: android.text.TextWatcher? = null
     private var countdownJob: Job? = null
 
     private val requestKey: String by lazy {
@@ -85,7 +87,9 @@ class SecretCodeUnlockDialog : BottomSheetDialogFragment() {
 
         val ctx = requireContext()
         val isLegacyPin = lockStore.isLegacyPinMode()
+        val isCaseInsensitive = !isLegacyPin && lockStore.isSecretCodeCaseInsensitive()
         isLegacyPinMode = isLegacyPin
+        isCaseInsensitiveMode = isCaseInsensitive
 
         binding.tvSecretUnlockTitle.setText(
             if (isLegacyPin) R.string.gate_secret_legacy_pin_title else R.string.gate_secret_unlock_title
@@ -96,7 +100,11 @@ class SecretCodeUnlockDialog : BottomSheetDialogFragment() {
         }
 
         binding.tilSecretCode.hint = getString(
-            if (isLegacyPin) R.string.gate_secret_legacy_pin_hint else R.string.gate_secret_input_hint
+            when {
+                isLegacyPin -> R.string.gate_secret_legacy_pin_hint
+                isCaseInsensitive -> R.string.gate_secret_input_hint
+                else -> R.string.gate_secret_input_hint_legacy_15
+            }
         )
         binding.etSecretCode.apply {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -109,13 +117,41 @@ class SecretCodeUnlockDialog : BottomSheetDialogFragment() {
                 textDirection = View.TEXT_DIRECTION_LTR
                 textAlignment = View.TEXT_ALIGNMENT_VIEW_START
             } else {
-                inputType = InputType.TYPE_CLASS_TEXT or
-                    InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or
-                    InputType.TYPE_TEXT_VARIATION_PASSWORD
+                inputType = if (isCaseInsensitive) {
+                    InputType.TYPE_CLASS_TEXT or
+                        InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or
+                        InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or
+                        InputType.TYPE_TEXT_VARIATION_PASSWORD
+                } else {
+                    InputType.TYPE_CLASS_TEXT or
+                        InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or
+                        InputType.TYPE_TEXT_VARIATION_PASSWORD
+                }
                 typeface = Typeface.MONOSPACE
                 layoutDirection = View.LAYOUT_DIRECTION_LTR
                 textDirection = View.TEXT_DIRECTION_LTR
                 textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+            }
+        }
+
+        binding.tvSecretUnlockCounter.isVisible = isCaseInsensitive
+        if (isCaseInsensitive) {
+            unlockWatcher = SecretCodeInputFormatter.attach(binding.etSecretCode) { cleanLength ->
+                _binding?.tvSecretUnlockCounter?.apply {
+                    text = getString(
+                        R.string.gate_secret_char_counter,
+                        cleanLength,
+                        RandomSecretCodeGenerator.CODE_LENGTH
+                    )
+                    contentDescription = getString(
+                        R.string.gate_secret_char_counter_cd,
+                        cleanLength,
+                        RandomSecretCodeGenerator.CODE_LENGTH
+                    )
+                }
+                if (cleanLength > 0) {
+                    _binding?.tilSecretCode?.error = null
+                }
             }
         }
 
@@ -213,11 +249,16 @@ class SecretCodeUnlockDialog : BottomSheetDialogFragment() {
             return
         }
         val raw = binding.etSecretCode.text?.toString().orEmpty()
-        val candidate = if (isLegacyPinMode) raw.trim() else RandomSecretCodeGenerator.normalizeInput(raw)
+        val candidate = when {
+            isLegacyPinMode -> raw.trim()
+            isCaseInsensitiveMode -> RandomSecretCodeGenerator.normalizeInput(raw)
+            else -> RandomSecretCodeGenerator.normalizeLegacyCaseSensitiveInput(raw)
+        }
         isSubmitting = true
         setActionsEnabled(false)
         viewLifecycleOwner.lifecycleScope.launch {
             try {
+                var verifyError = false
                 val ok = try {
                     withContext(Dispatchers.IO) {
                         lockStore.verifySecretCode(candidate)
@@ -226,6 +267,7 @@ class SecretCodeUnlockDialog : BottomSheetDialogFragment() {
                     throw e
                 } catch (e: Exception) {
                     Timber.tag(TAG).e(e, "Secret code verification failed")
+                    verifyError = true
                     false
                 }
                 if (!isAdded || _binding == null || completed) return@launch
@@ -241,6 +283,8 @@ class SecretCodeUnlockDialog : BottomSheetDialogFragment() {
                     )
                     dismissAllowingStateLoss()
                     onVerified?.invoke(false)
+                } else if (verifyError) {
+                    binding.tilSecretCode.error = getString(R.string.gate_secret_verify_failed)
                 } else {
                     val afterCooldown = lockStore.getSecretCodeCooldownSeconds()
                     binding.tilSecretCode.error = if (afterCooldown > 0) {
@@ -327,7 +371,11 @@ class SecretCodeUnlockDialog : BottomSheetDialogFragment() {
         b.btnSecretCancelEmergency.isVisible = isRequested
         if (!isRequested) {
             b.tvSecretStatus.text = ctx.getString(
-                if (isLegacyPinMode) R.string.gate_secret_legacy_pin_hint else R.string.gate_secret_unlock_subtitle
+                when {
+                    isLegacyPinMode -> R.string.gate_secret_legacy_pin_hint
+                    isCaseInsensitiveMode -> R.string.gate_secret_unlock_subtitle
+                    else -> R.string.gate_secret_unlock_subtitle_legacy_15
+                }
             )
             b.progressSecretEmergency.isVisible = false
             b.btnSecretEmergency.setText(R.string.gate_secret_lost_emergency)
@@ -366,6 +414,8 @@ class SecretCodeUnlockDialog : BottomSheetDialogFragment() {
     override fun onDestroyView() {
         countdownJob?.cancel()
         countdownJob = null
+        unlockWatcher?.let { _binding?.etSecretCode?.removeTextChangedListener(it) }
+        unlockWatcher = null
         _binding?.etSecretCode?.text?.clear()
         _binding = null
         super.onDestroyView()

@@ -26,6 +26,9 @@ internal class SecretCodeCredentialStore(
 
     fun isLegacyPinMode(): Boolean = prefs.getBoolean(KEY_SECRET_IS_LEGACY_PIN, false)
 
+    fun isCaseInsensitiveMode(): Boolean =
+        !isLegacyPinMode() && prefs.getBoolean(KEY_SECRET_CASE_INSENSITIVE, false)
+
     suspend fun save(code: String) = withContext(Dispatchers.IO) {
         mutex.withLock {
             val epochAtStart = credentialsEpoch.get()
@@ -42,6 +45,7 @@ internal class SecretCodeCredentialStore(
                     .putString(KEY_SECRET_SALT, saltHex)
                     .putString(KEY_SECRET_HASH, storedHash)
                     .putBoolean(KEY_SECRET_IS_LEGACY_PIN, false)
+                    .putBoolean(KEY_SECRET_CASE_INSENSITIVE, true)
                     .putInt(KEY_SECRET_FAILED_ATTEMPTS, 0)
                     .putLong(KEY_SECRET_COOLDOWN_UNTIL_MS, 0L)
                     .putLong(KEY_SECRET_COOLDOWN_UNTIL_ELAPSED_MS, 0L)
@@ -57,10 +61,22 @@ internal class SecretCodeCredentialStore(
         mutex.withLock {
             val epochAtStart = credentialsEpoch.get()
             if (getCooldownSeconds() > 0) return@withLock false
-            val salt = prefs.getString(KEY_SECRET_SALT, null) ?: return@withLock false
-            val expectedHash = prefs.getString(KEY_SECRET_HASH, null) ?: return@withLock false
-            val isLegacy = isLegacyPinMode()
-            val candidate = if (isLegacy) input.trim() else RandomSecretCodeGenerator.normalizeInput(input)
+            val snapshot = synchronized(lockSetGuard) {
+                val salt = prefs.getString(KEY_SECRET_SALT, null) ?: return@synchronized null
+                val expectedHash = prefs.getString(KEY_SECRET_HASH, null) ?: return@synchronized null
+                val isLegacy = prefs.getBoolean(KEY_SECRET_IS_LEGACY_PIN, false)
+                val isCaseInsensitive = !isLegacy && prefs.getBoolean(KEY_SECRET_CASE_INSENSITIVE, false)
+                arrayOf(salt, expectedHash, isLegacy.toString(), isCaseInsensitive.toString())
+            } ?: return@withLock false
+            val salt = snapshot[0]
+            val expectedHash = snapshot[1]
+            val isLegacy = snapshot[2].toBoolean()
+            val isCaseInsensitive = snapshot[3].toBoolean()
+            val candidate = when {
+                isLegacy -> input.trim()
+                isCaseInsensitive -> RandomSecretCodeGenerator.normalizeInput(input)
+                else -> RandomSecretCodeGenerator.normalizeLegacyCaseSensitiveInput(input)
+            }
             val matched = LockHashUtils.verifySecret(
                 saltHex = salt,
                 secret = candidate,
@@ -163,6 +179,7 @@ internal class SecretCodeCredentialStore(
             .remove(KEY_SECRET_SALT)
             .remove(KEY_SECRET_HASH)
             .remove(KEY_SECRET_IS_LEGACY_PIN)
+            .remove(KEY_SECRET_CASE_INSENSITIVE)
             .putInt(KEY_SECRET_FAILED_ATTEMPTS, 0)
             .putLong(KEY_SECRET_COOLDOWN_UNTIL_MS, 0L)
             .putLong(KEY_SECRET_COOLDOWN_UNTIL_ELAPSED_MS, 0L)
@@ -177,6 +194,7 @@ internal class SecretCodeCredentialStore(
         const val KEY_SECRET_SALT = "secret_salt"
         const val KEY_SECRET_HASH = "secret_hash"
         const val KEY_SECRET_IS_LEGACY_PIN = "secret_is_legacy_pin"
+        const val KEY_SECRET_CASE_INSENSITIVE = "secret_case_insensitive"
         const val KEY_SECRET_FAILED_ATTEMPTS = "secret_failed_attempts"
         const val KEY_SECRET_COOLDOWN_UNTIL_MS = "secret_cooldown_until_ms"
         internal const val KEY_SECRET_COOLDOWN_UNTIL_ELAPSED_MS = "secret_cooldown_until_elapsed_ms"

@@ -8,26 +8,33 @@ import org.junit.Test
 class RandomSecretCodeGeneratorTest {
 
     @Test
-    fun generatedCodesAreAlways15CharsWithAllCharacterClassesAndNoAmbiguousChars() {
-        val forbidden = setOf('0', '1', 'O', 'I', 'l', '-')
+    fun generatedCodesAreAlways12CharsUppercaseAndDigitsWithNoAmbiguousOrSymbolChars() {
+        val forbidden = setOf('0', '1', 'O', 'I', 'l', '-', '@', '#', '%', '&', '*', '+', '=', '?', '!')
+        val allowed = (RandomSecretCodeGenerator.DIGITS + RandomSecretCodeGenerator.UPPER).toSet()
         repeat(200) {
             val code = RandomSecretCodeGenerator.generate()
             assertEquals(RandomSecretCodeGenerator.CODE_LENGTH, code.length)
-            assertTrue("Missing digit in $code", code.any { it in RandomSecretCodeGenerator.DIGITS })
-            assertTrue("Missing upper in $code", code.any { it in RandomSecretCodeGenerator.UPPER })
-            assertTrue("Missing lower in $code", code.any { it in RandomSecretCodeGenerator.LOWER })
-            assertTrue("Missing symbol in $code", code.any { it in RandomSecretCodeGenerator.SYMBOLS })
+            assertTrue("Expected at least 4 digits in $code", code.count { it in RandomSecretCodeGenerator.DIGITS } >= 4)
+            assertTrue("Expected at least 4 uppercase letters in $code", code.count { it in RandomSecretCodeGenerator.UPPER } >= 4)
+            assertTrue("Unexpected char in $code", code.all { it in allowed })
             assertFalse("Forbidden char in $code", code.any { it in forbidden })
         }
     }
 
     @Test
-    fun formatForDisplayAndNormalizeInputRoundTrip() {
+    fun formatForDisplayAndNormalizeInputRoundTripCaseInsensitively() {
         val code = RandomSecretCodeGenerator.generate()
         val formatted = RandomSecretCodeGenerator.formatForDisplay(code)
         val parts = formatted.split(" - ")
         assertEquals(3, parts.size)
-        assertTrue(parts.all { it.length == 5 })
+        assertTrue(parts.all { it.length == RandomSecretCodeGenerator.GROUP_SIZE })
         assertEquals(code, RandomSecretCodeGenerator.normalizeInput(formatted))
+        assertEquals(code, RandomSecretCodeGenerator.normalizeInput(formatted.lowercase()))
+    }
+
+    @Test
+    fun normalizeLegacyCaseSensitiveInputPreservesCaseAndSymbols() {
+        val legacy = "Ab3#C - d5%Ef - 7@Gh9"
+        assertEquals("Ab3#Cd5%Ef7@Gh9", RandomSecretCodeGenerator.normalizeLegacyCaseSensitiveInput(legacy))
     }
 }
