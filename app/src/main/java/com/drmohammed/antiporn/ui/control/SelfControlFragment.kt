@@ -457,38 +457,25 @@ class SelfControlFragment : Fragment() {
                 optionsCount
             )
             when (badgeState) {
-                1 -> {
-                    val bg = com.google.android.material.color.MaterialColors.getColor(
-                        viewBinding.tvSelfControlLockLiveBadge,
-                        R.attr.colorSuccessContainer
-                    )
-                    val fg = com.google.android.material.color.MaterialColors.getColor(
-                        viewBinding.tvSelfControlLockLiveBadge,
-                        R.attr.colorOnSuccessContainer
-                    )
-                    viewBinding.tvSelfControlLockLiveBadge.backgroundTintList =
-                        android.content.res.ColorStateList.valueOf(bg)
+                1, 2 -> {
+                    val isReady = badgeState == 1
+                    val badge = viewBinding.layoutSelfControlLockLiveBadge
+                    val bgAttr = if (isReady) R.attr.colorSuccessContainer else R.attr.colorCautionContainer
+                    val fgAttr = if (isReady) R.attr.colorOnSuccessContainer else R.attr.colorOnCautionContainer
+                    val iconRes = if (isReady) R.drawable.ic_lock_open_rounded else R.drawable.ic_lock_hourglass
+                    val textRes = if (isReady) R.string.self_control_lock_live_ready_badge else R.string.self_control_lock_live_pending_badge
+                    val bg = com.google.android.material.color.MaterialColors.getColor(badge, bgAttr)
+                    val fg = com.google.android.material.color.MaterialColors.getColor(badge, fgAttr)
+                    badge.backgroundTintList = android.content.res.ColorStateList.valueOf(bg)
+                    viewBinding.ivSelfControlLockLiveBadgeIcon.setImageResource(iconRes)
+                    viewBinding.ivSelfControlLockLiveBadgeIcon.imageTintList =
+                        android.content.res.ColorStateList.valueOf(fg)
                     viewBinding.tvSelfControlLockLiveBadge.setTextColor(fg)
-                    viewBinding.tvSelfControlLockLiveBadge.setText(R.string.self_control_lock_live_ready_badge)
-                    viewBinding.tvSelfControlLockLiveBadge.isVisible = true
-                }
-                2 -> {
-                    val bg = com.google.android.material.color.MaterialColors.getColor(
-                        viewBinding.tvSelfControlLockLiveBadge,
-                        R.attr.colorCautionContainer
-                    )
-                    val fg = com.google.android.material.color.MaterialColors.getColor(
-                        viewBinding.tvSelfControlLockLiveBadge,
-                        R.attr.colorOnCautionContainer
-                    )
-                    viewBinding.tvSelfControlLockLiveBadge.backgroundTintList =
-                        android.content.res.ColorStateList.valueOf(bg)
-                    viewBinding.tvSelfControlLockLiveBadge.setTextColor(fg)
-                    viewBinding.tvSelfControlLockLiveBadge.setText(R.string.self_control_lock_live_pending_badge)
-                    viewBinding.tvSelfControlLockLiveBadge.isVisible = true
+                    viewBinding.tvSelfControlLockLiveBadge.setText(textRes)
+                    badge.isVisible = true
                 }
                 else -> {
-                    viewBinding.tvSelfControlLockLiveBadge.isVisible = false
+                    viewBinding.layoutSelfControlLockLiveBadge.isVisible = false
                 }
             }
         }

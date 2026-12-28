@@ -4267,8 +4267,8 @@
     <string name="lock_vault_live_timers_guardian_ready">Guardian approved</string>
     <string name="lock_vault_live_timers_emergency_prefix">Emergency unlock — %1$s</string>
     <string name="lock_picker_group_custom">Fortresses &amp; App Groups</string>
-    <string name="self_control_lock_live_ready_badge">Ready to unlock now — tap for Key Vault</string>
-    <string name="self_control_lock_live_pending_badge">Emergency or pending unlock active — tap to view</string>
+    <string name="self_control_lock_live_ready_badge">Ready to unlock</string>
+    <string name="self_control_lock_live_pending_badge">Unlock pending</string>
     <string name="dialog_guardian_unlock_msg_ready_persistent">Your guardian approved changing \"%1$s\". This approval stays ready until you tap continue to apply the change once, or cancel it to keep the lock active.</string>
     <string name="dialog_guardian_unlock_btn_revoke_grant">Changed my mind — cancel approval &amp; keep lock</string>
     <string name="toast_guardian_grant_revoked">Approval cancelled and lock kept active.</string>

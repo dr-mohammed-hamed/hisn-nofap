@@ -4706,8 +4706,8 @@
     <string name="lock_vault_live_timers_guardian_ready">موافقة المشرف جاهزة</string>
     <string name="lock_vault_live_timers_emergency_prefix">فتح الطوارئ — %1$s</string>
     <string name="lock_picker_group_custom">الحصون ومجموعات التطبيقات</string>
-    <string name="self_control_lock_live_ready_badge">جاهز للفتح الآن — اضغط لخزنة الأقفال</string>
-    <string name="self_control_lock_live_pending_badge">طلب فتح طوارئ أو انتظار نشط — اضغط للمتابعة</string>
+    <string name="self_control_lock_live_ready_badge">جاهز للفتح</string>
+    <string name="self_control_lock_live_pending_badge">بانتظار الفتح</string>
     <string name="dialog_guardian_unlock_msg_ready_persistent">وافق المشرف على تعديل «%1$s». تبقى الموافقة جاهزة حتى تضغط متابعة لتنفيذ التعديل مرة واحدة، أو تلغيها وتُبقي القفل مفعّلاً.</string>
     <string name="dialog_guardian_unlock_btn_revoke_grant">تراجعت — إلغاء الموافقة وإبقاء القفل</string>
     <string name="toast_guardian_grant_revoked">تم إلغاء الموافقة وإبقاء القفل مفعّلاً.</string>
