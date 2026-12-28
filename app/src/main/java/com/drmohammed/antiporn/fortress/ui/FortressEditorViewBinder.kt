@@ -378,7 +378,7 @@ internal class FortressEditorViewBinder(
                 allowedCount == 0 -> activity.getString(R.string.fortress_allowed_apps_summary_none)
                 !isEmergency && isInternetCutEnabled && netCount > 0 ->
                     activity.getString(R.string.curfew_allowed_apps_count_with_net_format, allowedCount, netCount)
-                else -> activity.getString(R.string.curfew_allowed_apps_count_format, allowedCount)
+                else -> activity.resources.getQuantityString(R.plurals.curfew_allowed_apps_count, allowedCount, allowedCount)
             }
             FortressAppIconsStripHelper.renderStack(
                 container = binding.layoutEditorAppIcons,

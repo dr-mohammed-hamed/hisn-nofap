@@ -134,7 +134,7 @@ class CurfewSettingsActivity : AppCompatActivity() {
 
         onBackPressedDispatcher.addCallback(this, backPressedCallback)
 
-        viewBinder = CurfewSettingsViewBinder(this)
+        viewBinder = CurfewSettingsViewBinder(this, isRemote)
         optionLockHelper = SelfControlOptionLockHelper(
             activity = this,
             fragmentManager = supportFragmentManager,
@@ -271,7 +271,6 @@ class CurfewSettingsActivity : AppCompatActivity() {
         }
         attachViewBinderListeners(initialPolicy.customBlacklistPackages)
         viewBinder.updateTimingLabels()
-        viewBinder.updateAllowedAppsLabel()
         updateSaveButtonState()
         if (!isRemote) {
             optionLockHelper.observeLockStoreUpdates()
@@ -317,10 +316,14 @@ class CurfewSettingsActivity : AppCompatActivity() {
                     isStateCapturedAfterLoad = true
                     if (!wasStateCapturedAfterLoad) {
                         viewBinder.applyInitialPolicy(loaded)
+                    } else {
+                        viewBinder.updateAllowedAppsLabel()
                     }
                     attachViewBinderListeners(loaded.customBlacklistPackages)
                     viewBinder.updateTimingLabels()
-                    viewBinder.updateAllowedAppsLabel()
+                } catch (e: Exception) {
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                    Timber.tag(TAG).e(e, "Failed loading initial curfew policy")
                 } finally {
                     if (!isFinishing && !isDestroyed) {
                         isLoadingInitialPolicy = false
@@ -513,6 +516,9 @@ class CurfewSettingsActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        if (::viewBinder.isInitialized) {
+            viewBinder.cancelIconLoads()
+        }
         super.onDestroy()
     }
 

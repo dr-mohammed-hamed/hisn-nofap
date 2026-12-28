@@ -2,20 +2,33 @@ package com.drmohammed.antiporn.ui.control.curfew
 
 import android.os.Bundle
 import android.view.View
-import android.widget.RadioGroup
+import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.view.AccessibilityDelegateCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
+import androidx.lifecycle.lifecycleScope
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.model.PolicyMergeUtils
 import com.drmohammed.antiporn.curfew.CurfewConfig
 import com.drmohammed.antiporn.fortress.model.FortressAppMode
+import com.drmohammed.antiporn.ui.common.AppIconsEmptyBehavior
+import com.drmohammed.antiporn.ui.common.AppIconsRenderKey
+import com.drmohammed.antiporn.ui.common.AppIconsStackConfig
+import com.drmohammed.antiporn.ui.common.HisnAppIconsStackRenderer
 import com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.button.MaterialButtonToggleGroup
 import com.google.android.material.materialswitch.MaterialSwitch
-import com.google.android.material.radiobutton.MaterialRadioButton
 import com.google.android.material.timepicker.MaterialTimePicker
 import com.google.android.material.timepicker.TimeFormat
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
@@ -25,7 +38,8 @@ import java.util.Locale
  * isolating view wiring, time formatting, and dirty-state tracking.
  */
 internal class CurfewSettingsViewBinder(
-    private val activity: CurfewSettingsActivity
+    private val activity: CurfewSettingsActivity,
+    private var currentIsRemote: Boolean
 ) {
     var selectedStartHour = CurfewConfig.START_HOUR
     var selectedStartMinute = CurfewConfig.START_MINUTE
@@ -50,6 +64,7 @@ internal class CurfewSettingsViewBinder(
 
     internal lateinit var toolbar: MaterialToolbar
         private set
+    private lateinit var rowCurfewMaster: View
     private lateinit var switchCurfewMaster: MaterialSwitch
     private lateinit var btnChangeStartTime: MaterialButton
     private lateinit var btnChangeEndTime: MaterialButton
@@ -58,16 +73,21 @@ internal class CurfewSettingsViewBinder(
     private lateinit var btnChangeWeekendStartTime: MaterialButton
     private lateinit var btnChangeWeekendEndTime: MaterialButton
     private lateinit var switchCurfewInternetKill: MaterialSwitch
-    private lateinit var rgCurfewAppMode: RadioGroup
-    private lateinit var rbCurfewModeBlockList: MaterialRadioButton
-    private lateinit var rbCurfewModeAllowList: MaterialRadioButton
+    private lateinit var tgCurfewAppMode: MaterialButtonToggleGroup
+    private lateinit var btnCurfewModeBlockList: MaterialButton
+    private lateinit var btnCurfewModeAllowList: MaterialButton
+    private lateinit var rowCurfewAppsSelector: View
+    private lateinit var layoutCurfewAppIcons: LinearLayout
     private lateinit var tvCurfewBlockListInternetNote: TextView
     private lateinit var tvCurfewAppsTitle: TextView
     private lateinit var tvCurfewAllowedAppsCount: TextView
     private lateinit var tvCurfewNextEffectSummary: TextView
-    private lateinit var btnSelectCurfewApps: MaterialButton
     private lateinit var cardBottomBarCurfew: View
     private lateinit var btnSaveCurfewChanges: MaterialButton
+    private val trackedIconViews = mutableListOf<ImageView>()
+    private var lastRenderedIconsKey: AppIconsRenderKey? = null
+    private var labelResolveJob: Job? = null
+    private var labelResolveGeneration: Int = 0
 
     fun bindViews(canGoBack: () -> Boolean) {
         toolbar = activity.findViewById(R.id.toolbarCurfew)
@@ -77,22 +97,42 @@ internal class CurfewSettingsViewBinder(
             }
         }
 
+        rowCurfewMaster = activity.findViewById(R.id.rowCurfewMaster)
         switchCurfewMaster = activity.findViewById(R.id.switchCurfewMaster)
+        ViewCompat.setAccessibilityDelegate(rowCurfewMaster, object : AccessibilityDelegateCompat() {
+            override fun onInitializeAccessibilityNodeInfo(
+                host: View,
+                info: AccessibilityNodeInfoCompat
+            ) {
+                super.onInitializeAccessibilityNodeInfo(host, info)
+                info.className = android.widget.Switch::class.java.name
+                info.isCheckable = true
+                info.setChecked(
+                    if (switchCurfewMaster.isChecked) {
+                        AccessibilityNodeInfoCompat.CHECKED_STATE_TRUE
+                    } else {
+                        AccessibilityNodeInfoCompat.CHECKED_STATE_FALSE
+                    }
+                )
+            }
+        })
         btnChangeStartTime = activity.findViewById(R.id.btnChangeStartTime)
         btnChangeEndTime = activity.findViewById(R.id.btnChangeEndTime)
         switchWeekendCurfew = activity.findViewById(R.id.switchWeekendCurfew)
         layoutWeekendTimingContent = activity.findViewById(R.id.layoutWeekendTimingContent)
         btnChangeWeekendStartTime = activity.findViewById(R.id.btnChangeWeekendStartTime)
         btnChangeWeekendEndTime = activity.findViewById(R.id.btnChangeWeekendEndTime)
-        rgCurfewAppMode = activity.findViewById(R.id.rgCurfewAppMode)
-        rbCurfewModeBlockList = activity.findViewById(R.id.rbCurfewModeBlockList)
-        rbCurfewModeAllowList = activity.findViewById(R.id.rbCurfewModeAllowList)
+        tgCurfewAppMode = activity.findViewById(R.id.tgCurfewAppMode)
+        btnCurfewModeBlockList = activity.findViewById(R.id.btnCurfewModeBlockList)
+        btnCurfewModeAllowList = activity.findViewById(R.id.btnCurfewModeAllowList)
+        rowCurfewAppsSelector = activity.findViewById(R.id.rowCurfewAppsSelector)
+        layoutCurfewAppIcons = activity.findViewById(R.id.layoutCurfewAppIcons)
+        layoutCurfewAppIcons.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         switchCurfewInternetKill = activity.findViewById(R.id.switchCurfewInternetKill)
         tvCurfewBlockListInternetNote = activity.findViewById(R.id.tvCurfewBlockListInternetNote)
         tvCurfewAppsTitle = activity.findViewById(R.id.tvCurfewAppsTitle)
         tvCurfewAllowedAppsCount = activity.findViewById(R.id.tvCurfewAllowedAppsCount)
         tvCurfewNextEffectSummary = activity.findViewById(R.id.tvCurfewNextEffectSummary)
-        btnSelectCurfewApps = activity.findViewById(R.id.btnSelectCurfewApps)
         cardBottomBarCurfew = activity.findViewById(R.id.cardBottomBarCurfew)
         btnSaveCurfewChanges = activity.findViewById(R.id.btnSaveCurfewChanges)
     }
@@ -188,7 +228,14 @@ internal class CurfewSettingsViewBinder(
         isTimeWeakening: (isWeekend: Boolean, newStartH: Int, newStartM: Int, newEndH: Int, newEndM: Int) -> Boolean = { _, _, _, _, _ -> false },
         onTimeWeakeningAuthorized: (isWeekend: Boolean, startH: Int, startM: Int, endH: Int, endM: Int) -> Unit = { _, _, _, _, _ -> }
     ) {
+        currentIsRemote = isRemote
         reattachTimePickerListeners(onDirtyStateChanged, onWeakeningIntercept, isTimeWeakening, onTimeWeakeningAuthorized)
+
+        rowCurfewMaster.setOnClickListener {
+            if (controlsEnabled && switchCurfewMaster.isEnabled) {
+                switchCurfewMaster.toggle()
+            }
+        }
 
         switchCurfewMaster.setOnCheckedChangeListener { _, isChecked ->
             if (isProgrammaticUiUpdate) return@setOnCheckedChangeListener
@@ -224,9 +271,10 @@ internal class CurfewSettingsViewBinder(
             onDirtyStateChanged()
         }
 
-        rgCurfewAppMode.setOnCheckedChangeListener { _, checkedId ->
-            if (isUpdatingModeUi) return@setOnCheckedChangeListener
-            val targetMode = if (checkedId == R.id.rbCurfewModeBlockList) {
+        tgCurfewAppMode.clearOnButtonCheckedListeners()
+        tgCurfewAppMode.addOnButtonCheckedListener { _, checkedId, isChecked ->
+            if (!isChecked || isUpdatingModeUi) return@addOnButtonCheckedListener
+            val targetMode = if (checkedId == R.id.btnCurfewModeBlockList) {
                 FortressAppMode.BLOCK_LIST
             } else {
                 FortressAppMode.ALLOW_LIST
@@ -236,14 +284,17 @@ internal class CurfewSettingsViewBinder(
                 shouldInterceptWeakening(LockTargetIds.CURFEW_APP_MODE)
             ) {
                 isUpdatingModeUi = true
-                rgCurfewAppMode.check(R.id.rbCurfewModeAllowList)
-                isUpdatingModeUi = false
+                try {
+                    tgCurfewAppMode.check(R.id.btnCurfewModeAllowList)
+                } finally {
+                    isUpdatingModeUi = false
+                }
                 onWeakeningIntercept(LockTargetIds.CURFEW_APP_MODE, REQ_UNLOCK_APP_MODE) {
                     selectedAppMode = FortressAppMode.BLOCK_LIST
                     applyModeUiState()
                     onDirtyStateChanged()
                 }
-                return@setOnCheckedChangeListener
+                return@addOnButtonCheckedListener
             }
             if (targetMode == FortressAppMode.ALLOW_LIST) onStrengthened(LockTargetIds.CURFEW_APP_MODE)
             selectedAppMode = targetMode
@@ -287,7 +338,8 @@ internal class CurfewSettingsViewBinder(
             showTimePicker(TAG_PICKER_WEEKEND_END, selectedWeekendEndHour, selectedWeekendEndMinute, activity.getString(R.string.guardian_weekend_curfew_end_label), onDirtyStateChanged, onWeakeningIntercept, isTimeWeakening, onTimeWeakeningAuthorized)
         }
 
-        btnSelectCurfewApps.setOnClickListener {
+        rowCurfewAppsSelector.setOnClickListener {
+            if (!controlsEnabled) return@setOnClickListener
             if (activity.isFinishing || activity.isDestroyed || activity.supportFragmentManager.isStateSaved) {
                 return@setOnClickListener
             }
@@ -326,18 +378,12 @@ internal class CurfewSettingsViewBinder(
         isProgrammaticUiUpdate = true
         try {
             val isBlockMode = selectedAppMode == FortressAppMode.BLOCK_LIST
-            rgCurfewAppMode.check(
-                if (isBlockMode) R.id.rbCurfewModeBlockList else R.id.rbCurfewModeAllowList
+            tgCurfewAppMode.check(
+                if (isBlockMode) R.id.btnCurfewModeBlockList else R.id.btnCurfewModeAllowList
             )
             switchCurfewInternetKill.isChecked = !isBlockMode && isCurfewInternetKillEnabled
             switchCurfewInternetKill.isEnabled = controlsEnabled && !isBlockMode
             tvCurfewBlockListInternetNote.visibility = if (isBlockMode) View.VISIBLE else View.GONE
-            tvCurfewAppsTitle.setText(
-                if (isBlockMode) R.string.curfew_blocked_apps_title else R.string.curfew_allowed_apps_title
-            )
-            btnSelectCurfewApps.setText(
-                if (isBlockMode) R.string.curfew_btn_edit_blocked_apps else R.string.curfew_btn_edit_allowed_apps
-            )
         } finally {
             isProgrammaticUiUpdate = prevProg
             isUpdatingModeUi = false
@@ -346,24 +392,129 @@ internal class CurfewSettingsViewBinder(
     }
 
     fun updateAllowedAppsLabel() {
-        if (selectedAppMode == FortressAppMode.BLOCK_LIST) {
-            val count = selectedCurfewBlacklist.size
-            tvCurfewAllowedAppsCount.text = if (count == 0) {
-                activity.getString(R.string.curfew_blocked_apps_none)
-            } else {
-                activity.getString(R.string.curfew_blocked_apps_count_format, count)
-            }
-            updateNextEffectSummary()
-            return
+        val isBlockMode = selectedAppMode == FortressAppMode.BLOCK_LIST
+        val activePackages = HisnAppIconsStackRenderer.normalizePackages(
+            if (isBlockMode) selectedCurfewBlacklist else selectedCurfewWhitelist
+        )
+        val internetBadges = if (isBlockMode) {
+            emptySet()
+        } else {
+            HisnAppIconsStackRenderer.normalizePackages(selectedCurfewVpnBypass)
+                .intersect(activePackages)
         }
-        val allowedCount = selectedCurfewWhitelist.size
-        val netCount = selectedCurfewVpnBypass.count { selectedCurfewWhitelist.contains(it) }
-        tvCurfewAllowedAppsCount.text = when {
-            allowedCount == 0 -> activity.getString(R.string.curfew_allowed_apps_none)
-            netCount > 0 -> activity.getString(R.string.curfew_allowed_apps_count_with_net_format, allowedCount, netCount)
-            else -> activity.getString(R.string.curfew_allowed_apps_count_format, allowedCount)
+        val initialItems = HisnAppIconsStackRenderer.resolveSortedItems(
+            context = activity,
+            packages = activePackages,
+            isLocalMode = !currentIsRemote,
+            allowPackageManagerLookup = false
+        )
+        renderAppsSection(
+            isBlockMode = isBlockMode,
+            items = initialItems,
+            internetBadges = internetBadges
+        )
+
+        labelResolveJob?.cancel()
+        val generation = ++labelResolveGeneration
+        if (currentIsRemote || activePackages.isEmpty()) return
+
+        val appContext = activity.applicationContext
+        val capturedMode = selectedAppMode
+        val capturedRemote = currentIsRemote
+        val capturedBadges = internetBadges
+        val capturedPackages = activePackages
+        labelResolveJob = activity.lifecycleScope.launch {
+            val resolvedItems = withContext(Dispatchers.IO) {
+                HisnAppIconsStackRenderer.resolveSortedItems(
+                    context = appContext,
+                    packages = capturedPackages,
+                    isLocalMode = !capturedRemote,
+                    allowPackageManagerLookup = true
+                )
+            }
+            if (activity.isFinishing || activity.isDestroyed) return@launch
+            if (generation != labelResolveGeneration ||
+                capturedMode != selectedAppMode ||
+                capturedRemote != currentIsRemote
+            ) {
+                return@launch
+            }
+            if (resolvedItems != initialItems) {
+                renderAppsSection(
+                    isBlockMode = capturedMode == FortressAppMode.BLOCK_LIST,
+                    items = resolvedItems,
+                    internetBadges = capturedBadges
+                )
+            }
+        }
+    }
+
+    private fun renderAppsSection(
+        isBlockMode: Boolean,
+        items: List<com.drmohammed.antiporn.ui.common.AppIconStackItem>,
+        internetBadges: Set<String>
+    ) {
+        if (isBlockMode) {
+            val count = items.size
+            tvCurfewAppsTitle.text = if (count == 0) {
+                activity.getString(R.string.curfew_blocked_apps_title)
+            } else {
+                activity.resources.getQuantityString(R.plurals.curfew_blocked_apps_count, count, count)
+            }
+            tvCurfewAllowedAppsCount.text = HisnAppIconsStackRenderer.formatNamesSummary(
+                names = items.map { it.appName },
+                separator = activity.getString(R.string.list_separator),
+                emptyFallback = activity.getString(R.string.curfew_blocked_apps_none)
+            ) { head, remaining ->
+                activity.resources.getQuantityString(R.plurals.waqfa_target_apps_summary_more, remaining, head, remaining)
+            }
+        } else {
+            val allowedCount = items.size
+            val netCount = internetBadges.size
+            tvCurfewAppsTitle.text = when {
+                allowedCount == 0 -> activity.getString(R.string.curfew_allowed_apps_title)
+                netCount > 0 -> activity.getString(R.string.curfew_allowed_apps_count_with_net_format, allowedCount, netCount)
+                else -> activity.resources.getQuantityString(R.plurals.curfew_allowed_apps_count, allowedCount, allowedCount)
+            }
+            tvCurfewAllowedAppsCount.text = HisnAppIconsStackRenderer.formatNamesSummary(
+                names = items.map { it.appName },
+                separator = activity.getString(R.string.list_separator),
+                emptyFallback = activity.getString(R.string.curfew_allowed_apps_none)
+            ) { head, remaining ->
+                activity.resources.getQuantityString(R.plurals.waqfa_target_apps_summary_more, remaining, head, remaining)
+            }
+        }
+
+        val config = AppIconsStackConfig(
+            maxVisible = MAX_PREVIEW_ICONS,
+            emptyBehavior = AppIconsEmptyBehavior.PLACEHOLDER_CIRCLE
+        )
+        val renderKey = HisnAppIconsStackRenderer.buildRenderKey(
+            items = items,
+            isLocalMode = !currentIsRemote,
+            config = config,
+            internetBadgePackages = internetBadges,
+            scopeTag = selectedAppMode.name
+        )
+        if (renderKey != lastRenderedIconsKey) {
+            HisnAppIconsStackRenderer.render(
+                container = layoutCurfewAppIcons,
+                items = items,
+                isLocalMode = !currentIsRemote,
+                trackedViews = trackedIconViews,
+                config = config,
+                internetBadgePackages = internetBadges
+            )
+            lastRenderedIconsKey = renderKey
         }
         updateNextEffectSummary()
+    }
+
+    fun cancelIconLoads() {
+        labelResolveJob?.cancel()
+        labelResolveJob = null
+        lastRenderedIconsKey = null
+        HisnAppIconsStackRenderer.cancelLoads(trackedIconViews)
     }
 
     private fun formatTimeForLocale(h: Int, m: Int): String {
@@ -467,16 +618,18 @@ internal class CurfewSettingsViewBinder(
 
     fun setControlsEnabled(enabled: Boolean) {
         controlsEnabled = enabled
+        rowCurfewMaster.isEnabled = enabled
         switchCurfewMaster.isEnabled = enabled
         btnChangeStartTime.isEnabled = enabled
         btnChangeEndTime.isEnabled = enabled
         switchWeekendCurfew.isEnabled = enabled
         btnChangeWeekendStartTime.isEnabled = enabled
         btnChangeWeekendEndTime.isEnabled = enabled
-        rbCurfewModeBlockList.isEnabled = enabled
-        rbCurfewModeAllowList.isEnabled = enabled
+        tgCurfewAppMode.isEnabled = enabled
+        btnCurfewModeBlockList.isEnabled = enabled
+        btnCurfewModeAllowList.isEnabled = enabled
         switchCurfewInternetKill.isEnabled = enabled && selectedAppMode == FortressAppMode.ALLOW_LIST
-        btnSelectCurfewApps.isEnabled = enabled
+        rowCurfewAppsSelector.isEnabled = enabled
     }
 
     internal fun buildMergedPolicy(
@@ -666,6 +819,7 @@ internal class CurfewSettingsViewBinder(
     }
 
     companion object {
+        private const val MAX_PREVIEW_ICONS = 4
         private const val TAG_PICKER_START = "picker_start"
         private const val TAG_PICKER_END = "picker_end"
         private const val TAG_PICKER_WEEKEND_START = "picker_weekend_start"

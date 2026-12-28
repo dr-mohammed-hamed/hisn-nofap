@@ -17,9 +17,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.coroutineContext
 import java.io.File
 import java.io.FileOutputStream
 import java.lang.ref.WeakReference
@@ -198,8 +200,10 @@ object AppIconResolver {
         }
 
         // Tier 3: Local PackageManager (strictly gated to local mode)
+        coroutineContext.ensureActive()
         if (shouldUseLocalPackageManager(isLocalMode)) {
             val localBitmap = tryExtractFromPackageManager(context, packageName)
+            coroutineContext.ensureActive()
             if (localBitmap != null) {
                 saveBitmapToDisk(localBitmap, diskFile)
                 return localBitmap
@@ -207,8 +211,10 @@ object AppIconResolver {
         }
 
         // Tier 4: Fetch from Google Play Store CDN (only in remote ward mode)
+        coroutineContext.ensureActive()
         if (!isLocalMode) {
             val playStoreBitmap = AppIconPlayStoreClient.fetchIcon(packageName)
+            coroutineContext.ensureActive()
             if (playStoreBitmap != null) {
                 saveBitmapToDisk(playStoreBitmap, diskFile)
                 return playStoreBitmap

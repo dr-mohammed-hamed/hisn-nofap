@@ -2,13 +2,13 @@
 <FrameLayout
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
-    android:layout_width="38dp"
-    android:layout_height="38dp"
-    android:background="@drawable/bg_word_shield_scope_placeholder">
+    android:layout_width="40dp"
+    android:layout_height="40dp"
+    android:background="@drawable/bg_hisn_app_icons_placeholder">
 
     <ImageView
-        android:layout_width="20dp"
-        android:layout_height="20dp"
+        android:layout_width="22dp"
+        android:layout_height="22dp"
         android:layout_gravity="center"
         android:contentDescription="@null"
         android:src="@drawable/ic_apps"

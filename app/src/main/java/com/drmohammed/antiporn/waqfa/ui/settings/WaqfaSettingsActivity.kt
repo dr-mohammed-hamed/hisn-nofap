@@ -315,7 +315,9 @@ class WaqfaSettingsActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        targetAppsBinder.cancelIconLoads()
+        if (::targetAppsBinder.isInitialized) {
+            targetAppsBinder.cancelIconLoads()
+        }
         if (::durationsReactionBinder.isInitialized) {
             durationsReactionBinder.cancelAnimations()
         }

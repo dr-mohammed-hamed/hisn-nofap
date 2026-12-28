@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<com.google.android.material.card.MaterialCardView
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="wrap_content"
+    android:layout_height="32dp"
+    android:minWidth="32dp"
+    app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
+    app:cardCornerRadius="10dp"
+    app:cardElevation="0dp"
+    app:strokeColor="?attr/colorSurfaceContainer"
+    app:strokeWidth="1.5dp">
+
+    <TextView
+        android:id="@+id/tvOverflowBadge"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:maxLines="1"
+        android:paddingHorizontal="6dp"
+        android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
+        android:textColor="?attr/colorOnSurfaceVariant"
+        android:textDirection="ltr"
+        tools:text="+5" />
+</com.google.android.material.card.MaterialCardView>

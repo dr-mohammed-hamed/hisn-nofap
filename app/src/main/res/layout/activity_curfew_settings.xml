@@ -12,31 +12,39 @@
         android:id="@+id/toolbarCurfew"
         android:layout_width="match_parent"
         android:layout_height="?attr/actionBarSize"
+        android:background="@android:color/transparent"
         app:navigationContentDescription="@string/btn_back"
         app:navigationIcon="?attr/homeAsUpIndicator"
+        app:navigationIconTint="?attr/colorOnSurface"
         app:title="@string/curfew_title"
         app:titleTextColor="?attr/colorOnSurface" />
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="?attr/colorOutlineVariant" />
 
     <ScrollView
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
         android:clipToPadding="false"
-        android:fillViewport="true">
+        android:fillViewport="true"
+        android:overScrollMode="never">
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
             android:paddingHorizontal="16dp"
-            android:paddingTop="8dp"
+            android:paddingTop="12dp"
             android:paddingBottom="24dp">
 
             <include
                 android:id="@+id/bannerLockStatus"
                 layout="@layout/view_hisn_lock_status_banner" />
 
-            <!-- Card 1: Master Curfew Switch -->
+            <!-- Card 1: Slim Hero Card -->
             <com.google.android.material.card.MaterialCardView
                 style="@style/Widget.Hisn.Card.Surface"
                 android:layout_width="match_parent"
@@ -44,19 +52,41 @@
                 android:layout_marginBottom="12dp">
 
                 <LinearLayout
+                    android:id="@+id/rowCurfewMaster"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:background="?attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:focusable="true"
                     android:gravity="center_vertical"
+                    android:minHeight="48dp"
                     android:orientation="horizontal"
-                    android:paddingHorizontal="16dp"
-                    android:paddingVertical="14dp">
+                    android:padding="16dp">
+
+                    <FrameLayout
+                        android:layout_width="40dp"
+                        android:layout_height="40dp"
+                        android:layout_marginEnd="12dp"
+                        android:background="@drawable/bg_shield_icon_circle">
+
+                        <ImageView
+                            android:layout_width="22dp"
+                            android:layout_height="22dp"
+                            android:layout_gravity="center"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_shield_curfew"
+                            app:tint="?attr/colorPrimary" />
+                    </FrameLayout>
 
                     <TextView
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
+                        android:layout_marginEnd="12dp"
                         android:layout_weight="1"
+                        android:ellipsize="end"
+                        android:maxLines="1"
                         android:text="@string/curfew_master_switch"
-                        android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                        android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
                         android:textColor="?attr/colorOnSurface" />
 
                     <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
@@ -69,164 +99,191 @@
                     <com.google.android.material.materialswitch.MaterialSwitch
                         android:id="@+id/switchCurfewMaster"
                         android:layout_width="wrap_content"
-                        android:layout_height="wrap_content" />
+                        android:layout_height="wrap_content"
+                        android:clickable="false"
+                        android:focusable="false"
+                        android:importantForAccessibility="no"
+                        android:saveEnabled="false" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
-            <!-- Card 2: Weekday Curfew Hours -->
-            <com.google.android.material.card.MaterialCardView
-                android:id="@+id/cardWeekdayHours"
-                style="@style/Widget.Hisn.Card.Surface"
+            <!-- Grouped Configuration Sections -->
+            <LinearLayout
+                android:id="@+id/layoutCurfewConfigSections"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="12dp">
+                android:orientation="vertical">
 
-                <LinearLayout
+                <!-- Card 2: Unified Apps & Restriction Mode -->
+                <com.google.android.material.card.MaterialCardView
+                    android:id="@+id/cardCurfewAllowedApps"
+                    style="@style/Widget.Hisn.Card.Surface"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:padding="16dp">
+                    android:layout_marginBottom="12dp">
 
                     <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
-
-                        <TextView
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:text="@string/curfew_weekday_label"
-                            android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
-                            android:textColor="?attr/colorPrimary" />
-
-                        <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
-                            android:id="@+id/pillLockCurfewSchedule"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:visibility="gone" />
-                    </LinearLayout>
-
-                    <!-- Start Time Row -->
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="12dp"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
-
-                        <TextView
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_marginEnd="8dp"
-                            android:layout_weight="1"
-                            android:text="@string/guardian_curfew_start_label"
-                            android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
-                            android:textColor="?attr/colorOnSurface" />
-
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btnChangeStartTime"
-                            style="@style/Widget.Material3.Button.TonalButton"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:minHeight="48dp"
-                            android:minWidth="80dp"
-                            android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
-                            app:cornerRadius="10dp"
-                            tools:text="08:30 PM" />
-                    </LinearLayout>
-
-                    <View
-                        android:layout_width="match_parent"
-                        android:layout_height="1dp"
-                        android:layout_marginVertical="10dp"
-                        android:background="?attr/colorOutlineVariant" />
-
-                    <!-- End Time Row -->
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
-
-                        <TextView
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_marginEnd="8dp"
-                            android:layout_weight="1"
-                            android:text="@string/guardian_curfew_end_label"
-                            android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
-                            android:textColor="?attr/colorOnSurface" />
-
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btnChangeEndTime"
-                            style="@style/Widget.Material3.Button.TonalButton"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:minHeight="48dp"
-                            android:minWidth="80dp"
-                            android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
-                            app:cornerRadius="10dp"
-                            tools:text="07:00 AM" />
-                    </LinearLayout>
-                </LinearLayout>
-            </com.google.android.material.card.MaterialCardView>
-
-            <!-- Card 3: Weekend Curfew Hours -->
-            <com.google.android.material.card.MaterialCardView
-                android:id="@+id/cardWeekendHours"
-                style="@style/Widget.Hisn.Card.Surface"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginBottom="12dp">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:padding="16dp">
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
-
-                        <TextView
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:text="@string/curfew_weekend_switch"
-                            android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
-                            android:textColor="?attr/colorOnSurface" />
-
-                        <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
-                            android:id="@+id/pillLockCurfewWeekend"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginEnd="4dp"
-                            android:visibility="gone" />
-
-                        <com.google.android.material.materialswitch.MaterialSwitch
-                            android:id="@+id/switchWeekendCurfew"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content" />
-                    </LinearLayout>
-
-                    <LinearLayout
-                        android:id="@+id/layoutWeekendTimingContent"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:orientation="vertical">
 
+                        <!-- Mode Toggle Section -->
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical"
+                            android:paddingHorizontal="16dp"
+                            android:paddingTop="14dp"
+                            android:paddingBottom="12dp">
+
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal">
+
+                                <TextView
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_weight="1"
+                                    android:text="@string/app_mode_section_title"
+                                    android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
+                                    android:textColor="?attr/colorPrimary" />
+
+                                <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
+                                    android:id="@+id/pillLockCurfewAppMode"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:visibility="gone" />
+                            </LinearLayout>
+
+                            <com.google.android.material.button.MaterialButtonToggleGroup
+                                android:id="@+id/tgCurfewAppMode"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="8dp"
+                                app:selectionRequired="true"
+                                app:singleSelection="true">
+
+                                <com.google.android.material.button.MaterialButton
+                                    android:id="@+id/btnCurfewModeBlockList"
+                                    style="?attr/materialButtonOutlinedStyle"
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_weight="1"
+                                    android:gravity="center"
+                                    android:maxLines="2"
+                                    android:minHeight="48dp"
+                                    android:paddingHorizontal="8dp"
+                                    android:text="@string/restriction_mode_block_selected_only"
+                                    android:textAppearance="@style/TextAppearance.Hisn.LabelMedium" />
+
+                                <com.google.android.material.button.MaterialButton
+                                    android:id="@+id/btnCurfewModeAllowList"
+                                    style="?attr/materialButtonOutlinedStyle"
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_weight="1"
+                                    android:gravity="center"
+                                    android:maxLines="2"
+                                    android:minHeight="48dp"
+                                    android:paddingHorizontal="8dp"
+                                    android:text="@string/restriction_mode_allow_selected_only"
+                                    android:textAppearance="@style/TextAppearance.Hisn.LabelMedium" />
+                            </com.google.android.material.button.MaterialButtonToggleGroup>
+                        </LinearLayout>
+
                         <View
                             android:layout_width="match_parent"
                             android:layout_height="1dp"
-                            android:layout_marginVertical="10dp"
+                            android:layout_marginHorizontal="16dp"
                             android:background="?attr/colorOutlineVariant" />
 
-                        <!-- Weekend Start Time -->
+                        <!-- Interactive App Selector Row (2-tier to avoid 360dp truncation) -->
+                        <LinearLayout
+                            android:id="@+id/rowCurfewAppsSelector"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:background="?attr/selectableItemBackground"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:minHeight="64dp"
+                            android:orientation="vertical"
+                            android:padding="16dp">
+
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal">
+
+                                <TextView
+                                    android:id="@+id/tvCurfewAppsTitle"
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginEnd="8dp"
+                                    android:layout_weight="1"
+                                    android:ellipsize="end"
+                                    android:maxLines="2"
+                                    android:text="@string/curfew_allowed_apps_title"
+                                    android:textAlignment="viewStart"
+                                    android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                                    android:textColor="?attr/colorOnSurface" />
+
+                                <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
+                                    android:id="@+id/pillLockCurfewApps"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginEnd="6dp"
+                                    android:visibility="gone" />
+
+                                <ImageView
+                                    android:layout_width="20dp"
+                                    android:layout_height="20dp"
+                                    android:contentDescription="@null"
+                                    android:src="@drawable/ic_chevron_forward"
+                                    app:tint="?attr/colorOnSurfaceVariant" />
+                            </LinearLayout>
+
+                            <TextView
+                                android:id="@+id/tvCurfewAllowedAppsCount"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:ellipsize="end"
+                                android:maxLines="2"
+                                android:textAlignment="viewStart"
+                                android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+                                android:textColor="?attr/colorOnSurfaceVariant"
+                                tools:text="جميع التطبيقات معلقة أثناء الحظر" />
+
+                            <LinearLayout
+                                android:id="@+id/layoutCurfewAppIcons"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="10dp"
+                                android:clipChildren="false"
+                                android:clipToPadding="false"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal" />
+                        </LinearLayout>
+                    </LinearLayout>
+                </com.google.android.material.card.MaterialCardView>
+
+                <!-- Card 3: Unified Curfew Schedule (Weekday + Expandable Weekend) -->
+                <com.google.android.material.card.MaterialCardView
+                    android:id="@+id/cardWeekdayHours"
+                    style="@style/Widget.Hisn.Card.Surface"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="12dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:padding="16dp">
+
                         <LinearLayout
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
@@ -236,21 +293,41 @@
                             <TextView
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:text="@string/curfew_weekday_label"
+                                android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
+                                android:textColor="?attr/colorPrimary" />
+
+                            <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
+                                android:id="@+id/pillLockCurfewSchedule"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:visibility="gone" />
+                        </LinearLayout>
+
+                        <!-- Start Time Row -->
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="12dp"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
                                 android:layout_marginEnd="8dp"
                                 android:layout_weight="1"
-                                android:text="@string/guardian_weekend_curfew_start_label"
+                                android:text="@string/guardian_curfew_start_label"
                                 android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
                                 android:textColor="?attr/colorOnSurface" />
 
                             <com.google.android.material.button.MaterialButton
-                                android:id="@+id/btnChangeWeekendStartTime"
-                                style="@style/Widget.Material3.Button.TonalButton"
+                                android:id="@+id/btnChangeStartTime"
+                                style="@style/Widget.Hisn.Button.Tonal"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:minHeight="48dp"
                                 android:minWidth="80dp"
-                                android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
-                                app:cornerRadius="10dp"
                                 tools:text="08:30 PM" />
                         </LinearLayout>
 
@@ -260,7 +337,7 @@
                             android:layout_marginVertical="10dp"
                             android:background="?attr/colorOutlineVariant" />
 
-                        <!-- Weekend End Time -->
+                        <!-- End Time Row -->
                         <LinearLayout
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
@@ -272,208 +349,180 @@
                                 android:layout_height="wrap_content"
                                 android:layout_marginEnd="8dp"
                                 android:layout_weight="1"
-                                android:text="@string/guardian_weekend_curfew_end_label"
+                                android:text="@string/guardian_curfew_end_label"
                                 android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
                                 android:textColor="?attr/colorOnSurface" />
 
                             <com.google.android.material.button.MaterialButton
-                                android:id="@+id/btnChangeWeekendEndTime"
-                                style="@style/Widget.Material3.Button.TonalButton"
+                                android:id="@+id/btnChangeEndTime"
+                                style="@style/Widget.Hisn.Button.Tonal"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:minHeight="48dp"
                                 android:minWidth="80dp"
-                                android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
-                                app:cornerRadius="10dp"
                                 tools:text="07:00 AM" />
                         </LinearLayout>
-                    </LinearLayout>
-                </LinearLayout>
-            </com.google.android.material.card.MaterialCardView>
 
-            <!-- Card 3.5: Curfew App Restriction Mode -->
-            <com.google.android.material.card.MaterialCardView
-                android:id="@+id/cardCurfewAppMode"
-                style="@style/Widget.Hisn.Card.Surface"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginBottom="12dp">
+                        <View
+                            android:layout_width="match_parent"
+                            android:layout_height="1dp"
+                            android:layout_marginVertical="12dp"
+                            android:background="?attr/colorOutlineVariant" />
 
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:padding="16dp">
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
-
-                        <TextView
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:text="@string/app_mode_section_title"
-                            android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
-                            android:textColor="?attr/colorPrimary" />
-
-                        <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
-                            android:id="@+id/pillLockCurfewAppMode"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:visibility="gone" />
-                    </LinearLayout>
-
-                    <RadioGroup
-                        android:id="@+id/rgCurfewAppMode"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:orientation="vertical">
-
-                        <com.google.android.material.radiobutton.MaterialRadioButton
-                            android:id="@+id/rbCurfewModeBlockList"
+                        <!-- Weekend Switch Row -->
+                        <LinearLayout
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="@string/restriction_mode_block_selected_only"
-                            android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
-                            android:textColor="?attr/colorOnSurface" />
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
 
-                        <com.google.android.material.radiobutton.MaterialRadioButton
-                            android:id="@+id/rbCurfewModeAllowList"
+                            <TextView
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:text="@string/curfew_weekend_switch"
+                                android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
+                                android:textColor="?attr/colorOnSurface" />
+
+                            <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
+                                android:id="@+id/pillLockCurfewWeekend"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginEnd="4dp"
+                                android:visibility="gone" />
+
+                            <com.google.android.material.materialswitch.MaterialSwitch
+                                android:id="@+id/switchWeekendCurfew"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:saveEnabled="false" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:id="@+id/layoutWeekendTimingContent"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="@string/restriction_mode_allow_selected_only"
-                            android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
-                            android:textColor="?attr/colorOnSurface" />
-                    </RadioGroup>
-                </LinearLayout>
-            </com.google.android.material.card.MaterialCardView>
+                            android:orientation="vertical">
 
-            <!-- Card 4: Cut Internet During Curfew -->
-            <com.google.android.material.card.MaterialCardView
-                style="@style/Widget.Hisn.Card.Surface"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginBottom="12dp">
+                            <View
+                                android:layout_width="match_parent"
+                                android:layout_height="1dp"
+                                android:layout_marginVertical="10dp"
+                                android:background="?attr/colorOutlineVariant" />
 
-                <LinearLayout
+                            <!-- Weekend Start Time -->
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal">
+
+                                <TextView
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginEnd="8dp"
+                                    android:layout_weight="1"
+                                    android:text="@string/guardian_weekend_curfew_start_label"
+                                    android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
+                                    android:textColor="?attr/colorOnSurface" />
+
+                                <com.google.android.material.button.MaterialButton
+                                    android:id="@+id/btnChangeWeekendStartTime"
+                                    style="@style/Widget.Hisn.Button.Tonal"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:minWidth="80dp"
+                                    tools:text="08:30 PM" />
+                            </LinearLayout>
+
+                            <View
+                                android:layout_width="match_parent"
+                                android:layout_height="1dp"
+                                android:layout_marginVertical="10dp"
+                                android:background="?attr/colorOutlineVariant" />
+
+                            <!-- Weekend End Time -->
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal">
+
+                                <TextView
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginEnd="8dp"
+                                    android:layout_weight="1"
+                                    android:text="@string/guardian_weekend_curfew_end_label"
+                                    android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
+                                    android:textColor="?attr/colorOnSurface" />
+
+                                <com.google.android.material.button.MaterialButton
+                                    android:id="@+id/btnChangeWeekendEndTime"
+                                    style="@style/Widget.Hisn.Button.Tonal"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:minWidth="80dp"
+                                    tools:text="07:00 AM" />
+                            </LinearLayout>
+                        </LinearLayout>
+                    </LinearLayout>
+                </com.google.android.material.card.MaterialCardView>
+
+                <!-- Card 4: Cut Internet During Curfew -->
+                <com.google.android.material.card.MaterialCardView
+                    style="@style/Widget.Hisn.Card.Surface"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:paddingHorizontal="16dp"
-                    android:paddingVertical="14dp">
+                    android:layout_marginBottom="12dp">
 
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
+                        android:orientation="vertical"
+                        android:paddingHorizontal="16dp"
+                        android:paddingVertical="14dp">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:text="@string/curfew_internet_kill_switch"
+                                android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
+                                android:textColor="?attr/colorOnSurface" />
+
+                            <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
+                                android:id="@+id/pillLockCurfewInternetKill"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginEnd="4dp"
+                                android:visibility="gone" />
+
+                            <com.google.android.material.materialswitch.MaterialSwitch
+                                android:id="@+id/switchCurfewInternetKill"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:saveEnabled="false" />
+                        </LinearLayout>
 
                         <TextView
-                            android:layout_width="0dp"
+                            android:id="@+id/tvCurfewBlockListInternetNote"
+                            android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:text="@string/curfew_internet_kill_switch"
-                            android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
-                            android:textColor="?attr/colorOnSurface" />
-
-                        <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
-                            android:id="@+id/pillLockCurfewInternetKill"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginEnd="4dp"
-                            android:visibility="gone" />
-
-                        <com.google.android.material.materialswitch.MaterialSwitch
-                            android:id="@+id/switchCurfewInternetKill"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content" />
-                    </LinearLayout>
-
-                    <TextView
-                        android:id="@+id/tvCurfewBlockListInternetNote"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:text="@string/app_mode_internet_cut_disabled_note"
-                        android:textAppearance="@style/TextAppearance.Hisn.Caption"
-                        android:textColor="?attr/colorOnSurfaceVariant"
-                        android:visibility="gone"
-                        tools:visibility="visible" />
-                </LinearLayout>
-            </com.google.android.material.card.MaterialCardView>
-
-            <!-- Card 5: Allowed Apps During Curfew -->
-            <com.google.android.material.card.MaterialCardView
-                android:id="@+id/cardCurfewAllowedApps"
-                style="@style/Widget.Hisn.Card.Surface"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginBottom="12dp">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:paddingHorizontal="16dp"
-                    android:paddingVertical="14dp">
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
-
-                        <TextView
-                            android:id="@+id/tvCurfewAppsTitle"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:text="@string/curfew_allowed_apps_title"
-                            android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
-                            android:textColor="?attr/colorOnSurface" />
-
-                        <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
-                            android:id="@+id/pillLockCurfewApps"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:visibility="gone" />
-                    </LinearLayout>
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
-
-                        <TextView
-                            android:id="@+id/tvCurfewAllowedAppsCount"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_marginEnd="12dp"
-                            android:layout_weight="1"
-                            android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+                            android:layout_marginTop="8dp"
+                            android:text="@string/app_mode_internet_cut_disabled_note"
+                            android:textAppearance="@style/TextAppearance.Hisn.Caption"
                             android:textColor="?attr/colorOnSurfaceVariant"
-                            tools:text="جميع التطبيقات معلقة أثناء الحظر" />
-
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btnSelectCurfewApps"
-                            style="@style/Widget.Material3.Button.TonalButton"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:minHeight="48dp"
-                            android:minWidth="80dp"
-                            android:text="@string/curfew_btn_edit_allowed_apps"
-                            android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
-                            app:cornerRadius="10dp" />
+                            android:visibility="gone"
+                            tools:visibility="visible" />
                     </LinearLayout>
-                </LinearLayout>
-            </com.google.android.material.card.MaterialCardView>
-
+                </com.google.android.material.card.MaterialCardView>
+            </LinearLayout>
         </LinearLayout>
     </ScrollView>
 
@@ -511,8 +560,7 @@
                 android:layout_height="wrap_content"
                 android:minHeight="52dp"
                 android:text="@string/btn_save_changes"
-                android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
-                app:cornerRadius="14dp" />
+                android:textAppearance="@style/TextAppearance.Hisn.TitleSmall" />
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
 

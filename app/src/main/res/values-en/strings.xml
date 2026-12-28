@@ -1208,7 +1208,7 @@
         <item quantity="one">%1$s and 1 more</item>
         <item quantity="other">%1$s and %2$d more</item>
     </plurals>
-    <string name="waqfa_target_apps_overflow_badge">+%1$d</string>
+    <string name="hisn_app_icons_overflow_badge">+%1$d</string>
     <string name="waqfa_local_warning_usage_access">Grant Usage Access permission so Waqfa can pause selected apps when opened.</string>
     <string name="waqfa_btn_grant_usage_access">Grant Access</string>
     <plurals name="waqfa_minutes_plural">
@@ -1261,9 +1261,12 @@
     <string name="curfew_internet_kill_switch">Cut Internet During Curfew</string>
     <string name="curfew_allowed_apps_title">Allowed Apps</string>
     <string name="curfew_allowed_apps_none">All apps suspended during curfew</string>
-    <string name="curfew_allowed_apps_count_format">%1$d apps allowed</string>
+    <plurals name="curfew_allowed_apps_count">
+        <item quantity="zero">All apps suspended during curfew</item>
+        <item quantity="one">%1$d app allowed</item>
+        <item quantity="other">%1$d apps allowed</item>
+    </plurals>
     <string name="curfew_allowed_apps_count_with_net_format">%1$d allowed (%2$d with internet)</string>
-    <string name="curfew_btn_edit_allowed_apps">Edit</string>
     <string name="curfew_picker_title">Curfew Allowed Apps</string>
     <string name="curfew_picker_desc">Select apps allowed to open or access internet during curfew</string>
     <string name="curfew_picker_search_hint">Search apps...</string>
@@ -1557,7 +1560,6 @@
     <string name="hidden_browser_summary_status_locked">Locked by Guardian</string>
     <string name="hidden_browser_target_apps_empty_title">Select protected apps</string>
     <string name="hidden_browser_target_apps_empty_desc">e.g. Telegram, Instagram, Facebook &amp; X</string>
-    <string name="hidden_browser_target_apps_overflow_badge">+%d</string>
     <string name="hidden_browser_engine_action_enable">Enable</string>
     <string name="hidden_browser_reaction_close_only_desc">Goes back or closes the page immediately (recommended).</string>
     <string name="hidden_browser_reaction_exit_and_freeze_desc">Closes the app and pauses it for the duration you set.</string>
@@ -1603,7 +1605,7 @@
     <string name="feature_name_page_shield">Page Shield</string>
     <string name="feature_name_word_shield">Word Shield</string>
     <string name="feature_name_hidden_browser">In-App Browser Shield</string>
-    <string name="list_separator">, </string>
+    <string name="list_separator">", "</string>
     <string name="notif_remote_a11y_required_title">Permission Required</string>
     <string name="notif_remote_a11y_required_msg">Tap to enable Accessibility Service to keep the app running.</string>
     <string name="notif_remote_usage_access_required_title">Permission Required</string>
@@ -2158,7 +2160,7 @@
     <string name="word_shield_scope_all_apps_desc">Monitors all apps except excluded ones</string>
     <string name="word_shield_scope_all_apps_desc_with_excluded">Excluded (%2$d): %1$s</string>
     <string name="word_shield_scope_all_apps_excluded_loading">Excluded: %1$d</string>
-    <string name="word_shield_list_separator">, </string>
+    <string name="word_shield_list_separator">", "</string>
     <string name="word_shield_show_words_cd">Show blocked words</string>
     <string name="word_shield_hide_words_cd">Hide blocked words</string>
     <string name="word_shield_pending_input_mixed_saved_hint">Added %1$d word(s) and saved; skipped %2$d duplicate or invalid</string>
@@ -2198,9 +2200,12 @@
     <string name="fortress_blocked_apps_summary_format">Block %1$d app(s)</string>
     <string name="fortress_error_blocklist_empty">Please select at least one app to block</string>
     <string name="curfew_blocked_apps_title">Blocked Apps During Curfew</string>
-    <string name="curfew_btn_edit_blocked_apps">Select Blocked Apps</string>
     <string name="curfew_blocked_apps_none">No apps selected to block</string>
-    <string name="curfew_blocked_apps_count_format">%1$d app(s) blocked</string>
+    <plurals name="curfew_blocked_apps_count">
+        <item quantity="zero">No apps selected to block</item>
+        <item quantity="one">%1$d app blocked</item>
+        <item quantity="other">%1$d apps blocked</item>
+    </plurals>
     <string name="curfew_error_blocklist_empty">Please select at least one app to block when Night Curfew is enabled in this mode</string>
 
     <!-- Save-Time Activation Guard -->
@@ -3591,7 +3596,6 @@
     <string name="fortress_badge_internet_on">Internet on</string>
     <string name="fortress_unlock_global_scope_note">App locks apply to early unlock across all fortresses</string>
     <string name="fortress_kiosk_disabled_for_block_mode">Full Power turned off — it requires Allow-list mode</string>
-    <string name="fortress_icons_overflow_format">+%1$d</string>
     <string name="kiosk_toast_app_unavailable">This app is currently unavailable</string>
     <string name="kiosk_toast_dialer_unavailable">Could not open the phone dialer</string>
     <string name="kiosk_toast_lock_task_failed">Could not pin Full Power mode</string>

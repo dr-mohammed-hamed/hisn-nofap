@@ -1543,7 +1543,7 @@
         <item quantity="many">%1$s و%2$d غيرها</item>
         <item quantity="other">%1$s و%2$d غيرها</item>
     </plurals>
-    <string name="waqfa_target_apps_overflow_badge">+%1$d</string>
+    <string name="hisn_app_icons_overflow_badge">+%1$d</string>
     <string name="waqfa_local_warning_usage_access">يلزم منح إذن «الوصول لبيانات الاستخدام» ليعمل نظام «وَقْفَة» عند فتح التطبيقات المختارة.</string>
     <string name="waqfa_btn_grant_usage_access">منح الإذن</string>
     <plurals name="waqfa_minutes_plural">
@@ -1612,9 +1612,15 @@
     <string name="curfew_internet_kill_switch">قطع الإنترنت أثناء الحظر</string>
     <string name="curfew_allowed_apps_title">التطبيقات المسموحة</string>
     <string name="curfew_allowed_apps_none">جميع التطبيقات معلقة أثناء الحظر</string>
-    <string name="curfew_allowed_apps_count_format">%1$d تطبيق مسموح</string>
+    <plurals name="curfew_allowed_apps_count">
+        <item quantity="zero">جميع التطبيقات معلقة أثناء الحظر</item>
+        <item quantity="one">تطبيق واحد مسموح</item>
+        <item quantity="two">تطبيقان مسموحان</item>
+        <item quantity="few">%1$d تطبيقات مسموحة</item>
+        <item quantity="many">%1$d تطبيقاً مسموحاً</item>
+        <item quantity="other">%1$d تطبيق مسموح</item>
+    </plurals>
     <string name="curfew_allowed_apps_count_with_net_format">%1$d مسموح (%2$d مع الإنترنت)</string>
-    <string name="curfew_btn_edit_allowed_apps">تعديل</string>
     <string name="curfew_picker_title">التطبيقات المسموحة في الحظر</string>
     <string name="curfew_picker_desc">حدد التطبيقات التي يسمح بفتحها أو اتصالها بالإنترنت أثناء الحظر</string>
     <string name="curfew_picker_search_hint">بحث عن تطبيق...</string>
@@ -1845,7 +1851,6 @@
     <string name="hidden_browser_summary_status_locked">مقفل بواسطة المشرف</string>
     <string name="hidden_browser_target_apps_empty_title">اختر التطبيقات المحمية</string>
     <string name="hidden_browser_target_apps_empty_desc">مثل تليجرام، إنستجرام، فيسبوك وX</string>
-    <string name="hidden_browser_target_apps_overflow_badge">+%d</string>
     <string name="hidden_browser_engine_action_enable">تفعيل</string>
     <string name="hidden_browser_reaction_close_only_desc">يعود بك للخلف أو يغلق الصفحة فوراً (موصى به).</string>
     <string name="hidden_browser_reaction_exit_and_freeze_desc">يغلق التطبيق ويوقفه مؤقتاً للمدة التي تحددها.</string>
@@ -1876,6 +1881,7 @@
         <item quantity="other">%d تطبيق محمي</item>
     </plurals>
     <plurals name="hidden_browser_target_apps_summary_more">
+        <item quantity="zero">%1$s</item>
         <item quantity="one">%1$s وتطبيق آخر</item>
         <item quantity="two">%1$s وتطبيقان آخران</item>
         <item quantity="few">%1$s و%2$d أخرى</item>
@@ -1883,6 +1889,7 @@
         <item quantity="other">%1$s و%2$d أخرى</item>
     </plurals>
     <plurals name="hidden_browser_shield_active_desc_plural">
+        <item quantity="zero">لا توجد تطبيقات محمية حالياً</item>
         <item quantity="one">يحمي تطبيقاً واحداً من فتح الروابط داخلياً</item>
         <item quantity="two">يحمي تطبيقين من فتح الروابط داخلياً</item>
         <item quantity="few">يحمي %d تطبيقات من فتح الروابط داخلياً</item>
@@ -1905,7 +1912,7 @@
     <string name="feature_name_page_shield">درع الصفحات</string>
     <string name="feature_name_word_shield">درع الكلمات</string>
     <string name="feature_name_hidden_browser">درع المتصفح الداخلي</string>
-    <string name="list_separator">، </string>
+    <string name="list_separator">"، "</string>
     <string name="notif_remote_a11y_required_title">مطلوب تفعيل إذن</string>
     <string name="notif_remote_a11y_required_msg">اضغط لتفعيل خدمة الوصول لاستمرار عمل التطبيق.</string>
     <string name="notif_remote_usage_access_required_title">مطلوب تفعيل إذن</string>
@@ -2471,7 +2478,7 @@
     <string name="word_shield_scope_all_apps_desc">تعمل المراقبة على جميع التطبيقات ما عدا المستثناة</string>
     <string name="word_shield_scope_all_apps_desc_with_excluded">مستثنى (%2$d): %1$s</string>
     <string name="word_shield_scope_all_apps_excluded_loading">مستثنى: %1$d</string>
-    <string name="word_shield_list_separator">، </string>
+    <string name="word_shield_list_separator">"، "</string>
     <string name="word_shield_show_words_cd">إظهار الكلمات المحظورة</string>
     <string name="word_shield_hide_words_cd">إخفاء الكلمات المحظورة</string>
     <string name="word_shield_pending_input_mixed_saved_hint">تمت إضافة %1$d كلمة وحفظها، وتخطي %2$d كلمة مكررة أو غير صالحة</string>
@@ -2511,9 +2518,15 @@
     <string name="fortress_blocked_apps_summary_format">حظر %1$d تطبيق</string>
     <string name="fortress_error_blocklist_empty">يرجى تحديد تطبيق واحد على الأقل للحظر</string>
     <string name="curfew_blocked_apps_title">التطبيقات المحظورة أثناء الحظر الليلي</string>
-    <string name="curfew_btn_edit_blocked_apps">تحديد التطبيقات المحظورة</string>
     <string name="curfew_blocked_apps_none">لم يتم تحديد تطبيقات للحظر</string>
-    <string name="curfew_blocked_apps_count_format">%1$d تطبيق محظور</string>
+    <plurals name="curfew_blocked_apps_count">
+        <item quantity="zero">لم يتم تحديد تطبيقات للحظر</item>
+        <item quantity="one">تطبيق واحد محظور</item>
+        <item quantity="two">تطبيقان محظوران</item>
+        <item quantity="few">%1$d تطبيقات محظورة</item>
+        <item quantity="many">%1$d تطبيقاً محظوراً</item>
+        <item quantity="other">%1$d تطبيق محظور</item>
+    </plurals>
     <string name="curfew_error_blocklist_empty">يرجى تحديد تطبيق واحد على الأقل للحظر عند تفعيل الحظر الليلي بهذا النمط</string>
 
     <!-- Save-Time Activation Guard -->
@@ -3928,7 +3941,6 @@
     <string name="fortress_badge_internet_on">إنترنت متاح</string>
     <string name="fortress_unlock_global_scope_note">تُطبّق أقفال التطبيق على فك جميع الحصون مبكراً</string>
     <string name="fortress_kiosk_disabled_for_block_mode">تم إيقاف القوة الكاملة لأنها تعمل مع وضع السماح فقط</string>
-    <string name="fortress_icons_overflow_format">+%1$d</string>
     <string name="kiosk_toast_app_unavailable">تعذّر فتح هذا التطبيق حالياً</string>
     <string name="kiosk_toast_dialer_unavailable">تعذّر فتح شاشة الاتصال</string>
     <string name="kiosk_toast_lock_task_failed">تعذّر تثبيت شاشة القوة الكاملة</string>
