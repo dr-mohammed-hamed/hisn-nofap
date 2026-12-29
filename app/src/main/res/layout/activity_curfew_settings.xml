@@ -167,29 +167,25 @@
 
                                 <com.google.android.material.button.MaterialButton
                                     android:id="@+id/btnCurfewModeBlockList"
-                                    style="?attr/materialButtonOutlinedStyle"
+                                    style="@style/Widget.Hisn.Button.Segmented"
                                     android:layout_width="0dp"
                                     android:layout_height="wrap_content"
                                     android:layout_weight="1"
                                     android:gravity="center"
                                     android:maxLines="2"
-                                    android:minHeight="48dp"
                                     android:paddingHorizontal="8dp"
-                                    android:text="@string/restriction_mode_block_selected_only"
-                                    android:textAppearance="@style/TextAppearance.Hisn.LabelMedium" />
+                                    android:text="@string/restriction_mode_block_selected_only" />
 
                                 <com.google.android.material.button.MaterialButton
                                     android:id="@+id/btnCurfewModeAllowList"
-                                    style="?attr/materialButtonOutlinedStyle"
+                                    style="@style/Widget.Hisn.Button.Segmented"
                                     android:layout_width="0dp"
                                     android:layout_height="wrap_content"
                                     android:layout_weight="1"
                                     android:gravity="center"
                                     android:maxLines="2"
-                                    android:minHeight="48dp"
                                     android:paddingHorizontal="8dp"
-                                    android:text="@string/restriction_mode_allow_selected_only"
-                                    android:textAppearance="@style/TextAppearance.Hisn.LabelMedium" />
+                                    android:text="@string/restriction_mode_allow_selected_only" />
                             </com.google.android.material.button.MaterialButtonToggleGroup>
                         </LinearLayout>
 

@@ -910,31 +910,27 @@
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnRegionEgypt"
-                        style="?attr/materialButtonOutlinedStyle"
+                        style="@style/Widget.Hisn.Button.Segmented"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:ellipsize="end"
                         android:gravity="center"
                         android:maxLines="2"
-                        android:minHeight="48dp"
                         android:paddingHorizontal="8dp"
-                        android:text="@string/plus_region_egypt"
-                        android:textAppearance="@style/TextAppearance.Hisn.LabelMedium" />
+                        android:text="@string/plus_region_egypt" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnRegionIntl"
-                        style="?attr/materialButtonOutlinedStyle"
+                        style="@style/Widget.Hisn.Button.Segmented"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:ellipsize="end"
                         android:gravity="center"
                         android:maxLines="2"
-                        android:minHeight="48dp"
                         android:paddingHorizontal="8dp"
-                        android:text="@string/plus_region_international"
-                        android:textAppearance="@style/TextAppearance.Hisn.LabelMedium" />
+                        android:text="@string/plus_region_international" />
                 </com.google.android.material.button.MaterialButtonToggleGroup>
 
                 <androidx.recyclerview.widget.RecyclerView

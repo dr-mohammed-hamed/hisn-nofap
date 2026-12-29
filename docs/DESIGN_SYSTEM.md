@@ -103,6 +103,8 @@ All styles inherit `Base.TextAppearance.Hisn` (`@font/hisn_font_primary` -> Taja
 | `Widget.Hisn.BottomSheet.Handle` | `44dp x 4dp`, `@drawable/bg_bottom_sheet_handle` | Top drag handle on all BottomSheets |
 | `Widget.Hisn.SectionHeader` | `TextAppearance.Hisn.LabelMedium`, `?attr/colorOnSurfaceVariant` | Group section headers |
 | `Widget.Hisn.SettingRow` | `minHeight=48dp`, `paddingStart/End=16dp`, `?attr/selectableItemBackground` | Interactive preference/option rows |
+| `Widget.Hisn.Button.Segmented` | `minHeight=48dp`, `LabelMedium`, `@color/hisn_segmented_button_{bg,fg,stroke}` (`checked`: `colorPrimary`/`colorOnPrimary`) | `MaterialButtonToggleGroup` segmented controls across app |
+| `Widget.Hisn.Toolbar` | Default `toolbarStyle` in Day/Night `Theme.Antiporn`; `TitleLarge` (`18sp Bold`), `?attr/colorOnSurface` | Global bold MaterialToolbar titles |
 | `Widget.Hisn.NavigationRail.ActiveIndicator` | `56dp x 32dp`, `?attr/colorPrimaryContainer`, `Corner.Full` | Tablet/landscape navigation rail |
 
 ### 2.4 Shapes, Spacing Grid & `sw360dp` Breakpoints (`shape.xml`, `dimens.xml`)

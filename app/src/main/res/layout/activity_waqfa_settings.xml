@@ -361,27 +361,23 @@
 
                                 <com.google.android.material.button.MaterialButton
                                     android:id="@+id/btnPauseModeTimed"
-                                    style="?attr/materialButtonOutlinedStyle"
+                                    style="@style/Widget.Hisn.Button.Segmented"
                                     android:layout_width="0dp"
                                     android:layout_height="wrap_content"
                                     android:layout_weight="1"
                                     android:ellipsize="end"
                                     android:maxLines="1"
-                                    android:minHeight="48dp"
-                                    android:text="@string/waqfa_pause_mode_timed_short"
-                                    android:textAppearance="@style/TextAppearance.Hisn.LabelLarge" />
+                                    android:text="@string/waqfa_pause_mode_timed_short" />
 
                                 <com.google.android.material.button.MaterialButton
                                     android:id="@+id/btnPauseModeDhikr"
-                                    style="?attr/materialButtonOutlinedStyle"
+                                    style="@style/Widget.Hisn.Button.Segmented"
                                     android:layout_width="0dp"
                                     android:layout_height="wrap_content"
                                     android:layout_weight="1"
                                     android:ellipsize="end"
                                     android:maxLines="1"
-                                    android:minHeight="48dp"
-                                    android:text="@string/waqfa_pause_mode_dhikr"
-                                    android:textAppearance="@style/TextAppearance.Hisn.LabelLarge" />
+                                    android:text="@string/waqfa_pause_mode_dhikr" />
                             </com.google.android.material.button.MaterialButtonToggleGroup>
                         </LinearLayout>
 

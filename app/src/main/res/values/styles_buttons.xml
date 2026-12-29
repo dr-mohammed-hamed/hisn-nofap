@@ -31,4 +31,17 @@
         <item name="android:minHeight">@dimen/hisn_control_height</item>
         <item name="android:textAppearance">@style/TextAppearance.Hisn.LabelMedium</item>
     </style>
+
+    <style name="Widget.Hisn.Button.Segmented" parent="Widget.Material3.Button.OutlinedButton">
+        <item name="android:minHeight">@dimen/hisn_control_height</item>
+        <item name="android:minWidth">0dp</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+        <item name="android:textAppearance">@style/TextAppearance.Hisn.LabelMedium</item>
+        <item name="android:textColor">@color/hisn_segmented_button_fg</item>
+        <item name="iconTint">@color/hisn_segmented_button_fg</item>
+        <item name="backgroundTint">@color/hisn_segmented_button_bg</item>
+        <item name="strokeColor">@color/hisn_segmented_button_stroke</item>
+        <item name="strokeWidth">@dimen/hisn_stroke_thin</item>
+    </style>
 </resources>

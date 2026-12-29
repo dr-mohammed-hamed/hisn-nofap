@@ -1,12 +1,12 @@
 {
-    "versionCode":  68,
-    "versionName":  "1.99.7-beta.8",
+    "versionCode":  69,
+    "versionName":  "1.99.7-beta.9",
     "minSupportedVersion":  1,
-    "apkFileName":  "antiporn-beta-v1.99.7-beta.8-b68.apk",
-    "downloadUrl":  "https://pub-e568dc85c0ec4f2fb3d1b90e310b4310.r2.dev/antiporn-beta-v1.99.7-beta.8-b68.apk",
-    "fileSizeBytes":  39759098,
-    "sha256ApkHash":  "95851cfcf14cee17ec70e9d7774adeb0f1b940557d6b833b31bfe09d9130dad1",
+    "apkFileName":  "antiporn-beta-v1.99.7-beta.9-b69.apk",
+    "downloadUrl":  "https://pub-e568dc85c0ec4f2fb3d1b90e310b4310.r2.dev/antiporn-beta-v1.99.7-beta.9-b69.apk",
+    "fileSizeBytes":  39865950,
+    "sha256ApkHash":  "c1392571a7184aad275ce46f379aa13bd9271c38594f0d109bde40e39c538a09",
     "sha256CertificateChecksum":  "Cxi7DKn3ddcJXYIuDNXdlKN84EuKu8Bf0L0SkSPCOMk",
-    "releaseNotes":  "إصدار تجريبي 1.99.7-beta.8 (بناء 68): تحديث الإعدادات الافتراضية للوقفة مع الترحيل والتفعيل التلقائي لمرة واحدة للتطبيقات المقترحة، وإعادة تصميم واجهات المتصفح الخفي وفلترة المواقع وحظر التجوال والإشعارات والقفل المتأخر و«حِصْن بلس»، وتحسينات شاملة للأمان والأداء وتفعيل مسؤول الجهاز.",
-    "releaseDate":  "2026-12-28"
+    "releaseNotes":  "إصدار تجريبي 1.99.7-beta.9 (بناء 69): إضافة جدار الحماية الأساسية وخزنة المفاتيح وتجربة الضبط الذاتي المحدّثة، ومحرك قواعد درع الصفحات (PageShield) الموقّع عبر R2 مع إعدادات التجميد، ومعرض السمات وخطط «حِصْن بلس» وخيارات الدفع الإقليمية، وتحسينات حارس التطبيقات الأخيرة ومرونة خدمة VPN وDNS وتقارير الأعطال.",
+    "releaseDate":  "2026-12-29"
 }

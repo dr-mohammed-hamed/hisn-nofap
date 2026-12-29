@@ -107,34 +107,24 @@
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnVaultTabActive"
-                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    style="@style/Widget.Hisn.Button.Segmented"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:ellipsize="end"
-                    android:insetTop="0dp"
-                    android:insetBottom="0dp"
                     android:maxLines="2"
-                    android:minHeight="@dimen/hisn_control_height"
-                    android:minWidth="0dp"
                     android:paddingHorizontal="8dp"
-                    android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
                     tools:text="الأقفال النشطة (0)" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnVaultTabKeys"
-                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    style="@style/Widget.Hisn.Button.Segmented"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:ellipsize="end"
-                    android:insetTop="0dp"
-                    android:insetBottom="0dp"
                     android:maxLines="2"
-                    android:minHeight="@dimen/hisn_control_height"
-                    android:minWidth="0dp"
                     android:paddingHorizontal="8dp"
-                    android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
                     tools:text="مفاتيحي (1)" />
             </com.google.android.material.button.MaterialButtonToggleGroup>
 

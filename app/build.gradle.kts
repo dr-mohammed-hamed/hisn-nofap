@@ -125,8 +125,8 @@ android {
         applicationId = "com.drmohammed.antiporn"
         minSdk = 24
         targetSdk = 36
-        versionCode = 68
-        versionName = "1.99.7-beta.8"
+        versionCode = 69
+        versionName = "1.99.7-beta.9"
 
         fun escapeBuildConfigString(raw: String): String =
             raw.replace("\\", "\\\\").replace("\"", "\\\"")

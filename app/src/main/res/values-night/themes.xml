@@ -98,6 +98,9 @@
         <item name="shapeAppearanceMediumComponent">@style/ShapeAppearance.Hisn.Medium</item>
         <item name="shapeAppearanceLargeComponent">@style/ShapeAppearance.Hisn.Large</item>
 
+        <!-- Default Toolbar -->
+        <item name="toolbarStyle">@style/Widget.Hisn.Toolbar</item>
+
         <!-- Default Typography -->
         <item name="hisnFontFamily">@font/hisn_font_primary</item>
         <item name="android:fontFamily">?attr/hisnFontFamily</item>

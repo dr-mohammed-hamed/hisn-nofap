@@ -117,47 +117,39 @@
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnDuration30m"
-                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            style="@style/Widget.Hisn.Button.Segmented"
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:minHeight="48dp"
                             android:paddingHorizontal="4dp"
-                            android:text="@string/fortress_chip_30m_short"
-                            android:textAppearance="@style/TextAppearance.Hisn.LabelMedium" />
+                            android:text="@string/fortress_chip_30m_short" />
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnDuration1h"
-                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            style="@style/Widget.Hisn.Button.Segmented"
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:minHeight="48dp"
                             android:paddingHorizontal="4dp"
-                            android:text="@string/fortress_chip_1h_short"
-                            android:textAppearance="@style/TextAppearance.Hisn.LabelMedium" />
+                            android:text="@string/fortress_chip_1h_short" />
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnDuration2h"
-                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            style="@style/Widget.Hisn.Button.Segmented"
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:minHeight="48dp"
                             android:paddingHorizontal="4dp"
-                            android:text="@string/fortress_chip_2h_short"
-                            android:textAppearance="@style/TextAppearance.Hisn.LabelMedium" />
+                            android:text="@string/fortress_chip_2h_short" />
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnDurationCustom"
-                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            style="@style/Widget.Hisn.Button.Segmented"
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:minHeight="48dp"
                             android:paddingHorizontal="4dp"
-                            android:text="@string/fortress_chip_custom"
-                            android:textAppearance="@style/TextAppearance.Hisn.LabelMedium" />
+                            android:text="@string/fortress_chip_custom" />
                     </com.google.android.material.button.MaterialButtonToggleGroup>
 
                     <com.google.android.material.textfield.TextInputLayout
@@ -223,25 +215,21 @@
 
                             <com.google.android.material.button.MaterialButton
                                 android:id="@+id/btnModeBlockList"
-                                style="@style/Widget.Material3.Button.OutlinedButton"
+                                style="@style/Widget.Hisn.Button.Segmented"
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
-                                android:minHeight="48dp"
                                 android:paddingHorizontal="8dp"
-                                android:text="@string/restriction_mode_block_selected_only"
-                                android:textAppearance="@style/TextAppearance.Hisn.LabelMedium" />
+                                android:text="@string/restriction_mode_block_selected_only" />
 
                             <com.google.android.material.button.MaterialButton
                                 android:id="@+id/btnModeAllowList"
-                                style="@style/Widget.Material3.Button.OutlinedButton"
+                                style="@style/Widget.Hisn.Button.Segmented"
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
-                                android:minHeight="48dp"
                                 android:paddingHorizontal="8dp"
-                                android:text="@string/restriction_mode_allow_selected_only"
-                                android:textAppearance="@style/TextAppearance.Hisn.LabelMedium" />
+                                android:text="@string/restriction_mode_allow_selected_only" />
                         </com.google.android.material.button.MaterialButtonToggleGroup>
 
                         <View
@@ -421,23 +409,19 @@
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnUnlockViaLocks"
-                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            style="@style/Widget.Hisn.Button.Segmented"
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:minHeight="48dp"
-                            android:text="@string/fortress_unlock_mode_locks"
-                            android:textAppearance="@style/TextAppearance.Hisn.LabelMedium" />
+                            android:text="@string/fortress_unlock_mode_locks" />
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnUnlockStrictTimer"
-                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            style="@style/Widget.Hisn.Button.Segmented"
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:minHeight="48dp"
-                            android:text="@string/fortress_unlock_mode_strict"
-                            android:textAppearance="@style/TextAppearance.Hisn.LabelMedium" />
+                            android:text="@string/fortress_unlock_mode_strict" />
                     </com.google.android.material.button.MaterialButtonToggleGroup>
 
                     <LinearLayout

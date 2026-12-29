@@ -326,33 +326,23 @@
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnSelfControlTabBasic"
-                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    style="@style/Widget.Hisn.Button.Segmented"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:ellipsize="end"
-                    android:insetTop="0dp"
-                    android:insetBottom="0dp"
                     android:maxLines="1"
-                    android:minHeight="@dimen/hisn_control_height"
-                    android:minWidth="0dp"
-                    android:text="@string/self_control_tab_basic"
-                    android:textAppearance="@style/TextAppearance.Hisn.LabelMedium" />
+                    android:text="@string/self_control_tab_basic" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnSelfControlTabAdvanced"
-                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    style="@style/Widget.Hisn.Button.Segmented"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:ellipsize="end"
-                    android:insetTop="0dp"
-                    android:insetBottom="0dp"
                     android:maxLines="1"
-                    android:minHeight="@dimen/hisn_control_height"
-                    android:minWidth="0dp"
-                    android:text="@string/self_control_tab_advanced"
-                    android:textAppearance="@style/TextAppearance.Hisn.LabelMedium" />
+                    android:text="@string/self_control_tab_advanced" />
             </com.google.android.material.button.MaterialButtonToggleGroup>
 
             <!-- TAB 1: Basic Quick Tightening Actions -->
@@ -424,20 +414,22 @@
                         android:id="@+id/btnQuickBlockWebsite"
                         style="@style/Widget.Hisn.Card.InteractiveTile"
                         android:layout_width="0dp"
-                        android:layout_height="wrap_content"
+                        android:layout_height="match_parent"
                         android:layout_marginEnd="6dp"
                         android:layout_weight="1">
 
                         <LinearLayout
                             android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:minHeight="128dp"
+                            android:layout_height="match_parent"
+                            android:gravity="start"
+                            android:minHeight="136dp"
                             android:orientation="vertical"
                             android:padding="16dp">
 
                             <FrameLayout
                                 android:layout_width="40dp"
                                 android:layout_height="40dp"
+                                android:layout_gravity="start"
                                 android:background="@drawable/bg_circle_soft"
                                 android:backgroundTint="?attr/colorPrimaryContainer">
 
@@ -455,6 +447,7 @@
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="12dp"
                                 android:ellipsize="end"
+                                android:gravity="start"
                                 android:maxLines="2"
                                 android:text="@string/quick_action_block_website_title"
                                 android:textAlignment="viewStart"
@@ -466,6 +459,7 @@
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="4dp"
                                 android:ellipsize="end"
+                                android:gravity="start"
                                 android:maxLines="2"
                                 android:text="@string/quick_action_block_website_desc"
                                 android:textAlignment="viewStart"
@@ -478,20 +472,22 @@
                         android:id="@+id/btnQuickFreezeApp"
                         style="@style/Widget.Hisn.Card.InteractiveTile"
                         android:layout_width="0dp"
-                        android:layout_height="wrap_content"
+                        android:layout_height="match_parent"
                         android:layout_marginStart="6dp"
                         android:layout_weight="1">
 
                         <LinearLayout
                             android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:minHeight="128dp"
+                            android:layout_height="match_parent"
+                            android:gravity="start"
+                            android:minHeight="136dp"
                             android:orientation="vertical"
                             android:padding="16dp">
 
                             <FrameLayout
                                 android:layout_width="40dp"
                                 android:layout_height="40dp"
+                                android:layout_gravity="start"
                                 android:background="@drawable/bg_circle_soft"
                                 android:backgroundTint="?attr/colorPrimaryContainer">
 
@@ -509,6 +505,7 @@
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="12dp"
                                 android:ellipsize="end"
+                                android:gravity="start"
                                 android:maxLines="2"
                                 android:text="@string/quick_action_freeze_app_title"
                                 android:textAlignment="viewStart"
@@ -520,6 +517,7 @@
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="4dp"
                                 android:ellipsize="end"
+                                android:gravity="start"
                                 android:maxLines="2"
                                 android:text="@string/quick_action_freeze_app_desc"
                                 android:textAlignment="viewStart"
@@ -540,20 +538,22 @@
                         android:id="@+id/btnQuickAddWaqfaApp"
                         style="@style/Widget.Hisn.Card.InteractiveTile"
                         android:layout_width="0dp"
-                        android:layout_height="wrap_content"
+                        android:layout_height="match_parent"
                         android:layout_marginEnd="6dp"
                         android:layout_weight="1">
 
                         <LinearLayout
                             android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:minHeight="128dp"
+                            android:layout_height="match_parent"
+                            android:gravity="start"
+                            android:minHeight="136dp"
                             android:orientation="vertical"
                             android:padding="16dp">
 
                             <FrameLayout
                                 android:layout_width="40dp"
                                 android:layout_height="40dp"
+                                android:layout_gravity="start"
                                 android:background="@drawable/bg_circle_soft"
                                 android:backgroundTint="?attr/colorPrimaryContainer">
 
@@ -571,6 +571,7 @@
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="12dp"
                                 android:ellipsize="end"
+                                android:gravity="start"
                                 android:maxLines="2"
                                 android:text="@string/quick_action_waqfa_app_title"
                                 android:textAlignment="viewStart"
@@ -582,6 +583,7 @@
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="4dp"
                                 android:ellipsize="end"
+                                android:gravity="start"
                                 android:maxLines="2"
                                 android:text="@string/quick_action_waqfa_app_desc"
                                 android:textAlignment="viewStart"
@@ -594,20 +596,22 @@
                         android:id="@+id/btnQuickBlockWord"
                         style="@style/Widget.Hisn.Card.InteractiveTile"
                         android:layout_width="0dp"
-                        android:layout_height="wrap_content"
+                        android:layout_height="match_parent"
                         android:layout_marginStart="6dp"
                         android:layout_weight="1">
 
                         <LinearLayout
                             android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:minHeight="128dp"
+                            android:layout_height="match_parent"
+                            android:gravity="start"
+                            android:minHeight="136dp"
                             android:orientation="vertical"
                             android:padding="16dp">
 
                             <FrameLayout
                                 android:layout_width="40dp"
                                 android:layout_height="40dp"
+                                android:layout_gravity="start"
                                 android:background="@drawable/bg_circle_soft"
                                 android:backgroundTint="?attr/colorPrimaryContainer">
 
@@ -616,7 +620,7 @@
                                     android:layout_height="20dp"
                                     android:layout_gravity="center"
                                     android:contentDescription="@null"
-                                    android:src="@drawable/ic_add_word"
+                                    android:src="@drawable/ic_shield_word"
                                     app:tint="?attr/colorPrimary" />
                             </FrameLayout>
 
@@ -625,6 +629,7 @@
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="12dp"
                                 android:ellipsize="end"
+                                android:gravity="start"
                                 android:maxLines="2"
                                 android:text="@string/quick_action_block_word_title"
                                 android:textAlignment="viewStart"
@@ -636,6 +641,7 @@
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="4dp"
                                 android:ellipsize="end"
+                                android:gravity="start"
                                 android:maxLines="2"
                                 android:text="@string/quick_action_block_word_desc"
                                 android:textAlignment="viewStart"

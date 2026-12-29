@@ -4098,13 +4098,13 @@
     <string name="self_control_basic_lock_wall_prompt">لم تُقفل إعدادات الحماية بمفتاح بعد — اضغط لإعداد مفتاحك</string>
     <string name="self_control_basic_lock_wall_prompt_key_ready">مفتاحك جاهز — اضغط لقفل حائط الصد الأساسي بضغطة واحدة</string>
     <string name="quick_action_block_website_title">إضافة موقع للحظر</string>
-    <string name="quick_action_block_website_desc">احظر موقعاً أو رابطاً فوراً</string>
-    <string name="quick_action_freeze_app_title">تجميد / تقييد تطبيق</string>
+    <string name="quick_action_block_website_desc">احظر موقعاً أو رابطاً</string>
+    <string name="quick_action_freeze_app_title">تقييد أو تجميد تطبيق</string>
     <string name="quick_action_freeze_app_desc">اختر تطبيقاً لإيقافه أو تحديد وقته</string>
-    <string name="quick_action_waqfa_app_title">إضافة تطبيق لـ وَقْفَة</string>
+    <string name="quick_action_waqfa_app_title">تطبيقات وَقْفَة</string>
     <string name="quick_action_waqfa_app_desc">أضف وقفة تأملية قبل الفتح</string>
     <string name="quick_action_block_word_title">حظر كلمة جديدة</string>
-    <string name="quick_action_block_word_desc">أضف كلمة لدرع الكلمات فوراً</string>
+    <string name="quick_action_block_word_desc">أضف كلمة لمنع ظهورها</string>
     <string name="self_control_quick_websites_saved">تم حفظ قائمة المواقع بنجاح</string>
 
     <!-- UX V2 Phase 2 -->

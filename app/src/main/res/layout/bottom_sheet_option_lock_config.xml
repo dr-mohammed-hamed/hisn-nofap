@@ -276,21 +276,19 @@
 
                             <com.google.android.material.button.MaterialButton
                                 android:id="@+id/btnSheetModeAnd"
-                                style="@style/Widget.Material3.Button.OutlinedButton"
+                                style="@style/Widget.Hisn.Button.Segmented"
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
-                                android:text="@string/lock_combination_and"
-                                android:textAppearance="@style/TextAppearance.Hisn.LabelMedium" />
+                                android:text="@string/lock_combination_and" />
 
                             <com.google.android.material.button.MaterialButton
                                 android:id="@+id/btnSheetModeOr"
-                                style="@style/Widget.Material3.Button.OutlinedButton"
+                                style="@style/Widget.Hisn.Button.Segmented"
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
-                                android:text="@string/lock_combination_or"
-                                android:textAppearance="@style/TextAppearance.Hisn.LabelMedium" />
+                                android:text="@string/lock_combination_or" />
                         </com.google.android.material.button.MaterialButtonToggleGroup>
 
                         <TextView
