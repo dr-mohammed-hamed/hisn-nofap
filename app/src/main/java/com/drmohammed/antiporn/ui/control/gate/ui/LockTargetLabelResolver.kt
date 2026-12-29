@@ -62,6 +62,7 @@ object LockTargetLabelResolver {
 
         // Apps & Groups
         LockTargetIds.APP_NEW_INSTALLS -> context.getString(R.string.lock_target_app_new_installs)
+        LockTargetIds.APP_UNFREEZE_GLOBAL -> context.getString(R.string.lock_target_app_unfreeze_global)
         LockTargetIds.APP_SESSION_COOLDOWN -> context.getString(R.string.lock_target_app_session_cooldown)
 
         // Waqfa

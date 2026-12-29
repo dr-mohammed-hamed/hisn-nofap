@@ -558,6 +558,43 @@ class PolicyWeakeningDiffEvaluatorTest {
     }
 
     @Test
+    fun evaluateAppControls_unfreezingAnyApp_emitsGlobalAppUnfreezeTarget() {
+        val initial = DevicePolicyBundle.defaultPolicy().copy(
+            customBlacklistPackages = setOf("com.example.distracting")
+        )
+        val draft = initial.copy(customBlacklistPackages = emptySet())
+        val weakened = PolicyWeakeningDiffEvaluator.evaluateAppControls(initial, draft)
+        assertTrue(LockTargetIds.appFreeze247("com.example.distracting") in weakened)
+        assertTrue(LockTargetIds.APP_UNFREEZE_GLOBAL in weakened)
+    }
+
+    @Test
+    fun evaluateAppControls_freezingNewApp_doesNotEmitGlobalAppUnfreezeTarget() {
+        val initial = DevicePolicyBundle.defaultPolicy().copy(customBlacklistPackages = emptySet())
+        val draft = initial.copy(customBlacklistPackages = setOf("com.example.newfreeze"))
+        val weakened = PolicyWeakeningDiffEvaluator.evaluateAppControls(initial, draft)
+        org.junit.Assert.assertFalse(LockTargetIds.APP_UNFREEZE_GLOBAL in weakened)
+    }
+
+    @Test
+    fun evaluateAppControls_looseningDailyTimer_emitsGlobalAppUnfreezeTarget() {
+        val initial = DevicePolicyBundle.defaultPolicy().copy(
+            appTimerConfig = AppTimerConfig(
+                isEnabled = true,
+                dailyLimitsMinutes = mapOf("com.example.social" to 30)
+            )
+        )
+        val draft = initial.copy(
+            appTimerConfig = initial.appTimerConfig.copy(
+                dailyLimitsMinutes = mapOf("com.example.social" to 60)
+            )
+        )
+        val weakened = PolicyWeakeningDiffEvaluator.evaluateAppControls(initial, draft)
+        assertTrue(LockTargetIds.appDailyTimer("com.example.social") in weakened)
+        assertTrue(LockTargetIds.APP_UNFREEZE_GLOBAL in weakened)
+    }
+
+    @Test
     fun evaluateFortresses_blockListToAllowListDisablingStrictTimer_flaggedAsWeakening() {
         val blockStrict = FortressProfile(
             id = "focus_block",

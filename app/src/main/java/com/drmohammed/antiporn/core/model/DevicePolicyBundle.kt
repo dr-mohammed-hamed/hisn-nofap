@@ -264,13 +264,33 @@ data class DevicePolicyBundle(
         )
 
         /**
+         * Default categories frozen automatically on fresh DO activation.
+         * Intentionally excludes CAT_LOCAL_ADB (Hisn is non-testOnly) and optional social apps.
+         */
+        val DEFAULT_AUTO_FREEZE_CATEGORIES: Set<String> = setOf(
+            com.drmohammed.antiporn.core.policy.NewInstallFreezeCatalog.CAT_PROXY_BROWSERS,
+            com.drmohammed.antiporn.core.policy.NewInstallFreezeCatalog.CAT_VPN,
+            com.drmohammed.antiporn.core.policy.NewInstallFreezeCatalog.CAT_ADULT_DATING,
+            com.drmohammed.antiporn.core.policy.NewInstallFreezeCatalog.CAT_RANDOM_CHAT,
+            com.drmohammed.antiporn.core.policy.NewInstallFreezeCatalog.CAT_HIGH_RISK_PLATFORMS
+        )
+
+        /**
          * Initial policy seeded ONLY on brand-new app installations (Room database onCreate).
-         * Pre-blocks unprotected search engines by default so new users are protected out of the box
-         * without retroactively overwriting existing users' saved website rules on upgrade.
+         * Pre-blocks unprotected search engines, enables local VPN fallback, and activates
+         * smart auto-freeze defaults without retroactively overwriting existing users' rules.
          */
         fun newInstallDefaultPolicy(): DevicePolicyBundle = defaultPolicy().copy(
             browserFilterMode = BROWSER_FILTER_BLOCKLIST,
-            customBlockedUrls = UnprotectedSearchEnginesRegistry.DOMAINS
+            customBlockedUrls = UnprotectedSearchEnginesRegistry.DOMAINS,
+            isLocalVpnFallbackEnabled = true,
+            newInstallFreezeConfig = NewInstallFreezeConfig(
+                mode = NewInstallFreezeMode.CUSTOM,
+                frozenCategories = DEFAULT_AUTO_FREEZE_CATEGORIES,
+                freezeUnmanagedBrowsers = true,
+                freezeVpnApps = true,
+                customPackages = emptySet()
+            )
         )
 
         fun reconcileLegacyV1(policy: DevicePolicyBundle): DevicePolicyBundle {

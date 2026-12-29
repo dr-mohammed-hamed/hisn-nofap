@@ -2709,7 +2709,7 @@
     <string name="gate_nfc_scan_title">NFC Tag Lock</string>
     <string name="gate_nfc_scan_subtitle">Hold your registered NFC tag near the back of your phone to unlock:</string>
     <string name="gate_nfc_register_title">Register NFC Tag</string>
-    <string name="gate_nfc_register_subtitle">Tap any NFC tag or card (e.g. transit or elevator card) against the back of your phone:</string>
+    <string name="gate_nfc_register_subtitle">Link a transit, metro, or any smart card by tapping it against the back of your phone (for extra safety, avoid using your active bank card):</string>
     <string name="gate_nfc_label_hint">Tag label (optional, e.g. Elevator Card)</string>
     <string name="gate_nfc_default_label">NFC Tag</string>
     <string name="gate_nfc_waiting_tag">Waiting for NFC tag…</string>
@@ -2784,12 +2784,12 @@
     <string name="lock_secret_configured">Configured (12-char random secret code)</string>
     <string name="lock_secret_configured_legacy_15">Configured (15-char random secret code)</string>
     <string name="lock_secret_legacy_pin_active">Legacy PIN active — upgrade to 12-char code recommended</string>
-    <string name="lock_secret_not_configured">Not configured yet</string>
+    <string name="lock_secret_not_configured">Generated randomly by Hisn so you cannot memorize it — write it on paper or give it to a friend</string>
     <string name="lock_secret_generate_action">Generate / Replace Code</string>
     <string name="lock_qr_desc">Requires scanning your printed or trusted friend\'s QR code</string>
     <string name="lock_qr_renew_action">Generate / Renew QR</string>
     <string name="lock_nfc_configured">Registered tag: %1$s</string>
-    <string name="lock_nfc_not_configured">No NFC tag registered yet</string>
+    <string name="lock_nfc_not_configured">Link a transit, metro, or any smart card with one tap and keep it away (for extra safety, avoid using your active bank card)</string>
     <string name="lock_nfc_register_action">Scan / Change Tag</string>
     <string name="lock_charger_plugged">Charger connected now (open)</string>
     <string name="lock_charger_unplugged">Charger unplugged now (locked when enabled)</string>
@@ -3087,7 +3087,7 @@
     <string name="lock_vault_unused">Not used currently</string>
     <string name="lock_vault_qr_ready">QR code ready to use</string>
     <string name="lock_vault_qr_pending_verification">Created · Pending confirmation</string>
-    <string name="lock_vault_qr_not_configured">No QR code created yet</string>
+    <string name="lock_vault_qr_not_configured">Print it or send it to someone you trust — settings unlock only by scanning it with the camera</string>
     <string name="lock_vault_action_setup">Set up</string>
     <string name="lock_vault_action_continue_setup">Continue setup</string>
     <string name="lock_vault_action_change">Change</string>
@@ -3663,7 +3663,6 @@
     <string name="system_apps_draft_saved_partial">Saved %1$d change(s), %2$d failed</string>
     <string name="vault_tab_active">Active locks (%1$d)</string>
     <string name="vault_tab_keys">My keys (%1$d)</string>
-    <string name="vault_tab_emergency">Emergency</string>
     <string name="ward_default_name">Ward</string>
 
     <!-- UX V2 Phase 2 -->
@@ -4404,4 +4403,65 @@
     <string name="guardian_lock_picker_prompt_policy_weakening">Strengthening is always allowed; this lock controls weakening:</string>
     <string name="guardian_lock_picker_prompt_early_unlock">Controls whether the ward can unlock early:</string>
     <string name="guardian_lock_picker_prompt_new_installs">Controls approving new apps or weakening this rule:</string>
+
+    <!-- Core Protection Wall, Post-DO Onboarding & 2-Tab Self-Control -->
+    <string name="freeze_cat_high_risk_platforms_title">High-risk platforms and apps</string>
+    <string name="freeze_cat_high_risk_platforms_desc">File-sharing apps and platforms frequently abused for inappropriate content (e.g. TeraBox)</string>
+    <string name="lock_target_app_unfreeze_global">Prevent unfreezing or loosening app limits</string>
+    <string name="web_filter_freeze_new_browsers_title">Freeze any new unprotected browser</string>
+    <string name="web_filter_freeze_new_browsers_desc">Automatically freezes any newly installed browser that is not covered by filtering policies</string>
+    <string name="vault_keys_zero_state_guide">Step 1: Set up one key to guard your back (QR, NFC, or random code), then lock the core wall in one tap.</string>
+    <string name="vault_emergency_reassurance_footer">Do not worry if you lose your key: you can always request an emergency unlock after the backup waiting period.</string>
+    <string name="vault_core_wall_banner_title">Your key is ready to guard your back</string>
+    <string name="vault_core_wall_banner_desc">Lock the core protection wall in one tap — tightening and adding blocks always stays available.</string>
+    <string name="vault_core_wall_prompt_title">Your key is ready</string>
+    <string name="vault_core_wall_prompt_body">Lock the core protection wall with this key now? Tightening (blocking new sites and apps) will always stay available.</string>
+    <string name="vault_core_wall_prompt_confirm">Lock core protection wall now</string>
+    <string name="vault_core_wall_prompt_later">I will choose sections myself</string>
+    <string name="vault_core_wall_applied_success">Core protection wall locked (%1$d protections)</string>
+    <string name="onboard_step_indicator">Step %1$d of %2$d</string>
+    <string name="onboard_step1_title">Congrats! Your Hisn is active</string>
+    <string name="onboard_step1_subtitle">The most important protection layers are already active from the very first moment.</string>
+    <string name="onboard_step1_bullet_1">Web and Safe DNS filtering, SafeSearch, incognito blocking, and local fallback filtering.</string>
+    <string name="onboard_step1_bullet_2">Auto-freeze for new unprotected browsers, VPN apps, dating, random chat, and TeraBox.</string>
+    <string name="onboard_step1_bullet_3">Anti-uninstall and timezone protection, while Night Curfew and Waqfa remain ready whenever you want.</string>
+    <string name="onboard_dev_opts_title">Turn off Developer Options for safety</string>
+    <string name="onboard_dev_opts_desc">Some banking and payment apps refuse to open while Developer Options or USB debugging are enabled.</string>
+    <string name="onboard_dev_opts_cta">Turn off Developer Options now</string>
+    <string name="onboard_step1_next">Next: Guard your back with a key</string>
+    <string name="onboard_skip_to_app">Skip and enter app</string>
+    <string name="onboard_step2_title">Choose a key to guard your back</string>
+    <string name="onboard_step2_subtitle">Pick one key to prevent weakening protection in a moment of weakness; adding blocks stays open.</string>
+    <string name="onboard_hold_lock_core_wall">Hold to lock core protection wall</string>
+    <string name="onboard_step2_skip">Skip this step for now</string>
+    <string name="onboard_step3_title">Your personal touch (optional)</string>
+    <string name="onboard_step3_subtitle">Add distracting apps if you like; you can adjust everything later from Self-Control.</string>
+    <string name="onboard_step3_waqfa_title">Waqfa system</string>
+    <string name="onboard_step3_waqfa_desc">Add a mindful pause before opening social or distracting apps.</string>
+    <string name="onboard_step3_waqfa_count">%1$d apps currently selected for Waqfa.</string>
+    <string name="onboard_step3_waqfa_cta">Choose apps for Waqfa</string>
+    <string name="onboard_waqfa_saved">Waqfa apps saved</string>
+    <string name="onboard_step3_daily_hint">Daily tightening (blocking a site, app, or word) is always one tap away in Self-Control.</string>
+    <string name="onboard_step3_finish">Enter Hisn</string>
+    <string name="quick_block_word_title">Block a new word</string>
+    <string name="quick_block_word_helper">Add a word or phrase to block immediately in Word Shield</string>
+    <string name="quick_block_word_hint">Enter word or phrase</string>
+    <string name="quick_block_word_save_cta">Add and save</string>
+    <string name="quick_block_word_error_empty">Enter a word or phrase first</string>
+    <string name="quick_block_word_error_duplicate">This word is already blocked</string>
+    <string name="quick_block_word_error_invalid">This word is too short or invalid</string>
+    <string name="quick_block_word_error_save">Could not save word. Try again.</string>
+    <string name="quick_block_word_saved">Word added to Word Shield and saved</string>
+    <string name="self_control_tab_basic">Basic actions</string>
+    <string name="self_control_tab_advanced">Advanced control</string>
+    <string name="self_control_basic_lock_wall_prompt">Protection settings are not locked yet — tap to set up your key</string>
+    <string name="quick_action_block_website_title">Block website</string>
+    <string name="quick_action_block_website_desc">Block a website or URL immediately</string>
+    <string name="quick_action_freeze_app_title">Freeze / limit app</string>
+    <string name="quick_action_freeze_app_desc">Pick an app to freeze or limit daily time</string>
+    <string name="quick_action_waqfa_app_title">Add app to Waqfa</string>
+    <string name="quick_action_waqfa_app_desc">Add a mindful pause before opening</string>
+    <string name="quick_action_block_word_title">Block word</string>
+    <string name="quick_action_block_word_desc">Add a word to Word Shield immediately</string>
+    <string name="self_control_quick_websites_saved">Website rules saved</string>
 </resources>

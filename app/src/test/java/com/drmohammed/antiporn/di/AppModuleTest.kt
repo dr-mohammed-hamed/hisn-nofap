@@ -167,6 +167,7 @@ class AppModuleTest : KoinTest {
             com.drmohammed.antiporn.accountability.coordinator.GuardianUnlockRequestObserver::class,
             com.drmohammed.antiporn.assistant.domain.AssistantImageProcessor::class,
             com.drmohammed.antiporn.provisioning.coach.data.ActivationCoachStateStore::class,
+            com.drmohammed.antiporn.ui.onboarding.PostDoOnboardingStore::class,
             com.drmohammed.antiporn.provisioning.coach.data.ActivationCoachRepository::class,
             com.drmohammed.antiporn.plus.data.PlusInstallIdProvider::class,
             com.drmohammed.antiporn.plus.data.PlusApiClient::class,
@@ -191,7 +192,7 @@ class AppModuleTest : KoinTest {
                 registeredTypes.contains(expected)
             )
         }
-        assertEquals(103, registeredTypes.size)
+        assertEquals(104, registeredTypes.size)
     }
 
     @Test

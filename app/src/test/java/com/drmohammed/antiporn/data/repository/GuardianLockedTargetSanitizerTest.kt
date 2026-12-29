@@ -349,4 +349,53 @@ class GuardianLockedTargetSanitizerTest {
         )
         assertEquals(setOf(LockTargetIds.WEB_INCOGNITO), consumed)
     }
+
+    @Test
+    fun appNewInstallsAndPageWebFilterRevertNewInstallFreezeWeakening() {
+        val initialFreeze = com.drmohammed.antiporn.core.model.NewInstallFreezeConfig(
+            mode = com.drmohammed.antiporn.core.model.NewInstallFreezeMode.CUSTOM,
+            freezeUnmanagedBrowsers = true
+        )
+        val weakenedFreeze = initialFreeze.copy(freezeUnmanagedBrowsers = false)
+
+        val currentAppNew = supervisedWithLocks(
+            mapOf(LockTargetIds.APP_NEW_INSTALLS to GuardianTargetLockMode.HARD_LOCKED)
+        ) { it.copy(lockNewInstallsUntilApproved = false, newInstallFreezeConfig = initialFreeze) }
+        val resultAppNew = GuardianLockedTargetSanitizer.sanitize(
+            currentAppNew.copy(newInstallFreezeConfig = weakenedFreeze),
+            currentAppNew
+        ) { false }
+        assertTrue(resultAppNew.policy.newInstallFreezeConfig.freezeUnmanagedBrowsers)
+        assertTrue(LockTargetIds.APP_NEW_INSTALLS in resultAppNew.blockedTargetIds)
+
+        val currentWebPage = supervisedWithLocks(
+            mapOf(LockTargetIds.PAGE_WEB_FILTER to GuardianTargetLockMode.HARD_LOCKED)
+        ) { it.copy(lockNewInstallsUntilApproved = false, newInstallFreezeConfig = initialFreeze) }
+        val resultWebPage = GuardianLockedTargetSanitizer.sanitize(
+            currentWebPage.copy(newInstallFreezeConfig = weakenedFreeze),
+            currentWebPage
+        ) { false }
+        assertTrue(resultWebPage.policy.newInstallFreezeConfig.freezeUnmanagedBrowsers)
+        assertTrue(LockTargetIds.PAGE_WEB_FILTER in resultWebPage.blockedTargetIds)
+    }
+
+    @Test
+    fun appUnfreezeGlobalMonotonicallyPreservesFrozenAndProtectedApps() {
+        val current = supervisedWithLocks(
+            mapOf(LockTargetIds.APP_UNFREEZE_GLOBAL to GuardianTargetLockMode.HARD_LOCKED)
+        ) {
+            it.copy(
+                customBlacklistPackages = setOf("com.frozen.one"),
+                protectedAppPackages = setOf("com.protected.one")
+            )
+        }
+        val draft = current.copy(
+            customBlacklistPackages = setOf("com.frozen.two"),
+            protectedAppPackages = emptySet()
+        )
+        val result = GuardianLockedTargetSanitizer.sanitize(draft, current) { false }
+        assertEquals(setOf("com.frozen.one", "com.frozen.two"), result.policy.customBlacklistPackages)
+        assertEquals(setOf("com.protected.one"), result.policy.protectedAppPackages)
+        assertTrue(LockTargetIds.APP_UNFREEZE_GLOBAL in result.blockedTargetIds)
+    }
 }

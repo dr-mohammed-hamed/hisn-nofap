@@ -28,8 +28,8 @@ class WillpowerWindowConfigDialog : BottomSheetDialogFragment() {
     var initialConfig: WillpowerWindowConfig = WillpowerWindowConfig()
     var onSaved: ((WillpowerWindowConfig) -> Unit)? = null
 
-    private var startMinute = 8 * 60
-    private var endMinute = 9 * 60
+    private var startMinute = 12 * 60
+    private var endMinute = 13 * 60
     private val selectedDays = mutableSetOf<Int>()
     private var completed = false
     private var cancelEmitted = false

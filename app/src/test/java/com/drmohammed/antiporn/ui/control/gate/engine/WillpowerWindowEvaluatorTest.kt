@@ -72,4 +72,12 @@ class WillpowerWindowEvaluatorTest {
         assertFalse(evaluator.evaluate(WillpowerWindowConfig(allowedDays = emptySet()), now, utc).isOpenNow)
         assertFalse(evaluator.evaluate(WillpowerWindowConfig(startMinuteOfDay = 480, endMinuteOfDay = 480), now, utc).isOpenNow)
     }
+
+    @Test
+    fun willpowerWindowConfig_defaultsToNoon12To13() {
+        val defaults = WillpowerWindowConfig()
+        assertEquals(12 * 60, defaults.startMinuteOfDay)
+        assertEquals(13 * 60, defaults.endMinuteOfDay)
+        assertEquals(WillpowerWindowConfig.ALL_DAYS, defaults.allowedDays)
+    }
 }

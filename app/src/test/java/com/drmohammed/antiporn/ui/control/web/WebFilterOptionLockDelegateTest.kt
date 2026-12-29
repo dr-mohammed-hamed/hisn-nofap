@@ -292,4 +292,54 @@ class WebFilterOptionLockDelegateTest {
         assertEquals(1, remoteAllowedCalls)
         assertTrue(launchedRequests.isEmpty())
     }
+
+    @Test
+    fun computeUnverifiedWeakenedTargets_disablingFreezeUnmanagedBrowsers_emitsAppNewInstalls() {
+        val delegate = createDelegate(isRemote = false)
+        val initialPolicy = DevicePolicyBundle.defaultPolicy().copy(
+            newInstallFreezeConfig = com.drmohammed.antiporn.core.model.NewInstallFreezeConfig(
+                mode = com.drmohammed.antiporn.core.model.NewInstallFreezeMode.CUSTOM,
+                freezeUnmanagedBrowsers = true
+            )
+        )
+        val weakened = WebFilterUiState.fromPolicy(false, "", initialPolicy).copy(
+            newInstallFreezeConfig = initialPolicy.newInstallFreezeConfig.copy(
+                freezeUnmanagedBrowsers = false
+            )
+        )
+        assertTrue(LockTargetIds.APP_NEW_INSTALLS in invokeWeakenedDiff(delegate, weakened))
+
+        val offPolicy = DevicePolicyBundle.defaultPolicy().copy(
+            newInstallFreezeConfig = com.drmohammed.antiporn.core.model.NewInstallFreezeConfig(
+                mode = com.drmohammed.antiporn.core.model.NewInstallFreezeMode.OFF
+            )
+        )
+        val tightened = WebFilterUiState.fromPolicy(false, "", offPolicy).copy(
+            newInstallFreezeConfig = com.drmohammed.antiporn.core.model.NewInstallFreezeConfig(
+                mode = com.drmohammed.antiporn.core.model.NewInstallFreezeMode.CUSTOM,
+                freezeUnmanagedBrowsers = true
+            )
+        )
+        assertFalse(LockTargetIds.APP_NEW_INSTALLS in invokeWeakenedDiff(delegate, tightened))
+
+        val allPolicy = DevicePolicyBundle.defaultPolicy().copy(
+            newInstallFreezeConfig = com.drmohammed.antiporn.core.model.NewInstallFreezeConfig(
+                mode = com.drmohammed.antiporn.core.model.NewInstallFreezeMode.ALL
+            )
+        )
+        val downgradedAllToCustom = WebFilterUiState.fromPolicy(false, "", allPolicy).copy(
+            newInstallFreezeConfig = com.drmohammed.antiporn.core.model.NewInstallFreezeConfig(
+                mode = com.drmohammed.antiporn.core.model.NewInstallFreezeMode.CUSTOM,
+                freezeUnmanagedBrowsers = true
+            )
+        )
+        assertTrue(LockTargetIds.APP_NEW_INSTALLS in invokeWeakenedDiff(delegate, downgradedAllToCustom))
+
+        val downgradedCustomToOff = WebFilterUiState.fromPolicy(false, "", initialPolicy).copy(
+            newInstallFreezeConfig = com.drmohammed.antiporn.core.model.NewInstallFreezeConfig(
+                mode = com.drmohammed.antiporn.core.model.NewInstallFreezeMode.OFF
+            )
+        )
+        assertTrue(LockTargetIds.APP_NEW_INSTALLS in invokeWeakenedDiff(delegate, downgradedCustomToOff))
+    }
 }

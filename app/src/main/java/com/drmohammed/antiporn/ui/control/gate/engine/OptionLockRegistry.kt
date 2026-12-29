@@ -222,6 +222,77 @@ class OptionLockRegistry internal constructor(
     }
 
     /**
+     * Atomically applies multiple rule updates under a single HMAC sign and single `commit()`.
+     * Preserves Rule A1 and Time-Lock immutability per target.
+     */
+    internal fun setRulesBatch(updates: Map<String, TargetLockRule>): Map<String, Boolean> = synchronized(guard) {
+        if (updates.isEmpty()) return@synchronized emptyMap()
+        val nextRules = loadRulesLocked().toMutableMap()
+        val nowTrusted = trustedTimeProvider()
+        val isTrusted = isTrustedTimeProvider() && nowTrusted > 0L
+        val nowElapsed = elapsedRealtimeProvider()
+        val results = LinkedHashMap<String, Boolean>(updates.size)
+        var anyAccepted = false
+
+        for ((targetId, rule) in updates) {
+            if (targetId.isBlank() || !canAcceptRuleUpdateLocked(nextRules[targetId], rule, nowTrusted, isTrusted, nowElapsed)) {
+                results[targetId] = false
+                continue
+            }
+            val normalized = normalizeRule(rule, nextRules[targetId], nowTrusted, isTrusted, nowElapsed)
+            if (!normalized.isLocked) nextRules.remove(targetId) else nextRules[targetId] = normalized
+            results[targetId] = true
+            anyAccepted = true
+        }
+        if (anyAccepted && !persistRulesLocked(nextRules)) {
+            results.keys.forEach { key -> if (results[key] == true) results[key] = false }
+        }
+        results
+    }
+
+    private fun canAcceptRuleUpdateLocked(
+        existing: TargetLockRule?,
+        rule: TargetLockRule,
+        nowTrusted: Long,
+        isTrusted: Boolean,
+        nowElapsed: Long
+    ): Boolean {
+        if (existing != null &&
+            SelfControlLockType.GUARDIAN_APPROVAL in existing.activeLocks &&
+            SelfControlLockType.GUARDIAN_APPROVAL !in rule.activeLocks
+        ) {
+            return false
+        }
+        if (existing != null && isTimeLockActiveLocked(existing, nowTrusted, isTrusted, nowElapsed)) {
+            if (!existing.activeLocks.all { it in rule.activeLocks }) return false
+            val currentCfg = existing.timeLockConfig ?: return false
+            val currentStatus = timeLockEvaluator.evaluate(currentCfg, nowTrusted, isTrusted, nowElapsed)
+            val nextCfg = rule.timeLockConfig ?: return false
+            if (!nextCfg.isConfigured || nextCfg.accumulatedElapsedMs < 0L) return false
+            if (nextCfg.durationMs < currentStatus.remainingMs) return false
+            if ((nextCfg.durationMs - nextCfg.accumulatedElapsedMs) < currentStatus.remainingMs) return false
+            if (!currentCfg.isOfflineMonotonic && nextCfg.isOfflineMonotonic) return false
+            if (!currentCfg.isOfflineMonotonic && nextCfg.unlockAtTrustedMs < currentCfg.unlockAtTrustedMs) return false
+            val nextStatus = timeLockEvaluator.evaluate(nextCfg, nowTrusted, isTrusted, nowElapsed)
+            if (nextStatus.remainingMs < currentStatus.remainingMs) return false
+            if (rule.combinationMode != existing.combinationMode && existing.combinationMode == LockCombinationMode.ALL_REQUIRED) {
+                return false
+            }
+            val existingDelay = existing.delayedUnlockConfig
+            val nextDelay = rule.delayedUnlockConfig
+            if (SelfControlLockType.DELAYED_UNLOCK in existing.activeLocks && existingDelay != null) {
+                if (nextDelay == null || nextDelay.delayHours < existingDelay.delayHours) return false
+            }
+            if (SelfControlLockType.WILLPOWER_WINDOW in existing.activeLocks &&
+                rule.customWillpowerConfig != existing.customWillpowerConfig
+            ) {
+                return false
+            }
+        }
+        return true
+    }
+
+    /**
      * Internal unchecked write used by migrations, emergency recovery, or Guardian overrides.
      */
     internal fun putRuleUnchecked(targetId: String, rule: TargetLockRule): Boolean = synchronized(guard) {
@@ -924,8 +995,8 @@ class OptionLockRegistry internal constructor(
                     }
                     WillpowerWindowConfig(
                         allowedDays = days.ifEmpty { WillpowerWindowConfig.ALL_DAYS },
-                        startMinuteOfDay = wp.optInt("startMin", 8 * 60).coerceIn(0, 23 * 60 + 59),
-                        endMinuteOfDay = wp.optInt("endMin", 9 * 60).coerceIn(0, 23 * 60 + 59)
+                        startMinuteOfDay = wp.optInt("startMin", 12 * 60).coerceIn(0, 23 * 60 + 59),
+                        endMinuteOfDay = wp.optInt("endMin", 13 * 60).coerceIn(0, 23 * 60 + 59)
                     )
                 }
                 result[targetId] = TargetLockRule(

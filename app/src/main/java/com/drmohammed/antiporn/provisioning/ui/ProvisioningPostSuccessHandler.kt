@@ -165,11 +165,34 @@ internal class ProvisioningPostSuccessHandler(
         ProvisioningAckStore.clearAck(activity)
         AdbShellValidation.cancelFreezeRecoveryNotification(activity)
         AdbPairingNotificationService.stop(activity)
-        Toast.makeText(activity, R.string.toast_provisioning_success, Toast.LENGTH_LONG).show()
-        if (BankingCloakManager.isDeveloperOptionsEnabled(activity)) {
-            showPostProvisionDisableDevDialog(activity)
-        } else {
-            navigateToMain(activity)
+        val appCtx = activity.applicationContext ?: activity
+        activity.lifecycleScope.launch(Dispatchers.IO) {
+            val shouldLaunchOnboarding = runCatching {
+                val koin = org.koin.java.KoinJavaComponent.getKoin()
+                val onboardingStore = koin.get<com.drmohammed.antiporn.ui.onboarding.PostDoOnboardingStore>()
+                val lockStore = koin.get<com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore>()
+                !onboardingStore.isCompleted() && !lockStore.hasAnyActiveLock()
+            }.getOrElse {
+                !com.drmohammed.antiporn.ui.onboarding.PostDoOnboardingStore(appCtx).isCompleted()
+            }
+            withContext(Dispatchers.Main) {
+                if (activity.isFinishing || activity.isDestroyed) return@withContext
+                if (shouldLaunchOnboarding) {
+                    activity.startActivity(
+                        Intent(activity, com.drmohammed.antiporn.ui.onboarding.PostDoOnboardingActivity::class.java).apply {
+                            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+                        }
+                    )
+                    activity.finish()
+                    return@withContext
+                }
+                Toast.makeText(activity, R.string.toast_provisioning_success, Toast.LENGTH_LONG).show()
+                if (BankingCloakManager.isDeveloperOptionsEnabled(activity)) {
+                    showPostProvisionDisableDevDialog(activity)
+                } else {
+                    navigateToMain(activity)
+                }
+            }
         }
     }
 

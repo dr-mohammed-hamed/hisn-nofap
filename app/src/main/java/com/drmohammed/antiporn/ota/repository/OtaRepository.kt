@@ -319,12 +319,12 @@ class OtaRepository(private val appContext: Context) {
                     lastTargetVersionInfo = info
                     lastTargetVersionName = info.versionName
                     persistLastTargetVersionInfo(context, info)
-                    Timber.tag(TAG).i("New OTA version found: %s (code: %d) > current: %d", info.versionName, info.versionCode, currentVersionCode)
+                    Timber.tag(TAG).i("New OTA version found: ${info.versionName} (code: ${info.versionCode}) > current: $currentVersionCode")
                     logOtaEvent(context, "OTA_CHECK_AVAILABLE", true, metadata = "local=$currentVersionCode, remote=${info.versionCode}, beta=$isBeta")
                     val cachedValidApk = findValidCachedApk(context, info)
                     refreshCachedArtifactFlags(context, info)
                     if (cachedValidApk != null) {
-                        Timber.tag(TAG).i("Reusing valid cached OTA APK for versionCode=%d", info.versionCode)
+                        Timber.tag(TAG).i("Reusing valid cached OTA APK for versionCode=${info.versionCode}")
                         _updateState.value = OtaUpdateState.ReadyToInstall(cachedValidApk, info)
                     } else {
                         _updateState.value = OtaUpdateState.UpdateAvailable(info)
@@ -334,7 +334,7 @@ class OtaRepository(private val appContext: Context) {
                     lastTargetVersionInfo = null
                     persistLastTargetVersionInfo(context, null)
                     refreshCachedArtifactFlags(context, null)
-                    Timber.tag(TAG).i("App is up to date: local code %d, remote code %d", currentVersionCode, info.versionCode)
+                    Timber.tag(TAG).i("App is up to date: local code $currentVersionCode, remote code ${info.versionCode}")
                     logOtaEvent(context, "OTA_CHECK_UP_TO_DATE", true, metadata = "local=$currentVersionCode, remote=${info.versionCode}")
                     _updateState.value = OtaUpdateState.NoUpdateAvailable(currentVersionCode, currentVersionName)
                     Result.success(null)

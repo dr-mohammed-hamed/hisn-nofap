@@ -162,7 +162,8 @@ internal class WebFilterOptionLockDelegate(
             binding.pillLockWebForceGoogle to LockTargetIds.WEB_FORCE_GOOGLE,
             binding.pillLockWebFullSystem to LockTargetIds.WEB_FULL_SYSTEM,
             binding.pillLockWebBlockAds to LockTargetIds.WEB_BLOCK_ADS,
-            binding.pillLockWebLocalVpnFallback to LockTargetIds.WEB_LOCAL_VPN_FALLBACK
+            binding.pillLockWebLocalVpnFallback to LockTargetIds.WEB_LOCAL_VPN_FALLBACK,
+            binding.pillLockFreezeNewBrowsers to LockTargetIds.APP_NEW_INSTALLS
         )
         val pageTitle = activity.getString(R.string.lock_target_page_web_filter)
         if (isRemote) {
@@ -334,7 +335,8 @@ internal class WebFilterOptionLockDelegate(
             customBlockedUrls = state.blockedUrls,
             customAllowedUrls = state.allowedUrls,
             browserFilterMode = state.computeBrowserFilterMode(),
-            unmanagedBrowserGuardConfig = state.unmanagedBrowserGuardConfig.normalized()
+            unmanagedBrowserGuardConfig = state.unmanagedBrowserGuardConfig.normalized(),
+            newInstallFreezeConfig = state.newInstallFreezeConfig.normalized()
         )
         return PolicyWeakeningDiffEvaluator.evaluateWebFilter(draft, baseline) - weakened
     }
@@ -361,7 +363,8 @@ internal class WebFilterOptionLockDelegate(
             customBlockedUrls = state.blockedUrls,
             customAllowedUrls = state.allowedUrls,
             browserFilterMode = state.computeBrowserFilterMode(),
-            unmanagedBrowserGuardConfig = state.unmanagedBrowserGuardConfig.normalized()
+            unmanagedBrowserGuardConfig = state.unmanagedBrowserGuardConfig.normalized(),
+            newInstallFreezeConfig = state.newInstallFreezeConfig.normalized()
         )
         val rawWeakened = PolicyWeakeningDiffEvaluator.evaluateWebFilter(baseline, draft)
         val weakened = rawWeakened.toMutableSet()

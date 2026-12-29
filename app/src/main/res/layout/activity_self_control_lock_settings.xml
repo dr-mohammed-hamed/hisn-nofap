@@ -96,7 +96,7 @@
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
-            <!-- 3-Tab Segmented Switcher -->
+            <!-- 2-Tab Segmented Switcher -->
             <com.google.android.material.button.MaterialButtonToggleGroup
                 android:id="@+id/toggleGroupVaultTabs"
                 android:layout_width="match_parent"
@@ -117,7 +117,7 @@
                     android:maxLines="2"
                     android:minHeight="@dimen/hisn_control_height"
                     android:minWidth="0dp"
-                    android:paddingHorizontal="4dp"
+                    android:paddingHorizontal="8dp"
                     android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
                     tools:text="الأقفال النشطة (0)" />
 
@@ -133,25 +133,9 @@
                     android:maxLines="2"
                     android:minHeight="@dimen/hisn_control_height"
                     android:minWidth="0dp"
-                    android:paddingHorizontal="4dp"
+                    android:paddingHorizontal="8dp"
                     android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
                     tools:text="مفاتيحي (1)" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnVaultTabEmergency"
-                    style="@style/Widget.Material3.Button.OutlinedButton"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:ellipsize="end"
-                    android:insetTop="0dp"
-                    android:insetBottom="0dp"
-                    android:maxLines="2"
-                    android:minHeight="@dimen/hisn_control_height"
-                    android:minWidth="0dp"
-                    android:paddingHorizontal="4dp"
-                    android:text="@string/vault_tab_emergency"
-                    android:textAppearance="@style/TextAppearance.Hisn.LabelSmall" />
             </com.google.android.material.button.MaterialButtonToggleGroup>
 
             <!-- Tab 1: Active Locked Pages & Options -->
@@ -251,6 +235,69 @@
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
                 android:visibility="gone">
+
+                <!-- Calm Zero-State Guidance Banner -->
+                <com.google.android.material.card.MaterialCardView
+                    android:id="@+id/cardKeysZeroStateGuide"
+                    style="@style/Widget.Hisn.Card.Subtle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
+                    android:visibility="gone"
+                    tools:visibility="visible">
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:padding="12dp"
+                        android:text="@string/vault_keys_zero_state_guide"
+                        android:textAlignment="viewStart"
+                        android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+                        android:textColor="?attr/colorOnSurface" />
+                </com.google.android.material.card.MaterialCardView>
+
+                <!-- Quick One-Tap Core Protection Wall Banner -->
+                <com.google.android.material.card.MaterialCardView
+                    android:id="@+id/cardLockCoreWallQuickBanner"
+                    style="@style/Widget.Hisn.Card.StatusSuccess"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
+                    android:visibility="gone"
+                    tools:visibility="visible">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:padding="14dp">
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="@string/vault_core_wall_banner_title"
+                            android:textAlignment="viewStart"
+                            android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                            android:textColor="?attr/colorOnSuccessContainer" />
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:text="@string/vault_core_wall_banner_desc"
+                            android:textAlignment="viewStart"
+                            android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                            android:textColor="?attr/colorOnSuccessContainer" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnLockCoreWallNow"
+                            style="@style/Widget.Hisn.Button.Primary"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="10dp"
+                            android:text="@string/vault_core_wall_prompt_confirm" />
+                    </LinearLayout>
+                </com.google.android.material.card.MaterialCardView>
 
                 <TextView
                     style="@style/Widget.Hisn.SectionHeader"
@@ -502,6 +549,19 @@
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
+            <!-- Calm Emergency Reassurance Footer beneath the 3 primary key cards -->
+            <TextView
+                android:id="@+id/tvEmergencyReassuranceFooter"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="4dp"
+                android:layout_marginTop="2dp"
+                android:layout_marginBottom="14dp"
+                android:text="@string/vault_emergency_reassurance_footer"
+                android:textAlignment="viewStart"
+                android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                android:textColor="?attr/colorOnSurfaceVariant" />
+
             <!-- 4. Default Willpower Window -->
             <com.google.android.material.card.MaterialCardView
                 style="@style/Widget.Hisn.Card.Surface"
@@ -573,14 +633,13 @@
                         android:text="@string/lock_willpower_edit_action" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
-            </LinearLayout>
 
-            <!-- Tab 3: Shared Emergency Delay Card (12h - 30d) -->
+            <!-- Shared Emergency Delay Card (shown only when >=1 emergency-capable key exists) -->
             <LinearLayout
                 android:id="@+id/layoutVaultTabEmergency"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
+                android:layout_marginTop="8dp"
                 android:orientation="vertical"
                 android:visibility="gone">
 
@@ -681,6 +740,7 @@
                     </com.google.android.material.card.MaterialCardView>
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
+            </LinearLayout>
             </LinearLayout>
         </LinearLayout>
     </androidx.core.widget.NestedScrollView>

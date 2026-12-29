@@ -46,7 +46,9 @@ internal object SelfControlLockSettingsRenderer {
                 1 // Default Willpower Window is always configured
         binding.btnVaultTabActive.text = resources.getString(R.string.vault_tab_active, state.lockedTargetIds.size)
         binding.btnVaultTabKeys.text = resources.getString(R.string.vault_tab_keys, configuredKeysCount)
-        binding.btnVaultTabEmergency.setText(R.string.vault_tab_emergency)
+        binding.cardKeysZeroStateGuide.isVisible = state.lockedTargetIds.isEmpty() && !state.hasAnyEmergencyKey
+        binding.cardLockCoreWallQuickBanner.isVisible = state.hasAnyEmergencyKey && !state.isCoreWallProtected
+        binding.layoutVaultTabEmergency.isVisible = state.hasAnyEmergencyKey
 
         // Live Action Strip (purely from precomputed state.liveTimers)
         renderLiveTimersStrip(

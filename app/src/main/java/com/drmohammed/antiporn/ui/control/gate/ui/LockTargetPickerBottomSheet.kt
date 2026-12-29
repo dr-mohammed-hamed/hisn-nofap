@@ -187,6 +187,7 @@ class LockTargetPickerBottomSheet : BottomSheetDialogFragment() {
             LockTargetIds.FORTRESS_EMERGENCY,
             LockTargetIds.FORTRESS_EARLY_UNLOCK,
             LockTargetIds.APP_NEW_INSTALLS,
+            LockTargetIds.APP_UNFREEZE_GLOBAL,
             LockTargetIds.APP_SESSION_COOLDOWN,
             LockTargetIds.WAQFA_MASTER,
             LockTargetIds.HB_MASTER,

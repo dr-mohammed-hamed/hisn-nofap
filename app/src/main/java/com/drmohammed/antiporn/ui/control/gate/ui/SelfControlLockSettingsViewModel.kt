@@ -65,8 +65,23 @@ data class LockSettingsUiState(
     val lockedPagesCount: Int = 0,
     val lockedOptionsCount: Int = 0,
     val lockTypeUsageCounts: Map<SelfControlLockType, Int> = emptyMap(),
-    val liveTimers: List<VaultLiveTimerItem> = emptyList()
-)
+    val liveTimers: List<VaultLiveTimerItem> = emptyList(),
+    val isCoreWallProtected: Boolean = false
+) {
+    val hasAnyEmergencyKey: Boolean
+        get() = qrSetupState == SelfControlQrManager.QrSetupState.READY || hasNfcTag || hasSecretCode
+
+    val preferredCoreWallKey: SelfControlLockType?
+        get() = when {
+            qrSetupState == SelfControlQrManager.QrSetupState.READY -> SelfControlLockType.QR_CODE
+            hasNfcTag -> SelfControlLockType.NFC_TAG
+            hasSecretCode -> SelfControlLockType.RANDOM_SECRET_CODE
+            else -> null
+        }
+
+    val defaultTabIndex: Int
+        get() = if (lockedTargetIds.isNotEmpty()) 0 else 1
+}
 
 class SelfControlLockSettingsViewModel(
     private val lockStore: SelfControlLockStore,
@@ -286,7 +301,9 @@ class SelfControlLockSettingsViewModel(
             lockedPagesCount = pagesCount,
             lockedOptionsCount = optionsCount,
             lockTypeUsageCounts = usageCounts,
-            liveTimers = liveTimers
+            liveTimers = liveTimers,
+            isCoreWallProtected = com.drmohammed.antiporn.ui.control.gate.engine.CoreProtectionWallSpec
+                .isCoreWallProtected(lockStore)
         )
     }
 
@@ -331,4 +348,22 @@ class SelfControlLockSettingsViewModel(
 
     fun isKeyUsedAnywhere(type: SelfControlLockType): Boolean =
         lockStore.isLockTypeUsedAnywhere(type)
+
+    fun applyKeyToCoreWall(lockType: SelfControlLockType): com.drmohammed.antiporn.ui.control.gate.engine.CoreProtectionWallSpec.ApplyResult {
+        val result = com.drmohammed.antiporn.ui.control.gate.engine.CoreProtectionWallSpec
+            .applyKeyToCoreWall(lockStore, lockType)
+        refresh()
+        return result
+    }
+
+    suspend fun applyKeyToCoreWallAsync(
+        lockType: SelfControlLockType
+    ): com.drmohammed.antiporn.ui.control.gate.engine.CoreProtectionWallSpec.ApplyResult =
+        kotlinx.coroutines.withContext(computeDispatcher) {
+            val result = com.drmohammed.antiporn.ui.control.gate.engine.CoreProtectionWallSpec
+                .applyKeyToCoreWall(lockStore, lockType)
+            val nextState = computeState()
+            _uiState.value = nextState
+            result
+        }
 }

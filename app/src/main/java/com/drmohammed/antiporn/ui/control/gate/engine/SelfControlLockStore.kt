@@ -289,6 +289,36 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
         return saved
     }
 
+    fun setRulesForBatch(updates: Map<String, TargetLockRule>): Map<String, Boolean> {
+        if (updates.isEmpty()) return emptyMap()
+        if (!isDeviceOwnerProvider()) return updates.keys.associateWith { false }
+        val cancelledDelayed = mutableListOf<String>()
+        val results = synchronized(lockSetGuard) {
+            ensureMigrated()
+            val prevDelayed = updates.keys.filter {
+                SelfControlLockType.DELAYED_UNLOCK in optionLockRegistry.getRule(it).activeLocks
+            }.toSet()
+            val batchResults = optionLockRegistry.setRulesBatch(updates)
+            if (batchResults.values.any { it }) {
+                prefs.edit().putBoolean(LockV2ToV3Migrator.KEY_V3_AUTHORITATIVE, true).commit()
+                for ((targetId, ok) in batchResults) {
+                    if (ok && targetId in prevDelayed) {
+                        val rule = updates[targetId]
+                        if (rule != null && SelfControlLockType.DELAYED_UNLOCK !in rule.activeLocks) {
+                            cancelledDelayed += targetId
+                        }
+                    }
+                }
+            }
+            batchResults
+        }
+        if (results.values.any { it }) {
+            cancelledDelayed.forEach(::dispatchDelayedUnlockCancelled)
+            notifyStateMutated()
+        }
+        return results
+    }
+
     fun removeRuleFor(targetId: String): Boolean {
         var cancelDelayedNotification = false
         val removed = synchronized(lockSetGuard) {
@@ -673,8 +703,8 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
             ?.toSet()
             ?.takeIf { it.isNotEmpty() }
             ?: WillpowerWindowConfig.ALL_DAYS
-        val start = prefs.getInt(KEY_WILLPOWER_START_MIN, 8 * 60).coerceIn(0, 23 * 60 + 59)
-        val end = prefs.getInt(KEY_WILLPOWER_END_MIN, 9 * 60).coerceIn(0, 23 * 60 + 59)
+        val start = prefs.getInt(KEY_WILLPOWER_START_MIN, 12 * 60).coerceIn(0, 23 * 60 + 59)
+        val end = prefs.getInt(KEY_WILLPOWER_END_MIN, 13 * 60).coerceIn(0, 23 * 60 + 59)
         return WillpowerWindowConfig(allowedDays = days, startMinuteOfDay = start, endMinuteOfDay = end)
     }
 

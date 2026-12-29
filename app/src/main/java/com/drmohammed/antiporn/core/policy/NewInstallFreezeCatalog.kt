@@ -44,6 +44,7 @@ object NewInstallFreezeCatalog {
     const val CAT_OPEN_SOCIAL = "open_social"
     const val CAT_RANDOM_CHAT = "random_chat"
     const val CAT_LOCAL_ADB = "local_adb"
+    const val CAT_HIGH_RISK_PLATFORMS = "high_risk_platforms"
 
     private val PACKAGE_NAME_REGEX = Regex("^[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z][a-zA-Z0-9_]*)+$")
     private val PLAY_STORE_ID_REGEX = Regex("[?&]id=([a-zA-Z0-9_.]+)")
@@ -75,6 +76,16 @@ object NewInstallFreezeCatalog {
         "com.fast.free.unblock.secure.vpn", "com.security.xvpn.z35kb"
     )
 
+    /**
+     * Standalone high-risk / frequently abused content-sharing platforms.
+     * Add newly reported package IDs here as single lines.
+     */
+    val HIGH_RISK_PLATFORM_PACKAGES: Set<String> = setOf(
+        "com.dubox.drive",
+        "com.terabox.android",
+        "com.terabox.drive"
+    )
+
     val CATEGORIES: List<FreezeCategorySpec> by lazy {
         listOf(
             FreezeCategorySpec(CAT_ADULT_DATING, R.string.freeze_cat_adult_dating_title, R.string.freeze_cat_adult_dating_desc, DATING_AND_18_PLUS_PACKAGES),
@@ -84,7 +95,8 @@ object NewInstallFreezeCatalog {
             FreezeCategorySpec(CAT_TIKTOK, R.string.freeze_cat_tiktok_title, R.string.freeze_cat_tiktok_desc, registryPackages(AppPolicyRegistry.CATEGORY_TIKTOK)),
             FreezeCategorySpec(CAT_OPEN_SOCIAL, R.string.freeze_cat_open_social_title, R.string.freeze_cat_open_social_desc, registryPackages(AppPolicyRegistry.CATEGORY_OPEN_SOCIAL)),
             FreezeCategorySpec(CAT_RANDOM_CHAT, R.string.freeze_cat_random_chat_title, R.string.freeze_cat_random_chat_desc, registryPackages(AppPolicyRegistry.CATEGORY_RANDOM_CHAT)),
-            FreezeCategorySpec(CAT_LOCAL_ADB, R.string.freeze_cat_local_adb_title, R.string.freeze_cat_local_adb_desc, registryPackages(AppPolicyRegistry.CATEGORY_LOCAL_ADB))
+            FreezeCategorySpec(CAT_LOCAL_ADB, R.string.freeze_cat_local_adb_title, R.string.freeze_cat_local_adb_desc, registryPackages(AppPolicyRegistry.CATEGORY_LOCAL_ADB)),
+            FreezeCategorySpec(CAT_HIGH_RISK_PLATFORMS, R.string.freeze_cat_high_risk_platforms_title, R.string.freeze_cat_high_risk_platforms_desc, HIGH_RISK_PLATFORM_PACKAGES)
         )
     }
 
@@ -139,11 +151,14 @@ object NewInstallFreezeCatalog {
         CatalogAppEntry("com.ss.android.ugc.trill", "TikTok Asia", CAT_TIKTOK),
         CatalogAppEntry("com.instagram.barcelona", "Threads"),
         CatalogAppEntry("com.vkontakte.android", "VK"),
-        CatalogAppEntry("kik.android", "Kik"),
+        CatalogAppEntry("com.kik.android", "Kik", CAT_RANDOM_CHAT),
         CatalogAppEntry("com.viber.voip", "Viber"),
         CatalogAppEntry("com.imo.android.imoim", "imo"),
         CatalogAppEntry("com.bigo.live", "Bigo Live"),
         CatalogAppEntry("com.kwai.video", "Kwai"),
+        CatalogAppEntry("com.dubox.drive", "TeraBox", CAT_HIGH_RISK_PLATFORMS),
+        CatalogAppEntry("com.terabox.android", "TeraBox", CAT_HIGH_RISK_PLATFORMS),
+        CatalogAppEntry("com.terabox.drive", "TeraBox Drive", CAT_HIGH_RISK_PLATFORMS),
         // Browsers
         CatalogAppEntry("com.opera.browser", "Opera", CAT_PROXY_BROWSERS),
         CatalogAppEntry("com.opera.mini.native", "Opera Mini", CAT_PROXY_BROWSERS),

@@ -245,6 +245,11 @@
             android:windowSoftInputMode="adjustResize" />
 
         <activity
+            android:name=".ui.onboarding.PostDoOnboardingActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Antiporn" />
+
+        <activity
             android:name=".waqfa.ui.gate.WaqfaGateActivity"
             android:exported="false"
             android:launchMode="singleInstance"

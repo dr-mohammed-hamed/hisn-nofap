@@ -100,6 +100,13 @@ object PolicyWeakeningDiffEvaluator {
         if (isUnmanagedBrowserGuardWeakened(initial.unmanagedBrowserGuardConfig, draft.unmanagedBrowserGuardConfig)) {
             out += LockTargetIds.WEB_SITE_RULES
         }
+        if (com.drmohammed.antiporn.core.policy.NewInstallFreezeEvaluator.isWeakening(
+                initial.effectiveNewInstallFreezeConfig(),
+                draft.effectiveNewInstallFreezeConfig()
+            )
+        ) {
+            out += LockTargetIds.APP_NEW_INSTALLS
+        }
         return out
     }
 
@@ -302,6 +309,14 @@ object PolicyWeakeningDiffEvaluator {
 
         // App schedules
         out += evaluateAppSchedules(initial.appScheduleConfig, draft.appScheduleConfig)
+        val hasAnyAppRestrictionWeakening = out.any { id ->
+            id.startsWith("opt:app:") ||
+                id.startsWith("opt:app_group:") ||
+                id == LockTargetIds.APP_SESSION_COOLDOWN
+        }
+        if (hasAnyAppRestrictionWeakening) {
+            out += LockTargetIds.APP_UNFREEZE_GLOBAL
+        }
         return out
     }
 

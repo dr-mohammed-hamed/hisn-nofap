@@ -148,6 +148,7 @@ val appModule = module {
     single { com.drmohammed.antiporn.assistant.domain.AssistantImageProcessor(androidContext()) }
     single { com.drmohammed.antiporn.assistant.domain.AssistantRepository(androidContext(), get(), get(), get()) }
     single { com.drmohammed.antiporn.provisioning.coach.data.ActivationCoachStateStore(androidContext()) }
+    single { com.drmohammed.antiporn.ui.onboarding.PostDoOnboardingStore(androidContext()) }
     single { com.drmohammed.antiporn.provisioning.coach.data.ActivationCoachRepository(androidContext(), get(), get(), get()) }
     single { com.drmohammed.antiporn.waqfa.data.WaqfaRetreatStatsStore(androidContext()) }
     single { com.drmohammed.antiporn.waqfa.data.WaqfaDailyOpenStatsStore(androidContext()) }

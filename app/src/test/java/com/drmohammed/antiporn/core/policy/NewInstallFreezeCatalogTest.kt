@@ -121,4 +121,19 @@ class NewInstallFreezeCatalogTest {
         assertEquals(BlockedAppSource.CATEGORY, tinder?.source)
         assertEquals(setOf(NewInstallFreezeCatalog.CAT_ADULT_DATING), tinder?.categoryIds)
     }
+
+    @Test
+    fun matchesCategory_highRiskPlatforms_matchesTeraBoxVariants() {
+        assertTrue(NewInstallFreezeCatalog.matchesCategory("com.dubox.drive", NewInstallFreezeCatalog.CAT_HIGH_RISK_PLATFORMS))
+        assertTrue(NewInstallFreezeCatalog.matchesCategory("com.terabox.android", NewInstallFreezeCatalog.CAT_HIGH_RISK_PLATFORMS))
+        assertTrue(NewInstallFreezeCatalog.matchesCategory("com.terabox.drive", NewInstallFreezeCatalog.CAT_HIGH_RISK_PLATFORMS))
+        assertFalse(NewInstallFreezeCatalog.matchesCategory("com.google.android.calculator", NewInstallFreezeCatalog.CAT_HIGH_RISK_PLATFORMS))
+    }
+
+    @Test
+    fun popularExtraApps_usesCanonicalKikPackageName() {
+        val packages = NewInstallFreezeCatalog.POPULAR_EXTRA_APPS.map { it.packageName }.toSet()
+        assertTrue(packages.contains("com.kik.android"))
+        assertFalse(packages.contains("kik.android"))
+    }
 }

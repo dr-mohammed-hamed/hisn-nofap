@@ -60,8 +60,8 @@ sealed interface UnlockSessionPolicy {
 
 data class WillpowerWindowConfig(
     val allowedDays: Set<Int> = ALL_DAYS,
-    val startMinuteOfDay: Int = 8 * 60,
-    val endMinuteOfDay: Int = 9 * 60
+    val startMinuteOfDay: Int = 12 * 60,
+    val endMinuteOfDay: Int = 13 * 60
 ) {
     companion object {
         val ALL_DAYS: Set<Int> = setOf(
@@ -180,6 +180,7 @@ object LockTargetIds {
 
     // Apps & Groups
     const val APP_NEW_INSTALLS = "opt:app_new_installs"
+    const val APP_UNFREEZE_GLOBAL = "opt:app_unfreeze_global"
     const val APP_SESSION_COOLDOWN = "opt:app_session_cooldown"
     fun appGroup(id: String): String = "opt:app_group:$id"
     fun appFreeze247(pkg: String): String = "opt:app:$pkg:freeze_247"

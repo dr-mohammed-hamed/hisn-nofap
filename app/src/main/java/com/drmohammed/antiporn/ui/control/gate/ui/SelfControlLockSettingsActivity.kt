@@ -57,6 +57,7 @@ class SelfControlLockSettingsActivity : AppCompatActivity() {
     private var pendingKeyAction: String? = null
     private var selectedTabIndex: Int = TAB_UNSET
     private var isUpdatingTabSelection = false
+    private var isApplyingCoreWall = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -248,7 +249,6 @@ class SelfControlLockSettingsActivity : AppCompatActivity() {
             val nextIndex = when (checkedId) {
                 R.id.btnVaultTabActive -> TAB_ACTIVE
                 R.id.btnVaultTabKeys -> TAB_KEYS
-                R.id.btnVaultTabEmergency -> TAB_EMERGENCY
                 else -> return@addOnButtonCheckedListener
             }
             if (selectedTabIndex != nextIndex) {
@@ -260,16 +260,11 @@ class SelfControlLockSettingsActivity : AppCompatActivity() {
     }
 
     private fun applyTabVisibility(tabIndex: Int) {
-        val resolved = tabIndex.coerceIn(TAB_ACTIVE, TAB_EMERGENCY)
+        val resolved = tabIndex.coerceIn(TAB_ACTIVE, TAB_KEYS)
         binding.layoutVaultTabActive.isVisible = resolved == TAB_ACTIVE
         binding.layoutVaultTabKeys.isVisible = resolved == TAB_KEYS
-        binding.layoutVaultTabEmergency.isVisible = resolved == TAB_EMERGENCY
 
-        val targetButtonId = when (resolved) {
-            TAB_ACTIVE -> R.id.btnVaultTabActive
-            TAB_KEYS -> R.id.btnVaultTabKeys
-            else -> R.id.btnVaultTabEmergency
-        }
+        val targetButtonId = if (resolved == TAB_ACTIVE) R.id.btnVaultTabActive else R.id.btnVaultTabKeys
         if (binding.toggleGroupVaultTabs.checkedButtonId != targetButtonId) {
             isUpdatingTabSelection = true
             try {
@@ -357,6 +352,14 @@ class SelfControlLockSettingsActivity : AppCompatActivity() {
                 return@setOnClickListener
             }
             runWithKeyProtection(SelfControlLockType.WILLPOWER_WINDOW, ACTION_EDIT_WILLPOWER) { openWillpowerDialog() }
+        }
+
+        binding.btnLockCoreWallNow.setOnClickListener {
+            if (!com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.requireDeviceOwnerOrPrompt(this)) {
+                return@setOnClickListener
+            }
+            val key = viewModel.uiState.value.preferredCoreWallKey ?: return@setOnClickListener
+            showCoreWallPromptIfUnprotected(key)
         }
 
         binding.etCustomEmergencyHours.setOnEditorActionListener { _, actionId, _ ->
@@ -587,8 +590,47 @@ class SelfControlLockSettingsActivity : AppCompatActivity() {
         supportFragmentManager.setFragmentResultListener(
             QrExportDialog.REQUEST_KEY_SETUP_COMPLETED,
             this
-        ) { _, _ ->
+        ) { _, bundle ->
             viewModel.refresh()
+            if (bundle.getBoolean(QrExportDialog.RESULT_KEY_ENABLED, false)) {
+                showCoreWallPromptIfUnprotected(SelfControlLockType.QR_CODE)
+            }
+        }
+
+        supportFragmentManager.setFragmentResultListener(REQ_CORE_WALL_PROMPT, this) { _, bundle ->
+            if (!bundle.getBoolean(CoreWallPromptBottomSheet.RESULT_CONFIRMED, false)) return@setFragmentResultListener
+            if (!com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.requireDeviceOwnerOrPrompt(this)) {
+                return@setFragmentResultListener
+            }
+            if (isApplyingCoreWall) return@setFragmentResultListener
+            val lockType = SelfControlLockType.fromKey(bundle.getString(CoreWallPromptBottomSheet.RESULT_LOCK_TYPE_KEY))
+                ?: return@setFragmentResultListener
+            isApplyingCoreWall = true
+            lifecycleScope.launch {
+                try {
+                    val (result, isProtected) = withContext(Dispatchers.IO) {
+                        val res = viewModel.applyKeyToCoreWallAsync(lockType)
+                        res to com.drmohammed.antiporn.ui.control.gate.engine.CoreProtectionWallSpec
+                            .isCoreWallProtected(lockStore)
+                    }
+                    if (isFinishing || isDestroyed) return@launch
+                    if (result.failedCount > 0 || (result.appliedCount == 0 && !isProtected)) {
+                        HisnFeedback.show(
+                            binding.layoutRootLockSettings,
+                            R.string.toast_self_policy_save_failed,
+                            HisnFeedback.Severity.ERROR
+                        )
+                    } else {
+                        HisnFeedback.show(
+                            binding.layoutRootLockSettings,
+                            getString(R.string.vault_core_wall_applied_success, result.appliedCount),
+                            HisnFeedback.Severity.SUCCESS
+                        )
+                    }
+                } finally {
+                    isApplyingCoreWall = false
+                }
+            }
         }
 
         supportFragmentManager.setFragmentResultListener(
@@ -612,12 +654,18 @@ class SelfControlLockSettingsActivity : AppCompatActivity() {
             }
         }
 
-        supportFragmentManager.setFragmentResultListener(REQ_NFC_REGISTER, this) { _, _ ->
+        supportFragmentManager.setFragmentResultListener(REQ_NFC_REGISTER, this) { _, bundle ->
             viewModel.refresh()
+            if (bundle.getBoolean(NfcTagScanBottomSheet.RESULT_KEY_REGISTERED, false)) {
+                showCoreWallPromptIfUnprotected(SelfControlLockType.NFC_TAG)
+            }
         }
 
-        supportFragmentManager.setFragmentResultListener(REQ_SECRET_SETUP, this) { _, _ ->
+        supportFragmentManager.setFragmentResultListener(REQ_SECRET_SETUP, this) { _, bundle ->
             viewModel.refresh()
+            if (bundle.getBoolean(SecretCodeSetupDialog.RESULT_KEY_CONFIGURED, false)) {
+                showCoreWallPromptIfUnprotected(SelfControlLockType.RANDOM_SECRET_CODE)
+            }
         }
 
         supportFragmentManager.setFragmentResultListener(REQ_WILLPOWER, this) { _, bundle ->
@@ -626,8 +674,8 @@ class SelfControlLockSettingsActivity : AppCompatActivity() {
             }
             val days = bundle.getIntArray(WillpowerWindowConfigDialog.RESULT_KEY_DAYS)?.toSet()
                 ?: WillpowerWindowConfig.ALL_DAYS
-            val startMin = bundle.getInt(WillpowerWindowConfigDialog.RESULT_KEY_START_MIN, 8 * 60)
-            val endMin = bundle.getInt(WillpowerWindowConfigDialog.RESULT_KEY_END_MIN, 9 * 60)
+            val startMin = bundle.getInt(WillpowerWindowConfigDialog.RESULT_KEY_START_MIN, 12 * 60)
+            val endMin = bundle.getInt(WillpowerWindowConfigDialog.RESULT_KEY_END_MIN, 13 * 60)
             viewModel.saveWillpowerWindow(
                 config = WillpowerWindowConfig(
                     allowedDays = days,
@@ -660,9 +708,24 @@ class SelfControlLockSettingsActivity : AppCompatActivity() {
         }
     }
 
+    private fun showCoreWallPromptIfUnprotected(lockType: SelfControlLockType) {
+        lifecycleScope.launch {
+            val isProtected = withContext(Dispatchers.IO) {
+                com.drmohammed.antiporn.ui.control.gate.engine.CoreProtectionWallSpec.isCoreWallProtected(lockStore)
+            }
+            if (isProtected || isFinishing || isDestroyed) return@launch
+            supportFragmentManager.showSafely(CoreWallPromptBottomSheet.TAG) {
+                CoreWallPromptBottomSheet.newInstance(
+                    lockType = lockType,
+                    requestKey = REQ_CORE_WALL_PROMPT
+                )
+            }
+        }
+    }
+
     private fun render(state: LockSettingsUiState) {
         if (selectedTabIndex == TAB_UNSET) {
-            selectedTabIndex = if (state.lockedTargetIds.isNotEmpty()) TAB_ACTIVE else TAB_KEYS
+            selectedTabIndex = state.defaultTabIndex
         }
         applyTabVisibility(selectedTabIndex)
         SelfControlLockSettingsRenderer.render(
@@ -702,7 +765,6 @@ class SelfControlLockSettingsActivity : AppCompatActivity() {
         private const val TAB_UNSET = -1
         private const val TAB_ACTIVE = 0
         private const val TAB_KEYS = 1
-        private const val TAB_EMERGENCY = 2
 
         private const val ACTION_VIEW_QR = "action_view_qr"
         private const val ACTION_REGEN_QR = "action_regen_qr"
@@ -721,6 +783,7 @@ class SelfControlLockSettingsActivity : AppCompatActivity() {
         private const val REQ_EMERGENCY_RECOVERY_QR = "req_vault_emergency_qr"
         private const val REQ_EMERGENCY_RECOVERY_NFC = "req_vault_emergency_nfc"
         private const val REQ_EMERGENCY_RECOVERY_SECRET = "req_vault_emergency_secret"
+        private const val REQ_CORE_WALL_PROMPT = "req_vault_core_wall_prompt"
         private const val TAG_CONFIRM_QR_REGENERATE = "ConfirmQrRegenerateDialog"
     }
 }

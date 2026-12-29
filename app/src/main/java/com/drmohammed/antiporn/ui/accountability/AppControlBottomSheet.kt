@@ -194,7 +194,10 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
             allow()
             return
         }
-        val requiredTargets = linkedSetOf(LockTargetIds.appFreeze247(overview.packageName))
+        val requiredTargets = linkedSetOf(
+            LockTargetIds.appFreeze247(overview.packageName),
+            LockTargetIds.APP_UNFREEZE_GLOBAL
+        )
         if (overview.isApprovalPending || overview.isApprovalRejected) {
             if (!SelfControlAccessGateRegistry.isSectionPermitted(requireContext(), SelfControlSection.NEW_APPS)) {
                 HisnFeedback.show(

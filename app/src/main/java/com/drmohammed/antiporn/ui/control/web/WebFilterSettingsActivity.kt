@@ -126,7 +126,8 @@ class WebFilterSettingsActivity : AppCompatActivity() {
                     LockTargetIds.PAGE_WEB_FILTER, LockTargetIds.WEB_DNS, LockTargetIds.WEB_SITE_MODE,
                     LockTargetIds.WEB_SITE_RULES, LockTargetIds.WEB_EXTERNAL_VPN, LockTargetIds.WEB_INCOGNITO,
                     LockTargetIds.WEB_YOUTUBE_RESTRICTED, LockTargetIds.WEB_FORCE_GOOGLE, LockTargetIds.WEB_FULL_SYSTEM,
-                    LockTargetIds.WEB_BLOCK_ADS, LockTargetIds.WEB_LOCAL_VPN_FALLBACK, LockTargetIds.PAGE_HIDDEN_BROWSER
+                    LockTargetIds.WEB_BLOCK_ADS, LockTargetIds.WEB_LOCAL_VPN_FALLBACK,
+                    LockTargetIds.APP_NEW_INSTALLS, LockTargetIds.PAGE_HIDDEN_BROWSER
                 )
             )
         }

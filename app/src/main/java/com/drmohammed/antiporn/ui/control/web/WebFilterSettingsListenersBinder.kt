@@ -75,6 +75,21 @@ internal class WebFilterSettingsListenersBinder(
         bindSimpleProtectionSwitch(switchBlockIncognito, LockTargetIds.WEB_INCOGNITO, REQ_UNLOCK_WEB_INCOGNITO, viewModel::setIncognitoBlocked)
         bindSimpleProtectionSwitch(switchYouTubeRestricted, LockTargetIds.WEB_YOUTUBE_RESTRICTED, REQ_UNLOCK_WEB_YOUTUBE, viewModel::setYouTubeRestricted)
         bindSimpleProtectionSwitch(switchForceGoogleSearch, LockTargetIds.WEB_FORCE_GOOGLE, REQ_UNLOCK_WEB_FORCE_GOOGLE, viewModel::setForceGoogleSearchEnabled)
+        switchFreezeNewUnmanagedBrowsers.setOnCheckedChangeListener { _, isChecked ->
+            if (renderer.isProgrammaticUiUpdate) return@setOnCheckedChangeListener
+            if (viewModel.uiState.value.isFreezeNewBrowsersLockedByAllMode) {
+                renderer.setSwitchCheckedSilently(switchFreezeNewUnmanagedBrowsers, true)
+                return@setOnCheckedChangeListener
+            }
+            if (!isChecked) {
+                handleSwitchWeakening(switchFreezeNewUnmanagedBrowsers, LockTargetIds.APP_NEW_INSTALLS, REQ_UNLOCK_FREEZE_NEW_BROWSERS) {
+                    viewModel.setFreezeUnmanagedBrowsers(false)
+                }
+            } else {
+                lockDelegate.authorizedInDraft.remove(LockTargetIds.APP_NEW_INSTALLS)
+                viewModel.setFreezeUnmanagedBrowsers(true)
+            }
+        }
 
         val openRulesSheet = View.OnClickListener { openWebsiteRulesSheet() }
         cardWebsiteRules.setOnClickListener(openRulesSheet)
@@ -257,5 +272,6 @@ internal class WebFilterSettingsListenersBinder(
         private const val REQ_UNLOCK_WEB_FULL_SYSTEM = "req_wf_unlock_full_system"
         private const val REQ_UNLOCK_WEB_BLOCK_ADS = "req_wf_unlock_block_ads"
         private const val REQ_UNLOCK_WEB_LOCAL_VPN_FALLBACK = "req_wf_unlock_local_vpn_fallback"
+        private const val REQ_UNLOCK_FREEZE_NEW_BROWSERS = "req_wf_unlock_freeze_new_browsers"
     }
 }

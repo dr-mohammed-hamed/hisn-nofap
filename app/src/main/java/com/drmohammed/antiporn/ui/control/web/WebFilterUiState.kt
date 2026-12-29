@@ -1,6 +1,8 @@
 package com.drmohammed.antiporn.ui.control.web
 
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
+import com.drmohammed.antiporn.core.model.NewInstallFreezeConfig
+import com.drmohammed.antiporn.core.model.NewInstallFreezeMode
 import com.drmohammed.antiporn.core.network.DnsFilteringValidator
 import com.drmohammed.antiporn.core.network.dns.DnsPolicyEvaluator
 
@@ -43,8 +45,18 @@ data class WebFilterUiState(
     val validatedCustomHosts: Set<String> = emptySet(),
     val unmanagedBrowserGuardConfig: com.drmohammed.antiporn.browserguard.model.UnmanagedBrowserGuardConfig =
         com.drmohammed.antiporn.browserguard.model.UnmanagedBrowserGuardConfig(),
+    val newInstallFreezeConfig: NewInstallFreezeConfig = NewInstallFreezeConfig(),
     val guardianLockedTargets: Map<String, String> = emptyMap()
 ) {
+    val isFreezeNewBrowsersEnabled: Boolean
+        get() = when (newInstallFreezeConfig.mode) {
+            NewInstallFreezeMode.ALL -> true
+            NewInstallFreezeMode.CUSTOM -> newInstallFreezeConfig.freezeUnmanagedBrowsers
+            NewInstallFreezeMode.OFF -> false
+        }
+
+    val isFreezeNewBrowsersLockedByAllMode: Boolean
+        get() = newInstallFreezeConfig.mode == NewInstallFreezeMode.ALL
 
     val selectedDnsPreset: DnsPreset
         get() {
@@ -104,6 +116,7 @@ data class WebFilterUiState(
             blockedUrls != initialBlockedUrls ||
             allowedUrls != initialPolicy.customAllowedUrls ||
             unmanagedBrowserGuardConfig.normalized() != initialPolicy.unmanagedBrowserGuardConfig.normalized() ||
+            newInstallFreezeConfig.normalized() != initialPolicy.effectiveNewInstallFreezeConfig().normalized() ||
             (isRemote && guardianLockedTargets != initialPolicy.guardianLockedTargets)
     }
 
@@ -144,6 +157,7 @@ data class WebFilterUiState(
                 isLocalVpnFallbackEnabled = policy.isLocalVpnFallbackEnabled,
                 isAdvancedExpanded = policy.isFullSystemFilteringEnabled || policy.isLocalVpnFallbackEnabled,
                 unmanagedBrowserGuardConfig = policy.unmanagedBrowserGuardConfig.normalized(),
+                newInstallFreezeConfig = policy.effectiveNewInstallFreezeConfig().normalized(),
                 guardianLockedTargets = policy.guardianLockedTargets
             )
         }

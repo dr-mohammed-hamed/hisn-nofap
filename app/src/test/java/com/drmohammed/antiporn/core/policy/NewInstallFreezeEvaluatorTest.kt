@@ -200,4 +200,35 @@ class NewInstallFreezeEvaluatorTest {
             )
         )
     }
+
+    @Test
+    fun newInstallDefaultPolicy_enablesSmartFreezeAndLocalVpnFallback_keepsClockAndCurfewAndHiddenBrowserOff() {
+        val policy = com.drmohammed.antiporn.core.model.DevicePolicyBundle.newInstallDefaultPolicy()
+        assertTrue(policy.isLocalVpnFallbackEnabled)
+        assertTrue(policy.isIncognitoBlocked)
+        assertTrue(policy.isForceGoogleSearchEnabled)
+        assertTrue(policy.isBlockExternalVpnEnabled)
+        assertEquals(
+            com.drmohammed.antiporn.core.model.DevicePolicyBundle.CLOUDFLARE_FAMILY_DNS_HOST,
+            policy.dnsHost
+        )
+        assertEquals(NewInstallFreezeMode.CUSTOM, policy.newInstallFreezeConfig.mode)
+        assertTrue(policy.newInstallFreezeConfig.freezeUnmanagedBrowsers)
+        assertTrue(policy.newInstallFreezeConfig.freezeVpnApps)
+        assertTrue(policy.newInstallFreezeConfig.customPackages.isEmpty())
+        assertEquals(
+            setOf(
+                NewInstallFreezeCatalog.CAT_PROXY_BROWSERS,
+                NewInstallFreezeCatalog.CAT_VPN,
+                NewInstallFreezeCatalog.CAT_ADULT_DATING,
+                NewInstallFreezeCatalog.CAT_RANDOM_CHAT,
+                NewInstallFreezeCatalog.CAT_HIGH_RISK_PLATFORMS
+            ),
+            policy.newInstallFreezeConfig.frozenCategories
+        )
+        assertFalse(NewInstallFreezeCatalog.CAT_LOCAL_ADB in policy.newInstallFreezeConfig.frozenCategories)
+        assertFalse(policy.isDateTimeLocked)
+        assertFalse(policy.isCurfewEnabled)
+        assertFalse(policy.hiddenBrowserShieldConfig.isEnabled)
+    }
 }

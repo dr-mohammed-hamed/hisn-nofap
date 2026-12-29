@@ -129,33 +129,54 @@ class AppGroupsActivity : AppCompatActivity() {
                 pendingEditGroup = null
             }
         }
-        optionLockHelper.registerSingleUnlockHandler(
+        optionLockHelper.registerSaveChainHandler(
             REQ_UNLOCK_SESSION_COOLDOWN,
-            LockTargetIds.APP_SESSION_COOLDOWN
+            SelfControlSection.APP_GROUPS
         ) {
             pendingCooldownMinutes?.let { mins ->
                 pendingCooldownMinutes = null
                 viewModel.setSessionCooldownMinutes(mins)
             }
         }
+        optionLockHelper.registerSaveChainDeniedHandler(REQ_UNLOCK_SESSION_COOLDOWN) {
+            pendingCooldownMinutes = null
+            syncCooldownChipSelection(viewModel.uiState.value.sessionCooldownMinutes)
+        }
         pendingToggleGroupId?.let { groupId ->
-            optionLockHelper.registerSingleUnlockHandler(
+            optionLockHelper.registerSaveChainHandler(
                 "req_app_group_toggle_$groupId",
-                LockTargetIds.appGroup(groupId)
+                SelfControlSection.APP_GROUPS
             ) {
                 pendingToggleGroupId = null
                 viewModel.toggleGroupEnabled(groupId, false)
             }
+            optionLockHelper.registerSaveChainDeniedHandler("req_app_group_toggle_$groupId") {
+                pendingToggleGroupId = null
+                adapter.notifyDataSetChanged()
+            }
+        }
+        pendingEditGroup?.let { draft ->
+            val editKey = "req_app_group_edit_${draft.id}"
+            optionLockHelper.registerSaveChainHandler(editKey, SelfControlSection.APP_GROUPS) {
+                pendingEditGroup = null
+                viewModel.upsertGroup(draft)
+            }
+            optionLockHelper.registerSaveChainDeniedHandler(editKey) {
+                pendingEditGroup = null
+            }
         }
         pendingDeleteGroupId?.let { groupId ->
-            optionLockHelper.registerSingleUnlockHandler(
+            optionLockHelper.registerSaveChainHandler(
                 "req_app_group_delete_$groupId",
-                LockTargetIds.appGroup(groupId)
+                SelfControlSection.APP_GROUPS
             ) {
                 pendingDeleteGroupId = null
                 viewModel.uiState.value.groups
                     .firstOrNull { it.group.id == groupId }
                     ?.let { showDeleteGroupConfirmDialog(it) }
+            }
+            optionLockHelper.registerSaveChainDeniedHandler("req_app_group_delete_$groupId") {
+                pendingDeleteGroupId = null
             }
         }
         optionLockHelper.reattachPendingUnlocks(savedInstanceState)
@@ -222,15 +243,22 @@ class AppGroupsActivity : AppCompatActivity() {
                     val currentPolicy = runCatching {
                         com.drmohammed.antiporn.data.repository.PolicyRepository.getInstance(this).getCurrentPolicy()
                     }.getOrNull()
-                    if (!lockStore.isTargetEffectivelyLocked(targetId, currentPolicy)) {
+                    val lockedTargets = linkedSetOf(targetId, LockTargetIds.APP_UNFREEZE_GLOBAL)
+                        .filter { lockStore.isTargetEffectivelyLocked(it, currentPolicy) }
+                        .toSet()
+                    if (lockedTargets.isEmpty()) {
                         viewModel.toggleGroupEnabled(id, false)
                     } else {
                         adapter.notifyDataSetChanged()
                         pendingToggleGroupId = id
-                        optionLockHelper.interceptWeakeningAction(
-                            targetId = targetId,
+                        optionLockHelper.interceptSaveWithWeakeningDiff(
+                            weakenedTargetIds = lockedTargets,
                             section = SelfControlSection.APP_GROUPS,
-                            requestKey = "req_app_group_toggle_$id"
+                            requestKey = "req_app_group_toggle_$id",
+                            onDenied = {
+                                pendingToggleGroupId = null
+                                adapter.notifyDataSetChanged()
+                            }
                         ) {
                             pendingToggleGroupId = null
                             viewModel.toggleGroupEnabled(id, false)
@@ -265,12 +293,22 @@ class AppGroupsActivity : AppCompatActivity() {
                     val currentPolicy = runCatching {
                         com.drmohammed.antiporn.data.repository.PolicyRepository.getInstance(this).getCurrentPolicy()
                     }.getOrNull()
-                    if (weakened && lockStore.isTargetEffectivelyLocked(targetId, currentPolicy)) {
-                        optionLockHelper.interceptWeakeningAction(
-                            targetId = targetId,
+                    val lockedWeakTargets = if (weakened) {
+                        linkedSetOf(targetId, LockTargetIds.APP_UNFREEZE_GLOBAL)
+                            .filter { lockStore.isTargetEffectivelyLocked(it, currentPolicy) }
+                            .toSet()
+                    } else {
+                        emptySet()
+                    }
+                    if (lockedWeakTargets.isNotEmpty()) {
+                        pendingEditGroup = updated
+                        optionLockHelper.interceptSaveWithWeakeningDiff(
+                            weakenedTargetIds = lockedWeakTargets,
                             section = SelfControlSection.APP_GROUPS,
-                            requestKey = "req_app_group_edit_${item.group.id}"
+                            requestKey = "req_app_group_edit_${item.group.id}",
+                            onDenied = { pendingEditGroup = null }
                         ) {
+                            pendingEditGroup = null
                             viewModel.upsertGroup(updated)
                         }
                     } else if (strengthened && lockStore.isTargetEffectivelyLocked(targetId, currentPolicy)) {
@@ -298,12 +336,16 @@ class AppGroupsActivity : AppCompatActivity() {
                 val currentPolicy = runCatching {
                     com.drmohammed.antiporn.data.repository.PolicyRepository.getInstance(this).getCurrentPolicy()
                 }.getOrNull()
-                if (lockStore.isTargetEffectivelyLocked(targetId, currentPolicy)) {
+                val lockedDeleteTargets = linkedSetOf(targetId, LockTargetIds.APP_UNFREEZE_GLOBAL)
+                    .filter { lockStore.isTargetEffectivelyLocked(it, currentPolicy) }
+                    .toSet()
+                if (lockedDeleteTargets.isNotEmpty()) {
                     pendingDeleteGroupId = item.group.id
-                    optionLockHelper.interceptWeakeningAction(
-                        targetId = targetId,
+                    optionLockHelper.interceptSaveWithWeakeningDiff(
+                        weakenedTargetIds = lockedDeleteTargets,
                         section = SelfControlSection.APP_GROUPS,
-                        requestKey = "req_app_group_delete_${item.group.id}"
+                        requestKey = "req_app_group_delete_${item.group.id}",
+                        onDenied = { pendingDeleteGroupId = null }
                     ) {
                         pendingDeleteGroupId = null
                         showDeleteGroupConfirmDialog(item)
@@ -340,15 +382,24 @@ class AppGroupsActivity : AppCompatActivity() {
             val currentPolicy = runCatching {
                 com.drmohammed.antiporn.data.repository.PolicyRepository.getInstance(this).getCurrentPolicy()
             }.getOrNull()
-            if (mins < currentMins &&
-                lockStore.isTargetEffectivelyLocked(LockTargetIds.APP_SESSION_COOLDOWN, currentPolicy)
-            ) {
+            val lockedCooldownTargets = if (mins < currentMins) {
+                linkedSetOf(LockTargetIds.APP_SESSION_COOLDOWN, LockTargetIds.APP_UNFREEZE_GLOBAL)
+                    .filter { lockStore.isTargetEffectivelyLocked(it, currentPolicy) }
+                    .toSet()
+            } else {
+                emptySet()
+            }
+            if (lockedCooldownTargets.isNotEmpty()) {
                 syncCooldownChipSelection(currentMins)
                 pendingCooldownMinutes = mins
-                optionLockHelper.interceptWeakeningAction(
-                    targetId = LockTargetIds.APP_SESSION_COOLDOWN,
+                optionLockHelper.interceptSaveWithWeakeningDiff(
+                    weakenedTargetIds = lockedCooldownTargets,
                     section = SelfControlSection.APP_GROUPS,
-                    requestKey = REQ_UNLOCK_SESSION_COOLDOWN
+                    requestKey = REQ_UNLOCK_SESSION_COOLDOWN,
+                    onDenied = {
+                        pendingCooldownMinutes = null
+                        syncCooldownChipSelection(currentMins)
+                    }
                 ) {
                     pendingCooldownMinutes = null
                     viewModel.setSessionCooldownMinutes(mins)

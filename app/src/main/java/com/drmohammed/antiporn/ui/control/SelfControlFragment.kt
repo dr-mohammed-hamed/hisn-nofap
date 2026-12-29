@@ -71,8 +71,10 @@ class SelfControlFragment : Fragment() {
     private val selfControlViewModel: SelfControlViewModel by viewModel()
     private val selfControlGuard: SelfControlGuard by inject()
     private val lockStore: SelfControlLockStore by inject()
+    private val policyRepository: com.drmohammed.antiporn.data.repository.PolicyRepository by inject()
     private var approvalsViewBinder: SelfControlApprovalsViewBinder? = null
     private var activeModesViewBinder: SelfControlActiveModesViewBinder? = null
+    private var quickActionsBinder: SelfControlQuickActionsBinder? = null
     private var optionLockHelper: SelfControlOptionLockHelper? = null
     private var lastLockState: Boolean? = null
     private var lastRenderedApprovalsCount: Int? = null
@@ -117,6 +119,8 @@ class SelfControlFragment : Fragment() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
+        optionLockHelper?.exportPendingUnlocks(outState)
+        quickActionsBinder?.saveInstanceState(outState)
         activeModesViewBinder?.exportPendingFlows(outState)
         approvalsViewBinder?.exportPendingState(outState)
         allGateRequestKeys().forEach { key ->
@@ -132,6 +136,7 @@ class SelfControlFragment : Fragment() {
             selfControlGuard.revokeVerifiedAccess()
             selfControlViewModel.checkGateAndRefresh()
             syncLockCardUi()
+            quickActionsBinder?.refreshLockWallPrompt()
             sweepExpiredTimeLocksAsync()
             updatePreviewBanner()
         }
@@ -142,6 +147,7 @@ class SelfControlFragment : Fragment() {
         if (!hidden) {
             selfControlViewModel.checkGateAndRefresh()
             syncLockCardUi()
+            quickActionsBinder?.refreshLockWallPrompt()
             sweepExpiredTimeLocksAsync()
             updatePreviewBanner()
         } else {
@@ -192,6 +198,7 @@ class SelfControlFragment : Fragment() {
                 fun onStoreMutated() {
                     if (!isAdded || _binding == null) return
                     syncLockCardUi()
+                    quickActionsBinder?.refreshLockWallPrompt()
                     activeModesViewBinder?.render(selfControlViewModel.uiState.value)
                     timeLockWatcherJob.cancel()
                     timeLockWatcherJob = launch { scheduleNextTimeLockExpiryCheck() }
@@ -533,6 +540,22 @@ class SelfControlFragment : Fragment() {
                 syncLockCardUi()
             }
         ).also { it.registerListeners(savedInstanceState) }
+        val act = activity as? AppCompatActivity
+        val helper = optionLockHelper
+        if (act != null && helper != null) {
+            quickActionsBinder = SelfControlQuickActionsBinder(
+                fragment = this,
+                activity = act,
+                bindingProvider = { _binding },
+                lockStore = lockStore,
+                policyRepository = policyRepository,
+                viewModel = selfControlViewModel,
+                optionLockHelper = helper,
+                onOpenKeyVault = ::openKeyVault,
+                onLaunchAppManager = { executeWithGateProtection(TAG_NAV_APPS) }
+            ).also { it.bind(savedInstanceState) }
+            helper.reattachPendingUnlocks(savedInstanceState)
+        }
     }
 
     private fun setupListeners() {
@@ -798,6 +821,8 @@ class SelfControlFragment : Fragment() {
         lastPageLockPermissionsKey = null
         lastRenderedInFlightApprovals = emptySet()
         optionLockHelper = null
+        quickActionsBinder?.clear()
+        quickActionsBinder = null
         activeModesViewBinder?.dismiss()
         activeModesViewBinder = null
         approvalsViewBinder?.dismissDialogs()

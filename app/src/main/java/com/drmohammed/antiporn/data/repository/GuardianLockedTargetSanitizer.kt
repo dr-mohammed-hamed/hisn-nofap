@@ -100,6 +100,12 @@ object GuardianLockedTargetSanitizer {
                 weakened.any { it in CURFEW_TARGETS || (it.startsWith(PREFIX_APP) && it.endsWith(SUFFIX_CURFEW_ALLOW)) }
             LockTargetIds.PAGE_FORTRESSES ->
                 weakened.any { it == LockTargetIds.FORTRESS_EMERGENCY || it.startsWith(PREFIX_FORTRESS) }
+            LockTargetIds.APP_UNFREEZE_GLOBAL ->
+                weakened.any {
+                    it == LockTargetIds.APP_SESSION_COOLDOWN ||
+                        it.startsWith(PREFIX_APP_GROUP) ||
+                        it.startsWith(PREFIX_APP)
+                }
             LockTargetIds.PAGE_APP_MANAGER ->
                 weakened.any {
                     it == LockTargetIds.APP_NEW_INSTALLS ||
@@ -196,7 +202,13 @@ object GuardianLockedTargetSanitizer {
             isAdBlockingEnabled = current.isAdBlockingEnabled,
             isLocalVpnFallbackEnabled = current.isLocalVpnFallbackEnabled,
             isTelegramWebBlocked = current.isTelegramWebBlocked,
-            unmanagedBrowserGuardConfig = current.unmanagedBrowserGuardConfig
+            unmanagedBrowserGuardConfig = current.unmanagedBrowserGuardConfig,
+            newInstallFreezeConfig = if (
+                com.drmohammed.antiporn.core.policy.NewInstallFreezeEvaluator.isWeakening(
+                    current.effectiveNewInstallFreezeConfig(),
+                    target.effectiveNewInstallFreezeConfig()
+                )
+            ) current.newInstallFreezeConfig else target.newInstallFreezeConfig
         )
         LockTargetIds.PAGE_HIDDEN_BROWSER -> target.copy(hiddenBrowserShieldConfig = current.hiddenBrowserShieldConfig)
         LockTargetIds.PAGE_CURFEW -> target.copy(
@@ -219,6 +231,7 @@ object GuardianLockedTargetSanitizer {
         LockTargetIds.PAGE_FORTRESSES -> target.copy(fortressesConfig = current.fortressesConfig)
         LockTargetIds.PAGE_APP_MANAGER -> target.copy(
             lockNewInstallsUntilApproved = current.lockNewInstallsUntilApproved,
+            newInstallFreezeConfig = current.newInstallFreezeConfig,
             customBlacklistPackages = current.customBlacklistPackages,
             protectedAppPackages = current.protectedAppPackages,
             appTimerConfig = current.appTimerConfig,
@@ -286,7 +299,30 @@ object GuardianLockedTargetSanitizer {
             customCurfewBlacklistPackages = current.customCurfewBlacklistPackages
         )
         LockTargetIds.FORTRESS_EMERGENCY -> revertFortressProfile(FortressProfile.EMERGENCY_FORTRESS_ID, target, current)
-        LockTargetIds.APP_NEW_INSTALLS -> target.copy(lockNewInstallsUntilApproved = current.lockNewInstallsUntilApproved)
+        LockTargetIds.APP_NEW_INSTALLS -> target.copy(
+            lockNewInstallsUntilApproved = current.lockNewInstallsUntilApproved,
+            newInstallFreezeConfig = if (
+                com.drmohammed.antiporn.core.policy.NewInstallFreezeEvaluator.isWeakening(
+                    current.effectiveNewInstallFreezeConfig(),
+                    target.effectiveNewInstallFreezeConfig()
+                )
+            ) current.newInstallFreezeConfig else target.newInstallFreezeConfig
+        )
+        LockTargetIds.APP_UNFREEZE_GLOBAL -> target.copy(
+            customBlacklistPackages = current.customBlacklistPackages + target.customBlacklistPackages,
+            protectedAppPackages = current.protectedAppPackages + target.protectedAppPackages,
+            customCurfewWhitelistPackages = current.customCurfewWhitelistPackages.intersect(target.customCurfewWhitelistPackages),
+            curfewVpnBypassPackages = current.curfewVpnBypassPackages.intersect(target.curfewVpnBypassPackages),
+            appTimerConfig = if (
+                PolicyWeakeningDiffEvaluator.evaluateAppControls(current, target).any {
+                    it.endsWith(":daily_timer") || it.endsWith(":session_limit") ||
+                        it.startsWith(PREFIX_APP_GROUP) || it == LockTargetIds.APP_SESSION_COOLDOWN
+                }
+            ) current.appTimerConfig else target.appTimerConfig,
+            appScheduleConfig = if (
+                PolicyWeakeningDiffEvaluator.evaluateAppControls(current, target).any { it.endsWith(":schedule") }
+            ) current.appScheduleConfig else target.appScheduleConfig
+        )
         LockTargetIds.APP_SESSION_COOLDOWN -> target.copy(
             appTimerConfig = target.appTimerConfig.copy(
                 isEnabled = if (current.appTimerConfig.isEnabled) true else target.appTimerConfig.isEnabled,
@@ -384,7 +420,7 @@ object GuardianLockedTargetSanitizer {
         LockTargetIds.WEB_DNS, LockTargetIds.WEB_SITE_MODE, LockTargetIds.WEB_SITE_RULES,
         LockTargetIds.WEB_EXTERNAL_VPN, LockTargetIds.WEB_INCOGNITO, LockTargetIds.WEB_YOUTUBE_RESTRICTED,
         LockTargetIds.WEB_FORCE_GOOGLE, LockTargetIds.WEB_FULL_SYSTEM, LockTargetIds.WEB_BLOCK_ADS,
-        LockTargetIds.WEB_LOCAL_VPN_FALLBACK
+        LockTargetIds.WEB_LOCAL_VPN_FALLBACK, LockTargetIds.APP_NEW_INSTALLS
     )
     private val CURFEW_TARGETS = setOf(
         LockTargetIds.CURFEW_MASTER, LockTargetIds.CURFEW_SCHEDULE, LockTargetIds.CURFEW_WEEKEND,

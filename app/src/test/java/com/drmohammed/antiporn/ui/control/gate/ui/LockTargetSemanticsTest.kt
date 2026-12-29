@@ -43,6 +43,10 @@ class LockTargetSemanticsTest {
             LockTargetBehavior.APPROVAL_ACTION,
             LockTargetSemantics.resolveBehavior(LockTargetIds.APP_NEW_INSTALLS)
         )
+        assertEquals(
+            LockTargetBehavior.POLICY_WEAKENING,
+            LockTargetSemantics.resolveBehavior(LockTargetIds.APP_UNFREEZE_GLOBAL)
+        )
     }
 
     @Test

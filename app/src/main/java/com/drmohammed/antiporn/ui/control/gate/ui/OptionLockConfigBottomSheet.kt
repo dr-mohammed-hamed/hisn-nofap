@@ -196,8 +196,8 @@ class OptionLockConfigBottomSheet : BottomSheetDialogFragment() {
             selectedDelayHours = savedInstanceState.getInt(STATE_DELAY_HOURS, DelayedUnlockBounds.DEFAULT_HOURS)
             if (savedInstanceState.getBoolean(STATE_HAS_CUSTOM_WP, false)) {
                 val days = savedInstanceState.getIntArray(STATE_WP_DAYS)?.toSet() ?: WillpowerWindowConfig.ALL_DAYS
-                val startMin = savedInstanceState.getInt(STATE_WP_START, 8 * 60)
-                val endMin = savedInstanceState.getInt(STATE_WP_END, 9 * 60)
+                val startMin = savedInstanceState.getInt(STATE_WP_START, 12 * 60)
+                val endMin = savedInstanceState.getInt(STATE_WP_END, 13 * 60)
                 customWillpowerConfig = WillpowerWindowConfig(days, startMin, endMin)
             }
             applyToAdvisoryToo = savedInstanceState.getBoolean(STATE_APPLY_ADVISORY_TOO, false)
@@ -443,8 +443,8 @@ class OptionLockConfigBottomSheet : BottomSheetDialogFragment() {
             if (bundle.getBoolean(WillpowerWindowConfigDialog.RESULT_KEY_CANCELLED, false)) return@setFragmentResultListener
             val days = bundle.getIntArray(WillpowerWindowConfigDialog.RESULT_KEY_DAYS)?.toSet()
                 ?: WillpowerWindowConfig.ALL_DAYS
-            val startMin = bundle.getInt(WillpowerWindowConfigDialog.RESULT_KEY_START_MIN, 8 * 60)
-            val endMin = bundle.getInt(WillpowerWindowConfigDialog.RESULT_KEY_END_MIN, 9 * 60)
+            val startMin = bundle.getInt(WillpowerWindowConfigDialog.RESULT_KEY_START_MIN, 12 * 60)
+            val endMin = bundle.getInt(WillpowerWindowConfigDialog.RESULT_KEY_END_MIN, 13 * 60)
             customWillpowerConfig = WillpowerWindowConfig(days, startMin, endMin)
             selectedLocks.add(SelfControlLockType.WILLPOWER_WINDOW)
             renderConfigureMode()

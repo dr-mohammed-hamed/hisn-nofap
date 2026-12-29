@@ -88,6 +88,7 @@ internal class WebFilterSettingsRenderer(
             switchFullSystemFilter.isChecked = state.isFullSystemFiltering
             switchBlockAds.isChecked = state.isAdBlocking
             switchLocalVpnFallback.isChecked = state.isLocalVpnFallbackEnabled
+            switchFreezeNewUnmanagedBrowsers.isChecked = state.isFreezeNewBrowsersEnabled
         } finally {
             isProgrammaticUiUpdate = false
         }
@@ -140,6 +141,7 @@ internal class WebFilterSettingsRenderer(
             switchFullSystemFilter, switchBlockAds, switchLocalVpnFallback, btnResolveSecondaryProfile,
             btnManageInstalledBrowsers, includeHiddenBrowserSummary.root
         ).forEach { it.isEnabled = !state.isSaving }
+        switchFreezeNewUnmanagedBrowsers.isEnabled = !state.isSaving && !state.isFreezeNewBrowsersLockedByAllMode
     }
 
     fun renderInstalledBrowsersSummaryCard(state: WebFilterUiState) {

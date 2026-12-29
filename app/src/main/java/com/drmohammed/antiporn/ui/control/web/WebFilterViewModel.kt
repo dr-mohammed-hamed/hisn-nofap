@@ -127,17 +127,23 @@ class WebFilterViewModel(
     fun syncRemoteHiddenBrowserPolicy(updatedPolicy: DevicePolicyBundle) {
         val normalizedHb = updatedPolicy.hiddenBrowserShieldConfig.normalized()
         val normalizedUbg = updatedPolicy.unmanagedBrowserGuardConfig.normalized()
+        val normalizedFreeze = updatedPolicy.effectiveNewInstallFreezeConfig().normalized()
         _uiState.update { current ->
             val ubgWasDirty = current.unmanagedBrowserGuardConfig.normalized() !=
                 current.initialPolicy.unmanagedBrowserGuardConfig.normalized()
+            val freezeWasDirty = current.newInstallFreezeConfig.normalized() !=
+                current.initialPolicy.effectiveNewInstallFreezeConfig().normalized()
             current.copy(
                 initialPolicy = current.initialPolicy.copy(
                     hiddenBrowserShieldConfig = normalizedHb,
                     unmanagedBrowserGuardConfig = normalizedUbg,
+                    newInstallFreezeConfig = normalizedFreeze,
+                    lockNewInstallsUntilApproved = updatedPolicy.lockNewInstallsUntilApproved,
                     version = updatedPolicy.version,
                     updatedAt = updatedPolicy.updatedAt
                 ),
-                unmanagedBrowserGuardConfig = if (ubgWasDirty) current.unmanagedBrowserGuardConfig else normalizedUbg
+                unmanagedBrowserGuardConfig = if (ubgWasDirty) current.unmanagedBrowserGuardConfig else normalizedUbg,
+                newInstallFreezeConfig = if (freezeWasDirty) current.newInstallFreezeConfig else normalizedFreeze
             )
         }
     }
@@ -184,6 +190,17 @@ class WebFilterViewModel(
                     }.getOrNull()
                 }
                 ?: current.unmanagedBrowserGuardConfig
+            val restoredFreezeConfig = state.getString(STATE_NEW_INSTALL_FREEZE_JSON, "")
+                .takeIf { it.isNotBlank() }
+                ?.let { raw ->
+                    runCatching {
+                        com.drmohammed.antiporn.core.model.NewInstallFreezeConfig
+                            .fromJson(org.json.JSONObject(raw))
+                    }.onFailure {
+                        Timber.tag("WebFilterViewModel").w(it, "Failed restoring NewInstallFreezeConfig")
+                    }.getOrNull()
+                }
+                ?: current.newInstallFreezeConfig
             val restoredGuardianLocks = state.getString(STATE_GUARDIAN_LOCKED_TARGETS_JSON, "")
                 .takeIf { it.isNotBlank() }
                 ?.let { raw ->
@@ -207,6 +224,7 @@ class WebFilterViewModel(
                 allowedUrls = restoredAllowed,
                 validatedCustomHosts = restoredValidated,
                 unmanagedBrowserGuardConfig = restoredGuardConfig,
+                newInstallFreezeConfig = restoredFreezeConfig,
                 guardianLockedTargets = restoredGuardianLocks
             )
         }
@@ -235,6 +253,10 @@ class WebFilterViewModel(
         outState.putString(
             STATE_UNMANAGED_BROWSER_GUARD_JSON,
             state.unmanagedBrowserGuardConfig.toJson().toString()
+        )
+        outState.putString(
+            STATE_NEW_INSTALL_FREEZE_JSON,
+            state.newInstallFreezeConfig.normalized().toJson().toString()
         )
         outState.putString(
             STATE_GUARDIAN_LOCKED_TARGETS_JSON,
@@ -274,6 +296,23 @@ class WebFilterViewModel(
         config: com.drmohammed.antiporn.browserguard.model.UnmanagedBrowserGuardConfig
     ) {
         _uiState.update { it.copy(unmanagedBrowserGuardConfig = config.normalized()) }
+    }
+
+    fun setFreezeUnmanagedBrowsers(enabled: Boolean) {
+        _uiState.update { current ->
+            val cfg = current.newInstallFreezeConfig.normalized()
+            val updated = when (cfg.mode) {
+                com.drmohammed.antiporn.core.model.NewInstallFreezeMode.ALL -> cfg
+                com.drmohammed.antiporn.core.model.NewInstallFreezeMode.OFF ->
+                    if (enabled) cfg.copy(
+                        mode = com.drmohammed.antiporn.core.model.NewInstallFreezeMode.CUSTOM,
+                        freezeUnmanagedBrowsers = true
+                    ).normalized() else cfg
+                com.drmohammed.antiporn.core.model.NewInstallFreezeMode.CUSTOM ->
+                    cfg.copy(freezeUnmanagedBrowsers = enabled).normalized()
+            }
+            current.copy(newInstallFreezeConfig = updated)
+        }
     }
 
     fun setBlockExternalVpn(enabled: Boolean) {
@@ -491,6 +530,30 @@ class WebFilterViewModel(
         customAllowedUrls = state.allowedUrls,
         browserFilterMode = filterMode,
         unmanagedBrowserGuardConfig = state.unmanagedBrowserGuardConfig.normalized(),
+        newInstallFreezeConfig = run {
+            val draftFreeze = state.newInstallFreezeConfig.normalized()
+            val initFreeze = state.initialPolicy.effectiveNewInstallFreezeConfig().normalized()
+            if (draftFreeze == initFreeze) {
+                basePolicy.newInstallFreezeConfig
+            } else {
+                val baseFreeze = basePolicy.effectiveNewInstallFreezeConfig().normalized()
+                if (draftFreeze.freezeUnmanagedBrowsers == baseFreeze.freezeUnmanagedBrowsers) {
+                    basePolicy.newInstallFreezeConfig
+                } else {
+                    val nextMode = if (draftFreeze.freezeUnmanagedBrowsers &&
+                        baseFreeze.mode == com.drmohammed.antiporn.core.model.NewInstallFreezeMode.OFF
+                    ) {
+                        com.drmohammed.antiporn.core.model.NewInstallFreezeMode.CUSTOM
+                    } else {
+                        baseFreeze.mode
+                    }
+                    baseFreeze.copy(
+                        mode = nextMode,
+                        freezeUnmanagedBrowsers = draftFreeze.freezeUnmanagedBrowsers
+                    ).normalized()
+                }
+            }
+        },
         guardianLockedTargets = if (state.isRemote) {
             PolicyMergeUtils.mergeMap(
                 latest = basePolicy.guardianLockedTargets,
@@ -542,6 +605,7 @@ class WebFilterViewModel(
         private const val STATE_ALLOWED_URLS = "vm_state_allowed_urls"
         private const val STATE_VALIDATED_HOSTS = "vm_state_validated_hosts"
         private const val STATE_UNMANAGED_BROWSER_GUARD_JSON = "vm_state_unmanaged_browser_guard_json"
+        private const val STATE_NEW_INSTALL_FREEZE_JSON = "vm_state_new_install_freeze_json"
         private const val STATE_GUARDIAN_LOCKED_TARGETS_JSON = "vm_state_guardian_locked_targets_json"
     }
 }

@@ -185,13 +185,32 @@ internal class AppControlSheetDailyTimerBinder(
                 viewModel.setDailyLimitMinutes(targetPackageName, mins)
             }
         }
-        if (isWeakening && lockStore.isTargetEffectivelyLocked(targetId, state.currentPolicy)) {
+        val lockedDailyTargets = if (isWeakening) {
+            linkedSetOf(targetId, LockTargetIds.APP_UNFREEZE_GLOBAL)
+                .filter { lockStore.isTargetEffectivelyLocked(it, state.currentPolicy) }
+                .toSet()
+        } else {
+            emptySet()
+        }
+        if (lockedDailyTargets.isNotEmpty()) {
             resyncDailyTimerUi()
-            optionLockHelper.interceptWeakeningAction(
-                targetId = targetId,
+            lockCoordinator.setPendingWeakeningDaily(mins)
+            optionLockHelper.interceptSaveWithWeakeningDiff(
+                weakenedTargetIds = lockedDailyTargets,
                 section = SelfControlSection.APP_MANAGER,
-                requestKey = "req_sheet_daily_$targetPackageName"
-            ) { apply() }
+                requestKey = "req_sheet_daily_$targetPackageName",
+                onDenied = {
+                    lockCoordinator.clearPendingWeakeningDaily()
+                    resyncDailyTimerUi()
+                },
+                onExitRequested = {
+                    lockCoordinator.clearPendingWeakeningDaily()
+                    onExitRequested()
+                }
+            ) {
+                lockCoordinator.clearPendingWeakeningDaily()
+                apply()
+            }
         } else if (isStrengthening && lockStore.isTargetEffectivelyLocked(targetId, state.currentPolicy)) {
             lockCoordinator.pendingDailyMinutes = mins
             optionLockHelper.interceptStrengtheningAction(
@@ -225,13 +244,32 @@ internal class AppControlSheetDailyTimerBinder(
                 viewModel.setMaxSessionMinutes(targetPackageName, mins)
             }
         }
-        if (isWeakening && lockStore.isTargetEffectivelyLocked(targetId, state.currentPolicy)) {
+        val lockedSessionTargets = if (isWeakening) {
+            linkedSetOf(targetId, LockTargetIds.APP_UNFREEZE_GLOBAL)
+                .filter { lockStore.isTargetEffectivelyLocked(it, state.currentPolicy) }
+                .toSet()
+        } else {
+            emptySet()
+        }
+        if (lockedSessionTargets.isNotEmpty()) {
             resyncDailyTimerUi()
-            optionLockHelper.interceptWeakeningAction(
-                targetId = targetId,
+            lockCoordinator.setPendingWeakeningSession(mins)
+            optionLockHelper.interceptSaveWithWeakeningDiff(
+                weakenedTargetIds = lockedSessionTargets,
                 section = SelfControlSection.APP_MANAGER,
-                requestKey = "req_sheet_session_$targetPackageName"
-            ) { apply() }
+                requestKey = "req_sheet_session_$targetPackageName",
+                onDenied = {
+                    lockCoordinator.clearPendingWeakeningSession()
+                    resyncDailyTimerUi()
+                },
+                onExitRequested = {
+                    lockCoordinator.clearPendingWeakeningSession()
+                    onExitRequested()
+                }
+            ) {
+                lockCoordinator.clearPendingWeakeningSession()
+                apply()
+            }
         } else if (isStrengthening && lockStore.isTargetEffectivelyLocked(targetId, state.currentPolicy)) {
             lockCoordinator.pendingMaxSessionMinutes = mins
             optionLockHelper.interceptStrengtheningAction(
@@ -274,7 +312,8 @@ internal class AppControlSheetDailyTimerBinder(
         val lockedTargets = if (isWeakening) {
             linkedSetOf(
                 LockTargetIds.APP_SESSION_COOLDOWN,
-                LockTargetIds.appSessionLimit(targetPackageName)
+                LockTargetIds.appSessionLimit(targetPackageName),
+                LockTargetIds.APP_UNFREEZE_GLOBAL
             ).filter { lockStore.isTargetEffectivelyLocked(it, state.currentPolicy) }.toSet()
         } else {
             emptySet()

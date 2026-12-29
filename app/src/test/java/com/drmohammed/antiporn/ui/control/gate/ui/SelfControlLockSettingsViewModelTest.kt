@@ -243,4 +243,19 @@ class SelfControlLockSettingsViewModelTest {
         assertEquals("NEW12CHARCODE", viewModel.pendingSecretCode)
         assertFalse(viewModel.pendingSecretConfirmStep)
     }
+
+    @Test
+    fun zeroStateDefaultsToKeysTab_andExposesCoreWallProtectionState() {
+        viewModel.refresh()
+        val initial = viewModel.uiState.value
+        assertEquals(1, initial.defaultTabIndex)
+        assertFalse(initial.isCoreWallProtected)
+        assertFalse(initial.hasAnyEmergencyKey)
+
+        val result = viewModel.applyKeyToCoreWall(SelfControlLockType.QR_CODE)
+        assertEquals(14, result.appliedCount)
+        val after = viewModel.uiState.value
+        assertTrue(after.isCoreWallProtected)
+        assertEquals(0, after.defaultTabIndex)
+    }
 }

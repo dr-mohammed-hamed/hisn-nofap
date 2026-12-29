@@ -38,7 +38,14 @@ internal class AppControlSheetLockCoordinator(
     var pendingMaxSessionMinutes: Int? = null
     var pendingScheduleJson: String? = null
     var pendingHasScheduleDraft: Boolean = false
+    private val pendingWeakening = AppControlSheetWeakeningChainRegistrar.PendingWeakeningState()
     private var lastBoundPillSignature: String? = null
+
+    fun setPendingWeakeningDaily(mins: Int?) = pendingWeakening.setDaily(mins)
+    fun clearPendingWeakeningDaily() = pendingWeakening.clearDaily()
+    fun setPendingWeakeningSession(mins: Int?) = pendingWeakening.setSession(mins)
+    fun clearPendingWeakeningSession() = pendingWeakening.clearSession()
+    fun clearPendingWeakeningSchedule() = pendingWeakening.clearSchedule()
 
     fun registerAndReattach(savedInstanceState: Bundle?) {
         pendingCooldownMinutes = savedInstanceState?.getInt(STATE_PENDING_COOLDOWN_MINUTES, -1)?.takeIf { it > 0 }
@@ -46,8 +53,19 @@ internal class AppControlSheetLockCoordinator(
         pendingMaxSessionMinutes = savedInstanceState?.getInt(STATE_PENDING_MAX_SESSION_MINUTES, -1)?.takeIf { it > 0 }
         pendingScheduleJson = savedInstanceState?.getString(STATE_PENDING_SCHEDULE_JSON)
         pendingHasScheduleDraft = savedInstanceState?.getBoolean(STATE_PENDING_HAS_SCHEDULE_DRAFT, false) == true
+        pendingWeakening.restoreFrom(savedInstanceState)
 
         optionLockHelper.observeLockStoreUpdates()
+        AppControlSheetWeakeningChainRegistrar.registerAll(
+            optionLockHelper = optionLockHelper,
+            pending = pendingWeakening,
+            viewModel = viewModel,
+            targetPackageName = targetPackageName,
+            onInstantSaveResult = onInstantSaveResult,
+            onResyncSheetUi = onResyncSheetUi,
+            onResyncDailyTimerUi = onResyncDailyTimerUi,
+            onExitRequested = onExitRequested
+        )
         optionLockHelper.registerSaveChainHandler(
             "req_sheet_unsuspend_$targetPackageName",
             SelfControlSection.APP_MANAGER
@@ -146,6 +164,7 @@ internal class AppControlSheetLockCoordinator(
         pendingMaxSessionMinutes?.let { outState.putInt(STATE_PENDING_MAX_SESSION_MINUTES, it) }
         outState.putBoolean(STATE_PENDING_HAS_SCHEDULE_DRAFT, pendingHasScheduleDraft)
         pendingScheduleJson?.let { outState.putString(STATE_PENDING_SCHEDULE_JSON, it) }
+        pendingWeakening.saveTo(outState)
         optionLockHelper.exportPendingUnlocks(outState)
     }
 
@@ -156,15 +175,27 @@ internal class AppControlSheetLockCoordinator(
         onAllowed: () -> Unit
     ) {
         val state = viewModel.uiState.value
-        if (!state.isLocalMode || !lockStore.isTargetEffectivelyLocked(targetId, state.currentPolicy)) {
+        val candidates = if (targetId.startsWith("opt:app:") || targetId == LockTargetIds.APP_SESSION_COOLDOWN) {
+            linkedSetOf(targetId, LockTargetIds.APP_UNFREEZE_GLOBAL)
+        } else {
+            linkedSetOf(targetId)
+        }
+        val locked = if (state.isLocalMode) {
+            candidates.filter { lockStore.isTargetEffectivelyLocked(it, state.currentPolicy) }.toSet()
+        } else {
+            emptySet()
+        }
+        if (locked.isEmpty()) {
             onAllowed()
             return
         }
         onRevert()
-        optionLockHelper.interceptWeakeningAction(
-            targetId = targetId,
+        optionLockHelper.interceptSaveWithWeakeningDiff(
+            weakenedTargetIds = locked,
             section = SelfControlSection.APP_MANAGER,
-            requestKey = reqKey
+            requestKey = reqKey,
+            onDenied = onRevert,
+            onExitRequested = onExitRequested
         ) { onAllowed() }
     }
 
@@ -194,18 +225,12 @@ internal class AppControlSheetLockCoordinator(
         onRevert: () -> Unit,
         onAllowed: () -> Unit
     ) {
-        val state = viewModel.uiState.value
-        val targetId = LockTargetIds.appCurfewAllow(packageName)
-        if (!state.isLocalMode || !lockStore.isTargetEffectivelyLocked(targetId, state.currentPolicy)) {
-            onAllowed()
-            return
-        }
-        onRevert()
-        optionLockHelper.interceptWeakeningAction(
-            targetId = targetId,
-            section = SelfControlSection.APP_MANAGER,
-            requestKey = reqKey
-        ) { onAllowed() }
+        interceptPerAppWeakening(
+            targetId = LockTargetIds.appCurfewAllow(packageName),
+            reqKey = reqKey,
+            onRevert = onRevert,
+            onAllowed = onAllowed
+        )
     }
 
     fun applyScheduleWindowsWithLockCheck(
@@ -239,13 +264,36 @@ internal class AppControlSheetLockCoordinator(
                 onInstantSaveResult(outcome)
             }
         }
-        if (isWeakening && lockStore.isTargetEffectivelyLocked(targetId, state.currentPolicy)) {
+        val lockedWeakeningTargets = if (isWeakening) {
+            linkedSetOf(targetId, LockTargetIds.APP_UNFREEZE_GLOBAL)
+                .filter { lockStore.isTargetEffectivelyLocked(it, state.currentPolicy) }
+                .toSet()
+        } else {
+            emptySet()
+        }
+        if (lockedWeakeningTargets.isNotEmpty()) {
             onRevert()
-            optionLockHelper.interceptWeakeningAction(
-                targetId = targetId,
+            pendingWeakening.setSchedule(
+                AppScheduleConfig(
+                    appSchedules = mapOf(packageName to updatedWindows)
+                ).toJson().toString()
+            )
+            optionLockHelper.interceptSaveWithWeakeningDiff(
+                weakenedTargetIds = lockedWeakeningTargets,
                 section = SelfControlSection.APP_MANAGER,
-                requestKey = "req_sheet_schedule_$packageName"
-            ) { commitLocal() }
+                requestKey = "req_sheet_schedule_$packageName",
+                onDenied = {
+                    clearPendingWeakeningSchedule()
+                    onRevert()
+                },
+                onExitRequested = {
+                    clearPendingWeakeningSchedule()
+                    onExitRequested()
+                }
+            ) {
+                clearPendingWeakeningSchedule()
+                commitLocal()
+            }
         } else if (isStrengthening && lockStore.isTargetEffectivelyLocked(targetId, state.currentPolicy)) {
             pendingHasScheduleDraft = true
             pendingScheduleJson = AppScheduleConfig(
