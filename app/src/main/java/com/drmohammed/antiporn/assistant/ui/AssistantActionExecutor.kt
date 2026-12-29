@@ -19,6 +19,7 @@ internal object AssistantActionExecutor {
     suspend fun execute(
         app: Application,
         action: SafeAiAction,
+        userNote: String? = null,
         onEvent: (AssistantFeedbackEvent) -> Unit
     ) {
         try {
@@ -30,7 +31,7 @@ internal object AssistantActionExecutor {
                     )
                 )
             }
-            when (val result = AiActionRegistry.executeAction(app, action)) {
+            when (val result = AiActionRegistry.executeAction(app, action, userNote)) {
                 ActionExecutionResult.Navigated -> Unit
                 is ActionExecutionResult.ReportUploaded -> onEvent(
                     AssistantFeedbackEvent(

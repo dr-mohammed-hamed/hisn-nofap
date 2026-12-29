@@ -1,4 +1,5 @@
 import { TelemetryRateLimiter } from "./rate_limit_do.js";
+import { notifyTelegram } from "./telegram_notifier.js";
 
 export { TelemetryRateLimiter };
 
@@ -55,7 +56,7 @@ async function checkTelemetryRateLimit(env, { ip, installId }) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (request.method !== "POST" || url.pathname !== "/v1/logs") {
       return new Response(JSON.stringify({ ok: false, error: "not_found" }), {
@@ -146,6 +147,21 @@ export default {
         uploadedAt: new Date().toISOString(),
       },
     });
+
+    const notifyPromise = notifyTelegram(env, {
+      referenceCode,
+      channel,
+      trigger,
+      versionCode,
+      deviceModel,
+      bodyText,
+      fileName: `${referenceCode}_${trigger}.md`,
+    });
+    if (typeof ctx?.waitUntil === "function") {
+      ctx.waitUntil(notifyPromise);
+    } else {
+      await notifyPromise;
+    }
 
     return new Response(JSON.stringify({ ok: true, referenceCode }), {
       status: 200,

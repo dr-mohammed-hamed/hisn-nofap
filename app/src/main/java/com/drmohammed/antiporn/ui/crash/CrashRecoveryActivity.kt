@@ -23,6 +23,7 @@ import com.drmohammed.antiporn.telemetry.CrashLoopGuard
 import com.drmohammed.antiporn.telemetry.IsolatedCrashReportBuilder
 import com.drmohammed.antiporn.telemetry.TelemetryCloudUploader
 import com.drmohammed.antiporn.telemetry.TelemetryExportHandler
+import com.drmohammed.antiporn.ui.settings.DiagnosticNoteDialogHelper
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -38,6 +39,7 @@ class CrashRecoveryActivity : AppCompatActivity() {
     private lateinit var binding: ActivityCrashRecoveryBinding
     private var cachedReportText: String? = null
     private var isActionInFlight: Boolean = false
+    private var noteDialog: AlertDialog? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -82,6 +84,20 @@ class CrashRecoveryActivity : AppCompatActivity() {
     }
 
     private fun handleManualUpload() {
+        if (isActionInFlight || noteDialog?.isShowing == true || isFinishing || isDestroyed) return
+        noteDialog = DiagnosticNoteDialogHelper.show(
+            context = this,
+            onSend = { note ->
+                noteDialog = null
+                startManualUpload(note)
+            },
+            onCancel = {
+                noteDialog = null
+            }
+        )
+    }
+
+    private fun startManualUpload(userNote: String?) {
         if (isActionInFlight) return
         isActionInFlight = true
         binding.btnUploadDeveloper.isEnabled = false
@@ -104,7 +120,8 @@ class CrashRecoveryActivity : AppCompatActivity() {
                 val result = TelemetryCloudUploader.uploadRawReport(
                     context = applicationContext,
                     rawReport = report,
-                    trigger = TelemetryCloudUploader.UploadTrigger.CRASH_RECOVERY
+                    trigger = TelemetryCloudUploader.UploadTrigger.CRASH_RECOVERY,
+                    userNote = userNote
                 )
                 if (progressDialog.isShowing) runCatching { progressDialog.dismiss() }
                 if (isFinishing || isDestroyed) return@launch
@@ -268,6 +285,12 @@ class CrashRecoveryActivity : AppCompatActivity() {
             val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
             clipboard?.setPrimaryClip(ClipData.newPlainText(label, text))
         }
+    }
+
+    override fun onDestroy() {
+        noteDialog?.dismiss()
+        noteDialog = null
+        super.onDestroy()
     }
 
     companion object {

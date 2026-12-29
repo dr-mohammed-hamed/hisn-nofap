@@ -686,10 +686,10 @@ class AssistantViewModel(
         }
     }
 
-    fun executeAction(action: SafeAiAction) {
+    fun executeAction(action: SafeAiAction, userNote: String? = null) {
         if (action == SafeAiAction.REPORT_BUG && reportUploadJob?.isActive == true) return
         val job = viewModelScope.launch(safeContext) {
-            AssistantActionExecutor.execute(getApplication(), action) { event ->
+            AssistantActionExecutor.execute(getApplication(), action, userNote) { event ->
                 _feedbackEvents.tryEmit(event)
             }
         }

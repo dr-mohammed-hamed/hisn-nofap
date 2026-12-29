@@ -1338,7 +1338,7 @@
     <string name="telegram_web_switch_desc">حجب كافة نطاقات تليجرام ويب لمنع الالتفاف عبر المتصفح (t.me, web.telegram.org)</string>
 
     <!-- Telemetry & Diagnostic Report -->
-    <string name="settings_telemetry_title">سجل الفحص والتشخيص</string>
+    <string name="settings_telemetry_title">حدثت مشكلة؟</string>
     <string name="settings_telemetry_desc">توليد ومشاركة تقرير تفصيلي للأخطاء وأداء النظام للذكاء الاصطناعي</string>
     <string name="btn_share_telemetry">مشاركة السجل</string>
     <string name="share_telemetry_chooser_title">مشاركة تقرير الفحص والتشخيص</string>
@@ -1352,7 +1352,7 @@
     <!-- Black Box Diagnostic Log Viewer -->
     <string name="title_log_viewer">سجل الصندوق الأسود</string>
     <string name="btn_view_logs">عرض السجلات</string>
-    <string name="bottom_sheet_logs_title">سجلات النظام والتشخيص</string>
+    <string name="bottom_sheet_logs_title">حدثت مشكلة؟</string>
     <string name="bottom_sheet_logs_subtitle">أدوات متقدمة لتشخيص النظام وتصدير السجلات الفنية</string>
     <string name="btn_check_update_short">تحقق الآن</string>
     <string name="card_ota_status_compact">الإصدار %1$s • %2$s</string>
@@ -2700,6 +2700,10 @@
     <string name="diag_send_developer_success_message">كود المتابعة الخاص بك: %1$s\nيمكنك إرسال هذا الكود للمطور عند التواصل حول المشكلة.</string>
     <string name="diag_send_developer_copy_code">نسخ الكود</string>
     <string name="diag_send_developer_failed">تعذّر إرسال السجلات حالياً. تحقق من الإنترنت وحاول مجدداً.</string>
+    <string name="diag_note_dialog_title">وصف المشكلة (اختياري)</string>
+    <string name="diag_note_dialog_message">اكتب رسالة بسيطة توضّح ما حدث لتظهر للمطور مع التقرير، أو اضغط إرسال مباشرة.</string>
+    <string name="diag_note_dialog_hint">مثال: التطبيق أغلق عند فتح الإعدادات...</string>
+    <string name="diag_note_dialog_send">إرسال</string>
 
     <!-- App Language Settings -->
     <string name="settings_language_title">لغة التطبيق</string>
@@ -3162,8 +3166,8 @@
     <string name="settings_notifications_subtitle">إدارة تنبيهات التطبيق والإشعارات</string>
     <string name="settings_notifications_empty_title">إعدادات الإشعارات قيد التجهيز</string>
     <string name="settings_notifications_empty_desc">ستتوفر هنا قريبًا خيارات التحكم المفصل في قنوات وتنبيهات حِصْن.</string>
-    <string name="settings_diagnostics_title">سجل الفحص والتشخيص</string>
-    <string name="settings_diagnostics_subtitle">عرض السجلات أو إرسال تقرير تقني للمطور</string>
+    <string name="settings_diagnostics_title">حدثت مشكلة؟</string>
+    <string name="settings_diagnostics_subtitle">أرسل لنا المشكلة أو راجع السجلات الفنية</string>
     <string name="settings_ai_sheet_title">فحص الشاشة</string>
     <string name="settings_ai_summary_running">نشط الآن · %.1f FPS</string>
     <string name="settings_ai_summary_standby">جاهز (الاستعداد الذكي)</string>

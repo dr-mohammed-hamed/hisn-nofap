@@ -58,7 +58,8 @@ object TelemetryCloudUploader {
 
     suspend fun uploadCurrentReport(
         context: Context,
-        trigger: UploadTrigger
+        trigger: UploadTrigger,
+        userNote: String? = null
     ): Result<UploadSuccess> = withContext(Dispatchers.IO) {
         val endpoint = normalizeUploadEndpoint(BuildConfig.TELEMETRY_UPLOAD_URL)
         val clientKey = BuildConfig.TELEMETRY_CLIENT_KEY.trim()
@@ -79,7 +80,8 @@ object TelemetryCloudUploader {
         val startNs = System.nanoTime()
         try {
             val rawReport = AiTelemetryReporter.generateMarkdownReport(context)
-            val sanitized = TelemetryRedactor.sanitizeForCloudUpload(rawReport)
+            val withUserNote = TelemetryUserNoteFormatter.prependUserNote(rawReport, userNote)
+            val sanitized = TelemetryRedactor.sanitizeForCloudUpload(withUserNote)
             val payloadBytes = truncateUtf8Safely(sanitized)
 
             val versionCode = resolveVersionCode(context)
@@ -186,7 +188,8 @@ object TelemetryCloudUploader {
     suspend fun uploadRawReport(
         context: Context,
         rawReport: String,
-        trigger: UploadTrigger = UploadTrigger.CRASH_RECOVERY
+        trigger: UploadTrigger = UploadTrigger.CRASH_RECOVERY,
+        userNote: String? = null
     ): Result<UploadSuccess> = withContext(Dispatchers.IO) {
         val endpoint = normalizeUploadEndpoint(BuildConfig.TELEMETRY_UPLOAD_URL)
         val clientKey = BuildConfig.TELEMETRY_CLIENT_KEY.trim()
@@ -198,7 +201,8 @@ object TelemetryCloudUploader {
 
         var connection: HttpURLConnection? = null
         try {
-            val sanitized = TelemetryRedactor.sanitizeForCloudUpload(rawReport)
+            val withUserNote = TelemetryUserNoteFormatter.prependUserNote(rawReport, userNote)
+            val sanitized = TelemetryRedactor.sanitizeForCloudUpload(withUserNote)
             val payloadBytes = truncateUtf8Safely(sanitized)
 
             val versionCode = resolveVersionCode(context)

@@ -1020,7 +1020,7 @@
     <string name="telegram_web_switch_desc">Block all Telegram Web domains to prevent circumvention via browser (t.me, web.telegram.org)</string>
 
     <!-- Telemetry & Diagnostic Report -->
-    <string name="settings_telemetry_title">Diagnostic &amp; Telemetry Log</string>
+    <string name="settings_telemetry_title">Had a problem?</string>
     <string name="settings_telemetry_desc">Generate and share detailed system performance &amp; error reports for AI analysis</string>
     <string name="btn_share_telemetry">Share Log</string>
     <string name="share_telemetry_chooser_title">Share Telemetry &amp; Diagnostic Report</string>
@@ -1033,7 +1033,7 @@
     <!-- Black Box Diagnostic Log Viewer -->
     <string name="title_log_viewer">Black Box Flight Log</string>
     <string name="btn_view_logs">View Logs</string>
-    <string name="bottom_sheet_logs_title">System &amp; Diagnostic Logs</string>
+    <string name="bottom_sheet_logs_title">Had a problem?</string>
     <string name="bottom_sheet_logs_subtitle">Advanced diagnostic tools and technical event logs</string>
     <string name="btn_check_update_short">Check Now</string>
     <string name="card_ota_status_compact">Version %1$s • %2$s</string>
@@ -2371,6 +2371,10 @@
     <string name="diag_send_developer_success_message">Your reference code: %1$s\nShare this code with the developer if you\'re reporting an issue.</string>
     <string name="diag_send_developer_copy_code">Copy Code</string>
     <string name="diag_send_developer_failed">Failed to upload logs. Check your internet connection and try again.</string>
+    <string name="diag_note_dialog_title">Describe the issue (optional)</string>
+    <string name="diag_note_dialog_message">Write a brief note explaining what happened so the developer sees it with your report, or tap Send directly.</string>
+    <string name="diag_note_dialog_hint">Example: App closed when opening settings...</string>
+    <string name="diag_note_dialog_send">Send</string>
 
     <!-- App Language Settings -->
     <string name="settings_language_title">App Language</string>
@@ -2829,8 +2833,8 @@
     <string name="settings_notifications_subtitle">Manage app alerts and notifications</string>
     <string name="settings_notifications_empty_title">Notification Settings Coming Soon</string>
     <string name="settings_notifications_empty_desc">Granular controls for Hisn notification channels and alerts will be available here soon.</string>
-    <string name="settings_diagnostics_title">Diagnostics &amp; Logs</string>
-    <string name="settings_diagnostics_subtitle">View logs or share a technical report</string>
+    <string name="settings_diagnostics_title">Had a problem?</string>
+    <string name="settings_diagnostics_subtitle">Send us the issue or inspect technical logs</string>
     <string name="settings_ai_sheet_title">Screen scanning</string>
     <string name="settings_ai_summary_running">Active · %.1f FPS</string>
     <string name="settings_ai_summary_standby">Ready (Smart Standby)</string>

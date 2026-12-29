@@ -110,11 +110,16 @@ object AiActionRegistry {
         }.getOrDefault(emptyList())
     }
 
-    suspend fun executeAction(context: Context, action: SafeAiAction): ActionExecutionResult {
+    suspend fun executeAction(
+        context: Context,
+        action: SafeAiAction,
+        userNote: String? = null
+    ): ActionExecutionResult {
         if (action == SafeAiAction.REPORT_BUG) {
             val result = TelemetryCloudUploader.uploadCurrentReport(
                 context = context,
-                trigger = TelemetryCloudUploader.UploadTrigger.MANUAL
+                trigger = TelemetryCloudUploader.UploadTrigger.MANUAL,
+                userNote = userNote
             )
             return result.fold(
                 onSuccess = { ActionExecutionResult.ReportUploaded(it.referenceCode) },

@@ -1,6 +1,13 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import worker, { constantTimeEqual, TelemetryRateLimiter } from "../src/index.js";
+import {
+  USER_NOTE_START,
+  USER_NOTE_END,
+  extractUserNote,
+  truncateCaption,
+  notifyTelegram,
+} from "../src/telegram_notifier.js";
 
 function makeRateLimiterDoBinding(doEnv = {}) {
   const rows = new Map();
@@ -176,5 +183,150 @@ describe("Hisn Telemetry Worker (Constant-Time Auth + SQLite DO Rate Limiter)", 
     assert.equal(upload.body, "# Report\nEverything works");
     assert.equal(upload.options.customMetadata.referenceCode, json.referenceCode);
     assert.equal(upload.options.customMetadata.channel, "stable");
+  });
+});
+
+describe("Telegram Notifier", () => {
+  it("extractUserNote handles Arabic/multiline/special chars, absent markers, and empty notes", () => {
+    const note = "مرحبا! التطبيق توقف <script>&*_\nالسطر الثاني";
+    const report = `# Report\n${USER_NOTE_START}\n  ${note}  \n${USER_NOTE_END}\n## Logs`;
+    assert.equal(extractUserNote(report), note);
+
+    assert.equal(extractUserNote("# Report without markers"), "");
+    assert.equal(extractUserNote(`${USER_NOTE_START}\nonly start`), "");
+    assert.equal(extractUserNote(`${USER_NOTE_END}\n${USER_NOTE_START}`), "");
+    assert.equal(extractUserNote(`${USER_NOTE_START}   \n\t  ${USER_NOTE_END}`), "");
+    assert.equal(extractUserNote(null), "");
+  });
+
+  it("truncateCaption preserves text under limit and truncates Arabic/emoji by code points", () => {
+    assert.equal(truncateCaption("قصير 🚀", 10), "قصير 🚀");
+
+    const sample = "أ".repeat(600) + "🚀".repeat(500);
+    const truncated = truncateCaption(sample, 1000);
+    assert.equal(Array.from(truncated).length, 1000);
+    assert.ok(truncated.endsWith("…"));
+    assert.ok(!truncated.includes("\uFFFD"));
+  });
+
+  it("notifyTelegram returns not_configured when secrets are missing", async () => {
+    let called = false;
+    const mockFetch = async () => {
+      called = true;
+      return new Response("{}", { status: 200 });
+    };
+
+    const resMissingBoth = await notifyTelegram(
+      {},
+      {
+        referenceCode: "HSN-AB1234",
+        channel: "stable",
+        trigger: "manual",
+        versionCode: "50",
+        deviceModel: "Pixel_8",
+        bodyText: "# Log",
+        fileName: "HSN-AB1234_manual.md",
+        fetchImpl: mockFetch,
+      }
+    );
+    assert.deepEqual(resMissingBoth, { sent: false, reason: "not_configured" });
+
+    const resMissingChat = await notifyTelegram(
+      { TELEGRAM_BOT_TOKEN: "123:abc" },
+      {
+        referenceCode: "HSN-AB1234",
+        channel: "stable",
+        trigger: "manual",
+        versionCode: "50",
+        deviceModel: "Pixel_8",
+        bodyText: "# Log",
+        fileName: "HSN-AB1234_manual.md",
+        fetchImpl: mockFetch,
+      }
+    );
+    assert.deepEqual(resMissingChat, { sent: false, reason: "not_configured" });
+    assert.equal(called, false);
+  });
+
+  it("notifyTelegram sends multipart FormData without parse_mode with caption and .md document", async () => {
+    const calls = [];
+    const mockFetch = async (url, init) => {
+      calls.push({ url, init });
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    };
+
+    const reportBody = `# Report\n${USER_NOTE_START}\nرسالة *المستخدم* <test>\n${USER_NOTE_END}\nLog details`;
+    const result = await notifyTelegram(
+      { TELEGRAM_BOT_TOKEN: "bot-token-test", TELEGRAM_ADMIN_CHAT_ID: "987654321" },
+      {
+        referenceCode: "HSN-CD5678",
+        channel: "beta",
+        trigger: "crash",
+        versionCode: "77",
+        deviceModel: "SM-S928B",
+        bodyText: reportBody,
+        fileName: "HSN-CD5678_crash.md",
+        fetchImpl: mockFetch,
+      }
+    );
+
+    assert.deepEqual(result, { sent: true });
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, "https://api.telegram.org/botbot-token-test/sendDocument");
+    assert.equal(calls[0].init.method, "POST");
+    assert.ok(calls[0].init.signal instanceof AbortSignal);
+
+    const formData = calls[0].init.body;
+    assert.ok(formData instanceof FormData);
+    assert.equal(formData.get("chat_id"), "987654321");
+    assert.equal(formData.has("parse_mode"), false);
+
+    const caption = formData.get("caption");
+    assert.ok(caption.includes("HSN-CD5678"));
+    assert.ok(caption.includes("crash"));
+    assert.ok(caption.includes("beta"));
+    assert.ok(caption.includes("77"));
+    assert.ok(caption.includes("SM-S928B"));
+    assert.ok(caption.includes("رسالة *المستخدم* <test>"));
+
+    const doc = formData.get("document");
+    assert.ok(doc instanceof Blob);
+    assert.equal(doc.name, "HSN-CD5678_crash.md");
+    assert.equal(await doc.text(), reportBody);
+  });
+
+  it("worker returns HTTP 200 ok even when Telegram fetch returns 500 or throws", async () => {
+    const originalFetch = globalThis.fetch;
+    try {
+      const r2 = makeR2Mock();
+      const rateDo = makeRateLimiterDoBinding();
+      const env = {
+        HISN_CLIENT_KEY: "telemetry-secret-key",
+        LOGS_BUCKET: r2,
+        TELEMETRY_RATE_LIMITER: rateDo,
+        TELEGRAM_BOT_TOKEN: "dummy-token",
+        TELEGRAM_ADMIN_CHAT_ID: "12345",
+      };
+
+      globalThis.fetch = async () => new Response("telegram down", { status: 500 });
+      const res500 = await worker.fetch(makeLogRequest("# Report 500"), env);
+      assert.equal(res500.status, 200);
+      const json500 = await res500.json();
+      assert.equal(json500.ok, true);
+      assert.match(json500.referenceCode, /^HSN-[A-Z]{2}\d{4}$/);
+
+      globalThis.fetch = async () => {
+        throw new Error("network boom");
+      };
+      const resThrow = await worker.fetch(makeLogRequest("# Report throw"), env);
+      assert.equal(resThrow.status, 200);
+      const jsonThrow = await resThrow.json();
+      assert.equal(jsonThrow.ok, true);
+      assert.match(jsonThrow.referenceCode, /^HSN-[A-Z]{2}\d{4}$/);
+
+      assert.equal(r2.uploads.length, 2);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 });

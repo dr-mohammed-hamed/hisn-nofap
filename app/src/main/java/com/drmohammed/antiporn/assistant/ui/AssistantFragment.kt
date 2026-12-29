@@ -46,6 +46,7 @@ import com.drmohammed.antiporn.databinding.FragmentAssistantBinding
 import com.drmohammed.antiporn.plus.ui.HisnPlusActivity
 import com.drmohammed.antiporn.ui.common.HisnFeedback
 import com.drmohammed.antiporn.ui.main.MainViewModel
+import com.drmohammed.antiporn.ui.settings.DiagnosticNoteDialogHelper
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.color.MaterialColors
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -118,7 +119,7 @@ class AssistantFragment : Fragment() {
     private fun setupRecyclerView() {
         chatAdapter = AssistantChatAdapter(
             object : AssistantMessageCallbacks {
-                override fun onActionClick(action: SafeAiAction) = viewModel.executeAction(action)
+                override fun onActionClick(action: SafeAiAction) = requestExecuteAction(action)
 
                 override fun onCopyMessage(content: String) {
                     val clipboard = requireContext().getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
@@ -199,7 +200,7 @@ class AssistantFragment : Fragment() {
                     2 -> showSheetIfNotOpen("assistant_memory_sheet") {
                         AssistantMemoryBottomSheet.newInstance()
                     }
-                    3 -> viewModel.executeAction(SafeAiAction.REPORT_BUG)
+                    3 -> requestExecuteAction(SafeAiAction.REPORT_BUG)
                     4 -> showClearChatConfirmation()
                     5 -> showDeleteAllConfirmation()
                 }
@@ -642,6 +643,23 @@ class AssistantFragment : Fragment() {
         val bitmap = decodeSampledBitmap(attachment.previewBytes, THUMBNAIL_MAX_DIMENSION_PX, TAG) ?: return null
         pendingPreviewCache.put(attachment.id, bitmap)
         return bitmap
+    }
+
+    private fun requestExecuteAction(action: SafeAiAction) {
+        if (action == SafeAiAction.REPORT_BUG) {
+            if (!isAdded || _binding == null) return
+            activeDialog?.dismiss()
+            activeDialog = DiagnosticNoteDialogHelper.show(
+                context = requireContext(),
+                onSend = { note ->
+                    if (isAdded && _binding != null) {
+                        viewModel.executeAction(action, note)
+                    }
+                }
+            )
+        } else {
+            viewModel.executeAction(action)
+        }
     }
 
     private fun showSheetIfNotOpen(tag: String, factory: () -> DialogFragment) {

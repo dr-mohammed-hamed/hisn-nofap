@@ -9,7 +9,10 @@ import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.telemetry.TelemetryCloudUploader
 import com.drmohammed.antiporn.telemetry.TelemetryCloudUploader.UploadTrigger
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import kotlinx.coroutines.suspendCancellableCoroutine
 import timber.log.Timber
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.coroutines.resume
 
 /**
  * Shared UI helper for uploading diagnostic reports directly to the developer
@@ -17,46 +20,76 @@ import timber.log.Timber
  */
 object DiagnosticUploadUiHelper {
 
+    private val isUploadFlowActive = AtomicBoolean(false)
+
     suspend fun uploadWithUi(
         context: Context,
         isStillAlive: () -> Boolean
     ) {
-        if (!isStillAlive()) return
-
-        val progressDialog: AlertDialog = MaterialAlertDialogBuilder(context)
-            .setMessage(R.string.diag_send_developer_uploading)
-            .setCancelable(false)
-            .create()
-        progressDialog.show()
+        if (!isStillAlive() || !isUploadFlowActive.compareAndSet(false, true)) return
 
         try {
-            val result = TelemetryCloudUploader.uploadCurrentReport(
-                context = context.applicationContext,
-                trigger = UploadTrigger.MANUAL
-            )
-            if (progressDialog.isShowing) {
-                runCatching { progressDialog.dismiss() }
-            }
+            val userNote = suspendCancellableCoroutine<String?> { continuation ->
+                val dialog = DiagnosticNoteDialogHelper.show(
+                    context = context,
+                    onSend = { note ->
+                        if (continuation.isActive) {
+                            continuation.resume(note.orEmpty())
+                        }
+                    },
+                    onCancel = {
+                        if (continuation.isActive) {
+                            continuation.resume(null)
+                        }
+                    }
+                )
+                continuation.invokeOnCancellation {
+                    if (dialog.isShowing) {
+                        runCatching { dialog.dismiss() }
+                    }
+                }
+            } ?: return
+
             if (!isStillAlive()) return
 
-            result.onSuccess { success ->
-                if (isStillAlive()) {
-                    showSuccessDialog(context, success.referenceCode)
+            val progressDialog: AlertDialog = MaterialAlertDialogBuilder(context)
+                .setMessage(R.string.diag_send_developer_uploading)
+                .setCancelable(false)
+                .create()
+            progressDialog.show()
+
+            try {
+                val result = TelemetryCloudUploader.uploadCurrentReport(
+                    context = context.applicationContext,
+                    trigger = UploadTrigger.MANUAL,
+                    userNote = userNote
+                )
+                if (progressDialog.isShowing) {
+                    runCatching { progressDialog.dismiss() }
                 }
-            }.onFailure { error ->
-                Timber.w(error, "Manual diagnostic upload failed")
-                val reason = (error as? TelemetryCloudUploader.TelemetryUploadException)?.userReason
-                    ?: error.javaClass.simpleName.ifBlank { "Error" }
-                Toast.makeText(
-                    context,
-                    "${context.getString(R.string.diag_send_developer_failed)} ($reason)",
-                    Toast.LENGTH_LONG
-                ).show()
+                if (!isStillAlive()) return
+
+                result.onSuccess { success ->
+                    if (isStillAlive()) {
+                        showSuccessDialog(context, success.referenceCode)
+                    }
+                }.onFailure { error ->
+                    Timber.w(error, "Manual diagnostic upload failed")
+                    val reason = (error as? TelemetryCloudUploader.TelemetryUploadException)?.userReason
+                        ?: error.javaClass.simpleName.ifBlank { "Error" }
+                    Toast.makeText(
+                        context,
+                        "${context.getString(R.string.diag_send_developer_failed)} ($reason)",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            } finally {
+                if (progressDialog.isShowing) {
+                    runCatching { progressDialog.dismiss() }
+                }
             }
         } finally {
-            if (progressDialog.isShowing) {
-                runCatching { progressDialog.dismiss() }
-            }
+            isUploadFlowActive.set(false)
         }
     }
 
