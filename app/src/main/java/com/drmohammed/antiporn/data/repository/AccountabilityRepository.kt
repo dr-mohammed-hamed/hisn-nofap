@@ -17,6 +17,7 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.SetOptions
+import com.google.firebase.firestore.Source
 import timber.log.Timber
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -779,8 +780,14 @@ open class AccountabilityRepository(
                 // 1. Delete all guardian records locally first so offline/unauthenticated revocation never fails
                 val guardians = partnerDao.getPartnersByRoleBlocking(PartnerEntity.ROLE_GUARDIAN)
                 val currentCode = prefs.getString(KEY_MY_PAIRING_CODE, null)
-                if (guardians.isEmpty() && !currentCode.isNullOrBlank() && currentCode != CODE_LOCKED) {
-                    safeLog(Log.DEBUG, "Local supervision already revoked and fresh pairing code exists, skipping redundant cycle")
+                val isCloudEnabled = com.drmohammed.antiporn.cloud.CloudSyncManager.isCloudSyncEnabled(appContext)
+                val hasPendingTeardownAck = com.drmohammed.antiporn.cloud.CloudSyncManager.hasPendingCloudTeardownAck(appContext)
+                if (guardians.isEmpty() && (
+                        (!currentCode.isNullOrBlank() && currentCode != CODE_LOCKED) ||
+                            (currentCode == null && !isCloudEnabled && !hasPendingTeardownAck)
+                        )
+                ) {
+                    safeLog(Log.DEBUG, "Local supervision already revoked, skipping redundant cycle")
                     return@withContext
                 }
 
@@ -821,7 +828,9 @@ open class AccountabilityRepository(
                     }
                 }
 
-                // 2. Zero-Cloud by Default: Roll back synchronously while holding revocationMutex; do NOT publish an orphan code to Firestore!
+                // 2. Zero-Cloud by Default: Flush Room so rollback sees the latest unsupervised policy, then roll back synchronously
+                runCatching { PolicyRepository.getInstance(appContext).flushPendingPersistence() }
+                    .onFailure { safeLog(Log.WARN, "Failed flushing Room before zero-cloud rollback: ${it.message}") }
                 com.drmohammed.antiporn.cloud.CloudSyncManager.checkAndAutoRollbackIfUnsupervisedSuspend(appContext)
 
                 val maskedUid = com.drmohammed.antiporn.telemetry.AiTelemetryReporter.maskIdentifier(resolvedUid ?: getCachedUid())
@@ -867,24 +876,57 @@ open class AccountabilityRepository(
                 return@withContext false
             }
 
-            val cloudSnapshot = firestore.collection("policies").document(uid).get().await()
+            val cloudSnapshot = firestore.collection("policies").document(uid).get(Source.SERVER).await()
             val cloudData = cloudSnapshot.data
             if (cloudSnapshot.exists() && cloudData != null) {
-                val cloudPolicy = DevicePolicyBundle.fromMap(cloudData)
-                val isCloudSupervised = cloudPolicy.isSupervised && !cloudPolicy.guardianUid.isNullOrBlank()
+                val cloudPolicy = runCatching { DevicePolicyBundle.fromMap(cloudData) }
+                    .onFailure { Timber.tag(TAG).w(it, "[SelfHealing] Malformed cloud policy payload; skipping self-heal") }
+                    .getOrNull() ?: return@withContext false
+                val hasExplicitSupervisionFields = cloudData.containsKey("isSupervised") || cloudData.containsKey("guardianUid")
+                val isCloudSupervised = cloudPolicy.isEffectivelySupervised
 
-                if (!isCloudSupervised) {
-                    Log.i(TAG, "[SelfHealing] Desync detected! Device locally marked supervised, but cloud policy is unsupervised. Self-healing now...")
+                if (hasExplicitSupervisionFields && !isCloudSupervised) {
+                    val policyRepo = PolicyRepository.getInstance(appContext)
+                    val baseLocal = if (policyRepo.isInitialPolicyLoaded) {
+                        policyRepo.getCurrentPolicy()
+                    } else {
+                        localPolicy ?: policyRepo.getCurrentPolicy()
+                    }
+                    Timber.tag(TAG).i(
+                        "[SelfHealing] Desync detected! Device locally marked supervised, but cloud policy is unsupervised (cloudV=%d, localV=%d). Self-healing now...",
+                        cloudPolicy.version,
+                        baseLocal.version
+                    )
+                    val now = maxOf(
+                        TrustedTimeProvider.currentTimeMillis(appContext),
+                        saturatingNext(baseLocal.updatedAt)
+                    )
+                    val nextVersion = saturatingNext(maxOf(cloudPolicy.version, baseLocal.version))
+                    val healedPolicy = buildLocalPreservingUnsupervisedPolicy(
+                        localPolicy = baseLocal,
+                        nextVersion = nextVersion,
+                        now = now,
+                        breakoutStatus = cloudPolicy.breakoutStatus?.takeIf {
+                            it == DevicePolicyBundle.BREAKOUT_STATUS_COMPLETED
+                        }
+                    )
+                    val adopted = policyRepo.updateLocalPolicyAndEnforce(healedPolicy, forceSovereignOverride = true)
+                    if (!adopted) {
+                        Timber.tag(TAG).w(
+                            "[SelfHealing] Failed to adopt unsupervised healed policy (v%d); aborting revocation cleanup",
+                            healedPolicy.version
+                        )
+                        return@withContext false
+                    }
                     com.drmohammed.antiporn.telemetry.BlackBoxRecorder.recordPairing(
                         appContext,
                         "SUPERVISION_HEALED",
                         isSuccess = true,
-                        details = "Desync resolved: local was marked supervised, cloud policy is unsupervised"
+                        details = "Desync resolved: local was marked supervised, cloud policy is unsupervised (v${healedPolicy.version})"
                     )
-                    PolicyRepository.getInstance(appContext).updateLocalPolicyAndEnforce(cloudPolicy)
                     onSupervisionRevokedLocally()
                     return@withContext true
-                } else {
+                } else if (isCloudSupervised) {
                     val executedTeardown = PolicyRepository.getInstance(appContext)
                         .checkAndExecutePendingGuardianTeardown(cloudPolicy)
                     if (executedTeardown) {
@@ -1027,6 +1069,40 @@ open class AccountabilityRepository(
                 updatedAt = now
             )
         }
+
+        internal fun saturatingNext(value: Long): Long =
+            if (value == Long.MAX_VALUE) Long.MAX_VALUE else value + 1L
+
+        @androidx.annotation.VisibleForTesting
+        internal fun buildLocalPreservingUnsupervisedPolicy(
+            localPolicy: DevicePolicyBundle,
+            nextVersion: Long,
+            now: Long,
+            breakoutStatus: String? = null
+        ): DevicePolicyBundle = localPolicy.copy(
+            guardianUid = null,
+            guardianName = null,
+            isSupervised = false,
+            breakoutStatus = breakoutStatus,
+            breakoutRequestedAt = null,
+            breakoutUnlockAt = null,
+            deactivationStatus = null,
+            deactivationRequestedAt = null,
+            deactivationUnlockAt = null,
+            deactivationHasQr = false,
+            guardianPolicySnapshot = null,
+            guardianLockedTargets = emptyMap(),
+            remoteSelfControlResetRequestedAt = null,
+            remoteSelfControlResetTarget = null,
+            remoteModeUnlockTarget = null,
+            remoteModeUnlockRequestedAt = null,
+            remoteTeardownRequestedAt = null,
+            fortressesConfig = localPolicy.fortressesConfig.normalized(),
+            appTimerConfig = localPolicy.appTimerConfig.copy(guardianFloorLimitsMinutes = emptyMap()),
+            appScheduleConfig = localPolicy.appScheduleConfig.copy(guardianLockedSchedules = emptyMap()),
+            version = nextVersion,
+            updatedAt = now
+        )
 
         @androidx.annotation.VisibleForTesting
         fun setInstance(repo: AccountabilityRepository?) {

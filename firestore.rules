@@ -157,7 +157,11 @@ service cloud.firestore {
           (resource.data.get('guardianUid', null) != null && resource.data.get('guardianUid', null) == request.auth.uid)) &&
           hasValidGuardianLockedTargets(request.resource.data) &&
           hasValidPlusBadgeFlags(request.resource.data) &&
-          request.resource.data.get('wardPlusBadgeVisible', null) == resource.data.get('wardPlusBadgeVisible', null)) ||
+          request.resource.data.get('wardPlusBadgeVisible', null) == resource.data.get('wardPlusBadgeVisible', null) &&
+          (
+            request.resource.data.get('isSupervised', null) != false ||
+            request.resource.data.get('guardianUid', null) == null
+          )) ||
         // Case 2: Currently unsupervised -> Ward updates standalone OR new guardian claims guardianship
         (resource.data.get('guardianUid', null) == null &&
           hasValidGuardianLockedTargets(request.resource.data) &&
@@ -424,12 +428,17 @@ service cloud.firestore {
           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['breakoutStatus', 'breakoutRequestedAt', 'breakoutUnlockAt', 'updatedAt']) &&
           (
             // Subcase 5a: Initiating breakout -> Must enforce minimum 24 hours (with 15-minute clock drift tolerance)
-            (request.resource.data.get('breakoutStatus', null) == 'PENDING' &&
+            (resource.data.get('breakoutStatus', null) != 'PENDING' &&
+             request.resource.data.get('breakoutStatus', null) == 'PENDING' &&
+             request.resource.data.get('breakoutUnlockAt', 0) is int &&
+             request.resource.data.get('breakoutRequestedAt', 0) is int &&
              request.resource.data.get('breakoutUnlockAt', 0) >= request.time.toMillis() + 85500000 &&
+             request.resource.data.get('breakoutUnlockAt', 0) <= request.time.toMillis() + 604800000 &&
              request.resource.data.get('breakoutRequestedAt', 0) <= request.time.toMillis() + 900000) ||
             // Subcase 5b: Cancelling breakout
             (request.resource.data.get('breakoutStatus', null) == 'CANCELLED' &&
-             request.resource.data.get('breakoutUnlockAt', null) == null)
+             request.resource.data.get('breakoutUnlockAt', null) == null &&
+             request.resource.data.get('breakoutRequestedAt', null) == null)
           )
         ) ||
         // Case 5c: Ward initiates or cancels Device Owner Deactivation (fixed 48h grace period; no 24h QR shortcut)

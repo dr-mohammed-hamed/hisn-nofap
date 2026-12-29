@@ -48,6 +48,14 @@ internal class PolicyCloudSyncBridge(
     private val isCloudSyncEnabledProvider: () -> Boolean = { CloudSyncManager.isCloudSyncEnabled(appContext) },
     private val policyStateLock: Any = Any()
 ) {
+    private data class SnapshotEvent(
+        val uid: String,
+        val maskedUid: String,
+        val gen: Long,
+        val data: Map<String, Any>,
+        val isFromCache: Boolean
+    )
+
     private val listenerLock = Any()
     @Volatile
     private var firestoreListener: ListenerRegistration? = null
@@ -55,7 +63,24 @@ internal class PolicyCloudSyncBridge(
     private var pendingAuthSyncJob: kotlinx.coroutines.Job? = null
     private val firestoreSyncMutex = Mutex()
     private val snapshotProcessingMutex = Mutex()
+    private val snapshotQueue = kotlinx.coroutines.channels.Channel<SnapshotEvent>(kotlinx.coroutines.channels.Channel.UNLIMITED)
     private val listenerGeneration = AtomicLong(0L)
+
+    init {
+        repositoryScope.launch {
+            for (event in snapshotQueue) {
+                snapshotProcessingMutex.withLock {
+                    processSnapshotLocked(
+                        uid = event.uid,
+                        maskedUid = event.maskedUid,
+                        gen = event.gen,
+                        data = event.data,
+                        isFromCache = event.isFromCache
+                    )
+                }
+            }
+        }
+    }
 
     @Volatile
     private var lastSyncedCloudVersion: Long = 0L
@@ -206,11 +231,20 @@ internal class PolicyCloudSyncBridge(
                         Timber.tag(TAG).e("[SelfControlDiag] Firestore Snapshot ERROR on /policies/$maskedUid: ${error.message} (code=${error.code})")
                         return@addSnapshotListener
                     }
-                    val data = snapshot?.takeIf { it.exists() }?.data ?: return@addSnapshotListener
-                    repositoryScope.launch {
-                        snapshotProcessingMutex.withLock {
-                            processSnapshotLocked(uid, maskedUid, gen, data)
-                        }
+                    val validSnapshot = snapshot?.takeIf { it.exists() } ?: return@addSnapshotListener
+                    val data = validSnapshot.data ?: return@addSnapshotListener
+                    val isFromCache = validSnapshot.metadata.isFromCache
+                    val queued = snapshotQueue.trySend(
+                        SnapshotEvent(
+                            uid = uid,
+                            maskedUid = maskedUid,
+                            gen = gen,
+                            data = data,
+                            isFromCache = isFromCache
+                        )
+                    )
+                    if (!queued.isSuccess) {
+                        Timber.tag(TAG).w("Snapshot queue unavailable; dropping snapshot for $maskedUid (gen=$gen)")
                     }
                 }
             synchronized(listenerLock) {
@@ -251,7 +285,8 @@ internal class PolicyCloudSyncBridge(
         uid: String,
         maskedUid: String,
         gen: Long,
-        data: Map<String, Any>
+        data: Map<String, Any>,
+        isFromCache: Boolean = false
     ) {
         try {
             if (gen != listenerGeneration.get() ||
@@ -262,7 +297,10 @@ internal class PolicyCloudSyncBridge(
                 return
             }
 
-            val cloudPolicy = DevicePolicyBundle.fromMap(data)
+            val cloudPolicy = runCatching { DevicePolicyBundle.fromMap(data) }
+                .onFailure { Timber.tag(TAG).w(it, "Malformed cloud policy payload on /policies/%s; skipping", maskedUid) }
+                .getOrNull() ?: return
+            val hasExplicitSupervisionFields = data.containsKey("isSupervised") || data.containsKey("guardianUid")
             if (remoteTeardownHandler.checkAndExecutePendingGuardianTeardown(cloudPolicy)) {
                 return
             }
@@ -290,7 +328,8 @@ internal class PolicyCloudSyncBridge(
                 } else {
                     cloudPolicy
                 }
-                val isFromGuardian = candidateCloudPolicy.isSupervised && !candidateCloudPolicy.guardianUid.isNullOrBlank()
+                val isCloudEffectivelySupervised = candidateCloudPolicy.isEffectivelySupervised
+                val isFromGuardian = isCloudEffectivelySupervised
                 val migratedExemptPackages = LegacyCurfewWhitelistMigrator.getPendingMigratedExemptPackages(
                     appContext,
                     candidateCloudPolicy.version
@@ -298,25 +337,33 @@ internal class PolicyCloudSyncBridge(
                 val supervisoryChanged = isFromGuardian && hasSupervisoryDiff(candidateCloudPolicy, cur, migratedExemptPackages)
                 val statusChanged = candidateCloudPolicy.breakoutStatus != cur.breakoutStatus ||
                     candidateCloudPolicy.deactivationStatus != cur.deactivationStatus
-                val supervisionChanged = cur.isSupervised != candidateCloudPolicy.isSupervised
+                val supervisionChanged = cur.isEffectivelySupervised != isCloudEffectivelySupervised
+                val isServerVerifiedRevocation = !isFromCache &&
+                    hasExplicitSupervisionFields &&
+                    cur.isEffectivelySupervised &&
+                    !isCloudEffectivelySupervised
+                val isCachedRevocation = isFromCache && cur.isEffectivelySupervised && !isCloudEffectivelySupervised
+                val isServerVerifiedStatusChange = !isFromCache && cur.isEffectivelySupervised && statusChanged
                 val isTimeNewer = candidateCloudPolicy.updatedAt > cur.updatedAt
                 val isVersionNewer = candidateCloudPolicy.version > cur.version
 
                 val maskedGuardianUid = AiTelemetryReporter.maskIdentifier(candidateCloudPolicy.guardianUid)
                 Timber.tag(TAG).i(
-                    "[SelfControlDiag] Cloud policy received on ward /policies/%s: cloudPolicy(v%d, supervised=%b, allowed=%b, guardian='%s') vs local(v%d, supervised=%b, allowed=%b), isVersionNewer=%b, isTimeNewer=%b, supervisoryChanged=%b, statusChanged=%b",
+                    "[SelfControlDiag] Cloud policy received on ward /policies/%s: cloudPolicy(v%d, supervised=%b, allowed=%b, guardian='%s', fromCache=%b) vs local(v%d, supervised=%b, allowed=%b), isVersionNewer=%b, isTimeNewer=%b, supervisoryChanged=%b, statusChanged=%b, serverRevocation=%b",
                     maskedUid,
                     candidateCloudPolicy.version,
                     candidateCloudPolicy.isSupervised,
                     candidateCloudPolicy.isSelfControlAllowed,
                     maskedGuardianUid,
+                    isFromCache,
                     cur.version,
                     cur.isSupervised,
                     cur.isSelfControlAllowed,
                     isVersionNewer,
                     isTimeNewer,
                     supervisoryChanged,
-                    statusChanged
+                    statusChanged,
+                    isServerVerifiedRevocation
                 )
 
                 val isUnchanged = !(isVersionNewer || isTimeNewer || supervisoryChanged || statusChanged || supervisionChanged)
@@ -327,11 +374,14 @@ internal class PolicyCloudSyncBridge(
                 )
                 val isMonotonicStale = candidateCloudPolicy.version < cur.version ||
                     (candidateCloudPolicy.version == cur.version && candidateCloudPolicy.updatedAt < cur.updatedAt)
-                val shouldEarlyRejectStale = !isFromGuardian &&
-                    !supervisoryChanged &&
-                    !statusChanged &&
-                    !supervisionChanged &&
-                    isMonotonicStale
+                val isCachedStaleChange = isFromCache && isMonotonicStale
+                val shouldEarlyRejectStale = isCachedRevocation || isCachedStaleChange || (
+                    !isFromGuardian &&
+                        !isServerVerifiedRevocation &&
+                        !supervisoryChanged &&
+                        !(cur.isEffectivelySupervised && isServerVerifiedStatusChange) &&
+                        isMonotonicStale
+                    )
                 if (shouldEarlyRejectStale) {
                     if (preservedOfflineLocalFallback) {
                         maybeAutoResyncLocalAhead(
@@ -356,7 +406,11 @@ internal class PolicyCloudSyncBridge(
                             appContext,
                             "POLICY_REJECTED_STALE",
                             isSuccess = false,
-                            error = "Monotonic guard reject: incoming v${candidateCloudPolicy.version}@${candidateCloudPolicy.updatedAt} < current v${cur.version}@${cur.updatedAt}"
+                            error = when {
+                                isCachedRevocation -> "Cached revocation deferred pending server confirmation: incoming v${candidateCloudPolicy.version}@${candidateCloudPolicy.updatedAt} vs current v${cur.version}@${cur.updatedAt}"
+                                isCachedStaleChange -> "Cached stale policy rejected: incoming v${candidateCloudPolicy.version}@${candidateCloudPolicy.updatedAt} < current v${cur.version}@${cur.updatedAt}"
+                                else -> "Monotonic guard reject: incoming v${candidateCloudPolicy.version}@${candidateCloudPolicy.updatedAt} < current v${cur.version}@${cur.updatedAt}"
+                            }
                         )
                     } else {
                         Timber.tag(TAG).d(
@@ -443,18 +497,54 @@ internal class PolicyCloudSyncBridge(
                         details = "cloudV=${candidateCloudPolicy.version}, localV=${cur.version}, wlCount=${protectedPolicy.customCurfewWhitelistPackages.size}, vpnBypassCount=${protectedPolicy.curfewVpnBypassPackages.size}"
                     )
                 }
-                val forceOverride = isFromGuardian && (supervisoryChanged || statusChanged || supervisionChanged)
-                val enforced = if (forceOverride) {
-                    protectedPolicy.copy(version = maxOf(protectedPolicy.version, cur.version + 1))
+                val forceOverride = isServerVerifiedRevocation ||
+                    (isFromGuardian && (supervisoryChanged || isServerVerifiedStatusChange || supervisionChanged))
+                val nextOverrideVersion = maxOf(
+                    candidateCloudPolicy.version,
+                    AccountabilityRepository.saturatingNext(cur.version)
+                )
+                val nextOverrideUpdatedAt = maxOf(
+                    candidateCloudPolicy.updatedAt,
+                    AccountabilityRepository.saturatingNext(cur.updatedAt)
+                )
+                val enforced = if (isServerVerifiedRevocation) {
+                    AccountabilityRepository.buildLocalPreservingUnsupervisedPolicy(
+                        localPolicy = cur,
+                        nextVersion = nextOverrideVersion,
+                        now = nextOverrideUpdatedAt,
+                        breakoutStatus = candidateCloudPolicy.breakoutStatus?.takeIf {
+                            it == DevicePolicyBundle.BREAKOUT_STATUS_COMPLETED
+                        }
+                    )
+                } else if (isServerVerifiedStatusChange && isMonotonicStale && !supervisionChanged) {
+                    // Merge only status fields on lower-version server updates so newer local settings are preserved
+                    cur.copy(
+                        breakoutStatus = candidateCloudPolicy.breakoutStatus,
+                        breakoutRequestedAt = candidateCloudPolicy.breakoutRequestedAt,
+                        breakoutUnlockAt = candidateCloudPolicy.breakoutUnlockAt,
+                        deactivationStatus = candidateCloudPolicy.deactivationStatus,
+                        deactivationRequestedAt = candidateCloudPolicy.deactivationRequestedAt,
+                        deactivationUnlockAt = candidateCloudPolicy.deactivationUnlockAt,
+                        deactivationHasQr = candidateCloudPolicy.deactivationHasQr,
+                        version = nextOverrideVersion,
+                        updatedAt = nextOverrideUpdatedAt
+                    )
+                } else if (forceOverride) {
+                    protectedPolicy.copy(
+                        version = maxOf(protectedPolicy.version, AccountabilityRepository.saturatingNext(cur.version)),
+                        updatedAt = maxOf(protectedPolicy.updatedAt, AccountabilityRepository.saturatingNext(cur.updatedAt))
+                    )
                 } else {
                     protectedPolicy
                 }
 
                 Timber.tag(TAG).i(
-                    "[SelfControlDiag] Sovereign cloud policy ACCEPTED! Enforcing update on device... (v%d, isSelfControlAllowed=%b, forceOverride=%b)",
+                    "[SelfControlDiag] Sovereign cloud policy ACCEPTED! Enforcing update on device... (v%d, isSupervised=%b, isSelfControlAllowed=%b, forceOverride=%b, serverRevocation=%b)",
                     enforced.version,
+                    enforced.isSupervised,
                     enforced.isSelfControlAllowed,
-                    forceOverride
+                    forceOverride,
+                    isServerVerifiedRevocation
                 )
                 val adopted = onApplyCloudPolicy(enforced, forceOverride)
                 val adoptedPolicy = currentPolicyProvider()
@@ -785,10 +875,11 @@ internal class PolicyCloudSyncBridge(
     internal suspend fun processSnapshotForTesting(
         uid: String,
         gen: Long,
-        data: Map<String, Any>
+        data: Map<String, Any>,
+        isFromCache: Boolean = false
     ) {
         snapshotProcessingMutex.withLock {
-            processSnapshotLocked(uid, AiTelemetryReporter.maskIdentifier(uid), gen, data)
+            processSnapshotLocked(uid, AiTelemetryReporter.maskIdentifier(uid), gen, data, isFromCache = isFromCache)
         }
     }
 

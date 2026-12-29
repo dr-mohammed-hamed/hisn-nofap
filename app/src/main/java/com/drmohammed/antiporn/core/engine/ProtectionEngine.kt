@@ -314,6 +314,20 @@ object ProtectionEngine {
         }
     }
 
+    @VisibleForTesting
+    internal fun shouldSkipDnsShieldFastPath(
+        isEvaluationInProgress: Boolean,
+        isRestoringPrimary: Boolean = false,
+        isLocalVpnExpectedActive: Boolean,
+        isLocalVpnDnsModeHealthy: Boolean,
+        isTunnelHealthy: Boolean
+    ): Boolean {
+        if (isEvaluationInProgress || isRestoringPrimary) {
+            return true
+        }
+        return isLocalVpnExpectedActive && isLocalVpnDnsModeHealthy && isTunnelHealthy
+    }
+
     /**
      * Synchronously enforces ONLY [DnsShield] for standalone DoT reinforcement.
      * Deliberately does NOT hold a [ProtectionTransitionGuard.runInternalTransition] token during
@@ -358,11 +372,42 @@ object ProtectionEngine {
                 message = resolveString(appContext, R.string.card_dns_inactive)
             )
         }
-        if (com.drmohammed.antiporn.curfew.CurfewVpnDnsBridge.isLocalVpnExpectedActive(appContext) ||
-            com.drmohammed.antiporn.core.network.dns.DnsResilienceManager.isEvaluationOrDohFallbackActive()
+        val resilienceSnapshot = com.drmohammed.antiporn.core.network.dns.DnsResilienceManager.getRuntimeSnapshot()
+        val evalInProgress = com.drmohammed.antiporn.core.network.dns.DnsResilienceManager.isEvaluationInProgress()
+        val restoringPrimary = resilienceSnapshot.isRestoringPrimary
+        val localVpnFallbackActive =
+            resilienceSnapshot.mode == com.drmohammed.antiporn.core.network.dns.DnsResilienceManager.DnsResilienceMode.FALLBACK_LOCAL_VPN_DOH &&
+                !restoringPrimary
+        val requiredVpnMode = if (evalInProgress || restoringPrimary) {
+            com.drmohammed.antiporn.curfew.CurfewBlackholeVpnService.VpnMode.IDLE
+        } else {
+            com.drmohammed.antiporn.curfew.CurfewBlackholeVpnService.evaluateRequiredMode(appContext)
+        }
+        val localVpnExpected = !evalInProgress && !restoringPrimary &&
+            requiredVpnMode != com.drmohammed.antiporn.curfew.CurfewBlackholeVpnService.VpnMode.IDLE &&
+            com.drmohammed.antiporn.curfew.CurfewVpnDnsBridge.isVpnConsentGranted(appContext)
+        val tunnelHealthy = localVpnExpected &&
+            com.drmohammed.antiporn.curfew.CurfewBlackholeVpnService.isTunnelHealthy(requiredVpnMode)
+        val localVpnDnsHealthy = tunnelHealthy &&
+            com.drmohammed.antiporn.curfew.DnsShieldPolicyEvaluator.isLocalVpnDnsModeHealthy(appContext)
+        if (shouldSkipDnsShieldFastPath(
+                isEvaluationInProgress = evalInProgress,
+                isRestoringPrimary = restoringPrimary,
+                isLocalVpnExpectedActive = localVpnExpected,
+                isLocalVpnDnsModeHealthy = localVpnDnsHealthy,
+                isTunnelHealthy = tunnelHealthy
+            )
         ) {
-            Timber.tag(TAG).d("Skipping applyDnsShieldFastSync because local VPN or DoH resilience evaluation is active")
-            val msg = if (com.drmohammed.antiporn.core.network.dns.DnsResilienceManager.isEvaluationOrDohFallbackActive()) {
+            Timber.tag(TAG).d(
+                "Skipping applyDnsShieldFastSync (evalInProgress=%s, restoringPrimary=%s, localVpnExpected=%s, tunnelHealthy=%s, dnsHealthy=%s)",
+                evalInProgress,
+                restoringPrimary,
+                localVpnExpected,
+                tunnelHealthy,
+                localVpnDnsHealthy
+            )
+            val isDohResilience = evalInProgress || restoringPrimary || localVpnFallbackActive
+            val msg = if (isDohResilience) {
                 resolveString(appContext, R.string.shield_dns_resilience_doh_active)
             } else {
                 resolveString(appContext, R.string.shield_dns_local_filter_active)
@@ -379,6 +424,17 @@ object ProtectionEngine {
                 shieldId = DnsShield.id,
                 success = false,
                 message = resolveString(appContext, R.string.toast_not_device_owner)
+            )
+        }
+
+        // Re-check right before DPM call to narrow TOCTOU window with DNS resilience transitions
+        if (com.drmohammed.antiporn.core.network.dns.DnsResilienceManager.isEvaluationInProgress() ||
+            com.drmohammed.antiporn.core.network.dns.DnsResilienceManager.isRestoringPrimaryNow()
+        ) {
+            return ShieldResult(
+                shieldId = DnsShield.id,
+                success = true,
+                message = resolveString(appContext, R.string.shield_dns_resilience_doh_active)
             )
         }
 

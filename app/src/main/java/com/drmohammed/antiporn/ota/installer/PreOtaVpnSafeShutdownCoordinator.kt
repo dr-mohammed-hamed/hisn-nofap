@@ -74,8 +74,8 @@ object PreOtaVpnSafeShutdownCoordinator {
     @VisibleForTesting
     @Volatile
     internal var restoreVpnAndPolicyProvider: (Context) -> Unit = { ctx ->
-        ProtectionEngine.applyAllAsync(ctx)
         CurfewBlackholeVpnService.syncPolicy(ctx)
+        ProtectionEngine.applyAllAsync(ctx)
     }
 
     @VisibleForTesting
@@ -206,8 +206,12 @@ object PreOtaVpnSafeShutdownCoordinator {
             if (!current.pendingRestore) {
                 return false
             }
-            runCatching { clearStateProvider(appContext) }
+            val cleared = runCatching { clearStateProvider(appContext) }
                 .onFailure { Timber.tag(TAG).w(it, "Failed clearing pre-OTA VPN state before restore (source=%s)", source) }
+                .isSuccess
+            if (!cleared) {
+                return false
+            }
             current
         }
 
@@ -329,8 +333,8 @@ object PreOtaVpnSafeShutdownCoordinator {
                 }
             }
             restoreVpnAndPolicyProvider = { ctx ->
-                ProtectionEngine.applyAllAsync(ctx)
                 CurfewBlackholeVpnService.syncPolicy(ctx)
+                ProtectionEngine.applyAllAsync(ctx)
             }
             hasPendingInstallProvider = { ctx -> OtaInstallCompletionTracker.hasPendingInstall(ctx) }
             saveStateProvider = { ctx, pending, hadAlwaysOn, pausedAtMs ->

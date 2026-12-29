@@ -7,6 +7,7 @@ import androidx.annotation.VisibleForTesting
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.accessibility.HisnAccessibilityService
 import com.drmohammed.antiporn.accessibility.control.AccessibilitySelfActivator
+import com.drmohammed.antiporn.core.locale.withAppLocale
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.curfew.CurfewForegroundWatcher
@@ -20,6 +21,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import timber.log.Timber
 
 private const val TAG = "AntiPorn_AccBreakout"
 internal const val CAPABILITIES_SYNC_COOLDOWN_MS = 10L * 60L * 1000L
@@ -295,9 +297,85 @@ internal suspend fun AccountabilityRepository.requestEmergencyBreakoutInternal()
             return@withContext Result.failure(IllegalStateException("Policy document does not exist"))
         }
 
+        val data = snapshot.data
+            ?: return@withContext Result.failure(IllegalStateException("Policy document data is empty"))
+        val cloudPolicy = runCatching { DevicePolicyBundle.fromMap(data) }
+            .onFailure { Timber.tag(TAG).w(it, "Malformed cloud policy payload during breakout request") }
+            .getOrNull()
+            ?: return@withContext Result.failure(IllegalStateException("Policy document is unreadable"))
+        val hasExplicitSupervisionFields = data.containsKey("isSupervised") || data.containsKey("guardianUid")
+        val isCloudSupervised = cloudPolicy.isEffectivelySupervised
+        val policyRepo = PolicyRepository.getInstance(appContext)
+        if (hasExplicitSupervisionFields && !isCloudSupervised) {
+            val localPolicy = if (policyRepo.isInitialPolicyLoaded) {
+                policyRepo.getCurrentPolicy()
+            } else {
+                policyDao.getDevicePolicyBlocking()?.toBundle() ?: policyRepo.getCurrentPolicy()
+            }
+            val now = maxOf(
+                TrustedTimeProvider.currentTimeMillis(appContext),
+                AccountabilityRepository.saturatingNext(localPolicy.updatedAt)
+            )
+            val nextVersion = AccountabilityRepository.saturatingNext(maxOf(cloudPolicy.version, localPolicy.version))
+            val healedPolicy = AccountabilityRepository.buildLocalPreservingUnsupervisedPolicy(
+                localPolicy = localPolicy,
+                nextVersion = nextVersion,
+                now = now,
+                breakoutStatus = cloudPolicy.breakoutStatus?.takeIf {
+                    it == DevicePolicyBundle.BREAKOUT_STATUS_COMPLETED
+                }
+            )
+            val adopted = policyRepo.updateLocalPolicyAndEnforce(healedPolicy, forceSovereignOverride = true)
+            if (adopted) {
+                com.drmohammed.antiporn.telemetry.BlackBoxRecorder.recordPairing(
+                    appContext,
+                    "SUPERVISION_HEALED",
+                    isSuccess = true,
+                    details = "Self-healed during emergency breakout request (v${healedPolicy.version})"
+                )
+                onSupervisionRevokedLocally()
+            } else {
+                Timber.tag(TAG).w("Failed adopting unsupervised policy during breakout request (v%d)", healedPolicy.version)
+            }
+            return@withContext Result.failure(
+                IllegalStateException(appContext.withAppLocale().getString(R.string.toast_supervision_revoked_ward))
+            )
+        }
+
         val currentStatus = snapshot.getString("breakoutStatus")
         if (currentStatus == DevicePolicyBundle.BREAKOUT_STATUS_PENDING) {
-            return@withContext Result.failure(IllegalStateException(appContext.getString(R.string.error_breakout_already_pending)))
+            val serverRequestedAt = snapshot.getLong("breakoutRequestedAt")
+            val serverUnlockAt = snapshot.getLong("breakoutUnlockAt")
+            if (serverUnlockAt != null && serverUnlockAt > 0L) {
+                val localPolicy = if (policyRepo.isInitialPolicyLoaded) {
+                    policyRepo.getCurrentPolicy()
+                } else {
+                    policyDao.getDevicePolicyBlocking()?.toBundle() ?: policyRepo.getCurrentPolicy()
+                }
+                val serverVersion = snapshot.getLong("version") ?: 0L
+                val serverUpdatedAt = snapshot.getLong("updatedAt") ?: 0L
+                val nextVersion = AccountabilityRepository.saturatingNext(maxOf(serverVersion, localPolicy.version))
+                val nextUpdatedAt = maxOf(
+                    maxOf(serverUpdatedAt, TrustedTimeProvider.currentTimeMillis(appContext)),
+                    AccountabilityRepository.saturatingNext(localPolicy.updatedAt)
+                )
+                val syncedPolicy = localPolicy.copy(
+                    breakoutStatus = DevicePolicyBundle.BREAKOUT_STATUS_PENDING,
+                    breakoutRequestedAt = serverRequestedAt,
+                    breakoutUnlockAt = serverUnlockAt,
+                    version = nextVersion,
+                    updatedAt = nextUpdatedAt
+                )
+                val adopted = policyRepo.updateLocalPolicyAndEnforce(syncedPolicy, forceSovereignOverride = true)
+                if (adopted) {
+                    Timber.tag(TAG).i("Synced existing PENDING breakout state from server (unlockAt=%d, v%d)", serverUnlockAt, nextVersion)
+                } else {
+                    Timber.tag(TAG).w("Failed adopting existing PENDING breakout state locally (unlockAt=%d, v%d)", serverUnlockAt, nextVersion)
+                }
+            }
+            return@withContext Result.failure(
+                IllegalStateException(appContext.withAppLocale().getString(R.string.error_breakout_already_pending))
+            )
         }
 
         TrustedTimeProvider.initialize(appContext)
@@ -306,12 +384,13 @@ internal suspend fun AccountabilityRepository.requestEmergencyBreakoutInternal()
         }
         if (!TrustedTimeProvider.isTrusted()) {
             return@withContext Result.failure(
-                IllegalStateException(appContext.getString(R.string.error_trusted_time_required))
+                IllegalStateException(appContext.withAppLocale().getString(R.string.error_trusted_time_required))
             )
         }
 
         val now = TrustedTimeProvider.currentTimeMillis(appContext)
         val unlockAt = now + DevicePolicyBundle.BREAKOUT_GRACE_PERIOD_MS
+        // Keep remote update keys strictly within firestore.rules Case 5 allow-list
         val updates = mapOf(
             "breakoutStatus" to DevicePolicyBundle.BREAKOUT_STATUS_PENDING,
             "breakoutRequestedAt" to now,
@@ -319,11 +398,37 @@ internal suspend fun AccountabilityRepository.requestEmergencyBreakoutInternal()
             "updatedAt" to now
         )
         docRef.update(updates).await()
-        Log.i(TAG, "Emergency breakout requested. Unlock time set to $unlockAt")
+
+        runCatching {
+            val localPolicy = if (policyRepo.isInitialPolicyLoaded) {
+                policyRepo.getCurrentPolicy()
+            } else {
+                policyDao.getDevicePolicyBlocking()?.toBundle() ?: policyRepo.getCurrentPolicy()
+            }
+            val serverVersion = snapshot.getLong("version") ?: 0L
+            val nextVersion = AccountabilityRepository.saturatingNext(maxOf(serverVersion, localPolicy.version))
+            val nextUpdatedAt = maxOf(now, AccountabilityRepository.saturatingNext(localPolicy.updatedAt))
+            val updatedLocal = localPolicy.copy(
+                breakoutStatus = DevicePolicyBundle.BREAKOUT_STATUS_PENDING,
+                breakoutRequestedAt = now,
+                breakoutUnlockAt = unlockAt,
+                version = nextVersion,
+                updatedAt = nextUpdatedAt
+            )
+            val adopted = policyRepo.updateLocalPolicyAndEnforce(updatedLocal, forceSovereignOverride = true)
+            if (adopted) {
+                Timber.tag(TAG).i("Emergency breakout requested. Unlock time set to %d (local v%d)", unlockAt, nextVersion)
+            } else {
+                Timber.tag(TAG).w("Emergency breakout committed remotely but local policy adoption returned false (local v%d)", nextVersion)
+            }
+        }.onFailure { err ->
+            if (err is CancellationException) throw err
+            Timber.tag(TAG).w(err, "Emergency breakout committed remotely but local sync failed")
+        }
         Result.success(unlockAt)
     } catch (e: Exception) {
         if (e is CancellationException) throw e
-        Log.e(TAG, "Error requesting emergency breakout", e)
+        Timber.tag(TAG).e(e, "Error requesting emergency breakout")
         Result.failure(e)
     }
 }

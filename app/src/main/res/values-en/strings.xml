@@ -923,7 +923,7 @@
     <string name="pairing_code_locked_badge">Pairing Code Locked</string>
     <string name="status_supervised_banner_title">Device Supervised</string>
     <string name="status_supervised_banner_desc">This device is managed by an accountability partner.</string>
-    <string name="toast_supervision_revoked_ward">Supervision has been terminated.</string>
+    <string name="toast_supervision_revoked_ward">Supervision has been terminated and standalone mode has been restored.</string>
     <string name="overlay_permission_prompt">Allow \"Display over other apps\" to enable the on-screen blur shield.</string>
     <string name="dialog_add_ward_only_note">Note: You can only link a supervised ward.</string>
     <string name="title_self_control">Self-Control Hub</string>

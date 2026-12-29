@@ -5,6 +5,7 @@ import android.content.ContextWrapper
 import android.content.res.Resources
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.core.model.ShieldResult
+import com.drmohammed.antiporn.core.network.dns.DnsResilienceManager
 import com.drmohammed.antiporn.shields.DnsShield
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -37,6 +38,7 @@ class ProtectionEngineDnsNonBlockingTest {
         runBlocking {
             ProtectionEngine.awaitIdleForTeardown(2_000L)
         }
+        DnsResilienceManager.resetStateSync()
         ProtectionTransitionGuard.resetForTest()
     }
 
@@ -166,6 +168,93 @@ class ProtectionEngineDnsNonBlockingTest {
         assertFalse(dnsResult.success)
         assertEquals("dns_failed", dnsResult.message)
         assertFalse("Critical DNS fast failure must NOT mark initial baseline completed", baselineMarked)
+    }
+
+    @Test
+    fun shouldSkipDnsShieldFastPath_whenLocalVpnExpectedAndDnsAndTunnelHealthy_skips() {
+        assertTrue(
+            ProtectionEngine.shouldSkipDnsShieldFastPath(
+                isEvaluationInProgress = false,
+                isRestoringPrimary = false,
+                isLocalVpnExpectedActive = true,
+                isLocalVpnDnsModeHealthy = true,
+                isTunnelHealthy = true
+            )
+        )
+    }
+
+    @Test
+    fun shouldSkipDnsShieldFastPath_whenLocalVpnExpectedAndPrivateDnsMismatch_doesNotSkip() {
+        assertFalse(
+            ProtectionEngine.shouldSkipDnsShieldFastPath(
+                isEvaluationInProgress = false,
+                isRestoringPrimary = false,
+                isLocalVpnExpectedActive = true,
+                isLocalVpnDnsModeHealthy = false,
+                isTunnelHealthy = true
+            )
+        )
+    }
+
+    @Test
+    fun shouldSkipDnsShieldFastPath_whenLocalVpnExpectedAndTunnelUnhealthy_doesNotSkip() {
+        assertFalse(
+            ProtectionEngine.shouldSkipDnsShieldFastPath(
+                isEvaluationInProgress = false,
+                isRestoringPrimary = false,
+                isLocalVpnExpectedActive = true,
+                isLocalVpnDnsModeHealthy = true,
+                isTunnelHealthy = false
+            )
+        )
+    }
+
+    @Test
+    fun shouldSkipDnsShieldFastPath_whenEvaluationInProgress_skipsToAvoidInterruptingProbe() {
+        assertTrue(
+            ProtectionEngine.shouldSkipDnsShieldFastPath(
+                isEvaluationInProgress = true,
+                isRestoringPrimary = false,
+                isLocalVpnExpectedActive = true,
+                isLocalVpnDnsModeHealthy = false,
+                isTunnelHealthy = false
+            )
+        )
+        assertTrue(
+            ProtectionEngine.shouldSkipDnsShieldFastPath(
+                isEvaluationInProgress = false,
+                isRestoringPrimary = true,
+                isLocalVpnExpectedActive = true,
+                isLocalVpnDnsModeHealthy = false,
+                isTunnelHealthy = false
+            )
+        )
+    }
+
+    @Test
+    fun shouldSkipDnsShieldFastPath_inSteadyStateDohFallbackWithDnsMismatch_doesNotSkip() {
+        DnsResilienceManager.setStateForTest(
+            mode = DnsResilienceManager.DnsResilienceMode.FALLBACK_LOCAL_VPN_DOH,
+            netId = "net_1",
+            transport = "WIFI",
+            triggerClass = DnsResilienceManager.FailoverTriggerClass.PORT_853_BLOCKED,
+            restoringPrimary = false
+        )
+
+        assertTrue(DnsResilienceManager.isLocalVpnFallbackActive())
+        assertTrue(DnsResilienceManager.isEvaluationOrDohFallbackActive())
+        assertFalse(DnsResilienceManager.isEvaluationInProgress())
+        assertFalse(DnsResilienceManager.isRestoringPrimaryNow())
+
+        assertFalse(
+            ProtectionEngine.shouldSkipDnsShieldFastPath(
+                isEvaluationInProgress = DnsResilienceManager.isEvaluationInProgress(),
+                isRestoringPrimary = DnsResilienceManager.isRestoringPrimaryNow(),
+                isLocalVpnExpectedActive = true,
+                isLocalVpnDnsModeHealthy = false,
+                isTunnelHealthy = true
+            )
+        )
     }
 
     private class FakeEngineContext : ContextWrapper(null) {

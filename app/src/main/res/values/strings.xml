@@ -568,7 +568,7 @@
 
     <string name="toast_supervision_revoked">تم إنهاء الإشراف وفك الارتباط بنجاح.</string>
 
-    <string name="toast_supervision_revoked_ward">تم إلغاء الإشراف من قِبل المشرف — استعادة الوضع المستقل وتوليد رمز جديد</string>
+    <string name="toast_supervision_revoked_ward">تم إلغاء الإشراف من قِبل المشرف واستعادة الوضع المستقل.</string>
 
     <string name="overlay_permission_prompt">فعّل إذن «الظهور فوق التطبيقات» لتشغيل التعتيم الموضعي.</string>
 

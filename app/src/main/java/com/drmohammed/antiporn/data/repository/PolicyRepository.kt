@@ -325,6 +325,19 @@ class PolicyRepository(
     }
 
     /**
+     * Flushes the latest in-memory policy snapshot to Room and FastCache so callers reading
+     * Room directly (e.g., offline auto-rollback checks) observe the latest persisted state.
+     */
+    suspend fun flushPendingPersistence() {
+        val (seq, bundle) = synchronized(policyStateLock) {
+            persistSequence.get() to _currentPolicyFlow.value
+        }
+        withContext(Dispatchers.IO) {
+            persistPolicyBundle(seq, bundle)
+        }
+    }
+
+    /**
      * Updates policy locally without re-enforcing DPM shields and synchronously flushes
      * both FastCache and Room before returning, preventing auto-rollback races during teardown.
      */
@@ -398,7 +411,10 @@ class PolicyRepository(
                 effectiveBundle.isSelfControlAllowed,
                 forceSovereignOverride
             )
-            val isBreakoutStatusChange = effectiveBundle.breakoutStatus != current.breakoutStatus || effectiveBundle.deactivationStatus != current.deactivationStatus
+            val isBreakoutStatusChange = current.isEffectivelySupervised && (
+                effectiveBundle.breakoutStatus != current.breakoutStatus ||
+                    effectiveBundle.deactivationStatus != current.deactivationStatus
+                )
             if (!forceSovereignOverride &&
                 (effectiveBundle.version < current.version || (!isBreakoutStatusChange && effectiveBundle.version == current.version && effectiveBundle.updatedAt < current.updatedAt))
             ) {

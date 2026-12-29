@@ -219,7 +219,11 @@ internal object AlwaysOnVpnPolicyBridge {
 
         if (!AlwaysOnVpnConsentHelper.waitForAndVerifyVpnReady(context, requiredMode)) {
             Timber.tag(TAG).w("VPN TUN verification failed; preserving standalone DoT")
-            if (allowStandaloneFallback && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            if (allowStandaloneFallback &&
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+                !DnsResilienceManager.isLocalVpnFallbackActive() &&
+                !DnsResilienceManager.isExhaustedDotOnNetwork(context)
+            ) {
                 StandaloneDotEnforcer.applyStandaloneDot(context, targetHost)
             }
             PrivateDnsSettingsBridge.lockDnsAndNetworkRestrictions(context)
