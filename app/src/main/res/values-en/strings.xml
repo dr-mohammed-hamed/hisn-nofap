@@ -4455,6 +4455,7 @@
     <string name="self_control_tab_basic">Basic actions</string>
     <string name="self_control_tab_advanced">Advanced control</string>
     <string name="self_control_basic_lock_wall_prompt">Protection settings are not locked yet — tap to set up your key</string>
+    <string name="self_control_basic_lock_wall_prompt_key_ready">Your key is ready — tap to lock the core protection wall in one tap</string>
     <string name="quick_action_block_website_title">Block website</string>
     <string name="quick_action_block_website_desc">Block a website or URL immediately</string>
     <string name="quick_action_freeze_app_title">Freeze / limit app</string>

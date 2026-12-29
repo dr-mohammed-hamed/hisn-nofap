@@ -4058,6 +4058,7 @@
     <string name="self_control_tab_basic">الخيارات الأساسية</string>
     <string name="self_control_tab_advanced">التحكم المتقدم</string>
     <string name="self_control_basic_lock_wall_prompt">لم تُقفل إعدادات الحماية بمفتاح بعد — اضغط لإعداد مفتاحك</string>
+    <string name="self_control_basic_lock_wall_prompt_key_ready">مفتاحك جاهز — اضغط لقفل حائط الصد الأساسي بضغطة واحدة</string>
     <string name="quick_action_block_website_title">إضافة موقع للحظر</string>
     <string name="quick_action_block_website_desc">احظر موقعاً أو رابطاً فوراً</string>
     <string name="quick_action_freeze_app_title">تجميد / تقييد تطبيق</string>

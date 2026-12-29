@@ -3,6 +3,7 @@ package com.drmohammed.antiporn.ui.onboarding
 import android.content.Intent
 import android.os.Bundle
 import android.view.View
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
@@ -66,15 +67,29 @@ class PostDoOnboardingActivity : AppCompatActivity() {
         val baseEnd = root.paddingEnd
         val baseBottom = root.paddingBottom
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
-            val sys = insets.getInsets(
-                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
-            )
+            val sys = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             val isRtl = v.layoutDirection == View.LAYOUT_DIRECTION_RTL
-            val insetStart = if (isRtl) sys.right else sys.left
-            val insetEnd = if (isRtl) sys.left else sys.right
-            v.setPaddingRelative(baseStart + insetStart, baseTop + sys.top, baseEnd + insetEnd, baseBottom + sys.bottom)
+            v.setPaddingRelative(
+                baseStart + if (isRtl) sys.right else sys.left,
+                baseTop + sys.top,
+                baseEnd + if (isRtl) sys.left else sys.right,
+                baseBottom + sys.bottom
+            )
             insets
         }
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                when {
+                    isApplyingCoreWall -> return
+                    currentStep == STEP_PERSONAL_TOUCH -> renderStep(STEP_KEY_AND_WALL)
+                    currentStep == STEP_KEY_AND_WALL -> renderStep(STEP_REASSURANCE)
+                    else -> {
+                        isEnabled = false
+                        onBackPressedDispatcher.onBackPressed()
+                    }
+                }
+            }
+        })
 
         setupStep1()
         setupStep2()
@@ -87,9 +102,7 @@ class PostDoOnboardingActivity : AppCompatActivity() {
         super.onResume()
         val devOptsOn = BankingCloakManager.isDeveloperOptionsEnabled(this)
         binding.cardOnboardingDevOpts.isVisible = devOptsOn
-        if (devOptsOn) {
-            binding.btnOnboardingDisableDevOpts.isEnabled = true
-        }
+        if (devOptsOn) binding.btnOnboardingDisableDevOpts.isEnabled = true
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -318,17 +331,9 @@ class PostDoOnboardingActivity : AppCompatActivity() {
                     if (isFinishing || isDestroyed) return@withContext
                     if (saved != null) {
                         updateWaqfaSummary()
-                        HisnFeedback.show(
-                            binding.layoutRootPostDoOnboarding,
-                            R.string.onboard_waqfa_saved,
-                            HisnFeedback.Severity.SUCCESS
-                        )
+                        HisnFeedback.show(binding.layoutRootPostDoOnboarding, R.string.onboard_waqfa_saved, HisnFeedback.Severity.SUCCESS)
                     } else {
-                        HisnFeedback.show(
-                            binding.layoutRootPostDoOnboarding,
-                            R.string.toast_self_policy_save_failed,
-                            HisnFeedback.Severity.ERROR
-                        )
+                        HisnFeedback.show(binding.layoutRootPostDoOnboarding, R.string.toast_self_policy_save_failed, HisnFeedback.Severity.ERROR)
                     }
                 }
             }

@@ -123,15 +123,27 @@ internal class SelfControlQuickActionsBinder(
         val owner = fragment.viewLifecycleOwnerLiveData.value ?: return
         lockWallPromptJob?.cancel()
         lockWallPromptJob = owner.lifecycleScope.launch {
-            val shouldShow = withContext(Dispatchers.IO) {
+            val bannerState = withContext(Dispatchers.IO) {
+                lockStore.clearExpiredTimeLockIfElapsed()
                 val hasKey = lockStore.getQrSetupState() == SelfControlQrManager.QrSetupState.READY ||
                     lockStore.hasNfcTagConfigured() ||
                     lockStore.hasSecretCodeConfigured()
-                !hasKey && !CoreProtectionWallSpec.isCoreWallProtected(lockStore)
+                val isCoreProtected = CoreProtectionWallSpec.isCoreWallProtected(lockStore)
+                resolveLockWallBannerState(hasKey, lockStore.hasAnyActiveLock(), isCoreProtected)
             }
             val b = bindingProvider() ?: return@launch
             if (!fragment.isAdded) return@launch
-            b.cardBasicLockWallPrompt.isVisible = shouldShow
+            when (bannerState) {
+                LockWallBannerState.HIDDEN -> b.cardBasicLockWallPrompt.isVisible = false
+                LockWallBannerState.KEY_READY -> {
+                    b.tvBasicLockWallPrompt.setText(R.string.self_control_basic_lock_wall_prompt_key_ready)
+                    b.cardBasicLockWallPrompt.isVisible = true
+                }
+                LockWallBannerState.SETUP_KEY -> {
+                    b.tvBasicLockWallPrompt.setText(R.string.self_control_basic_lock_wall_prompt)
+                    b.cardBasicLockWallPrompt.isVisible = true
+                }
+            }
         }
     }
 
@@ -158,19 +170,12 @@ internal class SelfControlQuickActionsBinder(
         lastSheetWebInitialAllowed = policy.customAllowedUrls
         fragment.childFragmentManager.showSafely(WebsiteRulesBottomSheet.TAG) {
             val isWhitelist = policy.browserFilterMode == DevicePolicyBundle.BROWSER_FILTER_WHITELIST_ONLY
-            WebsiteRulesBottomSheet.newInstance(
-                blockedUrls = policy.customBlockedUrls,
-                allowedUrls = policy.customAllowedUrls,
-                initialTabIsAllowed = isWhitelist,
-                isWhitelistMode = isWhitelist,
-                isRemote = false
-            )
+            WebsiteRulesBottomSheet.newInstance(policy.customBlockedUrls, policy.customAllowedUrls, isWhitelist, isWhitelist, false)
         }
     }
 
     private fun openQuickFreezeApp() {
-        val policy = policyRepository.getCurrentPolicy()
-        if (!ensureSectionAndDo(policy, SelfControlSection.APP_MANAGER)) return
+        if (!ensureSectionAndDo(policyRepository.getCurrentPolicy(), SelfControlSection.APP_MANAGER)) return
         onLaunchAppManager()
     }
 
@@ -179,20 +184,13 @@ internal class SelfControlQuickActionsBinder(
         if (!ensureSectionAndDo(policy, SelfControlSection.WAQFA)) return
         lastSheetWaqfaInitialTargets = policy.waqfaConfig.targetPackages
         fragment.childFragmentManager.showSafely(WaqfaAppPickerBottomSheet.TAG) {
-            WaqfaAppPickerBottomSheet.newInstance(
-                isRemote = false,
-                wardId = "",
-                initialTargets = policy.waqfaConfig.targetPackages
-            )
+            WaqfaAppPickerBottomSheet.newInstance(false, "", policy.waqfaConfig.targetPackages)
         }
     }
 
     private fun openQuickBlockWord() {
-        val policy = policyRepository.getCurrentPolicy()
-        if (!ensureSectionAndDo(policy, SelfControlSection.WORD_SHIELD)) return
-        fragment.childFragmentManager.showSafely(QuickAddBlockedWordBottomSheet.TAG) {
-            QuickAddBlockedWordBottomSheet.newInstance()
-        }
+        if (!ensureSectionAndDo(policyRepository.getCurrentPolicy(), SelfControlSection.WORD_SHIELD)) return
+        fragment.childFragmentManager.showSafely(QuickAddBlockedWordBottomSheet.TAG) { QuickAddBlockedWordBottomSheet.newInstance() }
     }
 
     private fun ensureSectionAndDo(policy: DevicePolicyBundle, section: SelfControlSection): Boolean {
@@ -205,16 +203,11 @@ internal class SelfControlQuickActionsBinder(
     }
 
     private fun clearPendingWebsite() {
-        pendingWebInitialBlocked = null
-        pendingWebInitialAllowed = null
-        pendingWebsiteBlocked = null
-        pendingWebsiteAllowed = null
+        pendingWebInitialBlocked = null; pendingWebInitialAllowed = null
+        pendingWebsiteBlocked = null; pendingWebsiteAllowed = null
     }
 
-    private fun clearPendingWaqfa() {
-        pendingWaqfaInitialTargets = null
-        pendingWaqfaTargets = null
-    }
+    private fun clearPendingWaqfa() { pendingWaqfaInitialTargets = null; pendingWaqfaTargets = null }
 
     private fun registerResultListeners() {
         val owner = fragment.viewLifecycleOwner
@@ -310,22 +303,30 @@ internal class SelfControlQuickActionsBinder(
         baseAllowed: Set<String>,
         draftBlocked: Set<String>,
         draftAllowed: Set<String>
-    ) {
+    ) = persistPatch(R.string.self_control_quick_websites_saved) { base ->
+        val mergedBlocked = PolicyMergeUtils.mergeSet(base.customBlockedUrls, baseBlocked, draftBlocked)
+        val mergedAllowed = PolicyMergeUtils.mergeSet(base.customAllowedUrls, baseAllowed, draftAllowed)
+        base.copy(
+            browserFilterMode = resolveNextBrowserFilterMode(base, mergedBlocked, mergedAllowed),
+            customBlockedUrls = mergedBlocked,
+            customAllowedUrls = mergedAllowed
+        )
+    }
+
+    private fun persistWaqfaTargets(baseTargets: Set<String>, draftTargets: Set<String>) =
+        persistPatch(R.string.onboard_waqfa_saved) { base ->
+            val merged = PolicyMergeUtils.mergeSet(base.waqfaConfig.targetPackages, baseTargets, draftTargets)
+            base.copy(waqfaConfig = base.waqfaConfig.copy(isEnabled = merged.isNotEmpty() || base.waqfaConfig.isEnabled, targetPackages = merged))
+        }
+
+    private fun persistPatch(successRes: Int, transform: (DevicePolicyBundle) -> DevicePolicyBundle) {
         fragment.viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO + NonCancellable) {
-            val saved = policyRepository.mergeAndSaveSelfPolicyPatch { base ->
-                val mergedBlocked = PolicyMergeUtils.mergeSet(base.customBlockedUrls, baseBlocked, draftBlocked)
-                val mergedAllowed = PolicyMergeUtils.mergeSet(base.customAllowedUrls, baseAllowed, draftAllowed)
-                base.copy(
-                    browserFilterMode = resolveNextBrowserFilterMode(base, mergedBlocked, mergedAllowed),
-                    customBlockedUrls = mergedBlocked,
-                    customAllowedUrls = mergedAllowed
-                )
-            }
+            val saved = policyRepository.mergeAndSaveSelfPolicyPatch(transform = transform)
             withContext(Dispatchers.Main) {
                 val b = bindingProvider() ?: return@withContext
                 if (saved != null) {
                     viewModel.loadCurrentPolicy()
-                    HisnFeedback.show(b.root, R.string.self_control_quick_websites_saved, HisnFeedback.Severity.SUCCESS)
+                    HisnFeedback.show(b.root, successRes, HisnFeedback.Severity.SUCCESS)
                 } else {
                     HisnFeedback.show(b.root, R.string.toast_self_policy_save_failed, HisnFeedback.Severity.ERROR)
                 }
@@ -333,28 +334,7 @@ internal class SelfControlQuickActionsBinder(
         }
     }
 
-    private fun persistWaqfaTargets(baseTargets: Set<String>, draftTargets: Set<String>) {
-        fragment.viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO + NonCancellable) {
-            val saved = policyRepository.mergeAndSaveSelfPolicyPatch { base ->
-                val mergedTargets = PolicyMergeUtils.mergeSet(base.waqfaConfig.targetPackages, baseTargets, draftTargets)
-                base.copy(
-                    waqfaConfig = base.waqfaConfig.copy(
-                        isEnabled = mergedTargets.isNotEmpty() || base.waqfaConfig.isEnabled,
-                        targetPackages = mergedTargets
-                    )
-                )
-            }
-            withContext(Dispatchers.Main) {
-                val b = bindingProvider() ?: return@withContext
-                if (saved != null) {
-                    viewModel.loadCurrentPolicy()
-                    HisnFeedback.show(b.root, R.string.onboard_waqfa_saved, HisnFeedback.Severity.SUCCESS)
-                } else {
-                    HisnFeedback.show(b.root, R.string.toast_self_policy_save_failed, HisnFeedback.Severity.ERROR)
-                }
-            }
-        }
-    }
+    internal enum class LockWallBannerState { HIDDEN, SETUP_KEY, KEY_READY }
 
     companion object {
         private const val TAB_BASIC = 0
@@ -371,6 +351,16 @@ internal class SelfControlQuickActionsBinder(
         private const val STATE_LAST_WAQFA_INIT_TARGETS = "sc_lqit"
         private const val REQ_QUICK_WEB_SAVE = "req_sc_quick_web_save"
         private const val REQ_QUICK_WAQFA_SAVE = "req_sc_quick_waqfa_save"
+
+        internal fun resolveLockWallBannerState(
+            hasKey: Boolean,
+            hasAnyActiveLock: Boolean,
+            isCoreWallProtected: Boolean
+        ): LockWallBannerState = when {
+            hasAnyActiveLock || isCoreWallProtected -> LockWallBannerState.HIDDEN
+            hasKey -> LockWallBannerState.KEY_READY
+            else -> LockWallBannerState.SETUP_KEY
+        }
 
         internal fun resolveNextBrowserFilterMode(base: DevicePolicyBundle, blocked: Set<String>, allowed: Set<String>): Int =
             when {
