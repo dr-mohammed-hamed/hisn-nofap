@@ -28,6 +28,8 @@ import com.drmohammed.antiporn.plus.model.PlusConfigSource
 import com.drmohammed.antiporn.plus.model.PlusEntitlementState
 import com.drmohammed.antiporn.plus.model.PlusGiftMode
 import com.drmohammed.antiporn.plus.model.PlusPaymentChannel
+import com.drmohammed.antiporn.plus.model.PlusPaymentChannelRegion
+import com.drmohammed.antiporn.plus.model.PlusPaymentRegion
 import com.drmohammed.antiporn.plus.model.PlusPendingRequestSummary
 import com.drmohammed.antiporn.plus.model.PlusPlan
 import androidx.core.widget.doAfterTextChanged
@@ -53,12 +55,22 @@ class HisnPlusActivity : AppCompatActivity() {
     private var lastRefreshTriggerElapsedMs = 0L
     private var lastShownWelcomeKey: String? = null
     private var isUpdatingPartnerChips = false
+    private var selectedPaymentRegion: PlusPaymentRegion = PlusPaymentRegion.EGYPT
+    private var lastInteractedChannelId: String? = null
+    private var isUpdatingRegionToggle = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         binding = ActivityHisnPlusBinding.inflate(layoutInflater)
         setContentView(binding.root)
+
+        if (savedInstanceState != null) {
+            val savedRegionName = savedInstanceState.getString(KEY_SELECTED_PAYMENT_REGION)
+            selectedPaymentRegion = PlusPaymentRegion.entries.firstOrNull { it.name == savedRegionName }
+                ?: PlusPaymentRegion.EGYPT
+            lastInteractedChannelId = savedInstanceState.getString(KEY_LAST_INTERACTED_CHANNEL_ID)
+        }
 
         ViewCompat.setOnApplyWindowInsetsListener(binding.layoutRootHisnPlus) { view, windowInsets ->
             val insets = windowInsets.getInsets(
@@ -100,6 +112,7 @@ class HisnPlusActivity : AppCompatActivity() {
         channelsAdapter = PlusChannelsAdapter(
             onCopyClick = { channel ->
                 if (isChannelClickDebounced()) return@PlusChannelsAdapter
+                lastInteractedChannelId = channel.id
                 val label = if (Locale.getDefault().language.startsWith("ar")) {
                     channel.titleAr
                 } else {
@@ -109,6 +122,7 @@ class HisnPlusActivity : AppCompatActivity() {
             },
             onOpenClick = { channel ->
                 if (isChannelClickDebounced()) return@PlusChannelsAdapter
+                lastInteractedChannelId = channel.id
                 openChannel(channel)
             }
         )
@@ -153,12 +167,29 @@ class HisnPlusActivity : AppCompatActivity() {
             val currentState = viewModel.uiState.value
             val plan = currentState.selectedPlan ?: return@setOnClickListener
             val amountEgp = currentState.effectiveSelectedAmountEgp ?: return@setOnClickListener
+            val initialChannelId = resolvePreferredChannelId(currentState.configSnapshot.config.enabledChannels())
             supportFragmentManager.showSafely(PlusPaymentConfirmBottomSheet.TAG) {
                 PlusPaymentConfirmBottomSheet.newInstance(
                     initialGiftMode = PlusGiftMode.SELF,
                     planId = plan.id,
-                    amountEgp = amountEgp
+                    amountEgp = amountEgp,
+                    initialChannelId = initialChannelId
                 )
+            }
+        }
+
+        binding.toggleGroupPaymentRegion.addOnButtonCheckedListener { _, checkedId, isChecked ->
+            if (!isChecked || isUpdatingRegionToggle) return@addOnButtonCheckedListener
+            val newRegion = when (checkedId) {
+                R.id.btnRegionEgypt -> PlusPaymentRegion.EGYPT
+                R.id.btnRegionIntl -> PlusPaymentRegion.INTERNATIONAL
+                else -> return@addOnButtonCheckedListener
+            }
+            if (selectedPaymentRegion != newRegion) {
+                selectedPaymentRegion = newRegion
+                val enabledChannels = viewModel.uiState.value.configSnapshot.config.enabledChannels()
+                val visibleChannels = PlusPaymentChannelRegion.channelsForRegion(enabledChannels, newRegion)
+                channelsAdapter.submitList(visibleChannels)
             }
         }
 
@@ -227,11 +258,13 @@ class HisnPlusActivity : AppCompatActivity() {
             } else {
                 plan.priceEgp
             }
+            val initialChannelId = resolvePreferredChannelId(currentState.configSnapshot.config.enabledChannels())
             supportFragmentManager.showSafely(PlusPaymentConfirmBottomSheet.TAG) {
                 PlusPaymentConfirmBottomSheet.newInstance(
                     initialGiftMode = PlusGiftMode.DIRECT_CODE,
                     planId = plan.id,
-                    amountEgp = amountEgp
+                    amountEgp = amountEgp,
+                    initialChannelId = initialChannelId
                 )
             }
         }
@@ -285,8 +318,9 @@ class HisnPlusActivity : AppCompatActivity() {
         binding.cardOfflineRetry.isVisible =
             state.configSnapshot.source == PlusConfigSource.FALLBACK && !state.configSnapshot.isRefreshing
 
-        // 1. Active Plus Status
+        // 1. Active Plus Status (hide redundant free-trial CTA when already subscribed)
         val entitlement = state.account.state
+        binding.btnTryStudioFree.isVisible = !isPlusActive
         binding.cardPlusActiveStatus.isVisible = entitlement is PlusEntitlementState.Active
         if (entitlement is PlusEntitlementState.Active) {
             val isPartner = entitlement.payload.planId.startsWith(PlusPlan.PARTNER_PLAN_PREFIX)
@@ -321,10 +355,9 @@ class HisnPlusActivity : AppCompatActivity() {
         // 5. Plan Selector (Primary 3-Month + Calm Secondary 1-Month)
         renderPlans(state, isArabic)
 
-        // 6. Channels
+        // 6. Channels partitioned into Egypt / International tabs
         val channels = state.configSnapshot.config.enabledChannels()
-        binding.tvMethodsTitle.isVisible = channels.isNotEmpty()
-        channelsAdapter.submitList(channels)
+        renderPaymentChannels(channels)
 
         // 7. Support Telegram link
         val supportUrl = state.configSnapshot.config.supportTelegramUrl?.trim().orEmpty()
@@ -349,6 +382,11 @@ class HisnPlusActivity : AppCompatActivity() {
         when (request.status.uppercase()) {
             "PENDING" -> {
                 binding.cardRequestStatus.isVisible = true
+                applyRequestCardTone(
+                    bgAttr = R.attr.colorCautionContainer,
+                    strokeAttr = R.attr.colorCaution,
+                    titleAttr = R.attr.colorOnCautionContainer
+                )
                 binding.tvRequestStatusTitle.setText(R.string.plus_req_pending_title)
                 binding.tvRequestStatusDesc.setText(R.string.plus_req_pending_desc)
                 binding.tvRequestGiftCode.isVisible = false
@@ -367,6 +405,11 @@ class HisnPlusActivity : AppCompatActivity() {
                     return
                 }
                 binding.cardRequestStatus.isVisible = true
+                applyRequestCardTone(
+                    bgAttr = R.attr.colorSuccessContainer,
+                    strokeAttr = R.attr.colorSuccess,
+                    titleAttr = R.attr.colorOnSuccessContainer
+                )
                 binding.tvRequestStatusTitle.setText(R.string.plus_req_approved_gift_title)
                 binding.tvRequestStatusDesc.setText(R.string.plus_req_approved_gift_desc)
                 binding.tvRequestGiftCode.isVisible = true
@@ -380,6 +423,11 @@ class HisnPlusActivity : AppCompatActivity() {
             }
             "REJECTED" -> {
                 binding.cardRequestStatus.isVisible = true
+                applyRequestCardTone(
+                    bgAttr = R.attr.colorDangerContainer,
+                    strokeAttr = R.attr.colorDanger,
+                    titleAttr = R.attr.colorOnDangerContainer
+                )
                 binding.tvRequestStatusTitle.setText(R.string.plus_req_rejected_title)
                 binding.tvRequestStatusDesc.text = request.rejectionReason?.takeIf { it.isNotBlank() }
                     ?: getString(R.string.plus_req_rejected_default)
@@ -392,17 +440,72 @@ class HisnPlusActivity : AppCompatActivity() {
                     val currentState = viewModel.uiState.value
                     val plan = currentState.selectedPlan ?: return@setOnClickListener
                     val amountEgp = currentState.effectiveSelectedAmountEgp ?: return@setOnClickListener
+                    val initialChannelId = resolvePreferredChannelId(currentState.configSnapshot.config.enabledChannels())
                     supportFragmentManager.showSafely(PlusPaymentConfirmBottomSheet.TAG) {
                         PlusPaymentConfirmBottomSheet.newInstance(
                             initialGiftMode = request.giftMode,
                             planId = plan.id,
-                            amountEgp = amountEgp
+                            amountEgp = amountEgp,
+                            initialChannelId = initialChannelId
                         )
                     }
                 }
             }
             else -> binding.cardRequestStatus.isVisible = false
         }
+    }
+
+    private fun applyRequestCardTone(bgAttr: Int, strokeAttr: Int, titleAttr: Int) {
+        binding.cardRequestStatus.setCardBackgroundColor(MaterialColors.getColor(binding.root, bgAttr))
+        binding.cardRequestStatus.strokeColor = MaterialColors.getColor(binding.root, strokeAttr)
+        binding.tvRequestStatusTitle.setTextColor(MaterialColors.getColor(binding.root, titleAttr))
+    }
+
+    private fun renderPaymentChannels(channels: List<PlusPaymentChannel>) {
+        binding.tvMethodsTitle.isVisible = channels.isNotEmpty()
+        if (channels.isEmpty()) {
+            binding.toggleGroupPaymentRegion.isVisible = false
+            channelsAdapter.submitList(emptyList())
+            return
+        }
+
+        val (egyptChannels, intlChannels) = PlusPaymentChannelRegion.partitionByRegion(channels)
+        val hasBothRegions = egyptChannels.isNotEmpty() && intlChannels.isNotEmpty()
+        binding.toggleGroupPaymentRegion.isVisible = hasBothRegions
+
+        val activeRegion = PlusPaymentChannelRegion.resolveActiveRegion(channels, selectedPaymentRegion)
+
+        if (hasBothRegions) {
+            val targetBtnId = if (activeRegion == PlusPaymentRegion.INTERNATIONAL) {
+                R.id.btnRegionIntl
+            } else {
+                R.id.btnRegionEgypt
+            }
+            isUpdatingRegionToggle = true
+            try {
+                if (binding.toggleGroupPaymentRegion.checkedButtonId != targetBtnId) {
+                    binding.toggleGroupPaymentRegion.check(targetBtnId)
+                }
+            } finally {
+                isUpdatingRegionToggle = false
+            }
+        }
+
+        val visibleChannels = if (hasBothRegions) {
+            if (activeRegion == PlusPaymentRegion.INTERNATIONAL) intlChannels else egyptChannels
+        } else {
+            channels
+        }
+        channelsAdapter.submitList(visibleChannels)
+    }
+
+    private fun resolvePreferredChannelId(enabledChannels: List<PlusPaymentChannel>): String? {
+        val activeRegion = PlusPaymentChannelRegion.resolveActiveRegion(enabledChannels, selectedPaymentRegion)
+        val visible = PlusPaymentChannelRegion.channelsForRegion(enabledChannels, activeRegion)
+        return lastInteractedChannelId?.takeIf { id -> visible.any { it.id == id } }
+            ?: visible.firstOrNull()?.id
+            ?: lastInteractedChannelId?.takeIf { id -> enabledChannels.any { it.id == id } }
+            ?: enabledChannels.firstOrNull()?.id
     }
 
     private fun renderPlans(state: HisnPlusUiState, isArabic: Boolean) {
@@ -669,6 +772,8 @@ class HisnPlusActivity : AppCompatActivity() {
         if (::meterCardBinder.isInitialized) {
             outState.putBoolean(KEY_COMPARISON_EXPANDED, meterCardBinder.isComparisonExpanded())
         }
+        outState.putString(KEY_SELECTED_PAYMENT_REGION, selectedPaymentRegion.name)
+        lastInteractedChannelId?.let { outState.putString(KEY_LAST_INTERACTED_CHANNEL_ID, it) }
     }
 
     override fun onDestroy() {
@@ -681,6 +786,8 @@ class HisnPlusActivity : AppCompatActivity() {
     companion object {
         private const val TAG = "Hisn_PlusActivity"
         private const val KEY_COMPARISON_EXPANDED = "comparison_expanded"
+        private const val KEY_SELECTED_PAYMENT_REGION = "selected_payment_region"
+        private const val KEY_LAST_INTERACTED_CHANNEL_ID = "last_interacted_channel_id"
         private const val CHANNEL_CLICK_DEBOUNCE_MS = 600L
         private const val RESUME_REFRESH_THROTTLE_MS = 4_000L
     }

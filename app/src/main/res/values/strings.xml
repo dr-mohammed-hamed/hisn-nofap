@@ -4328,6 +4328,8 @@
     <string name="plus_plan_price_egp">%1$d ج.م</string>
 
     <string name="plus_methods_title">طرق التحويل المتاحة</string>
+    <string name="plus_region_egypt">داخل مصر</string>
+    <string name="plus_region_international">خارج مصر</string>
     <string name="plus_method_copy">نسخ</string>
     <string name="plus_method_open">فتح التطبيق</string>
     <string name="plus_method_open_link">فتح الرابط</string>
@@ -4362,6 +4364,12 @@
     <string name="plus_sheet_sender_label">رقم المرسل أو عنوان إنستاباي</string>
     <string name="plus_sheet_sender_hint">مثال: name@instapay أو آخر 4 أرقام</string>
     <string name="plus_sheet_sender_error">أدخل رقم المرسل أو عنوان إنستاباي (3 أحرف على الأقل).</string>
+    <string name="plus_sheet_sender_wallet_label">رقم المحفظة المحوّل منها</string>
+    <string name="plus_sheet_sender_wallet_hint">مثال: 010XXXXXXXX أو آخر 4 أرقام</string>
+    <string name="plus_sheet_sender_wallet_error">أدخل رقم المحفظة أو آخر 4 أرقام (3 أحرف على الأقل).</string>
+    <string name="plus_sheet_sender_intl_label">الاسم أو الإيميل المستخدم في الدفع</string>
+    <string name="plus_sheet_sender_intl_hint">مثال: name@example.com أو اسم الحساب في Ko-fi</string>
+    <string name="plus_sheet_sender_intl_error">أدخل الاسم أو الإيميل المستخدم في الدفع (3 أحرف على الأقل).</string>
     <string name="plus_sheet_note_label">ملاحظة قصيرة (اختياري)</string>
     <string name="plus_sheet_gift_mode_label">نوع الطلب</string>
     <string name="plus_sheet_gift_self">لنفسي</string>

@@ -14,8 +14,10 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.databinding.BottomSheetPlusPaymentConfirmBinding
+import com.drmohammed.antiporn.plus.model.PlusChannelType
 import com.drmohammed.antiporn.plus.model.PlusGiftMode
 import com.drmohammed.antiporn.plus.model.PlusPaymentChannel
+import com.drmohammed.antiporn.plus.model.PlusPaymentChannelRegion
 import com.drmohammed.antiporn.plus.model.PlusPlan
 import com.drmohammed.antiporn.ui.common.HisnFeedback
 import com.drmohammed.antiporn.ui.common.applyBottomSheetInsets
@@ -36,7 +38,7 @@ class PlusPaymentConfirmBottomSheet : BottomSheetDialogFragment() {
 
     private var selectedChannelId: String? = null
     private var encodedReceipt: EncodedReceiptImage? = null
-    private var renderedChannelSignature: List<Pair<String, String>> = emptyList()
+    private var renderedChannelSignature: List<Triple<String, String, PlusChannelType>> = emptyList()
 
     private val pickMediaLauncher = registerForActivityResult(
         ActivityResultContracts.PickVisualMedia()
@@ -79,6 +81,8 @@ class PlusPaymentConfirmBottomSheet : BottomSheetDialogFragment() {
 
         if (savedInstanceState != null) {
             selectedChannelId = savedInstanceState.getString(KEY_SELECTED_CHANNEL_ID)
+        } else {
+            selectedChannelId = arguments?.getString(ARG_INITIAL_CHANNEL_ID)
         }
 
         val initialGiftMode = PlusGiftMode.fromWire(arguments?.getString(ARG_GIFT_MODE))
@@ -110,7 +114,7 @@ class PlusPaymentConfirmBottomSheet : BottomSheetDialogFragment() {
         }
 
         val channels = state.configSnapshot.config.enabledChannels()
-        val signature = channels.map { it.id to (if (isArabic) it.titleAr else it.titleEn) }
+        val signature = channels.map { Triple(it.id, if (isArabic) it.titleAr else it.titleEn, it.type) }
         if (signature != renderedChannelSignature) {
             renderedChannelSignature = signature
             populateMethodChips(channels, isArabic)
@@ -164,8 +168,38 @@ class PlusPaymentConfirmBottomSheet : BottomSheetDialogFragment() {
         binding.chipGroupMethods.setOnCheckedStateChangeListener { group, checkedIds ->
             val checkedId = checkedIds.firstOrNull() ?: return@setOnCheckedStateChangeListener
             val chip = group.findViewById<Chip>(checkedId)
-            selectedChannelId = chip?.tag as? String
+            val newId = chip?.tag as? String
+            selectedChannelId = newId
+            val matched = channels.firstOrNull { it.id == newId }
+            updateSenderFieldCopy(matched, clearError = true)
         }
+        updateSenderFieldCopy(channels.firstOrNull { it.id == preferredChannelId }, clearError = false)
+    }
+
+    private fun updateSenderFieldCopy(channel: PlusPaymentChannel?, clearError: Boolean) {
+        when {
+            channel != null && PlusPaymentChannelRegion.isInternational(channel) -> {
+                binding.tilSenderRef.hint = getString(R.string.plus_sheet_sender_intl_label)
+                binding.tilSenderRef.helperText = getString(R.string.plus_sheet_sender_intl_hint)
+            }
+            channel?.type == PlusChannelType.MOBILE_WALLET -> {
+                binding.tilSenderRef.hint = getString(R.string.plus_sheet_sender_wallet_label)
+                binding.tilSenderRef.helperText = getString(R.string.plus_sheet_sender_wallet_hint)
+            }
+            else -> {
+                binding.tilSenderRef.hint = getString(R.string.plus_sheet_sender_label)
+                binding.tilSenderRef.helperText = getString(R.string.plus_sheet_sender_hint)
+            }
+        }
+        if (clearError) {
+            binding.tilSenderRef.error = null
+        }
+    }
+
+    private fun resolveSenderErrorRes(channel: PlusPaymentChannel?): Int = when {
+        channel != null && PlusPaymentChannelRegion.isInternational(channel) -> R.string.plus_sheet_sender_intl_error
+        channel?.type == PlusChannelType.MOBILE_WALLET -> R.string.plus_sheet_sender_wallet_error
+        else -> R.string.plus_sheet_sender_error
     }
 
     private fun setupListeners() {
@@ -180,23 +214,25 @@ class PlusPaymentConfirmBottomSheet : BottomSheetDialogFragment() {
         }
 
         binding.btnSubmitConfirm.setOnClickListener {
+            val currentState = viewModel.uiState.value
+            val enabledChannels = currentState.configSnapshot.config.enabledChannels()
+            val channelId = selectedChannelId?.takeIf { id -> enabledChannels.any { it.id == id } }
+                ?: enabledChannels.firstOrNull()?.id
+                ?: "instapay_eg"
+            val activeChannel = enabledChannels.firstOrNull { it.id == channelId }
             val senderRef = binding.etSenderRef.text?.toString()?.trim().orEmpty()
             if (senderRef.length < 3) {
-                binding.tilSenderRef.error = getString(R.string.plus_sheet_sender_error)
+                binding.tilSenderRef.error = getString(resolveSenderErrorRes(activeChannel))
                 return@setOnClickListener
             }
             binding.tilSenderRef.error = null
 
-            val currentState = viewModel.uiState.value
             val plan = resolveSnapshottedPlan(currentState) ?: return@setOnClickListener
             val amountEgp = resolveSnapshottedAmount(currentState, plan)
             if (amountEgp == null || (plan.allowCustomAmount && amountEgp !in PlusPlan.MIN_CUSTOM_AMOUNT_EGP..PlusPlan.MAX_CUSTOM_AMOUNT_EGP)) {
                 HisnFeedback.show(binding.root, R.string.plus_partner_custom_amount_error, HisnFeedback.Severity.ERROR)
                 return@setOnClickListener
             }
-            val channelId = selectedChannelId
-                ?: currentState.configSnapshot.config.enabledChannels().firstOrNull()?.id
-                ?: "instapay_eg"
             val giftMode = when (binding.chipGroupGiftMode.checkedChipId) {
                 R.id.chipGiftDirect -> PlusGiftMode.DIRECT_CODE
                 R.id.chipGiftVault -> PlusGiftMode.VAULT
@@ -260,18 +296,21 @@ class PlusPaymentConfirmBottomSheet : BottomSheetDialogFragment() {
         private const val ARG_GIFT_MODE = "arg_gift_mode"
         private const val ARG_PLAN_ID = "arg_plan_id"
         private const val ARG_AMOUNT_EGP = "arg_amount_egp"
+        private const val ARG_INITIAL_CHANNEL_ID = "arg_initial_channel_id"
         private const val KEY_SELECTED_CHANNEL_ID = "key_selected_channel_id"
 
         fun newInstance(
             initialGiftMode: PlusGiftMode = PlusGiftMode.SELF,
             planId: String? = null,
-            amountEgp: Int? = null
+            amountEgp: Int? = null,
+            initialChannelId: String? = null
         ): PlusPaymentConfirmBottomSheet {
             return PlusPaymentConfirmBottomSheet().apply {
                 arguments = Bundle().apply {
                     putString(ARG_GIFT_MODE, initialGiftMode.wireName)
                     if (!planId.isNullOrBlank()) putString(ARG_PLAN_ID, planId)
                     if (amountEgp != null) putInt(ARG_AMOUNT_EGP, amountEgp)
+                    if (!initialChannelId.isNullOrBlank()) putString(ARG_INITIAL_CHANNEL_ID, initialChannelId)
                 }
             }
         }

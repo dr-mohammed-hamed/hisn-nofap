@@ -813,7 +813,7 @@
                                 android:layout_marginEnd="@dimen/hisn_space_xs"
                                 android:layout_weight="1"
                                 android:ellipsize="end"
-                                android:maxLines="1"
+                                android:maxLines="2"
                                 android:text="@string/plus_partner_card_title"
                                 android:textAlignment="viewStart"
                                 android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
@@ -898,6 +898,44 @@
                     android:layout_height="wrap_content"
                     android:layout_marginBottom="@dimen/hisn_space_xs"
                     android:text="@string/plus_methods_title" />
+
+                <com.google.android.material.button.MaterialButtonToggleGroup
+                    android:id="@+id/toggleGroupPaymentRegion"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="@dimen/hisn_space_sm"
+                    android:visibility="gone"
+                    app:selectionRequired="true"
+                    app:singleSelection="true">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnRegionEgypt"
+                        style="?attr/materialButtonOutlinedStyle"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:ellipsize="end"
+                        android:gravity="center"
+                        android:maxLines="2"
+                        android:minHeight="48dp"
+                        android:paddingHorizontal="8dp"
+                        android:text="@string/plus_region_egypt"
+                        android:textAppearance="@style/TextAppearance.Hisn.LabelMedium" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnRegionIntl"
+                        style="?attr/materialButtonOutlinedStyle"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:ellipsize="end"
+                        android:gravity="center"
+                        android:maxLines="2"
+                        android:minHeight="48dp"
+                        android:paddingHorizontal="8dp"
+                        android:text="@string/plus_region_international"
+                        android:textAppearance="@style/TextAppearance.Hisn.LabelMedium" />
+                </com.google.android.material.button.MaterialButtonToggleGroup>
 
                 <androidx.recyclerview.widget.RecyclerView
                     android:id="@+id/rvPaymentMethods"

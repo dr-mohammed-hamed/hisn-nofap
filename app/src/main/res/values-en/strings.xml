@@ -3911,6 +3911,8 @@
     <string name="plus_plan_price_egp">%1$d EGP</string>
 
     <string name="plus_methods_title">Available Transfer Methods</string>
+    <string name="plus_region_egypt">Inside Egypt</string>
+    <string name="plus_region_international">Outside Egypt</string>
     <string name="plus_method_copy">Copy</string>
     <string name="plus_method_open">Open App</string>
     <string name="plus_method_open_link">Open Link</string>
@@ -3945,6 +3947,12 @@
     <string name="plus_sheet_sender_label">Sender number or InstaPay address</string>
     <string name="plus_sheet_sender_hint">e.g. name@instapay or last 4 digits</string>
     <string name="plus_sheet_sender_error">Enter the sender number or InstaPay address (min 3 characters).</string>
+    <string name="plus_sheet_sender_wallet_label">Sender wallet number</string>
+    <string name="plus_sheet_sender_wallet_hint">Example: 010XXXXXXXX or last 4 digits</string>
+    <string name="plus_sheet_sender_wallet_error">Enter the wallet number or last 4 digits (at least 3 characters).</string>
+    <string name="plus_sheet_sender_intl_label">Name or email used for payment</string>
+    <string name="plus_sheet_sender_intl_hint">Example: name@example.com or Ko-fi account name</string>
+    <string name="plus_sheet_sender_intl_error">Enter the name or email used for payment (at least 3 characters).</string>
     <string name="plus_sheet_note_label">Short note (optional)</string>
     <string name="plus_sheet_gift_mode_label">Request Type</string>
     <string name="plus_sheet_gift_self">For myself</string>
