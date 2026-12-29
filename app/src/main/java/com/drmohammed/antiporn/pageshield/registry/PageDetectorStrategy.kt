@@ -162,6 +162,78 @@ class ViewIdResourceStrategy(
 }
 
 /**
+ * Matches accessibility nodes whose viewIdResourceName ends with ":id/<suffix>".
+ * Useful when an app has multiple package aliases (e.g. com.whatsapp & com.whatsapp.w4b)
+ * or obfuscated/dynamic prefix layouts.
+ */
+class ViewIdSuffixStrategy(
+    val viewIdSuffixes: Set<String>,
+    val minHeightRatio: Float = 0.0f,
+    val minWidthRatio: Float = 0.0f,
+    val requireVisibleToUser: Boolean = true,
+    val maxDepth: Int = 10,
+    val maxNodes: Int = 160
+) : PageDetectorStrategy {
+
+    override fun isPageDetected(
+        service: AccessibilityService,
+        event: AccessibilityEvent?,
+        screenWidth: Int,
+        screenHeight: Int
+    ): Boolean = PageEvaluationContext(service, event, screenWidth, screenHeight).use {
+        isPageDetected(it)
+    }
+
+    override fun isPageDetected(context: PageEvaluationContext): Boolean {
+        if (viewIdSuffixes.isEmpty()) return false
+        val rootNode = context.rootNode() ?: return false
+        val normalizedSuffixes = viewIdSuffixes
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .map { suffix -> if (suffix.startsWith(":id/")) suffix else ":id/$suffix" }
+        if (normalizedSuffixes.isEmpty()) return false
+        val rect = Rect()
+
+        return AccessibilityTreeWalker.traverse(
+            root = rootNode,
+            maxDepth = maxDepth,
+            maxNodes = maxNodes,
+            skipSensitiveNodes = true
+        ) { node ->
+            val resName = try {
+                node.viewIdResourceName
+            } catch (e: Exception) {
+                Timber.tag(TAG).d(e, "Failed reading viewIdResourceName")
+                null
+            }
+            if (resName.isNullOrEmpty() || normalizedSuffixes.none { resName.endsWith(it, ignoreCase = false) }) {
+                return@traverse false
+            }
+            if (requireVisibleToUser && !node.isVisibleToUser) {
+                return@traverse false
+            }
+            if (context.screenWidth > 0 && context.screenHeight > 0) {
+                node.getBoundsInScreen(rect)
+                PageEvaluationContext.meetsVisibleBoundsRatio(
+                    bounds = rect,
+                    screenWidth = context.screenWidth,
+                    screenHeight = context.screenHeight,
+                    minWidthRatio = minWidthRatio,
+                    minHeightRatio = minHeightRatio
+                )
+            } else {
+                // Fail closed when display dimensions are unavailable
+                false
+            }
+        }
+    }
+
+    companion object {
+        private const val TAG = "AntiPorn_ViewIdSuffix"
+    }
+}
+
+/**
  * استراتيجية الكشف عبر الدلالات وشجرة الوصول (التبويبات المحددة والأوصاف التوضيحية) مع استبعاد نصوص البحث.
  */
 class SemanticsAndTreeStrategy(

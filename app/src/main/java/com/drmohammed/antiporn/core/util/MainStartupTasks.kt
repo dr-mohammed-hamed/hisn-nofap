@@ -134,6 +134,9 @@ object MainStartupTasks {
             runStartupStep("ZeroTrustForegroundWatcher.syncWatcherState") {
                 ZeroTrustForegroundWatcher.syncWatcherState(application)
             }
+            runStartupStep("PageShieldRuleStore.initialize") {
+                com.drmohammed.antiporn.pageshield.rules.PageShieldRuleStore.initialize(application)
+            }
             repairStuckSetupState(application)
             runStartupStep("SelfPackageHealingGuard") {
                 com.drmohammed.antiporn.core.engine.SelfPackageHealingGuard.healSelfBlocking(
@@ -182,6 +185,7 @@ object MainStartupTasks {
         CloudSyncWorker.schedule(application)
         WatchdogHealthWorker.schedule(application)
         PlusEntitlementSyncWorker.schedule(application)
+        com.drmohammed.antiporn.work.PageShieldRulesSyncWorker.schedule(application)
         val plusManager = GlobalContext.getOrNull()
             ?.getOrNull<com.drmohammed.antiporn.plus.domain.PlusEntitlementManager>()
         if (plusManager != null && !plusManager.snapshot.value.isPlusActive && plusManager.hasPendingPaymentRequest()) {

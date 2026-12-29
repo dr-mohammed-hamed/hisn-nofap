@@ -2494,6 +2494,34 @@
     <string name="page_shield_tiktok_live_title">TikTok LIVE</string>
     <string name="page_shield_tiktok_live_desc">Block live broadcast rooms inside TikTok</string>
 
+    <!-- Page Shield Wave 1 Apps & Pages -->
+    <string name="page_shield_app_snapchat">Snapchat</string>
+    <string name="page_shield_app_whatsapp">WhatsApp</string>
+
+    <string name="page_shield_instagram_stories_title">Stories</string>
+    <string name="page_shield_instagram_stories_desc">Block Instagram Stories viewer while keeping messages and feed accessible.</string>
+
+    <string name="page_shield_facebook_watch_title">Watch (Video)</string>
+    <string name="page_shield_facebook_watch_desc">Block Facebook Watch video tab while keeping the rest of the app accessible.</string>
+
+    <string name="page_shield_facebook_marketplace_title">Marketplace</string>
+    <string name="page_shield_facebook_marketplace_desc">Block Facebook Marketplace browsing.</string>
+
+    <string name="page_shield_snapchat_spotlight_title">Spotlight</string>
+    <string name="page_shield_snapchat_spotlight_desc">Block Snapchat Spotlight short videos while keeping chats accessible.</string>
+
+    <string name="page_shield_snapchat_discover_title">Discover</string>
+    <string name="page_shield_snapchat_discover_desc">Block Snapchat Discover feed and suggested content.</string>
+
+    <string name="page_shield_snapchat_stories_title">Stories</string>
+    <string name="page_shield_snapchat_stories_desc">Block Snapchat Stories browsing.</string>
+
+    <string name="page_shield_whatsapp_channels_title">Channels</string>
+    <string name="page_shield_whatsapp_channels_desc">Block public WhatsApp Channels while keeping private chats accessible.</string>
+
+    <string name="page_shield_whatsapp_status_title">Status &amp; Updates</string>
+    <string name="page_shield_whatsapp_status_desc">Block WhatsApp Status and Updates tab.</string>
+
     <!-- Multi-Window & Weekday App Schedule -->
     <string name="day_short_mon">Mon</string>
     <string name="day_short_tue">Tue</string>

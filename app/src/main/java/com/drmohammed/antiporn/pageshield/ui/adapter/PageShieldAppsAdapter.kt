@@ -27,7 +27,7 @@ class PageShieldAppsAdapter(
     private var apps: List<ProtectedAppDefinition> = emptyList()
     private var expandedPackages: Set<String> = emptySet()
     private var invalidFreezeDurationInputs: Map<String, String> = emptyMap()
-    private var installedPackages: Set<String> = emptySet()
+    private var installedPackages: Set<String>? = null
     private var config: PageShieldConfig = PageShieldConfig()
     private var attachedRecyclerView: RecyclerView? = null
 
@@ -46,7 +46,7 @@ class PageShieldAppsAdapter(
         newExpanded: Set<String>,
         newConfig: PageShieldConfig,
         newInvalidFreezeDurationInputs: Map<String, String> = emptyMap(),
-        newInstalledPackages: Set<String> = emptySet()
+        newInstalledPackages: Set<String>? = null
     ) {
         val oldApps = this.apps
         val oldExpanded = this.expandedPackages
@@ -69,8 +69,8 @@ class PageShieldAppsAdapter(
 
                 override fun areContentsTheSame(oldItemPosition: Int, newItemPosition: Int): Boolean {
                     val pkg = newApps[newItemPosition].packageName
-                    val installedSame = (pkg in oldInstalled) == (pkg in newInstalledPackages) &&
-                        oldInstalled.isEmpty() == newInstalledPackages.isEmpty()
+                    val installedSame = (oldInstalled == null) == (newInstalledPackages == null) &&
+                        (oldInstalled == null || (pkg in oldInstalled) == (pkg in (newInstalledPackages ?: emptySet())))
                     return installedSame &&
                         (pkg in oldExpanded) == (pkg in newExpanded) &&
                         oldConfig.appPolicies[pkg] == newConfig.appPolicies[pkg] &&
@@ -85,8 +85,8 @@ class PageShieldAppsAdapter(
         for (i in newApps.indices) {
             val pkg = newApps[i].packageName
             val expandChanged = (pkg in oldExpanded) != (pkg in newExpanded)
-            val installedChanged = oldInstalled.isEmpty() != newInstalledPackages.isEmpty() ||
-                (pkg in oldInstalled) != (pkg in newInstalledPackages)
+            val installedChanged = (oldInstalled == null) != (newInstalledPackages == null) ||
+                (oldInstalled != null && newInstalledPackages != null && (pkg in oldInstalled) != (pkg in newInstalledPackages))
             val oldPolicy = oldConfig.appPolicies[pkg]
             val newPolicy = newConfig.appPolicies[pkg]
 
@@ -178,7 +178,8 @@ class PageShieldAppsAdapter(
             } else {
                 context.getString(R.string.page_shield_app_pages_none)
             }
-            val isUninstalled = isLocalMode && installedPackages.isNotEmpty() && packageName !in installedPackages
+            val currentInstalled = installedPackages
+            val isUninstalled = isLocalMode && currentInstalled != null && packageName !in currentInstalled
             binding.tvAppSubtitle.text = if (isUninstalled) {
                 context.getString(
                     R.string.page_shield_app_subtitle_not_installed,

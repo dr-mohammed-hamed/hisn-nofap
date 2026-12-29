@@ -24,6 +24,13 @@ class PageEvaluationContext(
     private var closed = false
     private var rootFetched = false
     private var cachedRoot: AccessibilityNodeInfo? = null
+    private var authExcludedCached: Boolean? = null
+
+    fun isAuthExcluded(): Boolean {
+        return authExcludedCached ?: com.drmohammed.antiporn.pageshield.rules.PageShieldAuthExclusionGuard
+            .isExcluded(this)
+            .also { authExcludedCached = it }
+    }
 
     fun rootNode(): AccessibilityNodeInfo? {
         if (closed) return null

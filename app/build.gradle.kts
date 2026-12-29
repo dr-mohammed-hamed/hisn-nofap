@@ -79,6 +79,9 @@ val plusClientKey = localProps.getProperty("plus.client.key")
 val plusPublicKeyB64 = localProps.getProperty("plus.public.key.b64")
     ?: providers.environmentVariable("PLUS_PUBLIC_KEY_B64").orNull
     ?: ""
+val pageShieldRulesPublicKeyB64: String = localProps.getProperty("page.shield.rules.public.key.b64")
+    ?: providers.environmentVariable("PAGE_SHIELD_RULES_PUBLIC_KEY_B64").orNull
+    ?: plusPublicKeyB64
 
 if (!googleServicesFile.exists()) {
     googleServicesFile.writeText("""
@@ -138,6 +141,11 @@ android {
         buildConfigField("String", "PLUS_API_URL", "\"${escapeBuildConfigString(plusApiUrl)}\"")
         buildConfigField("String", "PLUS_CLIENT_KEY", "\"${escapeBuildConfigString(plusClientKey)}\"")
         buildConfigField("String", "PLUS_PUBLIC_KEY_B64", "\"${escapeBuildConfigString(plusPublicKeyB64)}\"")
+        buildConfigField(
+            "String",
+            "PAGE_SHIELD_RULES_PUBLIC_KEY_B64",
+            "\"${escapeBuildConfigString(pageShieldRulesPublicKeyB64)}\""
+        )
         ndk {
             abiFilters.clear()
             abiFilters.addAll(supportedAbis)

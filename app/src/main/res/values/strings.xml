@@ -2823,6 +2823,34 @@
     <string name="page_shield_tiktok_live_title">البث المباشر (LIVE)</string>
     <string name="page_shield_tiktok_live_desc">حجب غرف البث المباشر داخل تيك توك</string>
 
+    <!-- Page Shield Wave 1 Apps & Pages -->
+    <string name="page_shield_app_snapchat">سناب شات</string>
+    <string name="page_shield_app_whatsapp">واتساب</string>
+
+    <string name="page_shield_instagram_stories_title">القصص (Stories)</string>
+    <string name="page_shield_instagram_stories_desc">إغلاق عارض قصص إنستغرام تلقائياً مع إبقاء الرسائل والمنشورات متاحة.</string>
+
+    <string name="page_shield_facebook_watch_title">فيديو (Watch)</string>
+    <string name="page_shield_facebook_watch_desc">منع فتح تبويب مقاطع الفيديو في فيسبوك مع إبقاء باقي التطبيق متاحاً.</string>
+
+    <string name="page_shield_facebook_marketplace_title">المتجر (Marketplace)</string>
+    <string name="page_shield_facebook_marketplace_desc">منع فتح قسم المتجر في فيسبوك.</string>
+
+    <string name="page_shield_snapchat_spotlight_title">منصّة الأضواء (Spotlight)</string>
+    <string name="page_shield_snapchat_spotlight_desc">منع مقاطع الفيديو القصيرة في سناب شات مع إبقاء الدردشة متاحة.</string>
+
+    <string name="page_shield_snapchat_discover_title">اكتشف (Discover)</string>
+    <string name="page_shield_snapchat_discover_desc">منع قسم الاستكشاف والمحتوى المقترح في سناب شات.</string>
+
+    <string name="page_shield_snapchat_stories_title">القصص (Stories)</string>
+    <string name="page_shield_snapchat_stories_desc">منع تصفح القصص في سناب شات.</string>
+
+    <string name="page_shield_whatsapp_channels_title">القنوات (Channels)</string>
+    <string name="page_shield_whatsapp_channels_desc">منع تصفح قنوات واتساب العامة مع إبقاء المحادثات الخاصة متاحة.</string>
+
+    <string name="page_shield_whatsapp_status_title">الحالة والمستجدات (Status)</string>
+    <string name="page_shield_whatsapp_status_desc">منع فتح تبويب الحالات والمستجدات في واتساب.</string>
+
     <!-- Multi-Window & Weekday App Schedule -->
     <string name="day_short_mon">إثن</string>
     <string name="day_short_tue">ثلا</string>

@@ -308,7 +308,7 @@ class PageShieldAccessibilityHook internal constructor(
                 var found: String? = null
                 for (pageId in policy.enabledPageIds) {
                     if (!isStillValid()) return false
-                    if (PageShieldRegistry.findPage(packageName, pageId)?.detectorStrategy?.isPageDetected(evalCtx) == true) {
+                    if (PageShieldRegistry.findPage(packageName, pageId)?.let { PageShieldRegistry.isPageDetected(it, evalCtx) } == true) {
                         found = pageId
                         break
                     }

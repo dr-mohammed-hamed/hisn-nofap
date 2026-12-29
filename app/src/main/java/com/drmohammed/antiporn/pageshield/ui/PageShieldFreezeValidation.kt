@@ -28,7 +28,7 @@ data class PageShieldSettingsUiState(
     val lastReconcileResult: AccessibilityReconcileResult? = null,
     val guardianLockedTargets: Map<String, String> = emptyMap(),
     val orderedApps: List<ProtectedAppDefinition> = PageShieldRegistry.registeredApps,
-    val installedPackages: Set<String> = emptySet()
+    val installedPackages: Set<String>? = null
 ) {
     val hasValidationErrors: Boolean
         get() = PageShieldFreezeValidation.hasActiveValidationErrors(config, invalidFreezeDurationInputs)

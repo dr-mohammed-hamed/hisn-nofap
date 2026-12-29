@@ -1,0 +1,354 @@
+{
+  "schemaVersion": 1,
+  "rulesVersion": 1,
+  "minAppVersionCode": 68,
+  "pages": {
+    "youtube_shorts": {
+      "type": "composite",
+      "operator": "ANY",
+      "children": [
+        {
+          "type": "view_id",
+          "ids": [
+            "com.google.android.youtube:id/reel_watch_fragment_root",
+            "com.google.android.youtube:id/reel_player_page_container",
+            "com.google.android.youtube:id/shorts_player_container",
+            "com.google.android.youtube:id/reel_recycler",
+            "com.google.android.youtube:id/reel_progress_bar"
+          ],
+          "minHeightRatio": 0.60,
+          "minWidthRatio": 0.80,
+          "requireVisibleToUser": true
+        },
+        {
+          "type": "semantics",
+          "contentDescriptions": ["Shorts", "شورتس"],
+          "excludedKeywords": ["بحث", "Search", "نتائج", "Results"],
+          "requireSelected": true,
+          "maxDepth": 8
+        }
+      ]
+    },
+    "facebook_reels": {
+      "type": "composite",
+      "operator": "ANY",
+      "children": [
+        {
+          "type": "activity",
+          "targetClassNames": [
+            "FbShortsViewerActivity",
+            "FbShortsUnifiedViewerActivity",
+            "FbShortsModalActivity",
+            "ReelsViewerActivity"
+          ]
+        },
+        {
+          "type": "view_id",
+          "ids": [
+            "com.facebook.katana:id/fb_shorts_viewer_container",
+            "com.facebook.katana:id/fb_shorts_container",
+            "com.facebook.katana:id/reel_viewer",
+            "com.facebook.katana:id/fb_shorts_video_view",
+            "com.facebook.katana:id/reels_viewer_root"
+          ],
+          "minHeightRatio": 0.60,
+          "minWidthRatio": 0.80,
+          "requireVisibleToUser": true
+        },
+        {
+          "type": "semantics",
+          "keywords": ["Reels", "ريلز"],
+          "contentDescriptions": ["Reels", "ريلز", "Facebook Reels", "مقاطع ريلز"],
+          "excludedKeywords": ["بحث", "Search", "مشاركة", "Share", "تعليق", "Comment", "منشور", "Post"],
+          "requireSelected": true,
+          "maxDepth": 8
+        }
+      ]
+    },
+    "facebook_watch": {
+      "type": "composite",
+      "operator": "ANY",
+      "children": [
+        {
+          "type": "view_id",
+          "ids": [
+            "com.facebook.katana:id/watch_feed_root",
+            "com.facebook.katana:id/video_home_root"
+          ],
+          "minHeightRatio": 0.55,
+          "minWidthRatio": 0.80,
+          "requireVisibleToUser": true
+        },
+        {
+          "type": "semantics",
+          "keywords": ["Watch", "فيديو", "مقاطع الفيديو"],
+          "contentDescriptions": ["Watch", "Video", "فيديو"],
+          "excludedKeywords": ["Search", "بحث"],
+          "requireSelected": true,
+          "maxDepth": 8
+        }
+      ]
+    },
+    "facebook_marketplace": {
+      "type": "composite",
+      "operator": "ANY",
+      "children": [
+        {
+          "type": "view_id",
+          "ids": [
+            "com.facebook.katana:id/marketplace_tab_root",
+            "com.facebook.katana:id/marketplace_home_container"
+          ],
+          "minHeightRatio": 0.55,
+          "minWidthRatio": 0.80,
+          "requireVisibleToUser": true
+        },
+        {
+          "type": "semantics",
+          "keywords": ["Marketplace", "المتجر"],
+          "contentDescriptions": ["Marketplace", "المتجر"],
+          "excludedKeywords": ["Search", "بحث"],
+          "requireSelected": true,
+          "maxDepth": 8
+        }
+      ]
+    },
+    "instagram_reels": {
+      "type": "composite",
+      "operator": "ANY",
+      "children": [
+        {
+          "type": "view_id",
+          "ids": [
+            "com.instagram.android:id/clips_viewer_view_pager",
+            "com.instagram.android:id/clips_video_container",
+            "com.instagram.android:id/reels_viewer_container"
+          ],
+          "minHeightRatio": 0.60,
+          "minWidthRatio": 0.80,
+          "requireVisibleToUser": true
+        },
+        {
+          "type": "semantics",
+          "keywords": ["Reels", "ريلز"],
+          "contentDescriptions": ["Reels", "ريلز", "Clips"],
+          "excludedKeywords": ["Message", "رسالة", "Direct"],
+          "requireSelected": true,
+          "maxDepth": 8
+        }
+      ]
+    },
+    "instagram_explore": {
+      "type": "composite",
+      "operator": "ALL",
+      "children": [
+        {
+          "type": "view_id",
+          "ids": [
+            "com.instagram.android:id/explore_grid_view",
+            "com.instagram.android:id/discovery_grid_recycler_view"
+          ],
+          "minHeightRatio": 0.50,
+          "minWidthRatio": 0.80,
+          "requireVisibleToUser": true
+        },
+        {
+          "type": "semantics",
+          "contentDescriptions": ["Search and explore", "Explore", "استكشاف", "البحث والاستكشاف"],
+          "excludedKeywords": ["Direct", "الرسائل"],
+          "requireSelected": true,
+          "maxDepth": 8
+        }
+      ]
+    },
+    "instagram_stories": {
+      "type": "composite",
+      "operator": "ANY",
+      "children": [
+        {
+          "type": "view_id",
+          "ids": [
+            "com.instagram.android:id/reel_viewer_root",
+            "com.instagram.android:id/reel_viewer_media_layout",
+            "com.instagram.android:id/reel_viewer_image_view",
+            "com.instagram.android:id/reel_viewer_texture_view"
+          ],
+          "minHeightRatio": 0.70,
+          "minWidthRatio": 0.85,
+          "requireVisibleToUser": true
+        },
+        {
+          "type": "activity",
+          "targetClassNames": ["ReelViewerActivity"]
+        }
+      ]
+    },
+    "tiktok_for_you": {
+      "type": "composite",
+      "operator": "ALL",
+      "children": [
+        {
+          "type": "view_id_suffix",
+          "suffixes": ["viewpager", "feed_viewpager"],
+          "minHeightRatio": 0.65,
+          "minWidthRatio": 0.85,
+          "requireVisibleToUser": true,
+          "maxDepth": 10
+        },
+        {
+          "type": "semantics",
+          "keywords": ["For You"],
+          "contentDescriptions": ["For You"],
+          "exactMatchKeywords": ["لك"],
+          "requireSelected": true,
+          "maxDepth": 8
+        }
+      ]
+    },
+    "tiktok_live": {
+      "type": "composite",
+      "operator": "ANY",
+      "children": [
+        {
+          "type": "activity",
+          "targetClassNames": ["LivePlayActivity", "LivePlayEnigmaActivity"]
+        },
+        {
+          "type": "semantics",
+          "keywords": ["LIVE", "بث مباشر"],
+          "contentDescriptions": ["LIVE", "بث مباشر"],
+          "excludedKeywords": ["Search", "بحث"],
+          "requireSelected": true,
+          "maxDepth": 8
+        }
+      ]
+    },
+    "snapchat_spotlight": {
+      "type": "composite",
+      "operator": "ANY",
+      "children": [
+        {
+          "type": "view_id",
+          "ids": [
+            "com.snapchat.android:id/spotlight_feed_container",
+            "com.snapchat.android:id/opera_page_view",
+            "com.snapchat.android:id/spotlight_player_container"
+          ],
+          "minHeightRatio": 0.70,
+          "minWidthRatio": 0.85,
+          "requireVisibleToUser": true
+        },
+        {
+          "type": "semantics",
+          "keywords": ["Spotlight", "منصّة الأضواء", "منصة الأضواء"],
+          "contentDescriptions": ["Spotlight", "منصّة الأضواء", "منصة الأضواء"],
+          "excludedKeywords": ["Chat", "الدردشة"],
+          "requireSelected": true,
+          "maxDepth": 8
+        }
+      ]
+    },
+    "snapchat_discover": {
+      "type": "composite",
+      "operator": "ANY",
+      "children": [
+        {
+          "type": "view_id",
+          "ids": [
+            "com.snapchat.android:id/discover_feed_container",
+            "com.snapchat.android:id/df_recycler_view"
+          ],
+          "minHeightRatio": 0.60,
+          "minWidthRatio": 0.80,
+          "requireVisibleToUser": true
+        },
+        {
+          "type": "semantics",
+          "keywords": ["Discover", "اكتشف"],
+          "contentDescriptions": ["Discover", "اكتشف"],
+          "excludedKeywords": ["Chat", "الدردشة"],
+          "requireSelected": true,
+          "maxDepth": 8
+        }
+      ]
+    },
+    "snapchat_stories": {
+      "type": "composite",
+      "operator": "ANY",
+      "children": [
+        {
+          "type": "view_id",
+          "ids": [
+            "com.snapchat.android:id/stories_feed_container",
+            "com.snapchat.android:id/stories_section_container"
+          ],
+          "minHeightRatio": 0.60,
+          "minWidthRatio": 0.80,
+          "requireVisibleToUser": true
+        },
+        {
+          "type": "semantics",
+          "keywords": ["Stories", "القصص"],
+          "contentDescriptions": ["Stories", "القصص"],
+          "excludedKeywords": ["Chat", "الدردشة"],
+          "requireSelected": true,
+          "maxDepth": 8
+        }
+      ]
+    },
+    "whatsapp_channels": {
+      "type": "composite",
+      "operator": "ANY",
+      "children": [
+        {
+          "type": "view_id_suffix",
+          "suffixes": [
+            "newsletter_directory_list",
+            "newsletter_list",
+            "channels_container",
+            "newsletter_messages_list"
+          ],
+          "minHeightRatio": 0.50,
+          "minWidthRatio": 0.80,
+          "requireVisibleToUser": true,
+          "maxDepth": 10
+        },
+        {
+          "type": "semantics",
+          "keywords": ["Channels", "القنوات", "Find channels", "البحث عن قنوات"],
+          "contentDescriptions": ["Channels", "القنوات"],
+          "excludedKeywords": ["Chats", "الدردشات", "Calls", "المكالمات"],
+          "requireSelected": false,
+          "maxDepth": 8
+        }
+      ]
+    },
+    "whatsapp_status": {
+      "type": "composite",
+      "operator": "ANY",
+      "children": [
+        {
+          "type": "view_id_suffix",
+          "suffixes": [
+            "status_playback_root",
+            "statuses_list",
+            "updates_tab_container",
+            "status_fragment_container"
+          ],
+          "minHeightRatio": 0.55,
+          "minWidthRatio": 0.80,
+          "requireVisibleToUser": true,
+          "maxDepth": 10
+        },
+        {
+          "type": "semantics",
+          "keywords": ["Updates", "المستجدات", "Status", "الحالة"],
+          "contentDescriptions": ["Updates", "المستجدات", "Status", "الحالة"],
+          "excludedKeywords": ["Chats", "الدردشات", "Calls", "المكالمات"],
+          "requireSelected": true,
+          "maxDepth": 8
+        }
+      ]
+    }
+  }
+}

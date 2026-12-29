@@ -261,7 +261,7 @@ class PageShieldUnitTest {
     fun testInstagramAndTikTokRegisteredInPageShieldRegistry() {
         val igApp = PageShieldRegistry.findApp(PageShieldRegistry.PACKAGE_INSTAGRAM)
         assertNotNull(igApp)
-        assertEquals(2, igApp?.pages?.size)
+        assertEquals(3, igApp?.pages?.size)
         assertNotNull(
             PageShieldRegistry.findPage(
                 PageShieldRegistry.PACKAGE_INSTAGRAM,
@@ -290,7 +290,7 @@ class PageShieldUnitTest {
                 PageShieldRegistry.PAGE_TIKTOK_LIVE
             )
         )
-        assertEquals(4, PageShieldRegistry.registeredApps.size)
+        assertEquals(6, PageShieldRegistry.registeredApps.size)
     }
 
     @Test
@@ -583,7 +583,9 @@ class PageShieldUnitTest {
                 PageShieldRegistry.PACKAGE_INSTAGRAM,
                 PageShieldRegistry.PACKAGE_TIKTOK,
                 PageShieldRegistry.PACKAGE_YOUTUBE,
-                PageShieldRegistry.PACKAGE_FACEBOOK
+                PageShieldRegistry.PACKAGE_FACEBOOK,
+                PageShieldRegistry.PACKAGE_SNAPCHAT,
+                PageShieldRegistry.PACKAGE_WHATSAPP
             ),
             localSorted.map { it.packageName }
         )
