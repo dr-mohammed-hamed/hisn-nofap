@@ -10,6 +10,7 @@ import {
   verifyEd25519Bytes,
   verifyEntitlementToken,
 } from "../src/crypto.js";
+import { migrateConfigToV4, normalizeKofiUrl } from "../src/defaults.js";
 import { createMockSql } from "./mock_sql.mjs";
 
 function createTestEnv() {
@@ -32,7 +33,10 @@ function createTestEnv() {
     REQUESTS_MAX_PER_24H: "3",
     REQUESTS_MAX_PER_IP_PER_HOUR: "5",
   };
-  const doInstance = new HisnPlusStoreDO({ storage: { sql } }, env);
+  const doInstance = new HisnPlusStoreDO(
+    { storage: { sql, transactionSync: (fn) => sql.transactionSync(fn) } },
+    env
+  );
   env.PLUS_STORE_DO = {
     idFromName: (name) => name,
     get: () => ({
@@ -140,17 +144,18 @@ describe("Hisn Plus Worker", () => {
     assert.equal(await verifyEd25519Bytes(bodyText, base64Decode(sigB64), rawPubB64), true);
 
     const cfg = JSON.parse(bodyText);
-    assert.equal(cfg.schemaVersion, 3);
+    assert.equal(cfg.schemaVersion, 4);
     assert.equal(cfg.plans[0].id, "quarterly_150");
     assert.ok(!cfg.plans[0].subtitleAr.includes("وفّر 30"));
     assert.equal(cfg.plans[1].id, "monthly_60");
     assert.equal(cfg.plans[1].priceEgp, 60);
-    assert.ok(cfg.plans.some((p) => p.id === "partner_500" && p.priceEgp === 500));
-    assert.ok(cfg.plans.some((p) => p.id === "partner_1000" && p.priceEgp === 1000));
-    assert.ok(cfg.plans.some((p) => p.id === "partner_custom" && p.allowCustomAmount === true));
+    assert.ok(cfg.plans.some((p) => p.id === "partner_500" && p.priceEgp === 500 && p.durationDays === 365));
+    assert.ok(cfg.plans.some((p) => p.id === "partner_1000" && p.priceEgp === 1000 && p.durationDays === 365));
+    assert.ok(cfg.plans.some((p) => p.id === "partner_custom" && p.enabled === false && p.allowCustomAmount === false));
     assert.equal(cfg.supportTelegramUrl, "https://t.me/hisn_org");
     assert.equal(cfg.channels[0].id, "instapay_eg");
     assert.equal(cfg.channels[0].displayValue, "mh22887565@instapay");
+    assert.ok(cfg.channels.some((c) => c.id === "kofi_intl" && c.enabled === true));
   });
 
   test("POST /v1/requests handles JSON, duplicate rejection, multipart receipt, and bad magic bytes", async () => {
@@ -476,7 +481,7 @@ describe("Hisn Plus Worker", () => {
 
     tgCalls.length = 0;
     await postTg(env, { message: { chat: { id: Number(env.TELEGRAM_ADMIN_CHAT_ID) }, from: { id: Number(env.TELEGRAM_ADMIN_CHAT_ID) }, text: `/revoke ${donorGiftReqId}` } });
-    assert.ok(tgCalls.some((c) => c.url.endsWith("/sendMessage") && String(c.body).includes("هدية أو تبرع")));
+    assert.ok(tgCalls.some((c) => c.url.endsWith("/sendMessage") && String(c.body).includes("قسيمة إهداء")));
 
     const stillActiveAfterGift = await (await worker.fetch(
       new Request("https://plus.test/v1/entitlement/status?installId=dev_revoke_0000001", { headers: auth(env) }), env
@@ -743,7 +748,7 @@ describe("Hisn Plus Worker", () => {
     );
 
     const cfg = await (await worker.fetch(new Request("https://plus.test/v1/config", { headers: auth(env) }), env)).json();
-    assert.equal(cfg.schemaVersion, 3);
+    assert.equal(cfg.schemaVersion, 4);
     assert.equal(cfg.supportTelegramUrl, "https://t.me/hisn_org");
     assert.equal(cfg.giftVaultEnabled, false);
 
@@ -752,6 +757,7 @@ describe("Hisn Plus Worker", () => {
     assert.equal(cfg.transparencyMeter.activeSupportersCount, 33);
     assert.equal(cfg.channels.find((c) => c.id === "instapay_eg").displayValue, "custom_handle@instapay");
     assert.equal(cfg.channels.find((c) => c.id === "wallet_eg").displayValue, "01099887766");
+    assert.ok(cfg.channels.some((c) => c.id === "kofi_intl" && c.enabled === true));
 
     // Migrated plans
     const quarterly = cfg.plans.find((p) => p.id === "quarterly_150");
@@ -767,11 +773,11 @@ describe("Hisn Plus Worker", () => {
     assert.equal(monthly.monthlyEquivalentEgp, 60);
     assert.equal(monthly.enabled, false); // preserved disabled state
 
-    // Persisted in DO storage as schemaVersion 3
+    // Persisted in DO storage as schemaVersion 4
     const persisted = JSON.parse(
       sql.exec("SELECT value_json FROM config_state WHERE key = ?", "plus_config_v1").toArray()[0].value_json
     );
-    assert.equal(persisted.schemaVersion, 3);
+    assert.equal(persisted.schemaVersion, 4);
   });
 
   test("V2 compatibility: legacy APK monthly_50 aliases to monthly_60 (60 EGP)", async () => {
@@ -935,7 +941,7 @@ describe("Hisn Plus Worker", () => {
     assert.equal(cfg.channels.find((c) => c.id === "wallet_eg").enabled, false);
     assert.equal(cfg.channels.find((c) => c.id === "wallet_eg").displayValue, "");
     assert.equal(cfg.plans.find((p) => p.id === "quarterly_150").subtitleAr, "سعر مخصص 180");
-    assert.equal(cfg.schemaVersion, 3);
+    assert.equal(cfg.schemaVersion, 4);
   });
 
   test("Regression: support URL rejects userinfo/non-telegram hosts/long URLs and prompt consume is atomic", async () => {
@@ -1032,7 +1038,7 @@ describe("Hisn Plus Worker", () => {
       5000
     );
     const cfg = await (await worker.fetch(new Request("https://plus.test/v1/config", { headers: auth(env) }), env)).json();
-    assert.equal(cfg.schemaVersion, 3);
+    assert.equal(cfg.schemaVersion, 4);
     assert.equal(cfg.channels.find((c) => c.id === "instapay_eg").displayValue, "mh22887565@instapay");
     const wallet = cfg.channels.find((c) => c.id === "wallet_eg");
     assert.ok(!wallet.instructionsAr.includes("قريباً"));
@@ -1040,54 +1046,106 @@ describe("Hisn Plus Worker", () => {
     assert.ok(!wallet.instructionsEn.includes("Coming soon"));
     const quarterly = cfg.plans.find((p) => p.id === "quarterly_150");
     assert.ok(!quarterly.subtitleAr.includes("وفّر 30"));
-    assert.ok(cfg.plans.some((p) => p.id === "partner_500"));
-    assert.ok(cfg.plans.some((p) => p.id === "partner_1000"));
-    assert.ok(cfg.plans.some((p) => p.id === "partner_custom" && p.allowCustomAmount === true));
+    assert.ok(cfg.plans.some((p) => p.id === "partner_500" && p.durationDays === 365));
+    assert.ok(cfg.plans.some((p) => p.id === "partner_1000" && p.durationDays === 365));
+    assert.ok(cfg.plans.some((p) => p.id === "partner_custom" && p.enabled === false && p.allowCustomAmount === false));
+    assert.ok(cfg.channels.some((c) => c.id === "kofi_intl" && c.enabled === true));
   });
 
-  test("V3 partner_custom accepts valid custom amounts and rejects invalid ones", async () => {
+  test("V4 rejects disabled partner_custom plan with 400 invalid_plan", async () => {
     const { env } = createTestEnv();
-    const okRes = await postJson(env, "/v1/requests", {
+    const res = await postJson(env, "/v1/requests", {
       installId: "dev_partner_0000001",
       planId: "partner_custom",
       channelId: "instapay_eg",
       amountEgp: 250,
       senderRef: "partner@instapay",
     }, "12.0.0.1");
-    assert.equal(okRes.status, 201);
-    const okBody = await okRes.json();
-    assert.equal(okBody.request.planId, "partner_custom");
-    assert.equal(okBody.request.amountEgp, 250);
-
-    for (const badAmount of [0, -50, 5, 200000, 12.5]) {
-      const badRes = await postJson(env, "/v1/requests", {
-        installId: "dev_partner_bad_001",
-        planId: "partner_custom",
-        channelId: "instapay_eg",
-        amountEgp: badAmount,
-        senderRef: "bad@instapay",
-      }, "12.0.0.2");
-      assert.equal(badRes.status, 400, `expected 400 for amount ${badAmount}`);
-      const badBody = await badRes.json();
-      assert.equal(badBody.error, "invalid_custom_amount");
-      assert.ok(badBody.messageAr && badBody.messageEn);
-    }
-
-    // Strict base-10 check rejects non-decimal strings like "0xfa"
-    const hexRes = await postJson(env, "/v1/requests", {
-      installId: "dev_partner_hex_001",
-      planId: "partner_custom",
-      channelId: "instapay_eg",
-      amountEgp: "0xfa",
-      senderRef: "hex@instapay",
-    }, "12.0.0.3");
-    assert.equal(hexRes.status, 400);
+    assert.equal(res.status, 400);
+    const body = await res.json();
+    assert.equal(body.error, "invalid_plan");
   });
 
-  test("V3 migration skips already-v3 configs and preserves phone-only instapay handles", async () => {
+  test("V4 migration: disables partner_custom, upgrades partner_500/1000 to 365d, adds kofi_intl while preserving existing channels", async () => {
     const { env, sql } = createTestEnv();
-    const alreadyV3 = {
+    const v3Config = {
       schemaVersion: 3,
+      updatedAtMs: 9999,
+      plans: [
+        {
+          id: "quarterly_150",
+          durationDays: 90,
+          priceEgp: 150,
+          monthlyEquivalentEgp: 50,
+          isDefault: true,
+          enabled: true,
+          titleAr: "مخصص",
+          titleEn: "Custom",
+          subtitleAr: "وفّر 30 مخصصة",
+          subtitleEn: "Save 30 custom",
+        },
+        {
+          id: "partner_500",
+          durationDays: 90,
+          priceEgp: 500,
+          monthlyEquivalentEgp: 167,
+          enabled: true,
+          allowCustomAmount: false,
+        },
+        {
+          id: "partner_1000",
+          durationDays: 90,
+          priceEgp: 1000,
+          monthlyEquivalentEgp: 334,
+          enabled: true,
+          allowCustomAmount: false,
+        },
+        {
+          id: "partner_custom",
+          durationDays: 90,
+          priceEgp: 500,
+          monthlyEquivalentEgp: 167,
+          enabled: true,
+          allowCustomAmount: true,
+        },
+      ],
+      channels: [
+        {
+          id: "instapay_eg",
+          type: "INSTAPAY",
+          enabled: true,
+          displayValue: "01022887565",
+        },
+        {
+          id: "wallet_eg",
+          type: "MOBILE_WALLET",
+          enabled: true,
+          displayValue: "01099887766",
+        },
+      ],
+    };
+    sql.exec(
+      "INSERT INTO config_state (key, value_json, updated_at_ms) VALUES (?, ?, ?)",
+      "plus_config_v1",
+      JSON.stringify(v3Config),
+      9999
+    );
+    const cfg = await (await worker.fetch(new Request("https://plus.test/v1/config", { headers: auth(env) }), env)).json();
+    assert.equal(cfg.schemaVersion, 4);
+    assert.equal(cfg.channels.find((c) => c.id === "instapay_eg").displayValue, "01022887565");
+    assert.equal(cfg.channels.find((c) => c.id === "wallet_eg").displayValue, "01099887766");
+    assert.ok(cfg.channels.some((c) => c.id === "kofi_intl" && c.enabled === true));
+    assert.equal(cfg.plans.find((p) => p.id === "quarterly_150").subtitleAr, "وفّر 30 مخصصة");
+    assert.equal(cfg.plans.find((p) => p.id === "partner_500").durationDays, 365);
+    assert.equal(cfg.plans.find((p) => p.id === "partner_1000").durationDays, 365);
+    assert.equal(cfg.plans.find((p) => p.id === "partner_custom").enabled, false);
+    assert.equal(cfg.plans.find((p) => p.id === "partner_custom").allowCustomAmount, false);
+  });
+
+  test("V4 migration skips already-v4 configs", async () => {
+    const { env, sql } = createTestEnv();
+    const alreadyV4 = {
+      schemaVersion: 4,
       updatedAtMs: 9999,
       plans: [
         {
@@ -1115,13 +1173,190 @@ describe("Hisn Plus Worker", () => {
     sql.exec(
       "INSERT INTO config_state (key, value_json, updated_at_ms) VALUES (?, ?, ?)",
       "plus_config_v1",
-      JSON.stringify(alreadyV3),
+      JSON.stringify(alreadyV4),
       9999
     );
     const cfg = await (await worker.fetch(new Request("https://plus.test/v1/config", { headers: auth(env) }), env)).json();
-    assert.equal(cfg.schemaVersion, 3);
+    assert.equal(cfg.schemaVersion, 4);
     assert.equal(cfg.updatedAtMs, 9999);
     assert.equal(cfg.channels.find((c) => c.id === "instapay_eg").displayValue, "01022887565");
     assert.equal(cfg.plans.find((p) => p.id === "quarterly_150").subtitleAr, "وفّر 30 مخصصة");
+  });
+
+  test("V4 partner_1000 SELF approval grants 365-day license AND generates bonus 365-day gift code", async () => {
+    const { env, rawPubB64 } = createTestEnv();
+    const createRes = await postJson(env, "/v1/requests", {
+      installId: "dev_patron_0000001",
+      planId: "partner_1000",
+      channelId: "instapay_eg",
+      senderRef: "patron@instapay",
+      giftMode: "SELF",
+    }, "12.5.5.1");
+    assert.equal(createRes.status, 201);
+    const reqId = (await createRes.json()).request.requestId;
+
+    tgCalls.length = 0;
+    const beforeMs = Date.now();
+    await approveCb(env, reqId, 365, "cq_patron_365");
+
+    const editCall = tgCalls.find((c) => c.url.endsWith("/editMessageText"));
+    assert.ok(editCall && editCall.body.includes("حزمة الراعي"));
+    assert.ok(editCall.body.includes("GIFT-"));
+
+    const status = await (await worker.fetch(
+      new Request("https://plus.test/v1/entitlement/status?installId=dev_patron_0000001", { headers: auth(env) }),
+      env
+    )).json();
+    assert.equal(status.active, true);
+    assert.equal(status.planId, "partner_1000");
+    const deltaDays = (status.license.expiresAtMs - beforeMs) / 86_400_000;
+    assert.ok(deltaDays >= 364.9 && deltaDays <= 365.2, `expected ~365d, got ${deltaDays}`);
+
+    const giftCode = status.latestRequest.giftCode;
+    assert.match(giftCode, /^GIFT-[A-Z0-9]{4}-[A-Z0-9]{4}$/);
+
+    const friendBeforeMs = Date.now();
+    const redeemRes = await postJson(env, "/v1/gifts/redeem", {
+      installId: "dev_patron_friend1",
+      code: giftCode,
+    }, "12.5.5.2");
+    assert.equal(redeemRes.status, 200);
+    const redeemBody = await redeemRes.json();
+    assert.equal((await verifyEntitlementToken(redeemBody.token, rawPubB64)).valid, true);
+    assert.equal(redeemBody.license.expiresAtMs - friendBeforeMs >= 364.9 * 86_400_000, true);
+    assert.equal(redeemBody.license.expiresAtMs - friendBeforeMs >= 364.9 * 86_400_000, true);
+    const friendDays = (redeemBody.license.expiresAtMs - friendBeforeMs) / 86_400_000;
+    assert.ok(friendDays >= 364.9 && friendDays <= 365.2, `expected ~365d for friend, got ${friendDays}`);
+  });
+
+  test("V4 partner_1000 DIRECT_CODE and VAULT grant buyer license plus gift/vault", async () => {
+    const { env } = createTestEnv();
+    const directRes = await postJson(env, "/v1/requests", {
+      installId: "dev_patron_dir_001",
+      planId: "partner_1000",
+      channelId: "kofi_intl",
+      senderRef: "patron@kofi",
+      giftMode: "DIRECT_CODE",
+    }, "12.5.6.1");
+    assert.equal(directRes.status, 201);
+    const directReqId = (await directRes.json()).request.requestId;
+    tgCalls.length = 0;
+    await approveCb(env, directReqId, 365, "cq_patron_dir");
+    const directStatus = await (await worker.fetch(
+      new Request("https://plus.test/v1/entitlement/status?installId=dev_patron_dir_001", { headers: auth(env) }),
+      env
+    )).json();
+    assert.equal(directStatus.active, true);
+    assert.match(directStatus.latestRequest.giftCode, /^GIFT-[A-Z0-9]{4}-[A-Z0-9]{4}$/);
+
+    const vaultRes = await postJson(env, "/v1/requests", {
+      installId: "dev_patron_vlt_001",
+      planId: "partner_1000",
+      channelId: "instapay_eg",
+      senderRef: "patron-vlt@instapay",
+      giftMode: "VAULT",
+    }, "12.5.6.2");
+    assert.equal(vaultRes.status, 201);
+    const vaultReqId = (await vaultRes.json()).request.requestId;
+    tgCalls.length = 0;
+    await approveCb(env, vaultReqId, 365, "cq_patron_vlt");
+    const vaultEdit = tgCalls.find((c) => c.url.endsWith("/editMessageText"));
+    assert.ok(vaultEdit && vaultEdit.body.includes("بنك القسائم"));
+    const vaultStatus = await (await worker.fetch(
+      new Request("https://plus.test/v1/entitlement/status?installId=dev_patron_vlt_001", { headers: auth(env) }),
+      env
+    )).json();
+    assert.equal(vaultStatus.active, true);
+  });
+
+  test("V4 partner_1000 30-day approval reports actual days and /admin/revoke invalidates unredeemed bonus gift", async () => {
+    const { env } = createTestEnv();
+    const createRes = await postJson(env, "/v1/requests", {
+      installId: "dev_patron_rev_001",
+      planId: "partner_1000",
+      channelId: "instapay_eg",
+      senderRef: "rev@instapay",
+      giftMode: "SELF",
+    }, "12.5.7.1");
+    assert.equal(createRes.status, 201);
+    const reqId = (await createRes.json()).request.requestId;
+
+    tgCalls.length = 0;
+    await approveCb(env, reqId, 30, "cq_patron_30");
+    const editCall = tgCalls.find((c) => c.url.endsWith("/editMessageText"));
+    assert.ok(editCall && editCall.body.includes("30 يوم"));
+    assert.ok(!editCall.body.includes("(سنة)"));
+
+    const status = await (await worker.fetch(
+      new Request("https://plus.test/v1/entitlement/status?installId=dev_patron_rev_001", { headers: auth(env) }),
+      env
+    )).json();
+    const bonusCode = status.latestRequest.giftCode;
+    assert.match(bonusCode, /^GIFT-/);
+
+    const revokeRes = await worker.fetch(
+      new Request("https://plus.test/v1/admin/revoke", {
+        method: "POST",
+        headers: auth(env, { "Content-Type": "application/json", "X-Hisn-Admin-Key": "unused" }),
+        body: JSON.stringify({ target: reqId }),
+      }),
+      env
+    );
+    // Use store directly via telegram webhook revoke command or store path
+    const revokeDo = await env.PLUS_STORE_DO.get("global").fetch(
+      new Request("https://do/admin/revoke", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ target: reqId }),
+      })
+    );
+    assert.ok(revokeRes.status >= 400);
+    assert.equal(revokeDo.status, 200);
+    const revokeBody = await revokeDo.json();
+    assert.equal(revokeBody.bonusGiftRevoked, true);
+    assert.equal(revokeBody.bonusGiftCode, bonusCode);
+
+    const redeemAfter = await postJson(env, "/v1/gifts/redeem", {
+      installId: "dev_patron_friend2",
+      code: bonusCode,
+    }, "12.5.7.2");
+    assert.equal(redeemAfter.status, 409);
+    assert.equal((await redeemAfter.json()).error, "gift_code_revoked");
+  });
+
+  test("V4 migration preserves admin partner overrides, avoids V2 downgrade, and validates Ko-fi URLs", () => {
+    assert.equal(normalizeKofiUrl("https://ko-fi.com/dr_mohammed_hamed"), "https://ko-fi.com/dr_mohammed_hamed");
+    assert.equal(normalizeKofiUrl("javascript:alert(1)"), null);
+    assert.equal(normalizeKofiUrl("http://ko-fi.com/test"), null);
+    assert.equal(normalizeKofiUrl("https://user:pass@ko-fi.com/test"), null);
+    assert.equal(normalizeKofiUrl("https://evil.example/dr_mohammed_hamed"), null);
+
+    const v3AdminCustomized = {
+      schemaVersion: 3,
+      supportTelegramUrl: "https://t.me/hisn_org",
+      plans: [
+        { id: "partner_500", durationDays: 90, priceEgp: 550, enabled: false },
+        { id: "partner_1000", durationDays: 90, priceEgp: 1000, enabled: true },
+        { id: "partner_custom", durationDays: 90, priceEgp: 500, enabled: true, allowCustomAmount: true },
+      ],
+      channels: [{ id: "instapay_eg", type: "INSTAPAY", enabled: true, displayValue: "a@instapay" }],
+    };
+    const migrated = migrateConfigToV4(v3AdminCustomized);
+    assert.equal(migrated.migrated, true);
+    assert.equal(migrated.config.schemaVersion, 4);
+    assert.equal(migrated.config.plans.find((p) => p.id === "partner_500").enabled, false);
+    assert.equal(migrated.config.plans.find((p) => p.id === "partner_500").priceEgp, 550);
+    assert.equal(migrated.config.plans.find((p) => p.id === "partner_500").durationDays, 365);
+
+    const v4MissingSupport = {
+      schemaVersion: 4,
+      supportTelegramUrl: "",
+      plans: [{ id: "partner_500", durationDays: 365, priceEgp: 777, enabled: true }],
+      channels: [{ id: "kofi_intl", type: "OTHER", enabled: true, displayValue: "ko-fi.com/custom" }],
+    };
+    const repaired = migrateConfigToV4(v4MissingSupport);
+    assert.equal(repaired.config.schemaVersion, 4);
+    assert.equal(repaired.config.supportTelegramUrl, "https://t.me/hisn_org");
+    assert.equal(repaired.config.plans.find((p) => p.id === "partner_500").priceEgp, 777);
   });
 });

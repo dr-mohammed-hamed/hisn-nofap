@@ -1,7 +1,7 @@
 package com.drmohammed.antiporn.plus.ui
 
 import android.app.Application
-import androidx.annotation.StringRes
+import androidx.annotation.VisibleForTesting
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.drmohammed.antiporn.R
@@ -11,13 +11,13 @@ import com.drmohammed.antiporn.plus.domain.PlusAccountabilityBadgeSyncer
 import com.drmohammed.antiporn.plus.domain.PlusEntitlementManager
 import com.drmohammed.antiporn.plus.domain.PlusHomeAndWaqfaResolver
 import com.drmohammed.antiporn.plus.domain.PlusIconSwitcher
-import com.drmohammed.antiporn.plus.model.PlusAppearancePrefs
 import com.drmohammed.antiporn.plus.model.PlusBackdropStyleId
 import com.drmohammed.antiporn.plus.model.PlusFontId
 import com.drmohammed.antiporn.plus.model.PlusHeroStyleId
 import com.drmohammed.antiporn.plus.model.PlusIconId
 import com.drmohammed.antiporn.plus.model.PlusThemeId
 import com.drmohammed.antiporn.plus.model.PlusWaqfaStyleId
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -31,31 +31,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicBoolean
 
-data class PlusCustomizationUiState(
-    val isPlusActive: Boolean = false,
-    val savedPrefs: PlusAppearancePrefs = PlusAppearancePrefs(),
-    val previewThemeId: PlusThemeId = PlusThemeId.DEFAULT_EMERALD,
-    val previewFontId: PlusFontId = PlusFontId.TAJAWAL,
-    val previewBackdropStyleId: PlusBackdropStyleId = PlusBackdropStyleId.SOFT_BLUR,
-    val selectedIconId: PlusIconId = PlusIconId.DEFAULT,
-    val selectedHeroStyleId: PlusHeroStyleId = PlusHeroStyleId.CLASSIC,
-    val selectedWaqfaStyleId: PlusWaqfaStyleId = PlusWaqfaStyleId.CLASSIC
-) {
-    val hasPendingPreviewChanges: Boolean
-        get() = previewThemeId != savedPrefs.themeId ||
-            previewFontId != savedPrefs.fontId ||
-            previewBackdropStyleId != savedPrefs.backdropStyleId
-}
-
-sealed interface PlusCustomizationEvent {
-    data class RecreateForAppearance(@StringRes val pendingFeedbackRes: Int? = null) : PlusCustomizationEvent
-    data object OpenPaywall : PlusCustomizationEvent
-    data class ShowFeedback(val messageRes: Int, val isError: Boolean = false) : PlusCustomizationEvent
-}
-
 /**
- * Drives the Hisn Plus Customization Studio with live theme/font preview for both Free and Plus users,
- * plus dynamic launcher icon switching and Device Owner branding persistence.
+ * Drives the Hisn Plus Customization Studio with live preview-then-apply for themes, fonts, and
+ * backdrop style, plus dynamic launcher icon switching and Device Owner branding persistence.
  */
 class PlusCustomizationViewModel(
     application: Application,
@@ -65,9 +43,13 @@ class PlusCustomizationViewModel(
     private val plusAccountabilityBadgeSyncer: PlusAccountabilityBadgeSyncer? = null
 ) : AndroidViewModel(application) {
 
+    private val activeScope: CoroutineScope
+        get() = testScopeOverride ?: viewModelScope
+
     private val previewTheme = MutableStateFlow(appearanceStore.currentPrefs().themeId)
     private val previewFont = MutableStateFlow(appearanceStore.currentPrefs().fontId)
     private val previewBackdropStyle = MutableStateFlow(appearanceStore.currentPrefs().backdropStyleId)
+    private val previewHeroPledge = MutableStateFlow(appearanceStore.currentPrefs().heroCustomPledge)
     private val selectedIcon = MutableStateFlow(appearanceStore.currentPrefs().iconId)
     private val selectedHero = MutableStateFlow(appearanceStore.currentPrefs().heroStyleId)
     private val selectedWaqfa = MutableStateFlow(appearanceStore.currentPrefs().waqfaStyleId)
@@ -79,6 +61,7 @@ class PlusCustomizationViewModel(
             previewThemeId = previewTheme.value,
             previewFontId = previewFont.value,
             previewBackdropStyleId = previewBackdropStyle.value,
+            previewHeroCustomPledge = previewHeroPledge.value,
             selectedIconId = selectedIcon.value,
             selectedHeroStyleId = selectedHero.value,
             selectedWaqfaStyleId = selectedWaqfa.value
@@ -90,15 +73,17 @@ class PlusCustomizationViewModel(
     val events: SharedFlow<PlusCustomizationEvent> = _events.asSharedFlow()
     private val isApplyingIcon = AtomicBoolean(false)
     private var appearanceMutationJob: Job? = null
-    private var backdropMutationJob: Job? = null
-    private var pendingBackdropTarget: PlusBackdropStyleId? = null
     private var doBrandingJob: Job? = null
+    private var homeRibbonJob: Job? = null
+    private var accountabilityStarJob: Job? = null
+    private var heroMutationJob: Job? = null
+    private var waqfaMutationJob: Job? = null
     private var hasRestoredFromBundle = false
 
     init {
-        viewModelScope.launch {
-            val previewFlow = combine(previewTheme, previewFont, previewBackdropStyle) { theme, font, backdrop ->
-                Triple(theme, font, backdrop)
+        activeScope.launch {
+            val previewFlow = combine(previewTheme, previewFont, previewBackdropStyle, previewHeroPledge) { theme, font, backdrop, pledge ->
+                listOf(theme, font, backdrop, pledge)
             }
             val selectionFlow = combine(selectedIcon, selectedHero, selectedWaqfa) { icon, hero, waqfa ->
                 Triple(icon, hero, waqfa)
@@ -112,9 +97,10 @@ class PlusCustomizationViewModel(
                 PlusCustomizationUiState(
                     isPlusActive = account.isPlusActive,
                     savedPrefs = prefs,
-                    previewThemeId = preview.first,
-                    previewFontId = preview.second,
-                    previewBackdropStyleId = preview.third,
+                    previewThemeId = preview[0] as PlusThemeId,
+                    previewFontId = preview[1] as PlusFontId,
+                    previewBackdropStyleId = preview[2] as PlusBackdropStyleId,
+                    previewHeroCustomPledge = preview[3] as String?,
                     selectedIconId = selections.first,
                     selectedHeroStyleId = selections.second,
                     selectedWaqfaStyleId = selections.third
@@ -147,63 +133,23 @@ class PlusCustomizationViewModel(
         selectedWaqfa.value = waqfaStyleId
     }
 
-    fun onThemeSelected(themeId: PlusThemeId) {
+    fun onThemePreviewed(themeId: PlusThemeId) {
         previewTheme.value = themeId
-        if (!entitlementManager.isPlusActiveNow()) return
-        if (appearanceStore.currentPrefs().themeId == themeId) return
-        appearanceMutationJob?.cancel()
-        appearanceMutationJob = viewModelScope.launch {
-            val saved = appearanceStore.update { it.copy(themeId = themeId) }
-            if (saved) {
-                _events.emit(PlusCustomizationEvent.RecreateForAppearance(R.string.plus_studio_theme_applied))
-            } else {
-                previewTheme.value = appearanceStore.currentPrefs().themeId
-                _events.emit(PlusCustomizationEvent.ShowFeedback(R.string.plus_studio_save_failed, isError = true))
-            }
-        }
     }
 
     fun onFontSelected(fontId: PlusFontId) {
         previewFont.value = fontId
-        if (!entitlementManager.isPlusActiveNow()) return
-        if (appearanceStore.currentPrefs().fontId == fontId) return
-        appearanceMutationJob?.cancel()
-        appearanceMutationJob = viewModelScope.launch {
-            val saved = appearanceStore.update { it.copy(fontId = fontId) }
-            if (saved) {
-                _events.emit(PlusCustomizationEvent.RecreateForAppearance(R.string.plus_studio_font_applied))
-            } else {
-                previewFont.value = appearanceStore.currentPrefs().fontId
-                _events.emit(PlusCustomizationEvent.ShowFeedback(R.string.plus_studio_save_failed, isError = true))
-            }
-        }
     }
 
     fun onBackdropStyleSelected(styleId: PlusBackdropStyleId) {
         previewBackdropStyle.value = styleId
-        if (!entitlementManager.isPlusActiveNow()) return
-        if (pendingBackdropTarget == styleId ||
-            (pendingBackdropTarget == null && appearanceStore.currentPrefs().backdropStyleId == styleId)
-        ) {
-            return
-        }
-        backdropMutationJob?.cancel()
-        pendingBackdropTarget = styleId
-        backdropMutationJob = viewModelScope.launch {
-            try {
-                val saved = appearanceStore.update { it.copy(backdropStyleId = styleId) }
-                if (saved) {
-                    _events.emit(PlusCustomizationEvent.ShowFeedback(R.string.plus_studio_backdrop_applied))
-                } else {
-                    previewBackdropStyle.value = appearanceStore.currentPrefs().backdropStyleId
-                    _events.emit(PlusCustomizationEvent.ShowFeedback(R.string.plus_studio_save_failed, isError = true))
-                }
-            } finally {
-                if (pendingBackdropTarget == styleId) {
-                    pendingBackdropTarget = null
-                }
-            }
-        }
+    }
+
+    fun onHeroPledgePreviewChanged(pledgeText: String) {
+        previewHeroPledge.value = pledgeText
+            .trim()
+            .take(PlusHomeAndWaqfaResolver.MAX_CUSTOM_PLEDGE_CHARS)
+            .ifBlank { null }
     }
 
     fun onIconSelected(iconId: PlusIconId) {
@@ -217,22 +163,24 @@ class PlusCustomizationViewModel(
         }
         if (!isApplyingIcon.compareAndSet(false, true)) return
         val target = selectedIcon.value
-        viewModelScope.launch {
+        activeScope.launch {
+            val feedback: PlusCustomizationEvent
             try {
                 val applied = withContext(Dispatchers.IO) { iconSwitcher.applyIcon(target) }
-                if (applied) {
+                feedback = if (applied) {
                     val saved = appearanceStore.update { it.copy(iconId = target) }
                     if (saved) {
-                        _events.emit(PlusCustomizationEvent.ShowFeedback(R.string.plus_icon_applied_ok))
+                        PlusCustomizationEvent.ShowFeedback(R.string.plus_icon_applied_ok)
                     } else {
-                        _events.emit(PlusCustomizationEvent.ShowFeedback(R.string.plus_studio_save_failed, isError = true))
+                        PlusCustomizationEvent.ShowFeedback(R.string.plus_studio_save_failed, isError = true)
                     }
                 } else {
-                    _events.emit(PlusCustomizationEvent.ShowFeedback(R.string.plus_icon_apply_failed, isError = true))
+                    PlusCustomizationEvent.ShowFeedback(R.string.plus_icon_apply_failed, isError = true)
                 }
             } finally {
                 isApplyingIcon.set(false)
             }
+            _events.emit(feedback)
         }
     }
 
@@ -244,7 +192,7 @@ class PlusCustomizationViewModel(
         val cleanOrg = orgName.trim().take(DeviceOwnerBrandingManager.MAX_CUSTOM_ORG_NAME_CHARS).ifBlank { null }
         val cleanLock = lockInfo.trim().take(DeviceOwnerBrandingManager.MAX_CUSTOM_LOCK_INFO_CHARS).ifBlank { null }
         doBrandingJob?.cancel()
-        doBrandingJob = viewModelScope.launch {
+        doBrandingJob = activeScope.launch {
             val saved = appearanceStore.update {
                 it.copy(
                     customDoOrgName = cleanOrg,
@@ -269,7 +217,7 @@ class PlusCustomizationViewModel(
             return
         }
         doBrandingJob?.cancel()
-        doBrandingJob = viewModelScope.launch {
+        doBrandingJob = activeScope.launch {
             val saved = appearanceStore.update {
                 it.copy(
                     customDoOrgName = null,
@@ -296,10 +244,8 @@ class PlusCustomizationViewModel(
         val themeId = previewTheme.value
         val fontId = previewFont.value
         val backdropStyleId = previewBackdropStyle.value
-        backdropMutationJob?.cancel()
-        pendingBackdropTarget = null
         appearanceMutationJob?.cancel()
-        appearanceMutationJob = viewModelScope.launch {
+        appearanceMutationJob = activeScope.launch {
             val saved = appearanceStore.update {
                 it.copy(
                     themeId = themeId,
@@ -311,9 +257,11 @@ class PlusCustomizationViewModel(
                 _events.emit(PlusCustomizationEvent.RecreateForAppearance(R.string.plus_studio_changes_saved))
             } else {
                 val current = appearanceStore.currentPrefs()
-                previewTheme.value = current.themeId
-                previewFont.value = current.fontId
-                previewBackdropStyle.value = current.backdropStyleId
+                if (previewTheme.value == themeId) previewTheme.value = current.themeId
+                if (previewFont.value == fontId) previewFont.value = current.fontId
+                if (previewBackdropStyle.value == backdropStyleId) {
+                    previewBackdropStyle.value = current.backdropStyleId
+                }
                 _events.emit(PlusCustomizationEvent.ShowFeedback(R.string.plus_studio_save_failed, isError = true))
             }
         }
@@ -324,9 +272,11 @@ class PlusCustomizationViewModel(
             _events.tryEmit(PlusCustomizationEvent.OpenPaywall)
             return
         }
-        viewModelScope.launch {
+        homeRibbonJob?.cancel()
+        homeRibbonJob = activeScope.launch {
             val saved = appearanceStore.update { it.copy(showHomeRibbon = enabled) }
             if (!saved) {
+                _events.emit(PlusCustomizationEvent.ResetTogglesFromSaved)
                 _events.emit(PlusCustomizationEvent.ShowFeedback(R.string.plus_studio_save_failed, isError = true))
             }
         }
@@ -337,9 +287,11 @@ class PlusCustomizationViewModel(
             _events.tryEmit(PlusCustomizationEvent.OpenPaywall)
             return
         }
-        viewModelScope.launch {
+        accountabilityStarJob?.cancel()
+        accountabilityStarJob = activeScope.launch {
             val saved = appearanceStore.update { it.copy(showAccountabilityStar = enabled) }
             if (!saved) {
+                _events.emit(PlusCustomizationEvent.ResetTogglesFromSaved)
                 _events.emit(PlusCustomizationEvent.ShowFeedback(R.string.plus_studio_save_failed, isError = true))
                 return@launch
             }
@@ -360,7 +312,9 @@ class PlusCustomizationViewModel(
             .trim()
             .take(PlusHomeAndWaqfaResolver.MAX_CUSTOM_PLEDGE_CHARS)
             .ifBlank { null }
-        viewModelScope.launch {
+        previewHeroPledge.value = cleanPledge
+        heroMutationJob?.cancel()
+        heroMutationJob = activeScope.launch {
             val saved = appearanceStore.update {
                 it.copy(heroStyleId = styleId, heroCustomPledge = cleanPledge)
             }
@@ -378,8 +332,11 @@ class PlusCustomizationViewModel(
             return
         }
         val previous = selectedHero.value
+        val previousPledge = previewHeroPledge.value
         selectedHero.value = PlusHeroStyleId.CLASSIC
-        viewModelScope.launch {
+        previewHeroPledge.value = null
+        heroMutationJob?.cancel()
+        heroMutationJob = activeScope.launch {
             val saved = appearanceStore.update {
                 it.copy(heroStyleId = PlusHeroStyleId.CLASSIC, heroCustomPledge = null)
             }
@@ -387,6 +344,7 @@ class PlusCustomizationViewModel(
                 _events.emit(PlusCustomizationEvent.ShowFeedback(R.string.plus_hero_reset_ok))
             } else {
                 selectedHero.value = previous
+                previewHeroPledge.value = previousPledge
                 _events.emit(PlusCustomizationEvent.ShowFeedback(R.string.plus_studio_save_failed, isError = true))
             }
         }
@@ -401,7 +359,8 @@ class PlusCustomizationViewModel(
             _events.tryEmit(PlusCustomizationEvent.OpenPaywall)
             return
         }
-        viewModelScope.launch {
+        waqfaMutationJob?.cancel()
+        waqfaMutationJob = activeScope.launch {
             val saved = appearanceStore.update { it.copy(waqfaStyleId = styleId) }
             if (saved) {
                 _events.emit(PlusCustomizationEvent.ShowFeedback(R.string.plus_waqfa_saved_ok))
@@ -409,5 +368,10 @@ class PlusCustomizationViewModel(
                 _events.emit(PlusCustomizationEvent.ShowFeedback(R.string.plus_studio_save_failed, isError = true))
             }
         }
+    }
+
+    companion object {
+        @VisibleForTesting
+        internal var testScopeOverride: CoroutineScope? = null
     }
 }

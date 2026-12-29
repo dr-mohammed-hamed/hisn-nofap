@@ -62,95 +62,12 @@
                         android:textColor="?attr/colorOnPlusGoldContainer" />
                 </com.google.android.material.card.MaterialCardView>
 
-                <!-- Interactive Live Preview Card -->
-                <com.google.android.material.card.MaterialCardView
-                    android:id="@+id/cardLivePreview"
-                    style="@style/Widget.Hisn.Card.Outlined"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    app:cardCornerRadius="22dp">
-
-                    <FrameLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:minHeight="248dp">
-
-                        <com.drmohammed.antiporn.plus.ui.backdrop.HisnThemeBackdropView
-                            android:id="@+id/viewLivePreviewBackdrop"
-                            android:layout_width="match_parent"
-                            android:layout_height="match_parent" />
-
-                        <com.google.android.material.card.MaterialCardView
-                            android:id="@+id/cardLivePreviewInner"
-                            style="@style/Widget.Hisn.Card.Surface"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_gravity="center_vertical"
-                            android:layout_marginStart="20dp"
-                            android:layout_marginTop="28dp"
-                            android:layout_marginEnd="20dp"
-                            android:layout_marginBottom="28dp">
-
-                            <LinearLayout
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:orientation="vertical"
-                                android:padding="16dp">
-
-                                <TextView
-                                    android:id="@+id/tvPreviewBadge"
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:background="@drawable/bg_plus_gold_badge"
-                                    android:paddingStart="10dp"
-                                    android:paddingTop="4dp"
-                                    android:paddingEnd="10dp"
-                                    android:paddingBottom="4dp"
-                                    android:text="@string/plus_studio_preview_card_badge"
-                                    android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
-                                    android:textColor="?attr/colorOnPlusGoldContainer" />
-
-                                <TextView
-                                    android:id="@+id/tvPreviewTitle"
-                                    android:layout_width="match_parent"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginTop="10dp"
-                                    android:text="@string/plus_studio_preview_card_title"
-                                    android:textAppearance="@style/TextAppearance.Hisn.TitleLarge"
-                                    android:textColor="?attr/colorOnSurface" />
-
-                                <TextView
-                                    android:id="@+id/tvPreviewBody"
-                                    android:layout_width="match_parent"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginTop="6dp"
-                                    android:text="@string/plus_studio_preview_card_body"
-                                    android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
-                                    android:textColor="?attr/colorOnSurfaceVariant" />
-
-                                <com.google.android.material.button.MaterialButton
-                                    android:id="@+id/btnPreviewSampleAction"
-                                    style="@style/Widget.Hisn.Button.Primary"
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginTop="12dp"
-                                    android:clickable="false"
-                                    android:focusable="false"
-                                    android:text="@string/plus_studio_preview_card_action"
-                                    android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
-                                    app:cornerRadius="12dp" />
-                            </LinearLayout>
-                        </com.google.android.material.card.MaterialCardView>
-                    </FrameLayout>
-                </com.google.android.material.card.MaterialCardView>
-
-                <!-- Section 1: Day/Night Themes -->
+                <!-- Section 1: Day/Night Themes (Interactive 5-Card Theme Closet) -->
                 <LinearLayout
                     android:id="@+id/sectionThemes"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="24dp"
+                    android:layout_marginTop="16dp"
                     android:orientation="vertical">
 
                     <TextView
@@ -168,12 +85,15 @@
                         android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
                         android:textColor="?attr/colorOnSurfaceVariant" />
 
-                    <LinearLayout
-                        android:id="@+id/containerThemeSwatches"
+                    <androidx.recyclerview.widget.RecyclerView
+                        android:id="@+id/rvThemeCloset"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="12dp"
-                        android:orientation="vertical" />
+                        android:clipToPadding="false"
+                        android:minHeight="408dp"
+                        android:nestedScrollingEnabled="false"
+                        android:overScrollMode="never" />
 
                     <TextView
                         android:layout_width="match_parent"

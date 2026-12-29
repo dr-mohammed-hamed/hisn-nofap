@@ -13,10 +13,42 @@ export function createMockSql() {
   };
   const toArr = (rows, rowsWritten = 0) => ({ toArray: () => rows, rowsWritten });
 
+  const snapshotTables = () => ({
+    config_state: new Map([...tables.config_state.entries()].map(([k, v]) => [k, { ...v }])),
+    payment_requests: new Map([...tables.payment_requests.entries()].map(([k, v]) => [k, { ...v }])),
+    licenses: new Map([...tables.licenses.entries()].map(([k, v]) => [k, { ...v }])),
+    gift_codes: new Map([...tables.gift_codes.entries()].map(([k, v]) => [k, { ...v }])),
+    gift_vault: new Map([...tables.gift_vault.entries()].map(([k, v]) => [k, { ...v }])),
+    device_first_seen: new Map([...tables.device_first_seen.entries()].map(([k, v]) => [k, { ...v }])),
+    vault_claim_rate: tables.vault_claim_rate.map((r) => ({ ...r })),
+  });
+  const restoreTables = (snap) => {
+    tables.config_state = snap.config_state;
+    tables.payment_requests = snap.payment_requests;
+    tables.licenses = snap.licenses;
+    tables.gift_codes = snap.gift_codes;
+    tables.gift_vault = snap.gift_vault;
+    tables.device_first_seen = snap.device_first_seen;
+    tables.vault_claim_rate = snap.vault_claim_rate;
+  };
+
   return {
+    transactionSync(fn) {
+      const snap = snapshotTables();
+      try {
+        return fn();
+      } catch (err) {
+        restoreTables(snap);
+        throw err;
+      }
+    },
     exec(rawSql, ...params) {
       const sql = rawSql.replace(/\s+/g, " ").trim();
       if (sql.startsWith("CREATE TABLE IF NOT EXISTS")) return toArr([]);
+      if (sql.startsWith("PRAGMA table_info(gift_codes)")) {
+        return toArr([{ name: "code" }, { name: "status" }]);
+      }
+      if (sql.startsWith("ALTER TABLE gift_codes ADD COLUMN status")) return toArr([]);
 
       if (sql.startsWith("SELECT value_json FROM config_state WHERE key = ?")) {
         const row = tables.config_state.get(params[0]);
@@ -215,12 +247,20 @@ export function createMockSql() {
       }
       if (sql.startsWith("INSERT INTO gift_codes")) {
         const [code, plan_id, duration_days, created_by_request_id, created_at_ms] = params;
-        tables.gift_codes.set(code, { code, plan_id, duration_days, created_by_request_id, created_at_ms, redeemed_by_install_id: null, redeemed_at_ms: null });
+        tables.gift_codes.set(code, { code, plan_id, duration_days, created_by_request_id, created_at_ms, redeemed_by_install_id: null, redeemed_at_ms: null, status: "ACTIVE" });
         return toArr([]);
+      }
+      if (sql.startsWith("UPDATE gift_codes SET status = 'REVOKED' WHERE code = ? AND redeemed_by_install_id IS NULL")) {
+        const row = tables.gift_codes.get(params[0]);
+        if (row && !row.redeemed_by_install_id) {
+          row.status = "REVOKED";
+          return toArr([], 1);
+        }
+        return toArr([], 0);
       }
       if (sql.startsWith("UPDATE gift_codes SET redeemed_by_install_id = ?")) {
         const row = tables.gift_codes.get(params[2]);
-        if (row && !row.redeemed_by_install_id) {
+        if (row && !row.redeemed_by_install_id && (!row.status || row.status === "ACTIVE")) {
           Object.assign(row, { redeemed_by_install_id: params[0], redeemed_at_ms: params[1] });
           return toArr([], 1);
         }

@@ -44,23 +44,24 @@ async function readTelegramBodyWithLimit(request, maxBytes = MAX_TELEGRAM_BODY_B
 }
 
 function giftModeLabelAr(giftMode) {
-  if (giftMode === "DIRECT_CODE") return "🎁 هدية (كود مباشر لصديق)";
-  if (giftMode === "VAULT") return "🤝 صدقة (خزنة الهدايا)";
-  return "👤 تفعيل شخصي";
+  if (giftMode === "DIRECT_CODE") return "🎁 قسيمة إهداء (كود مباشر لصديق)";
+  if (giftMode === "VAULT") return "🎟️ قسيمة لبنك القسائم المُهداة";
+  return "👤 اشتراك شخصي";
 }
 
 function planLabelAr(planId) {
   if (planId === "quarterly_150") return "باقة 3 شهور";
   if (planId === "monthly_60" || planId === "monthly_50") return "باقة شهر";
-  if (planId === "partner_500") return "شريك الحِصْن (500 ج.م)";
-  if (planId === "partner_1000") return "شريك الحِصْن (1000 ج.م)";
-  if (planId === "partner_custom") return "شريك الحِصْن (مبلغ تقديري حر)";
+  if (planId === "partner_500") return "الباقة السنوية (500 ج.م)";
+  if (planId === "partner_1000") return "حزمة الراعي (1000 ج.م • سنة + قسيمة سنة)";
+  if (planId === "partner_custom") return "طلب سابق (مبلغ مخصص)";
   return planId || "حصن بلس";
 }
 
 function shortChannelLabelAr(channel) {
   if (channel?.id === "instapay_eg") return "إنستاباي";
   if (channel?.id === "wallet_eg") return "المحفظة";
+  if (channel?.id === "kofi_intl") return "Ko-fi";
   const title = String(channel?.titleAr || channel?.id || "قناة").trim();
   return title.length > 18 ? `${title.slice(0, 18)}…` : title;
 }
@@ -72,7 +73,10 @@ function buildInlineKeyboard(requestId) {
         { text: "✅ تفعيل 3 شهور", callback_data: `apr:${requestId}:90` },
         { text: "✅ تفعيل شهر", callback_data: `apr:${requestId}:30` },
       ],
-      [{ text: "❌ رفض", callback_data: `rej:${requestId}` }],
+      [
+        { text: "✅ تفعيل سنة (365 يوم)", callback_data: `apr:${requestId}:365` },
+        { text: "❌ رفض", callback_data: `rej:${requestId}` },
+      ],
     ],
   };
 }
@@ -241,7 +245,7 @@ async function buildStatsView(storeStub) {
       "📊 إحصائيات حصن بلس:",
       `• الاشتراكات النشطة: ${s.activeLicenses ?? 0}`,
       `• الطلبات المعلقة: ${s.pendingRequests ?? 0}`,
-      `• خزنة الهدايا المتاحة: ${s.vaultAvailable ?? 0}`,
+      `• قسائم بنك القسائم المتاحة: ${s.vaultAvailable ?? 0}`,
       `• الأكواد المستبدلة: ${s.redeemedGifts ?? 0}`,
     ].join("\n"),
     replyMarkup: { inline_keyboard: [homeButtonRow("menu:stats")] },
@@ -268,10 +272,15 @@ async function buildPendingView(storeStub) {
     (r, idx) =>
       `${idx + 1}) ${planLabelAr(r.planId)} (${r.amountEgp} ج.م) — ${giftModeLabelAr(r.giftMode)}\n   المرسل: ${r.senderRef}\n   الطلب: ${r.requestId}`
   );
-  const keyboard = shown.map((r, idx) => [
-    { text: `✅ #${idx + 1} (3 شهور)`, callback_data: `apr:${r.requestId}:90` },
-    { text: `✅ #${idx + 1} (شهر)`, callback_data: `apr:${r.requestId}:30` },
-    { text: `❌ رفض #${idx + 1}`, callback_data: `rej:${r.requestId}` },
+  const keyboard = shown.flatMap((r, idx) => [
+    [
+      { text: `✅ #${idx + 1} (3 شهور)`, callback_data: `apr:${r.requestId}:90` },
+      { text: `✅ #${idx + 1} (شهر)`, callback_data: `apr:${r.requestId}:30` },
+    ],
+    [
+      { text: `✅ #${idx + 1} (سنة)`, callback_data: `apr:${r.requestId}:365` },
+      { text: `❌ رفض #${idx + 1}`, callback_data: `rej:${r.requestId}` },
+    ],
   ]);
   keyboard.push(homeButtonRow("menu:pending"));
   const header =
@@ -448,16 +457,23 @@ async function executeRevoke(storeStub, target) {
       errCode === "active_license_not_found"
         ? "لم يتم العثور على اشتراك نشط مطابق لهذا المعرّف."
         : errCode === "request_has_no_direct_license"
-          ? "هذا الطلب هدية أو تبرع للخزنة وليس اشتراكاً مباشراً لصاحب الطلب. استخدم كود الاشتراك (lic_...) أو رقم الجهاز بدلاً من ذلك."
+          ? "هذا الطلب قسيمة إهداء أو رصيد لبنك القسائم وليس اشتراكاً مباشراً لصاحب الطلب. استخدم كود الاشتراك (lic_...) أو رقم الجهاز بدلاً من ذلك."
           : errCode === "invalid_target"
             ? "صيغة المعرّف غير صالحة."
             : `فشل الإلغاء: ${errCode || res.status}`;
     return { ok: false, text: `⚠️ ${errMsg}` };
   }
-  return {
-    ok: true,
-    text: `🚫 تم إلغاء الاشتراك بنجاح (${res.data.revokedCount}).\n• الجهاز: ${res.data.installId || target}\nسيعود التطبيق تلقائياً للوضع المجاني عند أول مزامنة.`,
-  };
+  const lines = [
+    `🚫 تم إلغاء الاشتراك بنجاح (${res.data.revokedCount}).`,
+    `• الجهاز: ${res.data.installId || target}`,
+  ];
+  if (res.data.bonusGiftRevoked && res.data.bonusGiftCode) {
+    lines.push(`• تم إلغاء كود القسيمة الإضافي: ${res.data.bonusGiftCode}`);
+  } else if (res.data.bonusGiftRedeemedBy && res.data.bonusGiftCode) {
+    lines.push(`⚠️ تنبيه: تم استبدال القسيمة الإضافية (${res.data.bonusGiftCode}) مسبقاً من الجهاز: ${res.data.bonusGiftRedeemedBy}`);
+  }
+  lines.push("سيعود التطبيق تلقائياً للوضع المجاني عند أول مزامنة.");
+  return { ok: true, text: lines.join("\n") };
 }
 
 async function processCallbackQuery(env, storeStub, cq) {
@@ -669,10 +685,16 @@ async function processCallbackQuery(env, storeStub, cq) {
     });
     if (!result.ok) {
       statusText = `⚠️ تعذر التفعيل (${requestId}): ${result.data?.error || result.status}`;
+    } else if (result.data.license && result.data.giftCode) {
+      const bonusDays = result.data.giftDurationDays ?? durationDays;
+      const bonusLabel = bonusDays >= 365 ? "سنة" : `${bonusDays} يوم`;
+      statusText = `✅ تم تفعيل حزمة الراعي للطلب ${requestId} لمدة ${durationDays} يوم.\n🎁 كود القسيمة الإضافي (${bonusLabel}): ${result.data.giftCode}`;
+    } else if (result.data.license && result.data.vaultId) {
+      statusText = `✅ تم تفعيل حزمة الراعي للطلب ${requestId} لمدة ${durationDays} يوم.\n🤝 تم إيداع قسيمة إضافية في بنك القسائم: ${result.data.vaultId}`;
     } else if (result.data.giftCode) {
       statusText = `✅ تم إصدار كود الهدية للطلب ${requestId} (${durationDays} يوم)\n🎁 الكود: ${result.data.giftCode}`;
     } else if (result.data.vaultId) {
-      statusText = `✅ تمت إضافة مقعد لخزنة الهدايا (${requestId} • ${durationDays} يوم)\n🤝 المعرف: ${result.data.vaultId}`;
+      statusText = `✅ تم إيداع قسيمة في بنك القسائم (${requestId} • ${durationDays} يوم)\n🤝 المعرف: ${result.data.vaultId}`;
     } else {
       statusText = `✅ تم تفعيل حصن بلس للطلب ${requestId} لمدة ${durationDays} يوم.`;
     }

@@ -15,8 +15,24 @@ export const WALLET_ENABLED_INSTRUCTIONS_EN =
   "Transfer via Vodafone Cash or any mobile wallet to the number above, then enter the sender wallet number or last 4 digits.";
 
 const ALLOWED_SUPPORT_HOSTS = new Set(["t.me", "telegram.me"]);
+const ALLOWED_KOFI_HOSTS = new Set(["ko-fi.com", "www.ko-fi.com"]);
 const DEFAULT_SUPPORT_URL = "https://t.me/hisn_org";
 const WALLET_NUMBER_RE = /^[0-9+][0-9\s-]{7,20}$/;
+
+export function normalizeKofiUrl(raw) {
+  if (typeof raw !== "string") return null;
+  const candidate = raw.trim();
+  if (!candidate || candidate.length > 300 || candidate.includes("\\")) return null;
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== "https:") return null;
+    if (parsed.username || parsed.password) return null;
+    if (!ALLOWED_KOFI_HOSTS.has(parsed.hostname.toLowerCase())) return null;
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
 
 export function normalizeSupportTelegramUrl(raw) {
   if (typeof raw !== "string") return null;
@@ -41,6 +57,7 @@ export function normalizeWalletNumber(raw) {
 }
 
 export const DEFAULT_INSTAPAY_HANDLE = "mh22887565@instapay";
+export const DEFAULT_KOFI_URL = "https://ko-fi.com/dr_mohammed_hamed";
 export const QUARTERLY_SUBTITLE_AR = "150 ج.م كل 3 شهور • تفتح جميع مزايا حِصْن بلس";
 export const QUARTERLY_SUBTITLE_EN = "150 EGP every 3 months • Unlocks all Hisn Plus features";
 
@@ -48,33 +65,33 @@ export function buildPartnerPlans() {
   return [
     {
       id: "partner_500",
-      durationDays: 90,
+      durationDays: 365,
       priceEgp: 500,
-      monthlyEquivalentEgp: 167,
+      monthlyEquivalentEgp: 42,
       isDefault: false,
       enabled: true,
       allowCustomAmount: false,
-      titleAr: "شريك الحِصْن (500 ج.م)",
-      titleEn: "Hisn Partner (500 EGP)",
-      subtitleAr: "مساهمة تقديرية اختيارية لمدة 3 شهور • تفتح جميع مزايا حِصْن بلس",
-      subtitleEn: "Optional appreciation contribution for 3 months • Unlocks all Hisn Plus features",
-      badgeAr: "شريك الحِصْن",
-      badgeEn: "Hisn Partner",
+      titleAr: "الباقة السنوية (500 ج.م)",
+      titleEn: "Annual Plan (500 EGP)",
+      subtitleAr: "اشتراك حِصْن بلس لمدة سنة كاملة (365 يوماً) بجميع المزايا",
+      subtitleEn: "Full Hisn Plus subscription for 1 full year (365 days)",
+      badgeAr: "سنة كاملة",
+      badgeEn: "1 Full Year",
     },
     {
       id: "partner_1000",
-      durationDays: 90,
+      durationDays: 365,
       priceEgp: 1000,
-      monthlyEquivalentEgp: 334,
+      monthlyEquivalentEgp: 84,
       isDefault: false,
       enabled: true,
       allowCustomAmount: false,
-      titleAr: "شريك الحِصْن (1000 ج.م)",
-      titleEn: "Hisn Partner (1000 EGP)",
-      subtitleAr: "مساهمة تقديرية اختيارية لمدة 3 شهور • تفتح جميع مزايا حِصْن بلس",
-      subtitleEn: "Optional appreciation contribution for 3 months • Unlocks all Hisn Plus features",
-      badgeAr: "شريك الحِصْن",
-      badgeEn: "Hisn Partner",
+      titleAr: "حزمة الراعي (1000 ج.م)",
+      titleEn: "Patron Bundle (1000 EGP)",
+      subtitleAr: "اشتراك سنة كاملة لك + كود قسيمة إهداء سنة كاملة (GIFT) لصديق",
+      subtitleEn: "1 full year for you + 1-year gift license code (GIFT) for a friend",
+      badgeAr: "سنة + قسيمة سنة",
+      badgeEn: "1 Year + 1-Year Gift",
     },
     {
       id: "partner_custom",
@@ -82,16 +99,37 @@ export function buildPartnerPlans() {
       priceEgp: 500,
       monthlyEquivalentEgp: 167,
       isDefault: false,
-      enabled: true,
-      allowCustomAmount: true,
-      titleAr: "شريك الحِصْن (مبلغ تقديري حر)",
-      titleEn: "Hisn Partner (Custom Amount)",
-      subtitleAr: "اختر أي مبلغ تقديري يناسبك • تفتح جميع مزايا حِصْن بلس لمدة 3 شهور",
-      subtitleEn: "Choose any optional amount • Unlocks all Hisn Plus features for 3 months",
-      badgeAr: "شريك الحِصْن",
-      badgeEn: "Hisn Partner",
+      enabled: false,
+      allowCustomAmount: false,
+      titleAr: "موقوفة",
+      titleEn: "Disabled",
+      subtitleAr: "",
+      subtitleEn: "",
+      badgeAr: null,
+      badgeEn: null,
     },
   ];
+}
+
+function buildKofiChannel(env = {}) {
+  const actionUrl = normalizeKofiUrl(env?.DEFAULT_KOFI_URL) || DEFAULT_KOFI_URL;
+  const parsed = new URL(actionUrl);
+  const displayValue = `${parsed.hostname}${parsed.pathname}`.replace(/\/$/, "");
+  return {
+    id: "kofi_intl",
+    type: "OTHER",
+    enabled: true,
+    titleAr: "خارج مصر — بطاقة بنكية / PayPal (Ko-fi)",
+    titleEn: "International — Card / PayPal (Ko-fi)",
+    displayValue,
+    actionUrl,
+    targetPackage: null,
+    requiresBankingCloak: false,
+    instructionsAr:
+      "لمن خارج مصر: افتح صفحة Ko-fi واشترِ باقة حِصْن بلس المناسبة ($5 لـ 3 شهور أو $15 لسنة)، ثم أدخل الاسم أو الإيميل المستخدم في الدفع لتأكيد التفعيل.",
+    instructionsEn:
+      "Outside Egypt: open Ko-fi and purchase a Hisn Plus pass ($5 / 3 months or $15 / year), then enter the payer name or email to confirm activation.",
+  };
 }
 
 export function buildDefaultPlusConfig(env = {}) {
@@ -109,7 +147,7 @@ export function buildDefaultPlusConfig(env = {}) {
     String(env?.GIFT_VAULT_ENABLED ?? "true").toLowerCase() !== "false";
 
   return {
-    schemaVersion: 3,
+    schemaVersion: 4,
     updatedAtMs: 0,
     plans: [
       {
@@ -151,9 +189,9 @@ export function buildDefaultPlusConfig(env = {}) {
       coveragePercent: 0,
       activeSupportersCount: 0,
       noteAr:
-        "تغطية نفقات الخوادم والذكاء الاصطناعي وتفرّغ المطوّر لإبقاء الحماية مجانية للجميع.",
+        "اشتراكات حِصْن بلس تغطي تكاليف الخوادم والذكاء الاصطناعي وتطوير التطبيق ليبقى الإصدار الأساسي مجانياً للجميع.",
       noteEn:
-        "Covers servers, AI infrastructure, and developer dedication to keep protection 100% free.",
+        "Hisn Plus subscriptions fund servers, AI infrastructure, and development so core protection stays free for everyone.",
     },
     channels: [
       {
@@ -171,6 +209,7 @@ export function buildDefaultPlusConfig(env = {}) {
         instructionsEn:
           "Tap to open InstaPay and transfer to the handle above, then enter the sender name or last 4 digits.",
       },
+      buildKofiChannel(env),
       {
         id: "wallet_eg",
         type: "MOBILE_WALLET",
@@ -305,7 +344,7 @@ export function migrateConfigToV2(merged, env = {}) {
   return {
     config: {
       ...merged,
-      schemaVersion: 2,
+      schemaVersion: Math.max(currentVersion, 2),
       plans: nextPlans,
       channels: nextChannels,
       supportTelegramUrl: nextSupportUrl,
@@ -386,9 +425,60 @@ export function migrateConfigToV3(merged, env = {}) {
   return {
     config: {
       ...base,
-      schemaVersion: 3,
+      schemaVersion: Math.max(currentVersion, 3),
       plans: nextPlans,
       channels: nextChannels,
+    },
+    migrated: true,
+  };
+}
+
+export function migrateConfigToV4(merged, env = {}) {
+  const originalVersion = Number(merged?.schemaVersion || 0);
+  const v3 = migrateConfigToV3(merged, env);
+  const base = v3.config;
+  const currentVersion = Number(base?.schemaVersion || 0);
+  if (currentVersion >= 4 && !v3.migrated) {
+    return { config: base, migrated: false };
+  }
+
+  const partnerMap = new Map(buildPartnerPlans().map((p) => [p.id, p]));
+  const plans = Array.isArray(base?.plans) ? [...base.plans] : [];
+  const seenPartnerIds = new Set();
+  const nextPlans = plans.map((p) => {
+    if (p?.id && partnerMap.has(p.id)) {
+      seenPartnerIds.add(p.id);
+      if (originalVersion >= 4) return p;
+      const target = partnerMap.get(p.id);
+      if (p.id === "partner_custom") {
+        return { ...p, enabled: false, allowCustomAmount: false };
+      }
+      if (Number(p.durationDays) !== 90) return p;
+      return {
+        ...target,
+        enabled: p.enabled !== false,
+        priceEgp: p.priceEgp ?? target.priceEgp,
+      };
+    }
+    return p;
+  });
+  for (const [id, plan] of partnerMap.entries()) {
+    if (!seenPartnerIds.has(id)) {
+      nextPlans.push({ ...plan });
+    }
+  }
+
+  const channels = Array.isArray(base?.channels) ? [...base.channels] : [];
+  if (!channels.some((c) => c?.id === "kofi_intl")) {
+    channels.push(buildKofiChannel(env));
+  }
+
+  return {
+    config: {
+      ...base,
+      schemaVersion: Math.max(currentVersion, 4),
+      plans: nextPlans,
+      channels,
     },
     migrated: true,
   };

@@ -13,9 +13,9 @@ import org.junit.Test
 class PlusModelsTest {
 
     @Test
-    fun `defaultFallbackConfig has schema v3 quarterly_150 default monthly_60 partner plans and telegram url`() {
+    fun `defaultFallbackConfig has schema v4 quarterly_150 default monthly_60 annual partner plans and kofi channel`() {
         val cfg = PlusConfig.defaultFallbackConfig()
-        assertEquals(3, cfg.schemaVersion)
+        assertEquals(4, cfg.schemaVersion)
         assertEquals("https://t.me/hisn_org", cfg.supportTelegramUrl)
         val defaultPlan = cfg.defaultPlan()
         assertNotNull(defaultPlan)
@@ -32,14 +32,23 @@ class PlusModelsTest {
         assertEquals(60, monthly?.monthlyEquivalentEgp)
         assertEquals(30, monthly?.durationDays)
         assertNull(cfg.enabledPlans().firstOrNull { it.id == "monthly_50" })
-        assertNotNull(cfg.enabledPlans().firstOrNull { it.id == "partner_500" && it.priceEgp == 500 })
-        assertNotNull(cfg.enabledPlans().firstOrNull { it.id == "partner_1000" && it.priceEgp == 1000 })
-        assertNotNull(cfg.enabledPlans().firstOrNull { it.id == "partner_custom" && it.allowCustomAmount })
+        assertNotNull(cfg.enabledPlans().firstOrNull { it.id == "partner_500" && it.priceEgp == 500 && it.durationDays == 365 && it.monthlyEquivalentEgp == 42 })
+        assertNotNull(cfg.enabledPlans().firstOrNull { it.id == "partner_1000" && it.priceEgp == 1000 && it.durationDays == 365 && it.monthlyEquivalentEgp == 84 })
+        assertNull(cfg.enabledPlans().firstOrNull { it.id == "partner_custom" })
+        assertTrue(cfg.transparencyMeter.noteAr.isNotBlank())
+        assertTrue(cfg.transparencyMeter.noteEn.isNotBlank())
         val instapay = cfg.enabledChannels().firstOrNull { it.id == "instapay_eg" }
         assertNotNull(instapay)
         assertEquals("mh22887565@instapay", instapay?.displayValue)
         assertEquals(PlusChannelType.INSTAPAY, instapay?.type)
         assertTrue(instapay?.requiresBankingCloak == true)
+        val kofi = cfg.enabledChannels().firstOrNull { it.id == "kofi_intl" }
+        assertNotNull(kofi)
+        assertEquals(PlusConfig.DEFAULT_KOFI_URL, kofi?.actionUrl)
+        assertEquals("ko-fi.com/dr_mohammed_hamed", kofi?.displayValue)
+        assertEquals(PlusChannelType.OTHER, kofi?.type)
+        assertEquals(false, kofi?.requiresBankingCloak)
+        assertNull(kofi?.targetPackage)
     }
 
     @Test
@@ -123,7 +132,8 @@ class PlusModelsTest {
     }
 
     @Test
-    fun `HisnPlusUiState redirects active subscribers to partner plan and does not fallback null custom amount`() {
+    fun `HisnPlusUiState redirects active subscribers to partner_500 and handles custom amount when enabled remotely`() {
+        val baseFallback = PlusConfig.defaultFallbackConfig()
         val activeState = com.drmohammed.antiporn.plus.ui.HisnPlusUiState(
             account = com.drmohammed.antiporn.plus.model.PlusAccountSnapshot(
                 state = com.drmohammed.antiporn.plus.model.PlusEntitlementState.Active(
@@ -133,7 +143,7 @@ class PlusModelsTest {
                         licenseId = "lic_1",
                         installId = "dev_1",
                         planId = "quarterly_150",
-                        tier = "PLUS",
+                        tier = "plus",
                         issuedAtMs = 1_000L,
                         expiresAtMs = Long.MAX_VALUE,
                         epoch = 1
@@ -147,11 +157,32 @@ class PlusModelsTest {
         assertEquals("partner_500", activeState.selectedPlan?.id)
         assertEquals(500, activeState.effectiveSelectedAmountEgp)
 
-        val customNullState = activeState.copy(selectedPlanId = "partner_custom", customPartnerAmountEgp = null)
+        val customEnabledConfig = com.drmohammed.antiporn.plus.model.PlusConfigSnapshot(
+            config = baseFallback.copy(
+                plans = baseFallback.plans + com.drmohammed.antiporn.plus.model.PlusPlan(
+                    id = com.drmohammed.antiporn.plus.model.PlusPlan.PARTNER_CUSTOM_ID,
+                    durationDays = 90,
+                    priceEgp = 500,
+                    monthlyEquivalentEgp = 167,
+                    isDefault = false,
+                    enabled = true,
+                    titleAr = "مخصص",
+                    titleEn = "Custom",
+                    subtitleAr = "",
+                    subtitleEn = "",
+                    allowCustomAmount = true
+                )
+            )
+        )
+        val customNullState = activeState.copy(
+            configSnapshot = customEnabledConfig,
+            selectedPlanId = "partner_custom",
+            customPartnerAmountEgp = null
+        )
         assertEquals("partner_custom", customNullState.selectedPlan?.id)
         assertNull(customNullState.effectiveSelectedAmountEgp)
 
-        val customValidState = activeState.copy(selectedPlanId = "partner_custom", customPartnerAmountEgp = 750)
+        val customValidState = customNullState.copy(customPartnerAmountEgp = 750)
         assertEquals(750, customValidState.effectiveSelectedAmountEgp)
     }
 }

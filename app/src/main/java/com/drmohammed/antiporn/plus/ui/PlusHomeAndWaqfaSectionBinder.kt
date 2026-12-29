@@ -10,6 +10,7 @@ import android.view.ViewGroup
 import android.widget.LinearLayout
 import androidx.annotation.StringRes
 import androidx.core.view.isVisible
+import androidx.core.widget.doAfterTextChanged
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.databinding.ActivityPlusCustomizationBinding
 import com.drmohammed.antiporn.databinding.ItemPlusChoiceCardBinding
@@ -31,6 +32,7 @@ class PlusHomeAndWaqfaSectionBinder(
     private val onResetHomeHero: () -> Unit,
     private val onWaqfaStyleSelected: (PlusWaqfaStyleId) -> Unit,
     private val onSaveWaqfaStyle: (PlusWaqfaStyleId) -> Unit,
+    private val onHeroPledgeChanged: (String) -> Unit = {},
     isRestoredInstance: Boolean = false
 ) {
 
@@ -53,6 +55,9 @@ class PlusHomeAndWaqfaSectionBinder(
         }
         binding.chipHeroPresetMotto.setOnClickListener {
             binding.etHeroCustomPledge.setText(context.getString(R.string.plus_hero_preset_motto))
+        }
+        binding.etHeroCustomPledge.doAfterTextChanged { text ->
+            onHeroPledgeChanged(text?.toString().orEmpty())
         }
 
         binding.btnSaveHomeHero.setOnClickListener {

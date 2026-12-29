@@ -1,6 +1,7 @@
 package com.drmohammed.antiporn.plus.model
 
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 
 enum class PlusChannelType(val wireName: String) {
@@ -99,109 +100,10 @@ data class PlusConfig(
         const val DEFAULT_INSTAPAY_HANDLE = "mh22887565@instapay"
         const val DEFAULT_INSTAPAY_URL = "https://ipn.eg/S/mh22887565/instapay/4zd31u"
         const val INSTAPAY_PACKAGE = "com.egyptianbanks.instapay"
+        const val DEFAULT_KOFI_URL = "https://ko-fi.com/dr_mohammed_hamed"
         const val DEFAULT_SUPPORT_TELEGRAM_URL = "https://t.me/hisn_org"
 
-        fun defaultFallbackConfig(): PlusConfig = PlusConfig(
-            schemaVersion = 3,
-            updatedAtMs = 0L,
-            plans = listOf(
-                PlusPlan(
-                    id = "quarterly_150",
-                    durationDays = 90,
-                    priceEgp = 150,
-                    monthlyEquivalentEgp = 50,
-                    isDefault = true,
-                    enabled = true,
-                    titleAr = "باقة 3 شهور (الأساسية)",
-                    titleEn = "3-Month Plan (Primary)",
-                    subtitleAr = "150 ج.م كل 3 شهور • تفتح جميع مزايا حِصْن بلس",
-                    subtitleEn = "150 EGP every 3 months • Unlocks all Hisn Plus features",
-                    badgeAr = "أقل من 2 جنيه في اليوم",
-                    badgeEn = "Less than 2 EGP/day"
-                ),
-                PlusPlan(
-                    id = "monthly_60",
-                    durationDays = 30,
-                    priceEgp = 60,
-                    monthlyEquivalentEgp = 60,
-                    isDefault = false,
-                    enabled = true,
-                    titleAr = "باقة شهر واحد",
-                    titleEn = "1-Month Plan",
-                    subtitleAr = "60 ج.م لمدة 30 يوماً",
-                    subtitleEn = "60 EGP for 30 days"
-                ),
-                PlusPlan(
-                    id = PlusPlan.PARTNER_500_ID,
-                    durationDays = 90,
-                    priceEgp = 500,
-                    monthlyEquivalentEgp = 167,
-                    isDefault = false,
-                    enabled = true,
-                    titleAr = "شريك الحِصْن (500 ج.م)",
-                    titleEn = "Hisn Partner (500 EGP)",
-                    subtitleAr = "مساهمة تقديرية اختيارية لمدة 3 شهور • تفتح جميع مزايا حِصْن بلس",
-                    subtitleEn = "Optional appreciation contribution for 3 months • Unlocks all Hisn Plus features",
-                    badgeAr = "شريك الحِصْن",
-                    badgeEn = "Hisn Partner"
-                ),
-                PlusPlan(
-                    id = PlusPlan.PARTNER_1000_ID,
-                    durationDays = 90,
-                    priceEgp = 1000,
-                    monthlyEquivalentEgp = 334,
-                    isDefault = false,
-                    enabled = true,
-                    titleAr = "شريك الحِصْن (1000 ج.م)",
-                    titleEn = "Hisn Partner (1000 EGP)",
-                    subtitleAr = "مساهمة تقديرية اختيارية لمدة 3 شهور • تفتح جميع مزايا حِصْن بلس",
-                    subtitleEn = "Optional appreciation contribution for 3 months • Unlocks all Hisn Plus features",
-                    badgeAr = "شريك الحِصْن",
-                    badgeEn = "Hisn Partner"
-                ),
-                PlusPlan(
-                    id = PlusPlan.PARTNER_CUSTOM_ID,
-                    durationDays = 90,
-                    priceEgp = 500,
-                    monthlyEquivalentEgp = 167,
-                    isDefault = false,
-                    enabled = true,
-                    titleAr = "شريك الحِصْن (مبلغ تقديري حر)",
-                    titleEn = "Hisn Partner (Custom Amount)",
-                    subtitleAr = "اختر أي مبلغ تقديري يناسبك • تفتح جميع مزايا حِصْن بلس لمدة 3 شهور",
-                    subtitleEn = "Choose any optional amount • Unlocks all Hisn Plus features for 3 months",
-                    badgeAr = "شريك الحِصْن",
-                    badgeEn = "Hisn Partner",
-                    allowCustomAmount = true
-                )
-            ),
-            transparencyMeter = PlusTransparencyMeter(
-                enabled = true,
-                monthLabelAr = "الشهر الحالي",
-                monthLabelEn = "Current Month",
-                coveragePercent = 0,
-                activeSupportersCount = 0,
-                noteAr = "تغطية نفقات الخوادم والذكاء الاصطناعي وتفرّغ المطوّر لإبقاء الحماية مجانية للجميع.",
-                noteEn = "Covers servers, AI infrastructure, and developer dedication to keep protection 100% free."
-            ),
-            channels = listOf(
-                PlusPaymentChannel(
-                    id = "instapay_eg",
-                    type = PlusChannelType.INSTAPAY,
-                    enabled = true,
-                    titleAr = "إنستاباي (InstaPay)",
-                    titleEn = "InstaPay",
-                    displayValue = DEFAULT_INSTAPAY_HANDLE,
-                    actionUrl = DEFAULT_INSTAPAY_URL,
-                    targetPackage = INSTAPAY_PACKAGE,
-                    requiresBankingCloak = true,
-                    instructionsAr = "اضغط لفتح إنستاباي والتحويل إلى العنوان أعلاه، ثم أدخل اسم المرسل أو آخر 4 أرقام لتأكيد التفعيل.",
-                    instructionsEn = "Tap to open InstaPay and transfer to the handle above, then enter the sender name or last 4 digits."
-                )
-            ),
-            giftVaultEnabled = true,
-            supportTelegramUrl = DEFAULT_SUPPORT_TELEGRAM_URL
-        )
+        fun defaultFallbackConfig(): PlusConfig = PlusDefaultConfig.build()
 
         fun fromJson(rawJson: String): PlusConfig? {
             if (rawJson.isBlank()) return null
@@ -224,7 +126,9 @@ data class PlusConfig(
                         DEFAULT_SUPPORT_TELEGRAM_URL
                     }
                 )
-            } catch (_: Throwable) {
+            } catch (_: JSONException) {
+                null
+            } catch (_: IllegalArgumentException) {
                 null
             }
         }
@@ -339,7 +243,9 @@ data class PlusEntitlementTokenPayload(
                     expiresAtMs = expiresAtMs,
                     epoch = epoch
                 )
-            } catch (_: Throwable) {
+            } catch (_: JSONException) {
+                null
+            } catch (_: IllegalArgumentException) {
                 null
             }
         }
@@ -383,7 +289,9 @@ data class PlusPendingRequestSummary(
             if (rawJson.isNullOrBlank()) return null
             return try {
                 fromJsonObject(JSONObject(rawJson))
-            } catch (_: Throwable) {
+            } catch (_: JSONException) {
+                null
+            } catch (_: IllegalArgumentException) {
                 null
             }
         }

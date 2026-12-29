@@ -6,6 +6,7 @@ import androidx.core.view.isVisible
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
+import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.databinding.ItemPlusChannelBinding
 import com.drmohammed.antiporn.plus.model.PlusPaymentChannel
 import java.util.Locale
@@ -41,6 +42,10 @@ class PlusChannelsAdapter(
             binding.tvChannelInstructions.text = instructions
 
             binding.btnChannelOpen.isVisible = !channel.actionUrl.isNullOrBlank()
+            binding.btnChannelOpen.setText(
+                if (channel.targetPackage.isNullOrBlank()) R.string.plus_method_open_link
+                else R.string.plus_method_open
+            )
             binding.btnChannelCopy.setOnClickListener { onCopyClick(channel) }
             binding.btnChannelOpen.setOnClickListener { onOpenClick(channel) }
         }

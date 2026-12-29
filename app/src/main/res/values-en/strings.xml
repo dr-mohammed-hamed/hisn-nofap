@@ -2023,8 +2023,8 @@
 
     <!-- Hisn Plus & Developer Support -->
     <string name="plus_settings_card_title">Hisn Plus</string>
-    <string name="plus_settings_card_subtitle" formatted="false">Customization, comfort features &amp; server sustainability — protection stays 100% free</string>
-    <string name="plus_legal_notice">Transparency Note: Hisn is an independent open-source software project maintained by an individual developer — not a registered charity, NGO, or fundraising campaign. Any contribution through Hisn Plus is optional direct personal support for the developer to cover hosting and development costs, and has no effect on core protection remaining completely free for everyone.</string>
+    <string name="plus_settings_card_subtitle" formatted="false">Customization, stealth privacy &amp; widgets — core protection is 100% free</string>
+    <string name="plus_legal_notice" formatted="false">Legal Notice: Hisn is an independent open-source software project — not a charity, NGO, or donation campaign. Hisn Plus is an optional paid software license providing specific digital features (themes, stealth icons, widgets, and higher AI assistant quota) that fund servers and development while keeping core protection 100% free.</string>
     <string name="plus_offline_banner_title">Offline Mode</string>
     <string name="plus_btn_retry">Retry</string>
     <string name="plus_share_btn_label">Share App &amp; Spread the Benefit</string>
@@ -3785,14 +3785,12 @@
     <!-- Hisn Plus Customization Studio (WP 2.1) -->
     <string name="plus_studio_title">Hisn Plus Studio</string>
     <string name="plus_studio_preview_banner_free">Live Preview mode: try every theme and font now, then activate Plus to apply.</string>
-    <string name="plus_studio_preview_banner_active">Hisn Plus is active: every choice saves and applies immediately across the app.</string>
-    <string name="plus_studio_preview_card_badge">Live Preview</string>
+    <string name="plus_studio_preview_banner_active">Hisn Plus is active: preview your theme, font, and backdrop, then tap Apply Selection to save.</string>
+    <string name="plus_studio_preview_card_badge_cd">Selected preview</string>
     <string name="plus_studio_preview_card_title">Calm Protection, Tailored to You</string>
-    <string name="plus_studio_preview_card_body">Preview your preferred Day/Night color palette and bundled offline Arabic font in real time.</string>
     <string name="plus_studio_preview_card_action">Sample Primary Button</string>
     <string name="plus_studio_apply_cta">Apply Selection</string>
     <string name="plus_studio_upgrade_to_apply">Activate Hisn Plus to Apply</string>
-    <string name="plus_studio_theme_applied">Theme applied</string>
     <string name="plus_studio_font_applied">Arabic font applied</string>
     <string name="plus_studio_changes_saved">Appearance preferences saved</string>
 
@@ -3822,8 +3820,8 @@
     <string name="plus_studio_section_visibility">Hisn Plus Badges &amp; Visibility</string>
     <string name="plus_studio_show_ribbon_title">Show Plus ribbon on Home</string>
     <string name="plus_studio_show_ribbon_desc">A subtle golden ribbon displayed at the top of the Home screen while active.</string>
-    <string name="plus_studio_show_star_title">Show Plus star to accountability partner</string>
-    <string name="plus_studio_show_star_desc">A discreet golden star beside your name for your partner. You can hide it anytime.</string>
+    <string name="plus_studio_show_star_title">Show Hisn Plus shield to accountability partner</string>
+    <string name="plus_studio_show_star_desc">A golden shield badge next to your name for your accountability partner. Can be hidden anytime.</string>
 
     <string name="plus_studio_section_icons">App Icons &amp; Discreet Styles</string>
     <string name="plus_studio_section_icons_desc">Switch between Hisn Plus icons and calm privacy stealth icons.</string>
@@ -3871,7 +3869,7 @@
     <string name="plus_cmp_plus_widgets">Emergency Fortress &amp; Daily Dhikr widgets</string>
     <string name="plus_cmp_plus_assistant">60 messages &amp; 15 images daily with priority</string>
     <string name="plus_cmp_plus_badge">Hisn Plus badge on Home &amp; Supervision</string>
-    <string name="plus_cmp_plus_support_dev">Thank the developer &amp; sustain servers</string>
+    <string name="plus_cmp_plus_support_dev">Sustains servers and ongoing app updates</string>
 
     <string name="plus_meter_title">Server Sustainability • %1$s</string>
     <string name="plus_meter_percent">%1$d%% covered this month</string>
@@ -3883,9 +3881,9 @@
     <string name="plus_meter_supporters_pending_first">Your request is the first this month — pending review</string>
     <string name="plus_meter_supporters_approved">You are one of %1$d supporters this month — thank you</string>
 
-    <string name="plus_home_card_title">Sustain Hisn &amp; Unlock Plus</string>
-    <string name="plus_home_card_desc_initial">Thank you for trusting and activating Hisn. Core protection is free forever — Plus helps keep servers and the AI assistant running for everyone.</string>
-    <string name="plus_home_card_desc_friday">Blessed Friday! Help sustain Hisn’s development and enjoy custom themes, icons, and 3× assistant quota.</string>
+    <string name="plus_home_card_title">Unlock Hisn Plus</string>
+    <string name="plus_home_card_desc_initial">Thanks for activating Hisn. Core protection is free forever — upgrade to Plus for stealth icons, themes, and 3x AI assistant quota.</string>
+    <string name="plus_home_card_desc_friday">Blessed Friday! Enjoy custom themes, stealth icons, and 3x AI assistant quota with Hisn Plus.</string>
     <string name="plus_home_card_cta">Explore Hisn Plus</string>
     <string name="plus_home_card_dismiss_cd">Dismiss Hisn Plus card</string>
 
@@ -3915,6 +3913,7 @@
     <string name="plus_methods_title">Available Transfer Methods</string>
     <string name="plus_method_copy">Copy</string>
     <string name="plus_method_open">Open App</string>
+    <string name="plus_method_open_link">Open Link</string>
     <string name="plus_method_copied">Copied: %1$s</string>
     <string name="plus_method_open_failed">Could not open the app or link on this device.</string>
 
@@ -3925,20 +3924,20 @@
     <string name="plus_gift_btn_send">Gift a Friend</string>
     <string name="plus_gift_btn_redeem">I Have a Gift Code</string>
 
-    <string name="plus_partner_card_title">Hisn Partner</string>
-    <string name="plus_partner_card_badge">Optional Appreciation</string>
-    <string name="plus_partner_card_desc">For those who wish to thank the developer with a larger optional contribution that helps cover AI servers and continued development — unlocks all Hisn Plus features for 3 months.</string>
-    <string name="plus_partner_chip_500">500 EGP</string>
-    <string name="plus_partner_chip_1000">1000 EGP</string>
+    <string name="plus_partner_card_title">Annual &amp; Patron Bundles</string>
+    <string name="plus_partner_card_badge">Best Value</string>
+    <string name="plus_partner_card_desc">Skip frequent renewals with a 1-year license (500 EGP), or choose the Patron Bundle (1000 EGP) for 1 year + a bonus 1-year gift code.</string>
+    <string name="plus_partner_chip_500">500 EGP • 1 Yr</string>
+    <string name="plus_partner_chip_1000">1000 EGP • 1 Yr + Gift</string>
     <string name="plus_partner_chip_custom">Other Amount</string>
-    <string name="plus_partner_custom_amount_hint">Enter optional amount (EGP)</string>
+    <string name="plus_partner_custom_amount_hint">Enter amount (EGP)</string>
     <string name="plus_partner_custom_amount_error">Enter a valid amount between 10 and 100,000 EGP</string>
-    <string name="plus_partner_active_badge">Hisn Partner ★</string>
+    <string name="plus_partner_active_badge">Annual Plus</string>
 
-    <string name="plus_vault_card_title">A Gift Pass Is Available in the Vault</string>
-    <string name="plus_vault_card_desc">A supporter gifted a Hisn Plus pass for an eligible user. Claim it now for free.</string>
-    <string name="plus_vault_btn_claim">Claim Gift Pass</string>
-    <string name="plus_vault_claimed_ok">Hisn Plus activated from the Gift Vault!</string>
+    <string name="plus_vault_card_title">A gift pass is available</string>
+    <string name="plus_vault_card_desc">A gift-bundle subscriber added a Hisn Plus pass for an eligible user. Claim it now for free.</string>
+    <string name="plus_vault_btn_claim">Claim Pass Now</string>
+    <string name="plus_vault_claimed_ok">Congrats! Hisn Plus is now active from the gift pass bank.</string>
 
     <string name="plus_sheet_confirm_title">Confirm Transfer</string>
     <string name="plus_sheet_confirm_summary">Plan: %1$s • Amount: %2$d EGP</string>
@@ -3950,7 +3949,7 @@
     <string name="plus_sheet_gift_mode_label">Request Type</string>
     <string name="plus_sheet_gift_self">For myself</string>
     <string name="plus_sheet_gift_direct">Gift code for friend or supervisor</string>
-    <string name="plus_sheet_gift_vault">Gift to the Gift Vault</string>
+    <string name="plus_sheet_gift_vault">Deposit pass in Gift Bank</string>
     <string name="plus_sheet_receipt_attach">Attach receipt photo (optional)</string>
     <string name="plus_sheet_receipt_change">Change photo</string>
     <string name="plus_sheet_receipt_remove">Remove</string>
@@ -3970,10 +3969,10 @@
 
     <string name="settings_section_plus">Hisn Plus &amp; Customization</string>
     <string name="settings_plus_banner_active_title">Hisn Plus Active</string>
-    <string name="settings_plus_banner_active_subtitle">%1$d day(s) remaining — tap to customize or support more</string>
-    <string name="settings_plus_banner_inactive_subtitle">Help keep Hisn free for everyone and support ongoing development</string>
+    <string name="settings_plus_banner_active_subtitle">%1$d day(s) left — tap to customize or buy a gift pass</string>
+    <string name="settings_plus_banner_inactive_subtitle">Unlock themes, stealth icons &amp; 3x AI assistant quota — core protection stays free</string>
     <string name="settings_plus_banner_price_badge">Under 2 EGP/day</string>
-    <string name="settings_plus_banner_cta">Support Hisn</string>
+    <string name="settings_plus_banner_cta">Get Hisn Plus</string>
     <string name="settings_plus_themes_title">Theme Studio</string>
     <string name="settings_plus_themes_subtitle">Light, Dark &amp; AMOLED themes</string>
     <string name="settings_plus_icons_title">App Icon &amp; Name</string>
@@ -4095,7 +4094,7 @@
 
     <!-- Hisn Plus Activation Welcome & Notification -->
     <string name="plus_welcome_title">Welcome to Hisn Plus</string>
-    <string name="plus_welcome_body">Thank you sincerely for your support. Your contribution helps fund servers, AI infrastructure, and ongoing development so Hisn stays completely free and ad-free for everyone who needs it.</string>
+    <string name="plus_welcome_body">Thank you for subscribing to Hisn Plus. Your subscription funds servers, AI infrastructure, and updates so core protection stays free and ad-free.</string>
     <plurals name="plus_welcome_days_format">
         <item quantity="one">Your subscription is active · %1$d day remaining</item>
         <item quantity="other">Your subscription is active · %1$d days remaining</item>

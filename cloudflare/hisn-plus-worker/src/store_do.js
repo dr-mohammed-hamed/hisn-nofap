@@ -6,7 +6,7 @@ import {
   WALLET_ENABLED_INSTRUCTIONS_AR,
   WALLET_ENABLED_INSTRUCTIONS_EN,
   mergeConfigWithDefaults,
-  migrateConfigToV3,
+  migrateConfigToV4,
   normalizeSupportTelegramUrl,
 } from "./defaults.js";
 import {
@@ -35,8 +35,10 @@ function isValidInstallId(id) {
 function isValidActionUrl(url) {
   if (!url) return true;
   if (USSD_ACTION_RE.test(url)) return true;
+  if (typeof url !== "string" || url.includes("\\")) return false;
   try {
     const parsed = new URL(url);
+    if (parsed.username || parsed.password) return false;
     return parsed.protocol === "https:";
   } catch {
     return false;
@@ -44,7 +46,7 @@ function isValidActionUrl(url) {
 }
 
 function didWriteOneRow(cursor) {
-  return typeof cursor?.rowsWritten === "number" ? cursor.rowsWritten === 1 : true;
+  return typeof cursor?.rowsWritten === "number" && cursor.rowsWritten > 0;
 }
 
 export class HisnPlusStoreDO {
@@ -65,10 +67,10 @@ export class HisnPlusStoreDO {
   }
 
   runInTransaction(fn) {
-    if (typeof this.ctx?.storage?.transactionSync === "function") {
-      return this.ctx.storage.transactionSync(fn);
+    if (typeof this.ctx?.storage?.transactionSync !== "function") {
+      throw new Error("Durable Object SQLite transactionSync unavailable");
     }
-    return fn();
+    return this.ctx.storage.transactionSync(fn);
   }
 
   readConfig() {
@@ -84,20 +86,20 @@ export class HisnPlusStoreDO {
       return mergeConfigWithDefaults(null, this.env);
     }
     const merged = mergeConfigWithDefaults(parsed, this.env);
-    const { config, migrated } = migrateConfigToV3(merged, this.env);
+    const { config, migrated } = migrateConfigToV4(merged, this.env);
     if (migrated) {
       try {
         return this.writeConfig(config, Date.now());
       } catch (err) {
-        console.error(JSON.stringify({ event: "config_v3_migration_write_failed", errorName: err?.name || "Error" }));
-        return merged;
+        console.error(JSON.stringify({ event: "config_v4_migration_write_failed", errorName: err?.name || "Error" }));
+        return config;
       }
     }
     return config;
   }
 
   writeConfig(config, nowMs = Date.now()) {
-    const next = { ...config, schemaVersion: 3, updatedAtMs: nowMs };
+    const next = { ...config, schemaVersion: Math.max(4, Number(config?.schemaVersion) || 4), updatedAtMs: nowMs };
     const serialized = JSON.stringify(next);
     this.sql.exec(
       "INSERT INTO config_state (key, value_json, updated_at_ms) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value_json = ?, updated_at_ms = ?",
@@ -374,18 +376,36 @@ export class HisnPlusStoreDO {
           }
 
           let license = null, giftCode = null, vaultId = null;
+          let giftDurationDays = null;
+          const isPatron = reqRow.plan_id === "partner_1000";
           if (reqRow.gift_mode === "DIRECT_CODE") {
-            giftCode = this.insertUniqueGiftCode(reqRow.plan_id, durationDays, requestId, nowMs);
+            const codePlanId = isPatron ? "partner_500" : reqRow.plan_id;
+            giftCode = this.insertUniqueGiftCode(codePlanId, durationDays, requestId, nowMs);
+            giftDurationDays = durationDays;
             this.sql.exec("UPDATE payment_requests SET gift_code = ? WHERE request_id = ?", giftCode, requestId);
+            if (isPatron) {
+              license = this.createOrExtendLicense(reqRow.install_id, "partner_500", durationDays, nowMs);
+              this.sql.exec("UPDATE payment_requests SET license_id = ? WHERE request_id = ?", license.licenseId, requestId);
+            }
           } else if (reqRow.gift_mode === "VAULT") {
             vaultId = generateId("vlt");
-            this.sql.exec("INSERT INTO gift_vault (vault_id, plan_id, duration_days, source_request_id, created_at_ms) VALUES (?, ?, ?, ?, ?)", vaultId, reqRow.plan_id, durationDays, requestId, nowMs);
+            const vaultPlanId = isPatron ? "partner_500" : reqRow.plan_id;
+            this.sql.exec("INSERT INTO gift_vault (vault_id, plan_id, duration_days, source_request_id, created_at_ms) VALUES (?, ?, ?, ?, ?)", vaultId, vaultPlanId, durationDays, requestId, nowMs);
+            if (isPatron) {
+              license = this.createOrExtendLicense(reqRow.install_id, "partner_500", durationDays, nowMs);
+              this.sql.exec("UPDATE payment_requests SET license_id = ? WHERE request_id = ?", license.licenseId, requestId);
+            }
           } else {
             license = this.createOrExtendLicense(reqRow.install_id, reqRow.plan_id, durationDays, nowMs);
             this.sql.exec("UPDATE payment_requests SET license_id = ? WHERE request_id = ?", license.licenseId, requestId);
+            if (isPatron) {
+              giftCode = this.insertUniqueGiftCode("partner_500", durationDays, requestId, nowMs);
+              giftDurationDays = durationDays;
+              this.sql.exec("UPDATE payment_requests SET gift_code = ? WHERE request_id = ?", giftCode, requestId);
+            }
           }
           const updated = this.sql.exec("SELECT * FROM payment_requests WHERE request_id = ?", requestId).toArray()[0];
-          return { conflict: false, updated, license, giftCode, vaultId };
+          return { conflict: false, updated, license, giftCode, giftDurationDays, vaultId };
         });
         if (txResult.conflict) {
           return jsonResponse({ ok: false, error: "already_decided" }, 409);
@@ -395,6 +415,7 @@ export class HisnPlusStoreDO {
           request: mapRequestRow(txResult.updated),
           license: txResult.license,
           giftCode: txResult.giftCode,
+          giftDurationDays: txResult.giftDurationDays,
           vaultId: txResult.vaultId,
         });
       }
@@ -447,10 +468,11 @@ export class HisnPlusStoreDO {
         this.recordAndGetServerAgeDays(installId, nowMs);
         const rows = this.sql.exec("SELECT * FROM gift_codes WHERE code = ?", code).toArray();
         if (rows.length === 0) return jsonResponse({ ok: false, error: "invalid_code" }, 404);
+        if (rows[0].status === "REVOKED") return jsonResponse({ ok: false, error: "gift_code_revoked" }, 409);
         if (rows[0].redeemed_by_install_id) return jsonResponse({ ok: false, error: "already_redeemed" }, 409);
         const txResult = this.runInTransaction(() => {
           const redeemCursor = this.sql.exec(
-            "UPDATE gift_codes SET redeemed_by_install_id = ?, redeemed_at_ms = ? WHERE code = ? AND redeemed_by_install_id IS NULL",
+            "UPDATE gift_codes SET redeemed_by_install_id = ?, redeemed_at_ms = ? WHERE code = ? AND redeemed_by_install_id IS NULL AND (status IS NULL OR status = 'ACTIVE')",
             installId,
             nowMs,
             code
@@ -537,7 +559,7 @@ export class HisnPlusStoreDO {
         const body = await request.json();
         const durationDays = Math.min(MAX_DURATION_DAYS, parsePositiveInt(body?.durationDays, 30));
         const installId = body?.installId ? String(body.installId).trim() : "";
-        const planId = durationDays >= 90 ? "quarterly_150" : "monthly_60";
+        const planId = durationDays >= 365 ? "partner_500" : durationDays >= 90 ? "quarterly_150" : "monthly_60";
         if (installId) {
           if (!isValidInstallId(installId)) return jsonResponse({ ok: false, error: "invalid_install_id" }, 400);
           return jsonResponse({ ok: true, mode: "DIRECT", durationDays, license: this.createOrExtendLicense(installId, planId, durationDays, nowMs) });
@@ -579,6 +601,9 @@ export class HisnPlusStoreDO {
         const txResult = this.runInTransaction(() => {
           let resolvedInstallId = null;
           let revokedCount = 0;
+          let bonusGiftCode = null;
+          let bonusGiftRevoked = false;
+          let bonusGiftRedeemedBy = null;
 
           if (target.startsWith("req_")) {
             const reqRows = this.sql
@@ -586,7 +611,7 @@ export class HisnPlusStoreDO {
               .toArray();
             if (reqRows.length === 0) return { notFound: true };
             const reqRow = reqRows[0];
-            if (reqRow.gift_mode !== "SELF") {
+            if (!reqRow.license_id && reqRow.gift_mode !== "SELF") {
               return { status: 409, error: "request_has_no_direct_license" };
             }
             if (reqRow.status !== "APPROVED" || !reqRow.license_id) {
@@ -599,6 +624,23 @@ export class HisnPlusStoreDO {
               nowMs
             );
             revokedCount = Number(byLic?.rowsWritten || 0);
+            if (reqRow.gift_code) {
+              bonusGiftCode = reqRow.gift_code;
+              const giftRows = this.sql
+                .exec("SELECT * FROM gift_codes WHERE code = ?", reqRow.gift_code)
+                .toArray();
+              if (giftRows.length > 0) {
+                if (giftRows[0].redeemed_by_install_id) {
+                  bonusGiftRedeemedBy = giftRows[0].redeemed_by_install_id;
+                } else {
+                  const revokeGift = this.sql.exec(
+                    "UPDATE gift_codes SET status = 'REVOKED' WHERE code = ? AND redeemed_by_install_id IS NULL",
+                    reqRow.gift_code
+                  );
+                  bonusGiftRevoked = didWriteOneRow(revokeGift);
+                }
+              }
+            }
           } else if (target.startsWith("lic_")) {
             const licRows = this.sql
               .exec("SELECT * FROM licenses WHERE license_id = ? AND status = 'ACTIVE' AND expires_at_ms > ?", target, nowMs)
@@ -629,7 +671,14 @@ export class HisnPlusStoreDO {
           }
 
           if (revokedCount <= 0) return { notFound: true };
-          return { notFound: false, revokedCount, installId: resolvedInstallId };
+          return {
+            notFound: false,
+            revokedCount,
+            installId: resolvedInstallId,
+            bonusGiftCode,
+            bonusGiftRevoked,
+            bonusGiftRedeemedBy,
+          };
         });
         if (txResult.error) {
           return jsonResponse({ ok: false, error: txResult.error }, txResult.status || 400);
@@ -641,6 +690,9 @@ export class HisnPlusStoreDO {
           ok: true,
           revokedCount: txResult.revokedCount,
           installId: txResult.installId,
+          ...(txResult.bonusGiftCode ? { bonusGiftCode: txResult.bonusGiftCode } : {}),
+          ...(txResult.bonusGiftRevoked ? { bonusGiftRevoked: true } : {}),
+          ...(txResult.bonusGiftRedeemedBy ? { bonusGiftRedeemedBy: txResult.bonusGiftRedeemedBy } : {}),
         });
       }
 

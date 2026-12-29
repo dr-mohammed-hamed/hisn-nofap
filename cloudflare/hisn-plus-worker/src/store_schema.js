@@ -112,9 +112,14 @@ export function ensureStoreTables(sql) {
       created_by_request_id TEXT,
       created_at_ms INTEGER NOT NULL,
       redeemed_by_install_id TEXT,
-      redeemed_at_ms INTEGER
+      redeemed_at_ms INTEGER,
+      status TEXT NOT NULL DEFAULT 'ACTIVE'
     )
   `);
+  const giftCols = sql.exec("PRAGMA table_info(gift_codes)").toArray();
+  if (Array.isArray(giftCols) && giftCols.length > 0 && !giftCols.some((c) => c?.name === "status")) {
+    sql.exec("ALTER TABLE gift_codes ADD COLUMN status TEXT NOT NULL DEFAULT 'ACTIVE'");
+  }
   sql.exec(`
     CREATE TABLE IF NOT EXISTS gift_vault (
       vault_id TEXT PRIMARY KEY,

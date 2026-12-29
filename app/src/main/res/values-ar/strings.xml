@@ -2338,8 +2338,8 @@
 
     <!-- Hisn Plus & Developer Support -->
     <string name="plus_settings_card_title">حِصْن بلس</string>
-    <string name="plus_settings_card_subtitle" formatted="false">مزايا التخصيص والرفاهية ودعم استمرار المشروع — الحماية مجانية 100% للجميع</string>
-    <string name="plus_legal_notice">توضيح شفاف: «حِصْن» مشروع برمجي مفتوح المصدر يطوّره ويديره مطوّر فردي بصفة شخصية، وليس جمعية خيرية أو مؤسسة أهلية أو صندوق تبرعات. أي مساهمة عبر «حِصْن بلس» هي دعم شخصي اختياري مباشر للمطوّر لتغطية تكاليف التشغيل والتطوير، ولا تؤثر بأي شكل على مجانية الحماية الكاملة للجميع.</string>
+    <string name="plus_settings_card_subtitle" formatted="false">مزايا التخصيص والخصوصية والويدجت — الحماية الأساسية مجانية 100% للجميع</string>
+    <string name="plus_legal_notice" formatted="false">توضيح قانوني: «حِصْن» مشروع برمجي مفتوح المصدر يطوّره مطوّر مستقل، وليس جمعية خيرية أو جهة لجمع التبرعات. اشتراك «حِصْن بلس» هو ترخيص برمجي اختياري مدفوع بمقابل رقمي محدد (مزايا التخصيص والخصوصية والويدجت وحصة المساعد الذكي الأعلى) لتغطية تكاليف الخوادم والتطوير، بينما تظل منظومة الحماية الأساسية مجانية بالكامل للجميع.</string>
     <string name="plus_offline_banner_title">وضع عدم الاتصال</string>
     <string name="plus_btn_retry">إعادة المحاولة</string>
     <string name="plus_share_btn_label">شارك التطبيق وانشر الفائدة</string>
@@ -4201,14 +4201,12 @@
     <!-- Hisn Plus Customization Studio (WP 2.1) -->
     <string name="plus_studio_title">استوديو تخصيص حِصْن بلس</string>
     <string name="plus_studio_preview_banner_free">وضع المعاينة الحية: يمكنك تجربة كل الثيمات والخطوط الآن، والترقية عند التطبيق.</string>
-    <string name="plus_studio_preview_banner_active">اشتراك حِصْن بلس مفعّل: أي اختيار يُحفظ ويُطبّق فوراً على التطبيق.</string>
-    <string name="plus_studio_preview_card_badge">معاينة حية</string>
+    <string name="plus_studio_preview_banner_active">اشتراك حِصْن بلس مفعّل: عاين الثيم والخط والخلفية، ثم اضغط «تطبيق الاختيار» للحفظ.</string>
+    <string name="plus_studio_preview_card_badge_cd">معاينة محددة</string>
     <string name="plus_studio_preview_card_title">طمأنينة رقمية تُناسب ذوقك</string>
-    <string name="plus_studio_preview_card_body">«وَمَن يَتَوَكَّلْ عَلَى اللَّهِ فَهُوَ حَسْبُهُ» — اختر لوحة الألوان والخط العربي الأقرب لراحتك اليومية.</string>
     <string name="plus_studio_preview_card_action">مثال زر رئيسي</string>
     <string name="plus_studio_apply_cta">تطبيق الاختيار</string>
     <string name="plus_studio_upgrade_to_apply">تفعيل حِصْن بلس للتطبيق</string>
-    <string name="plus_studio_theme_applied">تم تطبيق الثيم بنجاح</string>
     <string name="plus_studio_font_applied">تم تطبيق الخط العربي بنجاح</string>
     <string name="plus_studio_changes_saved">تم حفظ تفضيلات المظهر</string>
 
@@ -4239,8 +4237,8 @@
     <string name="plus_studio_section_visibility">إظهار شارات حِصْن بلس</string>
     <string name="plus_studio_show_ribbon_title">إظهار شريط حِصْن بلس في الرئيسية</string>
     <string name="plus_studio_show_ribbon_desc">شريط ذهبي هادئ يظهر أعلى الصفحة الرئيسية أثناء الاشتراك.</string>
-    <string name="plus_studio_show_star_title">إظهار نجمة حِصْن بلس لشريك المساءلة</string>
-    <string name="plus_studio_show_star_desc">نجمة ذهبية بجانب اسمك لدى شريك المساءلة. يمكنك إخفاؤها في أي وقت.</string>
+    <string name="plus_studio_show_star_title">إظهار درع حِصْن بلس لشريك المساءلة</string>
+    <string name="plus_studio_show_star_desc">شارة درع ذهبي بجانب اسمك لدى شريك المساءلة. يمكنك إخفاؤها في أي وقت.</string>
 
     <string name="plus_studio_section_icons">أيقونات التطبيق والتمويه</string>
     <string name="plus_studio_section_icons_desc">استبدل أيقونة التطبيق بأيقونة «حِصْن بلس» أو أيقونات تمويه خصوصية هادئة.</string>
@@ -4288,7 +4286,7 @@
     <string name="plus_cmp_plus_widgets">ويدجت حصن الطوارئ وويدجت الذكر اليومي</string>
     <string name="plus_cmp_plus_assistant">60 رسالة و15 صورة يومياً وأولوية دائمة</string>
     <string name="plus_cmp_plus_badge">شارة حِصْن بلس في الرئيسية والإشراف</string>
-    <string name="plus_cmp_plus_support_dev">شكر المطوّر وكفالة استمرار الخوادم والتطوير</string>
+    <string name="plus_cmp_plus_support_dev">تمويل استدامة الخوادم والتحديثات المستمرة</string>
 
     <string name="plus_meter_title">شفافية تشغيل الخوادم • %1$s</string>
     <string name="plus_meter_percent">%1$d%% من تغطية هذا الشهر</string>
@@ -4300,9 +4298,9 @@
     <string name="plus_meter_supporters_pending_first">اشتراكك هو الأول هذا الشهر — قيد المراجعة</string>
     <string name="plus_meter_supporters_approved">أنت ضمن %1$d مشترك مساهم هذا الشهر — جزاك الله خيراً</string>
 
-    <string name="plus_home_card_title">ادعم استمرار حِصْن وافتح بلس</string>
-    <string name="plus_home_card_desc_initial">شكراً لثقتك وتفعيلك لحِصْن. الحماية الأساسية مجانية للأبد — اشتراكك في بلس يساعدنا في إبقاء الخوادم والمساعد الذكي متاحين للجميع.</string>
-    <string name="plus_home_card_desc_friday">جمعة مباركة! ساهم في استمرار تطوير حِصْن واستمتع بتخصيص الثيمات والأيقونات ورصيد 3× للمساعد الذكي.</string>
+    <string name="plus_home_card_title">افتح مزايا حِصْن بلس</string>
+    <string name="plus_home_card_desc_initial">شكراً لثقتك وتفعيلك لحِصْن. الحماية الأساسية مجانية للأبد — اشترك في بلس لفتح أيقونات التمويه والثيمات ورصيد 3× للمساعد الذكي.</string>
+    <string name="plus_home_card_desc_friday">جمعة مباركة! استمتع بتخصيص الثيمات وأيقونات التمويه ورصيد 3× للمساعد الذكي مع اشتراك حِصْن بلس.</string>
     <string name="plus_home_card_cta">استكشف حِصْن بلس</string>
     <string name="plus_home_card_dismiss_cd">إخفاء بطاقة حِصْن بلس</string>
 
@@ -4332,6 +4330,7 @@
     <string name="plus_methods_title">طرق التحويل المتاحة</string>
     <string name="plus_method_copy">نسخ</string>
     <string name="plus_method_open">فتح التطبيق</string>
+    <string name="plus_method_open_link">فتح الرابط</string>
     <string name="plus_method_copied">تم نسخ: %1$s</string>
     <string name="plus_method_open_failed">تعذّر فتح التطبيق أو الرابط على هذا الجهاز.</string>
 
@@ -4342,20 +4341,20 @@
     <string name="plus_gift_btn_send">إهداء لصديق</string>
     <string name="plus_gift_btn_redeem">لديّ كود هدية</string>
 
-    <string name="plus_partner_card_title">شريك الحِصْن</string>
-    <string name="plus_partner_card_badge">تقدير اختياري</string>
-    <string name="plus_partner_card_desc">لمن وسّع الله عليه وأراد شكر المطوّر بمساهمة تقديرية أكبر تُعينه على التفرّغ وتطوير المنظومة وتغطية خوادم الذكاء الاصطناعي — تفتح جميع مزايا حِصْن بلس لمدة 3 شهور.</string>
-    <string name="plus_partner_chip_500">500 ج.م</string>
-    <string name="plus_partner_chip_1000">1000 ج.م</string>
+    <string name="plus_partner_card_title">الباقة السنوية وحزمة الراعي</string>
+    <string name="plus_partner_card_badge">أوفر وأشمل</string>
+    <string name="plus_partner_card_desc">وفّر عناء التجديد المتكرر باشتراك سنة كاملة (500 ج.م)، أو اختر حزمة الراعي (1000 ج.م) لتحصل على سنة كاملة لك + كود قسيمة إهداء سنة كاملة لصديق.</string>
+    <string name="plus_partner_chip_500">500 ج.م • سنة</string>
+    <string name="plus_partner_chip_1000">1000 ج.م • سنة + هدية</string>
     <string name="plus_partner_chip_custom">مبلغ آخر</string>
-    <string name="plus_partner_custom_amount_hint">اكتب المبلغ التقديري (ج.م)</string>
+    <string name="plus_partner_custom_amount_hint">اكتب المبلغ (ج.م)</string>
     <string name="plus_partner_custom_amount_error">أدخل مبلغاً صحيحاً بين 10 و100000 ج.م</string>
-    <string name="plus_partner_active_badge">شريك الحِصْن ★</string>
+    <string name="plus_partner_active_badge">عضو سنوي • بلس</string>
 
-    <string name="plus_vault_card_title">توجد هدية متاحة في خزينة الهدايا</string>
-    <string name="plus_vault_card_desc">أحد داعمي «حِصْن» أهدى باقة «حِصْن بلس» لمستخدم مؤهل. يمكنك استلامها الآن مجاناً.</string>
-    <string name="plus_vault_btn_claim">استلام الهدية الآن</string>
-    <string name="plus_vault_claimed_ok">مبارك! تم تفعيل «حِصْن بلس» بنجاح من خزينة الهدايا.</string>
+    <string name="plus_vault_card_title">توجد قسيمة متاحة في بنك القسائم</string>
+    <string name="plus_vault_card_desc">أحد مشتركي حزمة الإهداء وضع قسيمة «حِصْن بلس» لمستخدم مؤهل. يمكنك تفعيلها الآن مجاناً.</string>
+    <string name="plus_vault_btn_claim">تفعيل القسيمة الآن</string>
+    <string name="plus_vault_claimed_ok">مبارك! تم تفعيل «حِصْن بلس» بنجاح من بنك القسائم.</string>
 
     <string name="plus_sheet_confirm_title">تأكيد التحويل</string>
     <string name="plus_sheet_confirm_summary">الباقة: %1$s • المبلغ: %2$d ج.م</string>
@@ -4367,7 +4366,7 @@
     <string name="plus_sheet_gift_mode_label">نوع الطلب</string>
     <string name="plus_sheet_gift_self">لنفسي</string>
     <string name="plus_sheet_gift_direct">كود هدية لصديق أو مشرف</string>
-    <string name="plus_sheet_gift_vault">إهداء في خزينة الهدايا</string>
+    <string name="plus_sheet_gift_vault">إيداع قسيمة في بنك القسائم</string>
     <string name="plus_sheet_receipt_attach">إرفاق صورة الإيصال (اختياري)</string>
     <string name="plus_sheet_receipt_change">تغيير الصورة</string>
     <string name="plus_sheet_receipt_remove">إزالة</string>
@@ -4387,10 +4386,10 @@
 
     <string name="settings_section_plus">حِصْن بلس والتخصيص</string>
     <string name="settings_plus_banner_active_title">حِصْن بلس مفعّل</string>
-    <string name="settings_plus_banner_active_subtitle">متبقٍ %1$d يوم — اضغط للتخصيص أو زيادة الدعم</string>
-    <string name="settings_plus_banner_inactive_subtitle">ساهم في بقاء حِصْن مجانياً للجميع وادعم استمرار تطويره</string>
+    <string name="settings_plus_banner_active_subtitle">متبقٍ %1$d يوم — اضغط للتخصيص أو شراء قسيمة إهداء</string>
+    <string name="settings_plus_banner_inactive_subtitle">افتح الثيمات والتمويه ورصيد 3× للمساعد الذكي — الحماية الأساسية مجانية للأبد</string>
     <string name="settings_plus_banner_price_badge">أقل من 2 ج.م/يوم</string>
-    <string name="settings_plus_banner_cta">ادعم حِصْن</string>
+    <string name="settings_plus_banner_cta">اشترك في بلس</string>
     <string name="settings_plus_themes_title">استوديو الثيمات والمظهر</string>
     <string name="settings_plus_themes_subtitle">ثيمات نهارية وليلية ووضع AMOLED</string>
     <string name="settings_plus_icons_title">الأيقونة واسم التطبيق</string>
@@ -4512,7 +4511,7 @@
 
     <!-- Hisn Plus Activation Welcome & Notification -->
     <string name="plus_welcome_title">أهلاً بك في حِصْن بلس</string>
-    <string name="plus_welcome_body">شكراً جزيلاً لدعمك الكريم. مساهمتك تُعين على تشغيل الخوادم والذكاء الاصطناعي وتطوير «حِصْن» ليبقى مجانياً بالكامل وبلا إعلانات لكل من يحتاجه.</string>
+    <string name="plus_welcome_body">شكراً لاشتراكك في «حِصْن بلس». اشتراكك يغطي تشغيل الخوادم والذكاء الاصطناعي وتطوير المنظومة لتبقى الحماية الأساسية مجانية وبلا إعلانات.</string>
     <plurals name="plus_welcome_days_format">
         <item quantity="zero">اشتراكك نشط الآن · متبقٍ %1$d يوم</item>
         <item quantity="one">اشتراكك نشط الآن · متبقٍ يوم واحد</item>
