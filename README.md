@@ -411,6 +411,16 @@ Our GitHub Actions pipeline ([`.github/workflows/ci.yml`](.github/workflows/ci.y
 
 > **Transparency Note:** Hisn is an independent open-source software project maintained by an individual developer—not a registered charity, NGO, or official endowment (Waqf). Any contribution is a voluntary personal sponsorship directly to the developer. *(Full Arabic details are in [README.ar.md](README.ar.md).)*
 
+### ✨ Hisn Plus (Optional Supporter Perks)
+Core protection in **Hisn** is always **100% free**. **Hisn Plus** is an optional supporter tier that unlocks visual customization perks—including the **Theme Closet** carousel—while helping fund servers, AI infrastructure, and ongoing development.
+
+International **Ko-fi** passes (**one-time payment**, no auto-renewal) at **[ko-fi.com/dr_mohammed_hamed](https://ko-fi.com/dr_mohammed_hamed)**:
+* **$5** — 3 Months
+* **$15** — 1 Full Year
+* **$30** — Patron Bundle (1 Year + 1-Year Gift Code for a friend)
+
+After paying, return to the **Hisn** app and enter the payer name or email to confirm activation.
+
 <div align="center">
 
 <a href="https://paypal.me/mh22887565" target="_blank">
