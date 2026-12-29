@@ -35,8 +35,18 @@ data class SettingsHubStrings(
     val otaStatusDownloadingFormat: (Int) -> String,
     val otaStatusVerifying: String,
     val otaStatusInstalling: String,
+    val otaStatusReadyToInstall: String = "",
     val otaStatusActionRequired: String,
     val otaStatusError: String,
+    val otaInlineCheck: String = "",
+    val otaInlineChecking: String = "",
+    val otaInlineUpdate: String = "",
+    val otaInlineDownloadingFormat: (Int) -> String = { pct -> "$pct%" },
+    val otaInlineVerifying: String = "",
+    val otaInlineInstall: String = "",
+    val otaInlineInstalling: String = "",
+    val otaInlineComplete: String = "",
+    val otaInlineRetry: String = "",
     val diagnosticsTitle: String,
     val diagnosticsSubtitle: String,
     val communityReportTitle: String = "",
@@ -94,8 +104,18 @@ data class SettingsHubStrings(
             otaStatusDownloadingFormat = { pct -> context.getString(R.string.ota_status_downloading_short, pct) },
             otaStatusVerifying = context.getString(R.string.btn_verifying_update),
             otaStatusInstalling = context.getString(R.string.ota_status_installing_short),
+            otaStatusReadyToInstall = context.getString(R.string.ota_status_ready_to_install_short),
             otaStatusActionRequired = context.getString(R.string.ota_status_action_required_short),
             otaStatusError = context.getString(R.string.ota_status_error_short),
+            otaInlineCheck = context.getString(R.string.ota_inline_btn_check),
+            otaInlineChecking = context.getString(R.string.ota_inline_btn_checking),
+            otaInlineUpdate = context.getString(R.string.ota_inline_btn_update),
+            otaInlineDownloadingFormat = { pct -> context.getString(R.string.ota_inline_btn_downloading, pct.coerceAtLeast(0)) },
+            otaInlineVerifying = context.getString(R.string.ota_inline_btn_verifying),
+            otaInlineInstall = context.getString(R.string.ota_inline_btn_install),
+            otaInlineInstalling = context.getString(R.string.ota_inline_btn_installing),
+            otaInlineComplete = context.getString(R.string.ota_inline_btn_complete),
+            otaInlineRetry = context.getString(R.string.ota_inline_btn_retry),
             diagnosticsTitle = context.getString(R.string.settings_diagnostics_title),
             diagnosticsSubtitle = context.getString(R.string.settings_diagnostics_subtitle),
             communityReportTitle = context.getString(R.string.settings_community_report_title),
@@ -224,7 +244,9 @@ object SettingsHubListBuilder {
 
         val otaSubtitle = "v${state.appVersionName} · ${resolveOtaStatusText(state.otaState, strings)}"
         val hasPendingUpdate = state.otaState is OtaUpdateState.UpdateAvailable ||
+            state.otaState is OtaUpdateState.ReadyToInstall ||
             state.otaState is OtaUpdateState.PendingUserAction
+        val otaInlineAction = resolveOtaInlineAction(state.otaState, strings)
 
         val systemGroup = SettingsHubItem.GroupCard(
             groupId = "system",
@@ -235,16 +257,10 @@ object SettingsHubListBuilder {
                     iconRes = R.drawable.ic_system_update,
                     title = strings.otaTitle,
                     subtitle = otaSubtitle,
-                    badgeText = if (hasPendingUpdate) strings.otaUpdateBadge else null,
-                    badgeTone = if (hasPendingUpdate) SettingsBadgeTone.PRIMARY else SettingsBadgeTone.NONE,
+                    badgeText = if (hasPendingUpdate && otaInlineAction == null) strings.otaUpdateBadge else null,
+                    badgeTone = if (hasPendingUpdate && otaInlineAction == null) SettingsBadgeTone.PRIMARY else SettingsBadgeTone.NONE,
+                    inlineAction = otaInlineAction,
                     searchKeywords = "ota update beta version تحديثات اصدار بيتا"
-                ),
-                SettingsRowModel(
-                    action = SettingsRowAction.DIAGNOSTICS,
-                    iconRes = R.drawable.ic_diagnostics,
-                    title = strings.diagnosticsTitle,
-                    subtitle = strings.diagnosticsSubtitle,
-                    searchKeywords = "diagnostics logs telemetry report سجل تشخيص تقرير"
                 ),
                 SettingsRowModel(
                     action = SettingsRowAction.COMMUNITY_REPORT,
@@ -252,6 +268,13 @@ object SettingsHubListBuilder {
                     title = strings.communityReportTitle,
                     subtitle = strings.communityReportSubtitle,
                     searchKeywords = "community telegram bug loophole report مجتمع تيليجرام ثغرة ثغرات بلاغ ابلاغ اقتراح"
+                ),
+                SettingsRowModel(
+                    action = SettingsRowAction.DIAGNOSTICS,
+                    iconRes = R.drawable.ic_diagnostics,
+                    title = strings.diagnosticsTitle,
+                    subtitle = strings.diagnosticsSubtitle,
+                    searchKeywords = "diagnostics logs telemetry report سجل تشخيص تقرير"
                 )
             )
         )
@@ -371,9 +394,60 @@ object SettingsHubListBuilder {
             is OtaUpdateState.UpdateAvailable -> strings.otaStatusAvailableFormat(otaState.info.versionName)
             is OtaUpdateState.Downloading -> strings.otaStatusDownloadingFormat(otaState.progressPercent)
             is OtaUpdateState.Verifying -> strings.otaStatusVerifying
-            is OtaUpdateState.ReadyToInstall, is OtaUpdateState.Installing -> strings.otaStatusInstalling
+            is OtaUpdateState.ReadyToInstall -> strings.otaStatusReadyToInstall.ifBlank { strings.otaStatusInstalling }
+            is OtaUpdateState.Installing -> strings.otaStatusInstalling
             is OtaUpdateState.PendingUserAction -> strings.otaStatusActionRequired
             is OtaUpdateState.Error -> strings.otaStatusError
+        }
+    }
+
+    private fun resolveOtaInlineAction(
+        otaState: OtaUpdateState,
+        strings: SettingsHubStrings
+    ): SettingsRowInlineAction? {
+        return when (otaState) {
+            is OtaUpdateState.Idle, is OtaUpdateState.NoUpdateAvailable ->
+                strings.otaInlineCheck.takeIf { it.isNotBlank() }?.let {
+                    SettingsRowInlineAction(label = it, enabled = true, emphasized = false)
+                }
+            is OtaUpdateState.Checking ->
+                strings.otaInlineChecking.takeIf { it.isNotBlank() }?.let {
+                    SettingsRowInlineAction(label = it, enabled = false, emphasized = false)
+                }
+            is OtaUpdateState.UpdateAvailable ->
+                strings.otaInlineUpdate.takeIf { it.isNotBlank() }?.let {
+                    SettingsRowInlineAction(label = it, enabled = true, emphasized = true)
+                }
+            is OtaUpdateState.Downloading ->
+                SettingsRowInlineAction(
+                    label = if (otaState.progressPercent >= 0) {
+                        strings.otaInlineDownloadingFormat(otaState.progressPercent)
+                    } else {
+                        strings.otaInlineChecking.ifBlank { "..." }
+                    },
+                    enabled = false,
+                    emphasized = false
+                )
+            is OtaUpdateState.Verifying ->
+                strings.otaInlineVerifying.takeIf { it.isNotBlank() }?.let {
+                    SettingsRowInlineAction(label = it, enabled = false, emphasized = false)
+                }
+            is OtaUpdateState.ReadyToInstall ->
+                strings.otaInlineInstall.takeIf { it.isNotBlank() }?.let {
+                    SettingsRowInlineAction(label = it, enabled = true, emphasized = true)
+                }
+            is OtaUpdateState.Installing ->
+                strings.otaInlineInstalling.takeIf { it.isNotBlank() }?.let {
+                    SettingsRowInlineAction(label = it, enabled = false, emphasized = false)
+                }
+            is OtaUpdateState.PendingUserAction ->
+                strings.otaInlineComplete.takeIf { it.isNotBlank() }?.let {
+                    SettingsRowInlineAction(label = it, enabled = true, emphasized = true)
+                }
+            is OtaUpdateState.Error ->
+                strings.otaInlineRetry.takeIf { it.isNotBlank() }?.let {
+                    SettingsRowInlineAction(label = it, enabled = true, emphasized = false)
+                }
         }
     }
 

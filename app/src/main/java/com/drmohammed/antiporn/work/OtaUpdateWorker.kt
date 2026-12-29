@@ -11,12 +11,14 @@ import androidx.work.WorkManager
 import androidx.work.WorkRequest
 import androidx.work.WorkerParameters
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
+import com.drmohammed.antiporn.ota.remote.OtaRemoteSource
 import com.drmohammed.antiporn.ota.repository.OtaRepository
 import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import timber.log.Timber
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 /**
@@ -51,7 +53,8 @@ class OtaUpdateWorker(
                     errorDetails = error?.message,
                     metadata = "runAttempt=$runAttemptCount"
                 )
-                return@withContext if (runAttemptCount < 3) Result.retry() else Result.failure()
+                val isRetryable = shouldRetryFailure(error)
+                return@withContext if (isRetryable && runAttemptCount < 3) Result.retry() else Result.failure()
             }
             BlackBoxRecorder.record(
                 context = applicationContext,
@@ -77,7 +80,7 @@ class OtaUpdateWorker(
                 errorDetails = e.message,
                 metadata = "runAttempt=$runAttemptCount"
             )
-            if (runAttemptCount < 3) {
+            if (shouldRetryFailure(e) && runAttemptCount < 3) {
                 Result.retry()
             } else {
                 Result.failure()
@@ -88,6 +91,33 @@ class OtaUpdateWorker(
     companion object {
         const val WORK_NAME = "hisn_periodic_ota_update_work"
         private const val REPEAT_INTERVAL_HOURS = 24L
+
+        internal fun shouldRetryFailure(error: Throwable?): Boolean {
+            if (error == null) return false
+            val chain = generateSequence(error) { it.cause }.take(5).toList()
+            for (throwable in chain) {
+                val msg = throwable.message.orEmpty()
+                if (msg.contains("UNTRUSTED_SIGNER_CERT", ignoreCase = true) ||
+                    msg.contains("PACKAGE_MISMATCH", ignoreCase = true) ||
+                    msg.contains("VERSION_CODE_MISMATCH", ignoreCase = true) ||
+                    msg.contains("MISSING_SHA256", ignoreCase = true) ||
+                    msg.contains("quarantined", ignoreCase = true)
+                ) {
+                    return false
+                }
+                if (msg.contains("SHA256_MISMATCH", ignoreCase = true) ||
+                    msg.contains("SIZE_MISMATCH", ignoreCase = true) ||
+                    msg.contains("INVALID_ARCHIVE", ignoreCase = true) ||
+                    msg.contains("FILE_MISSING_OR_EMPTY", ignoreCase = true)
+                ) {
+                    return true
+                }
+                if (throwable is IOException) {
+                    return OtaRemoteSource.isRetryableDownloadFailure(throwable)
+                }
+            }
+            return false
+        }
 
         /**
          * Schedules the periodic OTA update worker with network constraints and KEEP policy.

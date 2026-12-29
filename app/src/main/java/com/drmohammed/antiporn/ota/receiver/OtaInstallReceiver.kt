@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import com.drmohammed.antiporn.AntiPornApplication
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.ota.installer.OtaInstallCompletionTracker
@@ -118,8 +120,10 @@ class OtaInstallReceiver : BroadcastReceiver() {
                             runBlocking {
                                 executeSuccessWork(appContext, apkPath, shouldShowResultNotifications)
                             }
-                            runCatching { statusListener?.onInstallSuccess() }
-                                .onFailure { Timber.tag(TAG).w(it, "statusListener.onInstallSuccess failed") }
+                            Handler(Looper.getMainLooper()).post {
+                                runCatching { statusListener?.onInstallSuccess() }
+                                    .onFailure { Timber.tag(TAG).w(it, "statusListener.onInstallSuccess failed") }
+                            }
                             notifyInternalResult(appContext, status, message)
                         } catch (e: Exception) {
                             Timber.tag(TAG).e(e, "Error handling STATUS_SUCCESS in OtaInstallReceiver fallback")
@@ -233,7 +237,9 @@ class OtaInstallReceiver : BroadcastReceiver() {
                         } catch (e: Exception) {
                             Timber.tag(TAG).e(e, "Error handling install failure in OtaInstallReceiver fallback")
                         } finally {
-                            dispatchFailureCallback(fallbackIntent, versionName, status, cleanMessage)
+                            Handler(Looper.getMainLooper()).post {
+                                dispatchFailureCallback(fallbackIntent, versionName, status, cleanMessage)
+                            }
                             notifyInternalResult(appContext, status, message)
                             finishPendingResultSafely(pendingResult)
                         }
@@ -335,8 +341,17 @@ class OtaInstallReceiver : BroadcastReceiver() {
                     "OTA_INSTALL_RECEIVER_FAILURE_$status"
                 )
             }.onFailure { Timber.tag(TAG).w(it, "Error restoring VPN after OTA failure") }
-            runCatching { OtaInteractiveFallbackHelper.deleteStagedApkQuietly(apkPath) }
-                .onFailure { Timber.tag(TAG).w(it, "Error deleting staged OTA APK") }
+            val shouldDeleteStagedApk =
+                status == PackageInstaller.STATUS_FAILURE_STORAGE ||
+                    status == PackageInstaller.STATUS_FAILURE_INVALID ||
+                    status == PackageInstaller.STATUS_FAILURE_INCOMPATIBLE
+            if (shouldDeleteStagedApk) {
+                runCatching { OtaInteractiveFallbackHelper.deleteStagedApkQuietly(apkPath) }
+                    .onFailure { Timber.tag(TAG).w(it, "Error deleting staged OTA APK after status %d", status) }
+            }
+            // For transient/aborted failures, keep the verified staged APK so the user can retry
+            // installation without re-downloading. Obsolete/corrupt APKs are cleaned up on
+            // STATUS_SUCCESS, newer version, or explicit re-download.
         }
         return fallbackIntent
     }

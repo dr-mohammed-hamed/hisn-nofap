@@ -235,4 +235,23 @@ class OtaModelsAndVerifierTest {
         assertFalse(com.drmohammed.antiporn.ota.remote.OtaRemoteSource.isAllowedOtaUri("https://github.com@evil.com/app.apk", base))
         assertFalse(com.drmohammed.antiporn.ota.remote.OtaRemoteSource.isAllowedOtaUri("", base))
     }
+
+    @Test
+    fun `normalizeCertificateSha256ToHex and pinned fallback match base64url and hex fingerprints`() {
+        val hex = "0b18bb0ca9f775d7095d822e0cd5dd94a37ce04b8abbc05fd0bd129123c238c9"
+        val base64Url = "Cxi7DKn3ddcJXYIuDNXdlKN84EuKu8Bf0L0SkSPCOMk"
+        val colonHex = "0B:18:BB:0C:A9:F7:75:D7:09:5D:82:2E:0C:D5:DD:94:A3:7C:E0:4B:8A:BB:C0:5F:D0:BD:12:91:23:C2:38:C9"
+
+        assertEquals(hex, OtaIntegrityVerifier.normalizeCertificateSha256ToHex(base64Url))
+        assertEquals(hex, OtaIntegrityVerifier.normalizeCertificateSha256ToHex(hex))
+        assertEquals(hex, OtaIntegrityVerifier.normalizeCertificateSha256ToHex(colonHex))
+        assertNull(OtaIntegrityVerifier.normalizeCertificateSha256ToHex(null))
+        assertNull(OtaIntegrityVerifier.normalizeCertificateSha256ToHex("not-a-hash"))
+        // Non-canonical trailing bits (k->l) must be rejected
+        assertNull(OtaIntegrityVerifier.normalizeCertificateSha256ToHex("Cxi7DKn3ddcJXYIuDNXdlKN84EuKu8Bf0L0SkSPCOMl"))
+
+        assertTrue(OtaIntegrityVerifier.canFallbackToPinnedManifestCert(setOf(hex), base64Url))
+        assertFalse(OtaIntegrityVerifier.canFallbackToPinnedManifestCert(setOf("a".repeat(64)), base64Url))
+        assertFalse(OtaIntegrityVerifier.canFallbackToPinnedManifestCert(setOf(hex), null))
+    }
 }

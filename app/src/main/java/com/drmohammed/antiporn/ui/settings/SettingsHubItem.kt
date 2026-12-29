@@ -27,6 +27,12 @@ enum class SettingsBadgeTone {
     PLUS_GOLD
 }
 
+data class SettingsRowInlineAction(
+    val label: String,
+    val enabled: Boolean = true,
+    val emphasized: Boolean = false
+)
+
 data class SettingsRowModel(
     val action: SettingsRowAction,
     @DrawableRes val iconRes: Int,
@@ -34,6 +40,7 @@ data class SettingsRowModel(
     val subtitle: String,
     val badgeText: String? = null,
     val badgeTone: SettingsBadgeTone = SettingsBadgeTone.NONE,
+    val inlineAction: SettingsRowInlineAction? = null,
     val searchKeywords: String = ""
 )
 

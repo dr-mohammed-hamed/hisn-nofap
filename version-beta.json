@@ -1,12 +1,12 @@
 {
-    "versionCode": 67,
-    "versionName": "1.99.7-beta.7",
-    "minSupportedVersion": 1,
-    "apkFileName": "antiporn-beta-v1.99.7-beta.7-b67.apk",
-    "downloadUrl": "https://pub-e568dc85c0ec4f2fb3d1b90e310b4310.r2.dev/antiporn-beta-v1.99.7-beta.7-b67.apk",
-    "fileSizeBytes": 38627864,
-    "sha256ApkHash": "4f7e14a3ba8d20f08ae4692d1314e0f01ae2b031cc2354313e98b1c7469629e6",
-    "sha256CertificateChecksum": "Cxi7DKn3ddcJXYIuDNXdlKN84EuKu8Bf0L0SkSPCOMk",
-    "releaseNotes": "إصدار تجريبي 1.99.7-beta.7 (بناء 67): إضافة وضع عدّاد الذكر في الوقفة مع بطاقة في الصفحة الرئيسية، وإعادة تصميم إعدادات الوقفة ومعاينة البوابة، وتعزيز موثوقية التفعيل والترقية الصامتة.",
-    "releaseDate": "2026-12-21"
+    "versionCode":  68,
+    "versionName":  "1.99.7-beta.8",
+    "minSupportedVersion":  1,
+    "apkFileName":  "antiporn-beta-v1.99.7-beta.8-b68.apk",
+    "downloadUrl":  "https://pub-e568dc85c0ec4f2fb3d1b90e310b4310.r2.dev/antiporn-beta-v1.99.7-beta.8-b68.apk",
+    "fileSizeBytes":  39759098,
+    "sha256ApkHash":  "95851cfcf14cee17ec70e9d7774adeb0f1b940557d6b833b31bfe09d9130dad1",
+    "sha256CertificateChecksum":  "Cxi7DKn3ddcJXYIuDNXdlKN84EuKu8Bf0L0SkSPCOMk",
+    "releaseNotes":  "إصدار تجريبي 1.99.7-beta.8 (بناء 68): تحديث الإعدادات الافتراضية للوقفة مع الترحيل والتفعيل التلقائي لمرة واحدة للتطبيقات المقترحة، وإعادة تصميم واجهات المتصفح الخفي وفلترة المواقع وحظر التجوال والإشعارات والقفل المتأخر و«حِصْن بلس»، وتحسينات شاملة للأمان والأداء وتفعيل مسؤول الجهاز.",
+    "releaseDate":  "2026-12-28"
 }

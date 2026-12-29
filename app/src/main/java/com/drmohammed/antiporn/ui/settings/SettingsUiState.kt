@@ -40,6 +40,8 @@ data class SettingsUiState(
     val isGpuReprobeInProgress: Boolean = false,
     val isDeviceOwner: Boolean = false,
     val otaState: OtaUpdateState = OtaUpdateState.Idle,
+    val hasCachedApkForTarget: Boolean = false,
+    val hasTempDownloadForTarget: Boolean = false,
     val isBetaChannelEnabled: Boolean = false,
     val appVersionName: String = "1.0",
     val appVersionCode: Long = 1L,

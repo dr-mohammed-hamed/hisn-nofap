@@ -66,6 +66,7 @@
                             android:id="@+id/tvOtaSheetVersion"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
+                            android:textAlignment="viewStart"
                             android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
                             android:textColor="?attr/colorOnSurface" />
 
@@ -74,6 +75,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="@dimen/hisn_space_xxs"
+                            android:textAlignment="viewStart"
                             android:textAppearance="@style/TextAppearance.Hisn.Caption"
                             android:textColor="?attr/colorOnSurfaceVariant" />
                     </LinearLayout>
@@ -94,6 +96,15 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="@dimen/hisn_space_md"
                     android:text="@string/btn_check_update_short" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnOtaSheetRedownload"
+                    style="@style/Widget.Hisn.Button.Outlined"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/hisn_space_xs"
+                    android:text="@string/ota_btn_redownload"
+                    android:visibility="gone" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 

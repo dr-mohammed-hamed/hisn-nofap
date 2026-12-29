@@ -24,6 +24,7 @@ class SettingsHubAdapter(
     private val onEditDeviceName: () -> Unit,
     private val onLinkGoogle: () -> Unit,
     private val onRowClick: (SettingsRowAction) -> Unit,
+    private val onRowInlineAction: (SettingsRowAction) -> Unit = {},
     private val onSupportClick: () -> Unit,
     private val onFooterClick: (String) -> Unit
 ) : ListAdapter<SettingsHubItem, RecyclerView.ViewHolder>(DIFF_CALLBACK) {
@@ -160,6 +161,35 @@ class SettingsHubAdapter(
                 }
             } else {
                 rowBinding.tvRowBadge.visibility = View.GONE
+            }
+
+            val inlineAction = row.inlineAction
+            if (inlineAction != null) {
+                rowBinding.btnRowInlineAction.visibility = View.VISIBLE
+                rowBinding.btnRowInlineAction.text = inlineAction.label
+                rowBinding.btnRowInlineAction.isEnabled = inlineAction.enabled
+                val bgAttr = if (inlineAction.emphasized) {
+                    androidx.appcompat.R.attr.colorPrimary
+                } else {
+                    com.google.android.material.R.attr.colorSecondaryContainer
+                }
+                val fgAttr = if (inlineAction.emphasized) {
+                    com.google.android.material.R.attr.colorOnPrimary
+                } else {
+                    com.google.android.material.R.attr.colorOnSecondaryContainer
+                }
+                rowBinding.btnRowInlineAction.backgroundTintList =
+                    android.content.res.ColorStateList.valueOf(MaterialColors.getColor(rowBinding.root, bgAttr))
+                rowBinding.btnRowInlineAction.setTextColor(MaterialColors.getColor(rowBinding.root, fgAttr))
+                rowBinding.btnRowInlineAction.alpha = if (inlineAction.enabled) 1f else 0.55f
+                rowBinding.btnRowInlineAction.setOnClickListener {
+                    runDebounced { onRowInlineAction(row.action) }
+                }
+                rowBinding.ivRowChevron.visibility = View.GONE
+            } else {
+                rowBinding.btnRowInlineAction.visibility = View.GONE
+                rowBinding.btnRowInlineAction.setOnClickListener(null)
+                rowBinding.ivRowChevron.visibility = View.VISIBLE
             }
 
             rowBinding.root.setOnClickListener {

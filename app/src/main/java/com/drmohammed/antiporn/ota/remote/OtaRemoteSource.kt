@@ -89,37 +89,81 @@ object OtaRemoteSource {
      */
     suspend fun fetchLatestVersion(url: String = DEFAULT_VERSION_URL): Result<OtaVersionInfo> =
         withContext(Dispatchers.IO) {
+            val trimmedUrl = url.trim()
+            if (!isAllowedOtaUri(trimmedUrl)) {
+                return@withContext Result.failure(
+                    IOException("Untrusted OTA version metadata URL rejected: $trimmedUrl")
+                )
+            }
             var connection: HttpURLConnection? = null
             try {
-                val parsedUri = URI.create(url)
-                connection = (parsedUri.toURL().openConnection() as HttpURLConnection).apply {
-                    requestMethod = "GET"
-                    connectTimeout = CONNECT_TIMEOUT_MS
-                    readTimeout = READ_TIMEOUT_MS
-                    instanceFollowRedirects = true
-                    setRequestProperty("Accept", "application/json")
-                    setRequestProperty("User-Agent", "AntiPorn-OTA-Client")
+                var currentUrl = trimmedUrl
+                var redirectCount = 0
+                val maxRedirects = 5
+                while (redirectCount < maxRedirects) {
+                    currentCoroutineContext().ensureActive()
+                    val parsedUri = URI.create(currentUrl)
+                    val conn = (parsedUri.toURL().openConnection() as HttpURLConnection).apply {
+                        requestMethod = "GET"
+                        connectTimeout = CONNECT_TIMEOUT_MS
+                        readTimeout = READ_TIMEOUT_MS
+                        instanceFollowRedirects = false
+                        setRequestProperty("Accept", "application/json")
+                        setRequestProperty("User-Agent", "AntiPorn-OTA-Client")
+                    }
+                    connection = conn
+                    val code = conn.responseCode
+                    if (code == HttpURLConnection.HTTP_MOVED_PERM ||
+                        code == HttpURLConnection.HTTP_MOVED_TEMP ||
+                        code == HttpURLConnection.HTTP_SEE_OTHER ||
+                        code == 307 || code == 308
+                    ) {
+                        val redirectLocation = conn.getHeaderField("Location")
+                        conn.disconnect()
+                        connection = null
+                        if (redirectLocation.isNullOrBlank()) {
+                            return@withContext Result.failure(
+                                IOException("Redirect HTTP $code missing Location header")
+                            )
+                        }
+                        val resolvedLocation = try {
+                            parsedUri.resolve(redirectLocation.trim()).toString()
+                        } catch (_: Exception) {
+                            redirectLocation.trim()
+                        }
+                        if (!isAllowedOtaUri(resolvedLocation)) {
+                            return@withContext Result.failure(
+                                IOException("Untrusted OTA metadata redirect rejected: $resolvedLocation")
+                            )
+                        }
+                        currentUrl = resolvedLocation
+                        redirectCount++
+                        continue
+                    }
+                    break
                 }
 
-                val responseCode = connection.responseCode
+                val finalConn = connection
+                    ?: return@withContext Result.failure(IOException("Failed to fetch version metadata from $trimmedUrl"))
+                val responseCode = finalConn.responseCode
                 if (responseCode != HttpURLConnection.HTTP_OK) {
-                    val errorMsg = "HTTP $responseCode: ${connection.responseMessage}"
+                    val errorMsg = "HTTP $responseCode: ${finalConn.responseMessage}"
                     Timber.tag(TAG).e("Version fetch failed: $errorMsg")
                     return@withContext Result.failure(IOException("Failed to fetch version metadata ($errorMsg)"))
                 }
 
-                val jsonResponse = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                val jsonResponse = finalConn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
                 if (jsonResponse.isBlank()) {
-                    return@withContext Result.failure(IOException("Empty response received from $url"))
+                    return@withContext Result.failure(IOException("Empty response received from $trimmedUrl"))
                 }
 
                 val versionInfo = OtaVersionInfo.fromJson(jsonResponse)
                 Result.success(versionInfo)
             } catch (ce: CancellationException) {
                 throw ce
-            } catch (t: Throwable) {
-                Timber.tag(TAG).e(t, "Error fetching version info from $url")
-                Result.failure(t)
+            } catch (e: Exception) {
+                Timber.tag(TAG).e(e, "Error fetching version info from $trimmedUrl")
+                Result.failure(e)
             } finally {
                 try {
                     connection?.disconnect()
@@ -142,7 +186,8 @@ object OtaRemoteSource {
         if (error is CancellationException) return false
         val msg = error.message.orEmpty()
         if (msg.contains("Insecure HTTP", ignoreCase = true) ||
-            msg.contains("Untrusted OTA", ignoreCase = true)
+            msg.contains("Untrusted OTA", ignoreCase = true) ||
+            msg.contains("missing Location header", ignoreCase = true)
         ) return false
         if (msg.contains("HTTP 4", ignoreCase = true) && !msg.contains("HTTP 416") && !msg.contains("HTTP 429")) {
             return false
@@ -166,6 +211,7 @@ object OtaRemoteSource {
     suspend fun downloadApk(
         downloadUrl: String,
         destinationFile: File,
+        forceRestart: Boolean = false,
         onProgress: (downloadedBytes: Long, totalBytes: Long, percent: Int) -> Unit = { _, _, _ -> }
     ): Result<File> = withContext(Dispatchers.IO) {
         val parentDir = destinationFile.parentFile ?: destinationFile.absoluteFile.parentFile ?: File(".")
@@ -173,14 +219,15 @@ object OtaRemoteSource {
             parentDir.mkdirs()
         }
 
-        if (!isAllowedOtaUri(downloadUrl)) {
+        val trimmedDownloadUrl = downloadUrl.trim()
+        if (!isAllowedOtaUri(trimmedDownloadUrl)) {
             return@withContext Result.failure(
-                IOException("Untrusted OTA APK download URL rejected: $downloadUrl")
+                IOException("Untrusted OTA APK download URL rejected: $trimmedDownloadUrl")
             )
         }
 
         val tempFile = File(parentDir, "${destinationFile.name}.tmp")
-        if (tempFile.exists()) {
+        if (forceRestart && tempFile.exists()) {
             tempFile.delete()
         }
 
@@ -189,7 +236,7 @@ object OtaRemoteSource {
             var connection: HttpURLConnection? = null
             try {
                 val existingBytes = if (tempFile.exists() && tempFile.length() > 0L) tempFile.length() else 0L
-                var currentUrl = downloadUrl
+                var currentUrl = trimmedDownloadUrl
                 var redirectCount = 0
                 val maxRedirects = 5
 
@@ -209,6 +256,7 @@ object OtaRemoteSource {
                             setRequestProperty("Range", "bytes=$existingBytes-")
                         }
                     }
+                    connection = conn
 
                     val code = conn.responseCode
                     if (code == HttpURLConnection.HTTP_MOVED_PERM ||
@@ -218,30 +266,31 @@ object OtaRemoteSource {
                     ) {
                         val redirectLocation = conn.getHeaderField("Location")
                         conn.disconnect()
-                        if (!redirectLocation.isNullOrBlank()) {
-                            val resolvedLocation = try {
-                                uri.resolve(redirectLocation.trim()).toString()
-                            } catch (_: Exception) {
-                                redirectLocation.trim()
-                            }
-                            if (!isAllowedOtaUri(resolvedLocation)) {
-                                if (tempFile.exists()) tempFile.delete()
-                                return@withContext Result.failure(
-                                    IOException("Untrusted OTA redirect rejected: $resolvedLocation")
-                                )
-                            }
-                            currentUrl = resolvedLocation
-                            redirectCount++
-                            continue
+                        connection = null
+                        if (redirectLocation.isNullOrBlank()) {
+                            throw IOException("Redirect HTTP $code missing Location header")
                         }
+                        val resolvedLocation = try {
+                            uri.resolve(redirectLocation.trim()).toString()
+                        } catch (_: Exception) {
+                            redirectLocation.trim()
+                        }
+                        if (!isAllowedOtaUri(resolvedLocation)) {
+                            if (tempFile.exists()) tempFile.delete()
+                            return@withContext Result.failure(
+                                IOException("Untrusted OTA redirect rejected: $resolvedLocation")
+                            )
+                        }
+                        currentUrl = resolvedLocation
+                        redirectCount++
+                        continue
                     }
 
-                    connection = conn
                     break
                 }
 
                 val finalConn = connection
-                    ?: throw IOException("Failed to establish connection to $downloadUrl")
+                    ?: throw IOException("Failed to establish connection to $trimmedDownloadUrl")
 
                 val responseCode = finalConn.responseCode
                 val appendMode: Boolean
@@ -250,17 +299,29 @@ object OtaRemoteSource {
 
                 when (responseCode) {
                     HttpURLConnection.HTTP_PARTIAL -> {
+                        val contentRange = finalConn.getHeaderField("Content-Range")
+                        if (!contentRange.isNullOrBlank() && !contentRange.trim().startsWith("bytes $existingBytes-")) {
+                            if (tempFile.exists()) tempFile.delete()
+                            throw IOException("Invalid Content-Range for resume: $contentRange (expected start $existingBytes)")
+                        }
                         appendMode = true
                         downloadedBytes = existingBytes
-                        totalBytes = parseTotalBytesFromContentRange(finalConn.getHeaderField("Content-Range"))
+                        totalBytes = parseTotalBytesFromContentRange(contentRange)
                             .takeIf { it > 0L }
                             ?: (finalConn.getHeaderField("Content-Length")?.toLongOrNull()?.let { existingBytes + it } ?: -1L)
+                        if (totalBytes > 0L && downloadedBytes > totalBytes) {
+                            if (tempFile.exists()) tempFile.delete()
+                            throw IOException("Resume buffer exceeds total size ($downloadedBytes > $totalBytes)")
+                        }
                         Timber.tag(TAG).i(
-                            "Resuming APK download at %d / %d bytes (attempt %d/%d)",
-                            downloadedBytes,
-                            totalBytes,
-                            attempt,
-                            MAX_DOWNLOAD_ATTEMPTS
+                            String.format(
+                                Locale.US,
+                                "Resuming APK download at %d / %d bytes (attempt %d/%d)",
+                                downloadedBytes,
+                                totalBytes,
+                                attempt,
+                                MAX_DOWNLOAD_ATTEMPTS
+                            )
                         )
                     }
                     HttpURLConnection.HTTP_OK -> {
@@ -317,7 +378,7 @@ object OtaRemoteSource {
                     }
                 }
 
-                if (totalBytes > 0L && downloadedBytes < totalBytes) {
+                if (totalBytes > 0L && downloadedBytes != totalBytes) {
                     throw IOException("Incomplete APK download: received $downloadedBytes of $totalBytes bytes")
                 }
 
@@ -339,9 +400,12 @@ object OtaRemoteSource {
                 }
 
                 Timber.tag(TAG).i(
-                    "Downloaded APK successfully saved to %s (%d bytes)",
-                    destinationFile.absolutePath,
-                    downloadedBytes
+                    String.format(
+                        Locale.US,
+                        "Downloaded APK successfully saved to %s (%d bytes)",
+                        destinationFile.absolutePath,
+                        downloadedBytes
+                    )
                 )
                 return@withContext Result.success(destinationFile)
             } catch (ce: CancellationException) {
@@ -349,25 +413,33 @@ object OtaRemoteSource {
                     tempFile.delete()
                 }
                 throw ce
-            } catch (t: Throwable) {
-                val willRetry = attempt < MAX_DOWNLOAD_ATTEMPTS && isRetryableDownloadFailure(t)
+            } catch (e: Exception) {
+                val retryable = isRetryableDownloadFailure(e)
+                val willRetry = attempt < MAX_DOWNLOAD_ATTEMPTS && retryable
                 if (willRetry) {
                     val backoffMs = RETRY_BACKOFF_MS[(attempt - 1).coerceAtMost(RETRY_BACKOFF_MS.lastIndex)]
                     Timber.tag(TAG).w(
-                        t,
-                        "APK download attempt %d/%d failed; retrying in %dms (partialBytes=%d)",
-                        attempt,
-                        MAX_DOWNLOAD_ATTEMPTS,
-                        backoffMs,
-                        if (tempFile.exists()) tempFile.length() else 0L
+                        e,
+                        String.format(
+                            Locale.US,
+                            "APK download attempt %d/%d failed; retrying in %dms (partialBytes=%d)",
+                            attempt,
+                            MAX_DOWNLOAD_ATTEMPTS,
+                            backoffMs,
+                            if (tempFile.exists()) tempFile.length() else 0L
+                        )
                     )
                     delay(backoffMs)
                 } else {
-                    Timber.tag(TAG).e(t, "Error downloading APK from $downloadUrl")
-                    if (tempFile.exists()) {
-                        tempFile.delete()
+                    val msg = e.message.orEmpty()
+                    if (!retryable || msg.contains("Incomplete APK download", ignoreCase = true) ||
+                        msg.contains("exceeds total size", ignoreCase = true) ||
+                        msg.contains("Invalid Content-Range", ignoreCase = true)
+                    ) {
+                        if (tempFile.exists()) tempFile.delete()
                     }
-                    return@withContext Result.failure(t)
+                    Timber.tag(TAG).e(e, "Error downloading APK from $trimmedDownloadUrl")
+                    return@withContext Result.failure(e)
                 }
             } finally {
                 try {
@@ -378,9 +450,6 @@ object OtaRemoteSource {
             }
         }
 
-        if (tempFile.exists()) {
-            tempFile.delete()
-        }
         Result.failure(IOException("APK download failed after $MAX_DOWNLOAD_ATTEMPTS attempts"))
     }
 }

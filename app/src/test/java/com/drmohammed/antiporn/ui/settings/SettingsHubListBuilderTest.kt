@@ -229,4 +229,56 @@ class SettingsHubListBuilderTest {
         assertEquals("system", enGroup.groupId)
         assertEquals(SettingsRowAction.COMMUNITY_REPORT, enGroup.rows[0].action)
     }
+
+    @Test
+    fun build_systemGroup_placesCommunityBeforeDiagnostics() {
+        val systemGroup = buildWith()[5] as SettingsHubItem.GroupCard
+        val actions = systemGroup.rows.map { it.action }
+        assertEquals(
+            listOf(
+                SettingsRowAction.OTA_UPDATES,
+                SettingsRowAction.COMMUNITY_REPORT,
+                SettingsRowAction.DIAGNOSTICS
+            ),
+            actions
+        )
+    }
+
+    @Test
+    fun build_withInlineStrings_rendersDynamicInlineActionsForOtaStates() {
+        val inlineStrings = testStrings.copy(
+            otaStatusReadyToInstall = "Ready to install",
+            otaInlineCheck = "Check",
+            otaInlineChecking = "Checking...",
+            otaInlineUpdate = "Update",
+            otaInlineDownloadingFormat = { pct -> "$pct%" },
+            otaInlineVerifying = "Verify...",
+            otaInlineInstall = "Install",
+            otaInlineInstalling = "Installing...",
+            otaInlineComplete = "Complete",
+            otaInlineRetry = "Retry"
+        )
+        val info = OtaVersionInfo(68L, "1.99.7-beta.8", 1L, "hisn.apk", "https://example.com/h.apk", 100L)
+
+        fun inlineFor(otaState: OtaUpdateState): SettingsRowInlineAction? {
+            val items = SettingsHubListBuilder.build(
+                state = SettingsUiState(otaState = otaState, appVersionName = "1.99.7-beta.7", appVersionCode = 67L),
+                strings = inlineStrings,
+                currentLanguageLabel = "English",
+                currentThemeLabel = "System",
+                searchQuery = ""
+            )
+            val group = items[5] as SettingsHubItem.GroupCard
+            return group.rows.first { it.action == SettingsRowAction.OTA_UPDATES }.inlineAction
+        }
+
+        assertEquals(SettingsRowInlineAction("Check", enabled = true, emphasized = false), inlineFor(OtaUpdateState.Idle))
+        assertEquals(SettingsRowInlineAction("Checking...", enabled = false, emphasized = false), inlineFor(OtaUpdateState.Checking))
+        assertEquals(SettingsRowInlineAction("Update", enabled = true, emphasized = true), inlineFor(OtaUpdateState.UpdateAvailable(info)))
+        assertEquals(SettingsRowInlineAction("42%", enabled = false, emphasized = false), inlineFor(OtaUpdateState.Downloading(42, 42, 100)))
+        assertEquals(SettingsRowInlineAction("Verify...", enabled = false, emphasized = false), inlineFor(OtaUpdateState.Verifying))
+        assertEquals(SettingsRowInlineAction("Install", enabled = true, emphasized = true), inlineFor(OtaUpdateState.ReadyToInstall(java.io.File("h.apk"), info)))
+        assertEquals(SettingsRowInlineAction("Installing...", enabled = false, emphasized = false), inlineFor(OtaUpdateState.Installing))
+        assertEquals(SettingsRowInlineAction("Retry", enabled = true, emphasized = false), inlineFor(OtaUpdateState.Error("fail")))
+    }
 }

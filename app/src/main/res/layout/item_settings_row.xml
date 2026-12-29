@@ -36,6 +36,7 @@
             android:id="@+id/tvRowTitle"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:textAlignment="viewStart"
             android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
             android:textColor="?attr/colorOnSurface" />
 
@@ -46,6 +47,7 @@
             android:layout_marginTop="2dp"
             android:ellipsize="end"
             android:maxLines="1"
+            android:textAlignment="viewStart"
             android:textAppearance="@style/TextAppearance.Hisn.Caption"
             android:textColor="?attr/colorOnSurfaceVariant" />
     </LinearLayout>
@@ -61,7 +63,24 @@
         android:textAppearance="@style/TextAppearance.Hisn.Overline"
         android:visibility="gone" />
 
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnRowInlineAction"
+        style="@style/Widget.Hisn.Button.Tonal"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center_vertical"
+        android:ellipsize="end"
+        android:insetTop="4dp"
+        android:insetBottom="4dp"
+        android:maxLines="1"
+        android:minWidth="@dimen/hisn_touch_min"
+        android:minHeight="@dimen/hisn_touch_min"
+        android:paddingHorizontal="@dimen/hisn_space_sm"
+        android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
+        android:visibility="gone" />
+
     <ImageView
+        android:id="@+id/ivRowChevron"
         android:layout_width="18dp"
         android:layout_height="18dp"
         android:contentDescription="@null"

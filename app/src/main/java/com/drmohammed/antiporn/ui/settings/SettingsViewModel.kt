@@ -468,6 +468,16 @@ class SettingsViewModel(
                 _uiState.update { it.copy(otaState = otaState) }
             }
         }
+        activeScope.launch {
+            repo.hasCachedApkForTarget.collect { hasCached ->
+                _uiState.update { it.copy(hasCachedApkForTarget = hasCached) }
+            }
+        }
+        activeScope.launch {
+            repo.hasTempDownloadForTarget.collect { hasTemp ->
+                _uiState.update { it.copy(hasTempDownloadForTarget = hasTemp) }
+            }
+        }
     }
 
     /**

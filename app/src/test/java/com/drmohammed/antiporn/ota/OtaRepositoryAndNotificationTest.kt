@@ -428,4 +428,84 @@ class OtaRepositoryAndNotificationTest {
         nowMs = 60_000L
         assertFalse(repo.isBackgroundCheckInCooldown(isBackground = true))
     }
+
+    @Test
+    fun testVerificationFailureStore_quarantineRespects12hAndInvalidatesOnVersionOrHashChange() {
+        val cooldown = com.drmohammed.antiporn.ota.repository.OtaVerificationFailureStore.DEFAULT_COOLDOWN_MS
+        val record = com.drmohammed.antiporn.ota.repository.OtaVerificationFailureStore.FailureRecord(
+            versionCode = 68L,
+            expectedSha256 = "abc123",
+            reason = "UNTRUSTED_SIGNER_CERT",
+            failedAtMs = 1_000_000L
+        )
+
+        assertTrue(
+            com.drmohammed.antiporn.ota.repository.OtaVerificationFailureStore.isQuarantined(
+                record = record,
+                targetVersionCode = 68L,
+                targetSha256 = "ABC123",
+                nowMs = 1_000_000L + cooldown - 1L
+            )
+        )
+        assertFalse(
+            com.drmohammed.antiporn.ota.repository.OtaVerificationFailureStore.isQuarantined(
+                record = record,
+                targetVersionCode = 68L,
+                targetSha256 = "abc123",
+                nowMs = 1_000_000L + cooldown
+            )
+        )
+        assertFalse(
+            com.drmohammed.antiporn.ota.repository.OtaVerificationFailureStore.isQuarantined(
+                record = record,
+                targetVersionCode = 69L,
+                targetSha256 = "abc123",
+                nowMs = 1_000_000L + 5_000L
+            )
+        )
+        assertFalse(
+            com.drmohammed.antiporn.ota.repository.OtaVerificationFailureStore.isQuarantined(
+                record = record,
+                targetVersionCode = 68L,
+                targetSha256 = "differenthash",
+                nowMs = 1_000_000L + 5_000L
+            )
+        )
+        // Minor backward clock rollback should keep quarantine active instead of failing open
+        assertTrue(
+            com.drmohammed.antiporn.ota.repository.OtaVerificationFailureStore.isQuarantined(
+                record = record,
+                targetVersionCode = 68L,
+                targetSha256 = "abc123",
+                nowMs = 1_000_000L - 60_000L
+            )
+        )
+    }
+
+    @Test
+    fun testOtaUpdateWorker_shouldRetryOnlyTransientIoAndCorruptionErrors() {
+        assertTrue(com.drmohammed.antiporn.work.OtaUpdateWorker.shouldRetryFailure(java.io.IOException("reset")))
+        assertTrue(com.drmohammed.antiporn.work.OtaUpdateWorker.shouldRetryFailure(java.net.SocketTimeoutException("timeout")))
+        assertTrue(
+            com.drmohammed.antiporn.work.OtaUpdateWorker.shouldRetryFailure(
+                RuntimeException("wrapped", java.io.IOException("reset"))
+            )
+        )
+        assertTrue(
+            com.drmohammed.antiporn.work.OtaUpdateWorker.shouldRetryFailure(
+                IllegalStateException("APK integrity check failed (SHA256_MISMATCH)")
+            )
+        )
+        assertFalse(
+            com.drmohammed.antiporn.work.OtaUpdateWorker.shouldRetryFailure(
+                java.io.IOException("APK download failed (HTTP 404: Not Found)")
+            )
+        )
+        assertFalse(
+            com.drmohammed.antiporn.work.OtaUpdateWorker.shouldRetryFailure(
+                IllegalStateException("APK integrity check failed (UNTRUSTED_SIGNER_CERT)")
+            )
+        )
+        assertFalse(com.drmohammed.antiporn.work.OtaUpdateWorker.shouldRetryFailure(null))
+    }
 }

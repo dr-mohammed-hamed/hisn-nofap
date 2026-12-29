@@ -747,17 +747,65 @@ class MainActivity : AppCompatActivity(),
             is OtaUpdateState.UpdateAvailable -> {
                 showOtaUpdateDialog(currentState.info, otaRepo)
             }
+            is OtaUpdateState.ReadyToInstall -> {
+                lifecycleScope.launch {
+                    otaRepo.downloadAndInstall(applicationContext, currentState.info, showNotification = true, forceRedownload = false)
+                }
+            }
             is OtaUpdateState.PendingUserAction -> {
                 runCatching { startActivity(currentState.actionIntent) }
-                    .onFailure { Timber.tag(TAG).w(it, "Failed launching OTA confirmation intent") }
+                    .onFailure {
+                        Timber.tag(TAG).w(it, "Failed launching OTA confirmation intent")
+                        Toast.makeText(this, R.string.ota_status_error_short, Toast.LENGTH_SHORT).show()
+                    }
             }
             is OtaUpdateState.Downloading, is OtaUpdateState.Verifying, is OtaUpdateState.Installing, is OtaUpdateState.Checking -> {
                 // In progress
+            }
+            is OtaUpdateState.Error -> {
+                onForceCheckOtaRequested()
             }
             else -> {
                 lifecycleScope.launch {
                     otaRepo.checkForUpdates(applicationContext)
                 }
+            }
+        }
+    }
+
+    override fun onForceCheckOtaRequested() {
+        val otaRepo = OtaRepository.getInstance(applicationContext)
+        lifecycleScope.launch {
+            kotlinx.coroutines.withContext(Dispatchers.IO) {
+                com.drmohammed.antiporn.ota.repository.OtaVerificationFailureStore.clear(applicationContext)
+            }
+            otaRepo.checkForUpdates(applicationContext)
+        }
+    }
+
+    override fun onInstallCachedOtaRequested() {
+        val otaRepo = OtaRepository.getInstance(applicationContext)
+        val targetInfo = (otaRepo.updateState.value as? OtaUpdateState.ReadyToInstall)?.info
+            ?: otaRepo.getLastTargetVersionInfo()
+        lifecycleScope.launch {
+            if (targetInfo != null) {
+                otaRepo.downloadAndInstall(applicationContext, targetInfo, showNotification = true, forceRedownload = false)
+            } else {
+                otaRepo.checkForUpdates(applicationContext)
+            }
+        }
+    }
+
+    override fun onForceRedownloadOtaRequested() {
+        val otaRepo = OtaRepository.getInstance(applicationContext)
+        val targetInfo = (otaRepo.updateState.value as? OtaUpdateState.ReadyToInstall)?.info
+            ?: (otaRepo.updateState.value as? OtaUpdateState.UpdateAvailable)?.info
+            ?: otaRepo.getLastTargetVersionInfo()
+        lifecycleScope.launch {
+            if (targetInfo != null) {
+                otaRepo.downloadAndInstall(applicationContext, targetInfo, showNotification = true, forceRedownload = true)
+            } else {
+                otaRepo.checkForUpdates(applicationContext)
             }
         }
     }

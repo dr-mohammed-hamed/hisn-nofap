@@ -36,7 +36,10 @@ class OtaUpdatesBottomSheet : BottomSheetDialogFragment() {
         val indeterminate: Boolean,
         val progress: Int = 0,
         val buttonEnabled: Boolean,
-        val buttonTextRes: Int
+        val buttonTextRes: Int,
+        val primaryAction: String = ACTION_CHECK_OTA,
+        val showRedownload: Boolean = false,
+        val redownloadEnabled: Boolean = true
     )
 
     override fun onCreateView(
@@ -48,6 +51,15 @@ class OtaUpdatesBottomSheet : BottomSheetDialogFragment() {
         return binding.root
     }
 
+    private var lastActionClickElapsedMs: Long = 0L
+
+    private fun runActionDebounced(action: () -> Unit) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastActionClickElapsedMs < ACTION_DEBOUNCE_MS) return
+        lastActionClickElapsedMs = now
+        action()
+    }
+
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         configureLandscapeFriendlySheet(enableImeResize = false)
@@ -57,11 +69,22 @@ class OtaUpdatesBottomSheet : BottomSheetDialogFragment() {
         renderState(viewModel.uiState.value)
 
         binding.btnOtaSheetAction.setOnClickListener {
-            it.isEnabled = false
-            parentFragmentManager.setFragmentResult(
-                REQUEST_KEY,
-                Bundle().apply { putString(RESULT_ACTION, ACTION_CHECK_OTA) }
-            )
+            runActionDebounced {
+                val action = it.tag as? String ?: ACTION_CHECK_OTA
+                parentFragmentManager.setFragmentResult(
+                    REQUEST_KEY,
+                    Bundle().apply { putString(RESULT_ACTION, action) }
+                )
+            }
+        }
+
+        binding.btnOtaSheetRedownload.setOnClickListener {
+            runActionDebounced {
+                parentFragmentManager.setFragmentResult(
+                    REQUEST_KEY,
+                    Bundle().apply { putString(RESULT_ACTION, ACTION_FORCE_REDOWNLOAD_OTA) }
+                )
+            }
         }
 
         binding.switchOtaSheetBeta.setOnCheckedChangeListener { buttonView, isChecked ->
@@ -100,13 +123,16 @@ class OtaUpdatesBottomSheet : BottomSheetDialogFragment() {
                 viewModel.setBetaChannelEnabled(true)
                 parentFragmentManager.setFragmentResult(
                     REQUEST_KEY,
-                    Bundle().apply { putString(RESULT_ACTION, ACTION_CHECK_OTA) }
+                    Bundle().apply { putString(RESULT_ACTION, ACTION_FORCE_CHECK_OTA) }
                 )
             }
         }
     }
 
     private fun renderState(state: SettingsUiState) {
+        val hasCachedApkForLastTarget = state.hasCachedApkForTarget
+        val showRedownloadOption = state.hasCachedApkForTarget || state.hasTempDownloadForTarget
+
         val spec = when (val ota = state.otaState) {
             is OtaUpdateState.Idle, is OtaUpdateState.NoUpdateAvailable -> OtaDisplaySpec(
                 getString(R.string.ota_status_up_to_date_short), false, false, 0, true, R.string.btn_check_update_short
@@ -125,16 +151,37 @@ class OtaUpdatesBottomSheet : BottomSheetDialogFragment() {
                 getString(R.string.btn_verifying_update), true, true, 0, false, R.string.btn_verifying_update
             )
             is OtaUpdateState.ReadyToInstall -> OtaDisplaySpec(
-                getString(R.string.ota_status_installing_short), true, true, 0, false, R.string.ota_installing
+                getString(R.string.ota_status_ready_to_install_short),
+                false,
+                false,
+                0,
+                true,
+                R.string.ota_btn_install_now,
+                primaryAction = ACTION_INSTALL_CACHED_OTA,
+                showRedownload = true
             )
             is OtaUpdateState.Installing -> OtaDisplaySpec(
                 getString(R.string.ota_status_installing_short), true, true, 0, false, R.string.ota_installing
             )
             is OtaUpdateState.PendingUserAction -> OtaDisplaySpec(
-                getString(R.string.ota_status_action_required_short), false, false, 0, true, R.string.btn_complete_install
+                getString(R.string.ota_status_action_required_short),
+                false,
+                false,
+                0,
+                true,
+                if (ota.isFallbackAfterFailure) R.string.ota_btn_reinstall else R.string.btn_complete_install,
+                primaryAction = ACTION_CHECK_OTA,
+                showRedownload = showRedownloadOption
             )
             is OtaUpdateState.Error -> OtaDisplaySpec(
-                getString(R.string.ota_status_error_short), false, false, 0, true, R.string.btn_check_update_short
+                ota.message.ifBlank { getString(R.string.ota_status_error_short) },
+                false,
+                false,
+                0,
+                true,
+                if (hasCachedApkForLastTarget) R.string.ota_btn_reinstall else R.string.btn_check_update_short,
+                primaryAction = if (hasCachedApkForLastTarget) ACTION_INSTALL_CACHED_OTA else ACTION_CHECK_OTA,
+                showRedownload = showRedownloadOption
             )
         }
 
@@ -148,8 +195,11 @@ class OtaUpdatesBottomSheet : BottomSheetDialogFragment() {
         if (spec.showProgress && !spec.indeterminate) {
             binding.pbOtaSheetProgress.progress = spec.progress
         }
+        binding.btnOtaSheetAction.tag = spec.primaryAction
         binding.btnOtaSheetAction.isEnabled = spec.buttonEnabled
         binding.btnOtaSheetAction.setText(spec.buttonTextRes)
+        binding.btnOtaSheetRedownload.visibility = if (spec.showRedownload) View.VISIBLE else View.GONE
+        binding.btnOtaSheetRedownload.isEnabled = spec.redownloadEnabled
 
         if (binding.switchOtaSheetBeta.isChecked != state.isBetaChannelEnabled) {
             binding.switchOtaSheetBeta.isChecked = state.isBetaChannelEnabled
@@ -170,6 +220,10 @@ class OtaUpdatesBottomSheet : BottomSheetDialogFragment() {
         const val REQUEST_KEY = "req_ota_updates_sheet"
         const val RESULT_ACTION = "result_action"
         const val ACTION_CHECK_OTA = "action_check_ota"
+        const val ACTION_FORCE_CHECK_OTA = "action_force_check_ota"
+        const val ACTION_INSTALL_CACHED_OTA = "action_install_cached_ota"
+        const val ACTION_FORCE_REDOWNLOAD_OTA = "action_force_redownload_ota"
+        private const val ACTION_DEBOUNCE_MS = 600L
         private const val REQ_BETA_CONSENT = "req_ota_sheet_beta_consent"
         private const val TAG_BETA_CONSENT = "tag_ota_sheet_beta_consent"
 

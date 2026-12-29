@@ -56,6 +56,9 @@ class SettingsFragment : Fragment() {
     interface SettingsActionListener {
         fun onToggleAiRequested(enable: Boolean)
         fun onCheckOtaRequested()
+        fun onForceCheckOtaRequested() = onCheckOtaRequested()
+        fun onForceRedownloadOtaRequested() = onCheckOtaRequested()
+        fun onInstallCachedOtaRequested() = onCheckOtaRequested()
         fun onLinkGoogleRequested()
     }
 
@@ -122,6 +125,16 @@ class SettingsFragment : Fragment() {
             onEditDeviceName = { openEditDeviceNameDialog() },
             onLinkGoogle = { actionListener?.onLinkGoogleRequested() },
             onRowClick = { action -> handleRowAction(action) },
+            onRowInlineAction = { action ->
+                if (action == SettingsRowAction.OTA_UPDATES) {
+                    val otaState = viewModel.uiState.value.otaState
+                    if (otaState is OtaUpdateState.ReadyToInstall) {
+                        actionListener?.onInstallCachedOtaRequested()
+                    } else {
+                        actionListener?.onCheckOtaRequested()
+                    }
+                }
+            },
             onSupportClick = {
                 val ctx = context ?: return@SettingsHubAdapter
                 startActivity(Intent(ctx, HisnPlusActivity::class.java).apply {
@@ -316,8 +329,11 @@ class SettingsFragment : Fragment() {
         }
 
         childFragmentManager.setFragmentResultListener(OtaUpdatesBottomSheet.REQUEST_KEY, viewLifecycleOwner) { _, bundle ->
-            if (bundle.getString(OtaUpdatesBottomSheet.RESULT_ACTION) == OtaUpdatesBottomSheet.ACTION_CHECK_OTA) {
-                actionListener?.onCheckOtaRequested()
+            when (bundle.getString(OtaUpdatesBottomSheet.RESULT_ACTION)) {
+                OtaUpdatesBottomSheet.ACTION_CHECK_OTA -> actionListener?.onCheckOtaRequested()
+                OtaUpdatesBottomSheet.ACTION_FORCE_CHECK_OTA -> actionListener?.onForceCheckOtaRequested()
+                OtaUpdatesBottomSheet.ACTION_INSTALL_CACHED_OTA -> actionListener?.onInstallCachedOtaRequested()
+                OtaUpdatesBottomSheet.ACTION_FORCE_REDOWNLOAD_OTA -> actionListener?.onForceRedownloadOtaRequested()
             }
         }
 
