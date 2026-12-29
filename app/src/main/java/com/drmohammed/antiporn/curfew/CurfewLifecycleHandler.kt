@@ -72,6 +72,8 @@ internal object CurfewLifecycleHandler {
         val pm = context.packageManager
 
         // Differential unsuspend: release tracked packages no longer targeted under the active effective profile
+        var diffReleasedCount = 0
+        var storesSuspendedCount = 0
         val storesAndSearch = CurfewConfig.OEM_APP_STORES + CurfewConfig.CURFEW_SEARCH_APPS
         if (!policySnapshot.failed) {
             val previousTracked = CurfewConfig.getTrackedSuspendedPackages(context)
@@ -91,6 +93,7 @@ internal object CurfewLifecycleHandler {
                 val (diffOk, failedDiff) = suspendPackagesChecked(context, diffCandidates, suspend = false, label = "differential release")
                 if (!diffOk) overallSuccess = false
                 val releasedDiff = diffCandidates.filterNot { it in failedDiff }
+                diffReleasedCount = releasedDiff.size
                 CurfewConfig.removeTrackedSuspendedPackages(context, releasedDiff)
             }
         }
@@ -100,8 +103,9 @@ internal object CurfewLifecycleHandler {
             val storesBatchToSuspend = storesAndSearch.filter { pkg ->
                 isPackageInstalled(pm, pkg) && SafeDpmGateway.isPackageSuspendedBlocking(context, pkg).getOrNull() != true
             }
-            val (storesOk, _) = suspendPackagesChecked(context, storesBatchToSuspend, suspend = true, label = "store/search")
+            val (storesOk, failedStores) = suspendPackagesChecked(context, storesBatchToSuspend, suspend = true, label = "store/search")
             if (!storesOk) overallSuccess = false
+            storesSuspendedCount = storesBatchToSuspend.count { it !in failedStores }
         }
 
         val installedTargets = targets.filter { isPackageInstalled(pm, it) && !unfreezableSystemPackages.contains(it) }
@@ -135,18 +139,29 @@ internal object CurfewLifecycleHandler {
 
         CurfewLifecycleSupport.clearLegacyInstallRestriction(context)
         CurfewConfig.setDnsRestorePending(context, false)
+        val previousSignature = CurfewConfig.getLastAppliedEffectiveSignature(context)
         CurfewConfig.setLastAppliedEffectiveSignature(
             context,
             if (overallSuccess) effectiveProfile.signature else ""
         )
 
-        val failedDetails = if (failedApps.isNotEmpty()) ", failedPkgs=${failedApps.joinToString()}" else ""
-        BlackBoxRecorder.recordCurfew(
-            context,
-            "CURFEW_ACTIVATED",
-            isSuccess = overallSuccess,
-            details = "targets=${targets.size}, suspended=${newlySuspendedApps.size}, tracked=${activeTrackedApps.size}, failed=${failedApps.size}$failedDetails, vpnEnabled=$vpnEnabled, fortress=${effectiveProfile.activeFortress?.fortressId ?: "none"}"
-        )
+        val shouldLogActivation = !overallSuccess ||
+            newlySuspendedApps.isNotEmpty() ||
+            failedApps.isNotEmpty() ||
+            diffReleasedCount > 0 ||
+            storesSuspendedCount > 0 ||
+            previousSignature != effectiveProfile.signature
+        if (shouldLogActivation) {
+            val failedDetails = if (failedApps.isNotEmpty()) ", failedPkgs=${failedApps.joinToString()}" else ""
+            BlackBoxRecorder.recordCurfew(
+                context,
+                "CURFEW_ACTIVATED",
+                isSuccess = overallSuccess,
+                details = "targets=${targets.size}, suspended=${newlySuspendedApps.size}, tracked=${activeTrackedApps.size}, failed=${failedApps.size}$failedDetails, vpnEnabled=$vpnEnabled, fortress=${effectiveProfile.activeFortress?.fortressId ?: "none"}"
+            )
+        } else {
+            Timber.tag(TAG).d("Curfew already active with matching signature; skipped duplicate CURFEW_ACTIVATED event")
+        }
         overallSuccess
     }
 

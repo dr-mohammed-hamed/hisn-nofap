@@ -302,13 +302,20 @@ object AccessibilityCapabilitiesManager {
             try {
                 resolvedPackage = foregroundPackageProvider()
                 val visiblePackages = visiblePackagesProvider()
-                val context = resolveContextSafely(service)
-                val policy = resolvePolicySafely(service)
+                val visionAiActive = defaultVisionAiActive()
+                val needsVisionContext = visionAiActive &&
+                    !(resolvedPackage != null && BankingAppRegistry.isAllowed(resolvedPackage)) &&
+                    ((!resolvedPackage.isNullOrBlank() &&
+                        resolvedPackage != RecentsLockGuardPackages.SYSTEM_UI_PACKAGE) ||
+                        visiblePackages.isNotEmpty())
+                val context = if (needsVisionContext) resolveContextSafely(service) else null
+                val policy = if (needsVisionContext) resolvePolicySafely(service) else null
                 val (desiredEvents, desiredFlags) = computeDesiredCapabilities(
                     foregroundPackage = resolvedPackage,
                     visiblePackages = visiblePackages,
                     context = context,
-                    policy = policy
+                    policy = policy,
+                    isVisionAiActive = { visionAiActive }
                 )
                 if (service != null &&
                     cachedServiceRef?.get() === service &&

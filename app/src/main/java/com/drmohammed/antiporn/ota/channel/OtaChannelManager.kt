@@ -66,7 +66,14 @@ object OtaChannelManager {
         return prefs(context).getLong(KEY_LAST_UPLOADED_FAILURE_EVENT_ID, 0L)
     }
 
+    private val watermarkLock = Any()
+
     fun setLastUploadedFailureEventId(context: Context, eventId: Long) {
-        prefs(context).edit().putLong(KEY_LAST_UPLOADED_FAILURE_EVENT_ID, eventId).apply()
+        synchronized(watermarkLock) {
+            val current = getLastUploadedFailureEventId(context)
+            if (eventId > current) {
+                prefs(context).edit().putLong(KEY_LAST_UPLOADED_FAILURE_EVENT_ID, eventId).apply()
+            }
+        }
     }
 }

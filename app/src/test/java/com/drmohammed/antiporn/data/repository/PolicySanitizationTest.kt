@@ -478,6 +478,8 @@ class PolicySanitizationTest {
             updatedAt = 1_700_000_005_000L
         )
         val supervisedContext = FakeAppContext()
+        com.drmohammed.antiporn.core.network.dns.LocalVpnFallbackMigrator.resetForTesting()
+        com.drmohammed.antiporn.core.network.dns.LocalVpnFallbackMigrator.markCompleted(supervisedContext)
         val supervisedDao = FakeDevicePolicyDao().apply {
             saveDevicePolicyBlocking(DevicePolicyEntity.fromBundle(supervisedLocked))
         }

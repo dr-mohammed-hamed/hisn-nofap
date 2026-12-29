@@ -76,6 +76,9 @@ internal class PolicyCloudSyncBridge(
     private var lastUnchangedLoggedSignature: String? = null
 
     @Volatile
+    private var lastRejectedStaleSignature: String? = null
+
+    @Volatile
     var lastRemotePushFailureWasOffline: Boolean = false
         private set
 
@@ -157,12 +160,15 @@ internal class PolicyCloudSyncBridge(
                 firestoreListener?.remove()
                 firestoreListener = null
             }
-            lastUnchangedLoggedSignature = null
+            synchronized(policyStateLock) {
+                lastUnchangedLoggedSignature = null
+                lastRejectedStaleSignature = null
+                lastAutoResyncKey = null
+                lastAutoResyncElapsedMs = 0L
+            }
             lastSyncedCloudVersion = 0L
             lastSyncedPolicyUid = null
             lastSyncedPolicyHash = null
-            lastAutoResyncKey = null
-            lastAutoResyncElapsedMs = 0L
             ApprovalRepository.getInstance(appContext).stopApprovalsSync()
             org.koin.core.context.GlobalContext.getOrNull()?.getOrNull<UnlockRequestSyncBridge>()?.stop()
             Timber.tag(TAG).i("Successfully stopped Firestore policy and approval sync listeners")
@@ -219,6 +225,28 @@ internal class PolicyCloudSyncBridge(
         }
     }
 
+    private fun maybeAutoResyncLocalAhead(
+        uid: String,
+        maskedUid: String,
+        cur: DevicePolicyBundle,
+        preservedOfflineLocalFallback: Boolean,
+        hasLocalAheadSelfControlEdits: Boolean
+    ) {
+        val resyncKey = "$uid:${cur.version}:${cur.updatedAt}:$preservedOfflineLocalFallback:$hasLocalAheadSelfControlEdits"
+        val nowElapsed = safeElapsedRealtimeMs()
+        val shouldThrottleResync = PolicyPayloadHashGuard.shouldThrottleAutoResync(
+            resyncKey = resyncKey,
+            lastKey = lastAutoResyncKey,
+            lastElapsedMs = lastAutoResyncElapsedMs,
+            nowElapsedMs = nowElapsed
+        )
+        if (!shouldThrottleResync) {
+            syncPolicyToCloudAsync(uid, cur, autoResyncKey = resyncKey)
+        } else {
+            Timber.tag(TAG).d("Throttled repeated local-ahead policy resync for $maskedUid")
+        }
+    }
+
     private suspend fun processSnapshotLocked(
         uid: String,
         maskedUid: String,
@@ -246,6 +274,12 @@ internal class PolicyCloudSyncBridge(
             }
 
             synchronized(policyStateLock) {
+                if (gen != listenerGeneration.get() ||
+                    ProtectionTransitionGuard.isTeardownInProgress ||
+                    !isCloudSyncEnabledProvider()
+                ) {
+                    return@synchronized
+                }
                 val cur = currentPolicyProvider()
                 // Preserve offline 1-tap local VPN fallback approval until cloud reflects a newer/equal version
                 val preservedOfflineLocalFallback = cur.isLocalVpnFallbackEnabled &&
@@ -291,21 +325,59 @@ internal class PolicyCloudSyncBridge(
                     cur = cur,
                     isFromGuardian = isFromGuardian
                 )
+                val isMonotonicStale = candidateCloudPolicy.version < cur.version ||
+                    (candidateCloudPolicy.version == cur.version && candidateCloudPolicy.updatedAt < cur.updatedAt)
+                val shouldEarlyRejectStale = !isFromGuardian &&
+                    !supervisoryChanged &&
+                    !statusChanged &&
+                    !supervisionChanged &&
+                    isMonotonicStale
+                if (shouldEarlyRejectStale) {
+                    if (preservedOfflineLocalFallback) {
+                        maybeAutoResyncLocalAhead(
+                            uid = uid,
+                            maskedUid = maskedUid,
+                            cur = cur,
+                            preservedOfflineLocalFallback = true,
+                            hasLocalAheadSelfControlEdits = false
+                        )
+                    }
+                    lastUnchangedLoggedSignature = null
+                    val staleSig = "$uid:${candidateCloudPolicy.version}@${candidateCloudPolicy.updatedAt}:${candidateCloudPolicy.hashCode()}:${cur.version}@${cur.updatedAt}"
+                    if (lastRejectedStaleSignature != staleSig) {
+                        lastRejectedStaleSignature = staleSig
+                        BlackBoxRecorder.recordCloudSync(
+                            appContext,
+                            "POLICY_RECEIVED",
+                            isSuccess = true,
+                            details = "uid=$maskedUid, v${candidateCloudPolicy.version}, isSupervised=${candidateCloudPolicy.isSupervised}, curfew=${candidateCloudPolicy.isCurfewEnabled}(${candidateCloudPolicy.curfewStartHour}:${candidateCloudPolicy.curfewStartMinute}), isVersionNewer=$isVersionNewer, isTimeNewer=$isTimeNewer, wlCount=${candidateCloudPolicy.customCurfewWhitelistPackages.size}, vpnBypassCount=${candidateCloudPolicy.curfewVpnBypassPackages.size}"
+                        )
+                        BlackBoxRecorder.recordCloudSync(
+                            appContext,
+                            "POLICY_REJECTED_STALE",
+                            isSuccess = false,
+                            error = "Monotonic guard reject: incoming v${candidateCloudPolicy.version}@${candidateCloudPolicy.updatedAt} < current v${cur.version}@${cur.updatedAt}"
+                        )
+                    } else {
+                        Timber.tag(TAG).d(
+                            "Suppressed duplicate stale policy rejection log for v%d@%d (current v%d@%d)",
+                            candidateCloudPolicy.version,
+                            candidateCloudPolicy.updatedAt,
+                            cur.version,
+                            cur.updatedAt
+                        )
+                    }
+                    return@synchronized
+                }
                 if (isUnchanged) {
                     if (preservedOfflineLocalFallback || hasLocalAheadSelfControlEdits) {
-                        val resyncKey = "$uid:${cur.version}:${cur.updatedAt}:$preservedOfflineLocalFallback:$hasLocalAheadSelfControlEdits"
-                        val nowElapsed = safeElapsedRealtimeMs()
-                        val shouldThrottleResync = PolicyPayloadHashGuard.shouldThrottleAutoResync(
-                            resyncKey = resyncKey,
-                            lastKey = lastAutoResyncKey,
-                            lastElapsedMs = lastAutoResyncElapsedMs,
-                            nowElapsedMs = nowElapsed
+                        maybeAutoResyncLocalAhead(
+                            uid = uid,
+                            maskedUid = maskedUid,
+                            cur = cur,
+                            preservedOfflineLocalFallback = preservedOfflineLocalFallback,
+                            hasLocalAheadSelfControlEdits = hasLocalAheadSelfControlEdits
                         )
-                        if (!shouldThrottleResync) {
-                            syncPolicyToCloudAsync(uid, cur, autoResyncKey = resyncKey)
-                        } else {
-                            Timber.tag(TAG).d("Throttled repeated local-ahead policy resync for $maskedUid")
-                        }
                     }
                     val sig = "${candidateCloudPolicy.version}:${candidateCloudPolicy.updatedAt}:${candidateCloudPolicy.hashCode()}:${cur.version}"
                     if (lastUnchangedLoggedSignature == sig) {
@@ -313,6 +385,7 @@ internal class PolicyCloudSyncBridge(
                     }
                     lastUnchangedLoggedSignature = sig
                 } else {
+                    lastRejectedStaleSignature = null
                     lastUnchangedLoggedSignature = null
                     lastAutoResyncKey = null
                     lastAutoResyncElapsedMs = 0L

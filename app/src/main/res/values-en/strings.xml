@@ -16,16 +16,16 @@
     <string name="admin_disable_warning">Hisn protection cannot be disabled to prevent bypassing.</string>
     <string name="curfew_vpn_session_name">Hisn Curfew Network Isolation</string>
     <string name="curfew_vpn_dns_filter_session">Hisn Protection</string>
-    <string name="curfew_vpn_channel_name">Focus Mode</string>
-    <string name="curfew_vpn_channel_desc">Scheduled focus mode notifications</string>
-    <string name="curfew_vpn_notification_title">Focus Mode Active</string>
+    <string name="curfew_vpn_channel_name">Night Curfew</string>
+    <string name="curfew_vpn_channel_desc">Scheduled night curfew notifications</string>
+    <string name="curfew_vpn_notification_title">Night Curfew Active</string>
     <string name="curfew_vpn_notification_desc">Internet paused. Calls and SMS still work.</string>
     <string name="dns_vpn_notification_title">Hisn Active</string>
     <string name="dns_vpn_notification_desc">Network service is running</string>
 
     <!-- Unified Protection & Curfew Notification Strings -->
     <string name="protection_vpn_channel_name">Network Service</string>
-    <string name="protection_vpn_channel_desc">Status for network service and focus modes</string>
+    <string name="protection_vpn_channel_desc">Status for network service and night curfew</string>
     <string name="protection_events_channel_name">General Alerts</string>
     <string name="protection_events_channel_desc">App updates and daily alerts</string>
     <string name="critical_alerts_channel_name">Important Alerts</string>
@@ -40,9 +40,9 @@
     <string name="notif_action_extend_nap">Extend 60 mins</string>
     <string name="notif_nap_ended_title">Rest Mode Ended</string>
     <string name="notif_nap_ended_desc">Apps and internet are available again.</string>
-    <string name="notif_nap_ended_desc_curfew_still_active">Rest ended; scheduled focus mode continues.</string>
+    <string name="notif_nap_ended_desc_curfew_still_active">Rest ended; scheduled night curfew continues.</string>
 
-    <string name="notif_curfew_active_title">Focus Mode Active</string>
+    <string name="notif_curfew_active_title">Night Curfew Active</string>
     <string name="notif_curfew_active_desc_format">Active until %1$s.</string>
 
     <string name="notif_apps_suspended_title">Apps Paused</string>
@@ -1102,11 +1102,11 @@
     <string name="btn_confirm_clear">Clear</string>
 
     <!-- Event Notification Strings -->
-    <string name="notif_curfew_pre_warn_title">Focus Mode Starting Soon</string>
+    <string name="notif_curfew_pre_warn_title">Night Curfew Starting Soon</string>
     <string name="notif_curfew_pre_warn_msg">Starts in 15 min (%1$s).</string>
-    <string name="notif_curfew_start_title">Focus Mode Started</string>
-    <string name="notif_curfew_start_msg">Focus mode is now active.</string>
-    <string name="notif_curfew_end_title">Focus Mode Ended</string>
+    <string name="notif_curfew_start_title">Night Curfew Started</string>
+    <string name="notif_curfew_start_msg">Night curfew is now active.</string>
+    <string name="notif_curfew_end_title">Night Curfew Ended</string>
     <string name="notif_curfew_end_msg">Apps and internet are available again.</string>
     <string name="notif_tamper_alert_title">Settings Updated</string>
     <string name="notif_tamper_alert_msg">App settings were restored automatically.</string>
@@ -1129,7 +1129,7 @@
     <string name="notif_ota_repo_fail_msg">Failed to install update (%1$s): %2$s</string>
     <string name="notif_ota_repo_download_fail_title">Unable to download automatic update</string>
     <string name="notif_ota_repo_download_fail_msg">An error occurred while downloading or verifying update package (%1$s).</string>
-    <string name="notif_approval_deferred_curfew_desc">%1$s will be available after focus mode ends.</string>
+    <string name="notif_approval_deferred_curfew_desc">%1$s will be available after night curfew ends.</string>
     <string name="notif_breakout_alert_title">Hisn Alert</string>
     <string name="notif_breakout_alert_desc">New request from %1$s (%2$s remaining). Open the app to review.</string>
     <string name="notif_ward_approval_req_title">New Request</string>
@@ -1137,7 +1137,7 @@
     <string name="notif_ward_self_qr_approved_title">New Update</string>
     <string name="notif_ward_self_qr_approved_desc">Status updated for %1$s.</string>
     <string name="notif_self_qr_approval_granted_desc">%1$s is now available.</string>
-    <string name="notif_self_qr_approval_deferred_curfew_desc">%1$s will be available after focus mode ends.</string>
+    <string name="notif_self_qr_approval_deferred_curfew_desc">%1$s will be available after night curfew ends.</string>
     <string name="notif_self_qr_approval_rejected_desc">%1$s is currently unavailable.</string>
     <string name="notif_ward_self_qr_rejected_title">New Update</string>
     <string name="notif_ward_self_qr_rejected_desc">Status updated for %1$s.</string>
@@ -2035,11 +2035,11 @@
     <!-- Fortresses -->
     <string name="fortress_emergency_default_name">Emergency Fortress</string>
     <string name="toast_fortress_extended">Fortress extended successfully</string>
-    <string name="notif_fortress_active_title">Focus Mode Active</string>
+    <string name="notif_fortress_active_title">Fortress Active</string>
     <string name="notif_fortress_active_desc_format">%1$s is running.</string>
-    <string name="notif_fortress_ended_title">Focus Mode Ended</string>
+    <string name="notif_fortress_ended_title">Fortress Ended</string>
     <string name="notif_fortress_ended_desc">Apps and internet are available again.</string>
-    <string name="notif_fortress_ended_desc_curfew_still_active">Session ended; scheduled focus mode continues.</string>
+    <string name="notif_fortress_ended_desc_curfew_still_active">Session ended; scheduled night curfew continues.</string>
     <string name="notif_action_extend_fortress">Extend Fortress</string>
     <string name="notif_apps_suspended_fortress_desc_format">%1$s is active.</string>
 

@@ -779,7 +779,7 @@ class ApprovalSelfControlTest {
                 R.string.notif_self_qr_approval_deferred_curfew_desc -> "Self-approved %1\$s (deferred until curfew ends)"
                 R.string.notif_approval_granted_desc -> "%1\$s is now available."
                 R.string.notif_approval_rejected_desc -> "%1\$s is currently unavailable."
-                R.string.notif_approval_deferred_curfew_desc -> "%1\$s will be available after focus mode ends."
+                R.string.notif_approval_deferred_curfew_desc -> "%1\$s will be available after night curfew ends."
                 else -> "res_$resId"
             }
             return if (formatArgs.isEmpty()) template else String.format(template, *formatArgs)

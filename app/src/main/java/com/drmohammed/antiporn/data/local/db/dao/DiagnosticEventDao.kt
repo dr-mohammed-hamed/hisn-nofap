@@ -61,12 +61,41 @@ interface DiagnosticEventDao {
     @Query("SELECT MAX(id) FROM diagnostic_events WHERE is_success = 0")
     suspend fun getLatestFailureEventId(): Long?
 
-    @Query("SELECT COUNT(*) FROM diagnostic_events WHERE is_success = 0 AND id > :lastUploadedId")
-    suspend fun countNewFailureEventsSince(lastUploadedId: Long): Int
+    @Query(
+        """
+        SELECT COUNT(*) FROM diagnostic_events
+        WHERE is_success = 0
+          AND id > :lastUploadedId
+          AND id <= :maxId
+          AND action_name NOT IN (
+              'SNTP_SYNC_FAILED',
+              'OTA_CHECK_FAILED',
+              'DNS_CELLULAR_DOT_CHECK',
+              'POLICY_REJECTED_STALE'
+          )
+          AND NOT (
+              action_name = 'DOT_UPSTREAM_FAILURE'
+              AND COALESCE(context_metadata, '') LIKE '%breakerTrips=0%'
+              AND COALESCE(error_details, '') NOT LIKE '%TLS hostname verification failed%'
+              AND COALESCE(error_details, '') NOT LIKE '%Certificate%'
+              AND COALESCE(error_details, '') NOT LIKE '%SSLPeerUnverified%'
+          )
+          AND NOT (action_name = 'A11Y_SLOW_EVENT' AND execution_time_ms < :minSlowA11yMs)
+        """
+    )
+    suspend fun countActionableBetaFailuresSince(
+        lastUploadedId: Long,
+        maxId: Long,
+        minSlowA11yMs: Long = ACTIONABLE_BETA_A11Y_SLOW_MS
+    ): Int
 
     @Query("DELETE FROM diagnostic_events")
     suspend fun clearAllEvents(): Int
 
     @Query("DELETE FROM diagnostic_events")
     fun clearAllEventsBlocking(): Int
+
+    companion object {
+        const val ACTIONABLE_BETA_A11Y_SLOW_MS = 250L
+    }
 }

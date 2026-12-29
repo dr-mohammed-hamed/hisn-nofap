@@ -142,6 +142,7 @@ class PolicyRepository(
         repositoryScope.launch {
             var didMigrateLegacyWhitelist = false
             var didMigrateWaqfaDefaults = false
+            var didMigrateLocalVpnFallback = false
             var preDhikrMigrated = false
             var autoSeededWaqfa = false
             var wasAdopted = false
@@ -152,6 +153,7 @@ class PolicyRepository(
                 val needsSave = reconcileResult.needsSave
                 didMigrateLegacyWhitelist = reconcileResult.didMigrateLegacyWhitelist
                 didMigrateWaqfaDefaults = reconcileResult.didMigrateWaqfaDefaults
+                didMigrateLocalVpnFallback = reconcileResult.didMigrateLocalVpnFallback
                 preDhikrMigrated = reconcileResult.preDhikrMigrated
                 autoSeededWaqfa = reconcileResult.autoSeededWaqfa
                 val (adopted, effectivePolicy) = synchronized(policyStateLock) {
@@ -189,6 +191,9 @@ class PolicyRepository(
                     if (autoSeededWaqfa) {
                         WaqfaDefaultsMigrator.markPostActivationSeeded(appContext)
                     }
+                } else if (didMigrateLocalVpnFallback) {
+                    // A newer/concurrent policy superseded cold-start migration; mark complete so opt-outs aren't overridden next boot.
+                    com.drmohammed.antiporn.core.network.dns.LocalVpnFallbackMigrator.markCompleted(appContext)
                 }
                 // Fast cache write is handled serially inside persistPolicyBundle under policyPersistMutex.
                 if (adopted || effectivePolicy != initialPolicy) {
@@ -201,6 +206,15 @@ class PolicyRepository(
             } finally {
                 isInitialPolicyLoaded = true
                 initialPolicyReady.complete(Unit)
+            }
+
+            if (didMigrateLocalVpnFallback && wasAdopted) {
+                runCatching {
+                    com.drmohammed.antiporn.core.network.dns.DnsFallbackConsentNotifier.cancelNotification(appContext)
+                    com.drmohammed.antiporn.core.network.dns.DnsResilienceManager.triggerImmediateEvaluationForActiveNetwork(appContext)
+                }.onFailure {
+                    Timber.tag(TAG).w(it, "Failed triggering DNS evaluation after local VPN fallback migration")
+                }
             }
 
             if (didMigrateLegacyWhitelist) {
@@ -222,7 +236,7 @@ class PolicyRepository(
                         effectivePolicyAfterReconcile
                     )
                 }
-            } else if (didMigrateWaqfaDefaults && wasAdopted) {
+            } else if ((didMigrateWaqfaDefaults || didMigrateLocalVpnFallback) && wasAdopted) {
                 if (CloudSyncManager.isCloudSyncEnabled(appContext) &&
                     !effectivePolicyAfterReconcile.isEffectivelySupervised
                 ) {

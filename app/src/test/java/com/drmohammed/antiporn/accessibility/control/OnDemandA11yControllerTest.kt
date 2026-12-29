@@ -592,4 +592,113 @@ class OnDemandA11yControllerTest {
         assertFalse(OnDemandA11yController.isStandbyOrWakePending(context))
         assertNull(OnDemandA11yController.lastObservedForegroundOrNull())
     }
+
+    @Test
+    fun scheduleBankingStandbyAsync_supersedesInFlightNonBankingObservationAndEntersStandbyImmediately() {
+        policy = policy.copy(
+            waqfaConfig = WaqfaConfig(
+                isEnabled = true,
+                useInstantAccessibilityMode = true,
+                targetPackages = setOf(WAQFA_TARGET)
+            )
+        )
+        var disableCalls = 0
+        var policyReads = 0
+        var bankingScheduledInsidePolicy = false
+        OnDemandA11yController.deps = OnDemandA11yController.deps.copy(
+            foregroundProvider = { BANKING },
+            disable = {
+                disableCalls++
+                true
+            },
+            policyProvider = {
+                policyReads++
+                if (!bankingScheduledInsidePolicy) {
+                    bankingScheduledInsidePolicy = true
+                    OnDemandA11yController.scheduleBankingStandbyAsync(context, BANKING)
+                    assertEquals(0L, scheduler.lastDelayMs)
+                }
+                policy
+            }
+        )
+
+        // Start a non-banking observation that gets superseded mid-policy-read by banking.
+        OnDemandA11yController.onForegroundObservedByA11y(context, WAQFA_TARGET, setOf(WAQFA_TARGET))
+
+        // The stale non-banking observation must NOT have cancelled banking's pending standby or overwritten foreground.
+        assertEquals(BANKING, OnDemandA11yController.lastObservedForegroundOrNull())
+        assertTrue(scheduler.pending != null)
+
+        // Run the scheduled banking runnable; standby must engage immediately.
+        scheduler.runPending()
+        assertEquals(1, disableCalls)
+        assertTrue(OnDemandA11yController.isStandbyDormant(context))
+    }
+
+    @Test
+    fun onForegroundObservedByA11y_skipsPolicyLookupForBankingPackage() {
+        var policyReads = 0
+        var disableCalls = 0
+        OnDemandA11yController.deps = OnDemandA11yController.deps.copy(
+            foregroundProvider = { BANKING },
+            policyProvider = {
+                policyReads++
+                policy
+            },
+            disable = {
+                disableCalls++
+                true
+            }
+        )
+
+        OnDemandA11yController.onForegroundObservedByA11y(context, BANKING, emptySet())
+        assertEquals(0, policyReads)
+        assertEquals(0L, scheduler.lastDelayMs)
+        scheduler.runPending()
+        assertEquals(1, disableCalls)
+        assertTrue(OnDemandA11yController.isStandbyDormant(context))
+    }
+
+    @Test
+    fun cancelPendingStandby_invalidatesQueuedBankingStandbyAsync() {
+        var disableCalls = 0
+        OnDemandA11yController.deps = OnDemandA11yController.deps.copy(
+            foregroundProvider = { BANKING },
+            disable = {
+                disableCalls++
+                true
+            }
+        )
+
+        OnDemandA11yController.scheduleBankingStandbyAsync(context, BANKING)
+        assertTrue(scheduler.pending != null)
+
+        // Cancel before the 0ms banking runnable runs (e.g., onUnbind / onDestroy / cloak exit).
+        OnDemandA11yController.cancelPendingStandby()
+        scheduler.runPending()
+
+        assertEquals(0, disableCalls)
+        assertFalse(OnDemandA11yController.isStandbyDormant(context))
+    }
+
+    @Test
+    fun scheduleBankingStandbyAsync_doesNotFailWhenSchedulerRejectsPost() {
+        var disableCalls = 0
+        val rejectingScheduler = object : OnDemandA11yController.StandbyScheduler {
+            override fun postDelayed(runnable: Runnable, delayMs: Long): Boolean = false
+            override fun removeCallbacks(runnable: Runnable) {}
+        }
+        OnDemandA11yController.deps = OnDemandA11yController.deps.copy(
+            scheduler = rejectingScheduler,
+            foregroundProvider = { BANKING },
+            disable = {
+                disableCalls++
+                true
+            }
+        )
+
+        OnDemandA11yController.scheduleBankingStandbyAsync(context, BANKING)
+        assertEquals(BANKING, OnDemandA11yController.lastObservedForegroundOrNull())
+        assertEquals(0, disableCalls)
+    }
 }

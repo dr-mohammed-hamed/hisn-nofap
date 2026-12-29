@@ -92,6 +92,8 @@ class HisnAccessibilityService : AccessibilityService() {
     @Volatile
     private var lastWindowsChangedHandledMonoMs: Long = 0L
 
+    private val visibleStateLock = Any()
+    private val windowVisibilitySeq = java.util.concurrent.atomic.AtomicLong(0L)
     private val lastPageShieldEventDispatchMs = java.util.concurrent.atomic.AtomicLong(0L)
 
     private val screenReceiverRegistered = AtomicBoolean(false)
@@ -108,12 +110,17 @@ class HisnAccessibilityService : AccessibilityService() {
     @Volatile
     private var perfMonitor: PerformanceBlackBoxMonitor? = null
 
-    private fun resolveCapabilityPackage(): String? =
-        if (transientSystemUiActive && RecentsLockGuardModule.getInstance().isGuardActive()) {
+    private fun resolveCapabilityPackage(): String? {
+        val fg = currentForegroundPackage
+        return if (!BankingAppRegistry.isAllowed(fg) &&
+            transientSystemUiActive &&
+            RecentsLockGuardModule.getInstance().isGuardActive()
+        ) {
             RecentsLockGuardPackages.SYSTEM_UI_PACKAGE
         } else {
-            currentForegroundPackage
+            fg
         }
+    }
 
     fun refreshCapabilities() {
         try {
@@ -398,8 +405,20 @@ class HisnAccessibilityService : AccessibilityService() {
         }
         lastWindowsChangedHandledMonoMs = nowMono
         val updatedVisible = A11yWindowStateHandler.resolveVisibleApplicationPackages(this, windowFilter, fg)
-        if (updatedVisible != visibleApplicationPackages) {
-            visibleApplicationPackages = updatedVisible
+        val shouldNotify = synchronized(visibleStateLock) {
+            if (currentForegroundPackage != fg ||
+                BankingAppRegistry.isAllowed(fg) ||
+                transientSystemUiActive ||
+                updatedVisible == visibleApplicationPackages
+            ) {
+                false
+            } else {
+                windowVisibilitySeq.incrementAndGet()
+                visibleApplicationPackages = updatedVisible
+                true
+            }
+        }
+        if (shouldNotify) {
             eventBus.emitFromAccessibility(fg, null, updatedVisible)
             OnDemandA11yController.onForegroundObservedByA11y(applicationContext, fg, updatedVisible)
             refreshCapabilities()
@@ -561,19 +580,13 @@ class HisnAccessibilityService : AccessibilityService() {
                 className.contains("InputMethod", ignoreCase = true)
             )
 
-        // 2. بوابة فورية للتطبيقات البنكية: تصفير المهام المعلقة وإدخال الخدمة الخمول 0ms بدون أي IPC
+        // 2. بوابة فورية للتطبيقات البنكية: تصفير المهام المعلقة وإدخال الخدمة الخمول 0ms بدون أي IPC أو قفل على الخيط الرئيسي
         if (BankingAppRegistry.isAllowed(packageName)) {
-            backgroundDispatcher.bumpEpochAndCancel()
-            AccessibilityCapabilitiesManager.withCapabilityLock {
-                transientSystemUiActive = false
-                currentForegroundPackage = packageName
-                visibleApplicationPackages = emptySet()
-                AccessibilityCapabilitiesManager.syncServiceInfo(
-                    service = this,
-                    foregroundPackageProvider = { resolveCapabilityPackage() },
-                    visiblePackagesProvider = { emptySet() }
-                )
-            }
+            windowVisibilitySeq.incrementAndGet()
+            val bankEpoch = backgroundDispatcher.bumpEpochAndCancel()
+            currentForegroundPackage = packageName
+            transientSystemUiActive = false
+            visibleApplicationPackages = emptySet()
             eventBus.emitFromAccessibility(
                 packageName = packageName,
                 className = className,
@@ -581,53 +594,141 @@ class HisnAccessibilityService : AccessibilityService() {
                 windowId = eventWindowId,
                 isImeWindow = isImeWindow
             )
-            OnDemandA11yController.onForegroundObservedByA11y(applicationContext, packageName, emptySet())
+            OnDemandA11yController.scheduleBankingStandbyAsync(applicationContext, packageName)
             WordShieldAccessibilityModule.getInstance().onForegroundStateReset(packageName)
             HiddenBrowserShieldAccessibilityModule.getInstance().cancelPendingAndUpdateForeground(packageName)
             PageShieldAccessibilityHook.getInstance().onForegroundStateReset(packageName)
+            backgroundDispatcher.scheduleEpochTask(0L, bankEpoch) { shouldAbort ->
+                if (shouldAbort() || currentForegroundPackage != packageName) return@scheduleEpochTask
+                AccessibilityCapabilitiesManager.withCapabilityLock {
+                    if (shouldAbort() || currentForegroundPackage != packageName) return@withCapabilityLock
+                    AccessibilityCapabilitiesManager.syncServiceInfo(
+                        service = this,
+                        foregroundPackageProvider = { resolveCapabilityPackage() },
+                        visiblePackagesProvider = { emptySet() }
+                    )
+                }
+            }
             return
         }
 
         // 3. رفع جيل الواجهة قبل التوزيع لإجهاض أي فحص خلفي متقادم فوراً
+        val visSeq = windowVisibilitySeq.incrementAndGet()
         val epoch = backgroundDispatcher.bumpEpochAndCancel()
 
-        // 4. إرسال الحدث إلى الناقل المركزي لتغذية منظومة «وَقْفَة» و«الوقت المتاح» (مع دعم Split-Screen وPiP)
-        val visibleAppPackages = if (
-            packageName != currentForegroundPackage ||
-            AccessibilityCapabilitiesManager.isInteractiveWindowsEnabled(this)
-        ) {
-            A11yWindowStateHandler.resolveVisibleApplicationPackages(this, windowFilter, packageName)
+        // 4. تحديث الحالة الفورية وإرسال الحدث إلى الناقل المركزي بدون أي IPC على الخيط الرئيسي
+        val initialVisible = if (packageName != currentForegroundPackage) {
+            setOf(packageName)
         } else {
-            visibleApplicationPackages
+            visibleApplicationPackages.ifEmpty { setOf(packageName) }
         }
-        visibleApplicationPackages = visibleAppPackages
+        currentForegroundPackage = packageName
+        transientSystemUiActive = false
+        visibleApplicationPackages = initialVisible
         eventBus.emitFromAccessibility(
             packageName = packageName,
             className = className,
-            visiblePackages = visibleAppPackages,
+            visiblePackages = initialVisible,
             windowId = eventWindowId,
             isImeWindow = isImeWindow
         )
 
-        // 5. تحديث الحزمة النشطة ومزامنة قدرات الخدمة بشكل ذري
-        AccessibilityCapabilitiesManager.withCapabilityLock {
-            transientSystemUiActive = false
-            currentForegroundPackage = packageName
-            AccessibilityCapabilitiesManager.syncServiceInfo(
-                service = this,
-                foregroundPackageProvider = { resolveCapabilityPackage() },
-                visiblePackagesProvider = { visibleApplicationPackages }
-            )
+        val isPassword = try {
+            event.isPassword
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Failed reading event.isPassword in handleWindowStateChanged; defaulting to false")
+            false
+        }
+
+        // 5. ترحيل العمليات الحاجزة (مزامنة القدرات، جلب النوافذ، ومراقب الخدمة عند الطلب) إلى الخلفية قبل الفحص الشجري
+        backgroundDispatcher.scheduleEpochTask(0L, epoch) { shouldAbort ->
+            if (shouldAbort() ||
+                currentForegroundPackage != packageName ||
+                BankingAppRegistry.isAllowed(packageName)
+            ) {
+                return@scheduleEpochTask
+            }
+            // مزامنة القدرات أولاً لتفعيل FLAG_RETRIEVE_INTERACTIVE_WINDOWS قبل قراءة service.windows
+            AccessibilityCapabilitiesManager.withCapabilityLock {
+                if (!shouldAbort() &&
+                    currentForegroundPackage == packageName &&
+                    !BankingAppRegistry.isAllowed(packageName)
+                ) {
+                    AccessibilityCapabilitiesManager.syncServiceInfo(
+                        service = this,
+                        foregroundPackageProvider = { resolveCapabilityPackage() },
+                        visiblePackagesProvider = { visibleApplicationPackages }
+                    )
+                }
+            }
+            if (shouldAbort() ||
+                currentForegroundPackage != packageName ||
+                BankingAppRegistry.isAllowed(packageName)
+            ) {
+                return@scheduleEpochTask
+            }
+            val resolvedVisible = try {
+                A11yWindowStateHandler.resolveVisibleApplicationPackages(this, windowFilter, packageName)
+            } catch (e: Exception) {
+                Timber.tag(TAG).d(e, "Failed resolving visible application packages in background")
+                initialVisible
+            }
+            val visibleChanged = synchronized(visibleStateLock) {
+                if (shouldAbort() ||
+                    windowVisibilitySeq.get() != visSeq ||
+                    currentForegroundPackage != packageName ||
+                    BankingAppRegistry.isAllowed(packageName)
+                ) {
+                    return@scheduleEpochTask
+                }
+                if (resolvedVisible != visibleApplicationPackages) {
+                    visibleApplicationPackages = resolvedVisible
+                    true
+                } else {
+                    false
+                }
+            }
+            if (visibleChanged) {
+                eventBus.emitFromAccessibility(
+                    packageName = packageName,
+                    className = className,
+                    visiblePackages = resolvedVisible,
+                    windowId = eventWindowId,
+                    isImeWindow = isImeWindow
+                )
+                AccessibilityCapabilitiesManager.withCapabilityLock {
+                    if (!shouldAbort() &&
+                        windowVisibilitySeq.get() == visSeq &&
+                        currentForegroundPackage == packageName &&
+                        !BankingAppRegistry.isAllowed(packageName)
+                    ) {
+                        AccessibilityCapabilitiesManager.syncServiceInfo(
+                            service = this,
+                            foregroundPackageProvider = { resolveCapabilityPackage() },
+                            visiblePackagesProvider = { resolvedVisible }
+                        )
+                    }
+                }
+            }
+            if (!isPassword &&
+                !shouldAbort() &&
+                windowVisibilitySeq.get() == visSeq &&
+                currentForegroundPackage == packageName &&
+                !BankingAppRegistry.isAllowed(packageName)
+            ) {
+                OnDemandA11yController.onForegroundObservedByA11y(
+                    applicationContext,
+                    packageName,
+                    resolvedVisible
+                )
+            }
         }
 
         // 6. عدم فحص أحداث حقول كلمات المرور عبر الوحدات المسجلة
-        if (event.isPassword) return
+        if (isPassword) return
 
         // 7. توزيع الوحدات السريعة فوراً وترحيل الفحص الشجري الثقيل إلى الخلفية
         dispatchForegroundFastAndScheduleBackground(packageName, className, event, epoch)
-
-        // 8. تغذية مراقب الخدمة عند الطلب لدخول الخمول أو إلغائه
-        OnDemandA11yController.onForegroundObservedByA11y(applicationContext, packageName, visibleAppPackages)
     }
 
     private fun schedulePageShieldEventIfTargeted(evt: AccessibilityEvent, eventPkg: String?) {

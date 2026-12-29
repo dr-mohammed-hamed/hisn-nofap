@@ -11,6 +11,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkRequest
 import androidx.work.WorkerParameters
 import com.drmohammed.antiporn.data.local.db.HisnRoomDatabase
+import com.drmohammed.antiporn.data.local.db.dao.DiagnosticEventDao
 import com.drmohammed.antiporn.ota.channel.OtaChannelManager
 import com.drmohammed.antiporn.telemetry.GlobalCrashHandler
 import com.drmohammed.antiporn.telemetry.TelemetryCloudUploader
@@ -52,15 +53,30 @@ class BetaTelemetryUploadWorker(
 
             val dao = HisnRoomDatabase.getInstance(applicationContext).diagnosticEventDao()
             val lastUploadedFailureId = OtaChannelManager.getLastUploadedFailureEventId(applicationContext)
-            val newFailuresCount = dao.countNewFailureEventsSince(lastUploadedFailureId)
-            val hasNewFailures = newFailuresCount > 0
+            val latestFailureId = dao.getLatestFailureEventId()
+            val actionableFailuresCount = if (latestFailureId != null && latestFailureId > lastUploadedFailureId) {
+                dao.countActionableBetaFailuresSince(
+                    lastUploadedId = lastUploadedFailureId,
+                    maxId = latestFailureId,
+                    minSlowA11yMs = DiagnosticEventDao.ACTIONABLE_BETA_A11Y_SLOW_MS
+                )
+            } else {
+                0
+            }
+            val hasActionableFailures = actionableFailuresCount > 0
 
-            if (!hasNewCrash && !hasNewFailures) {
-                Timber.d("BetaTelemetryUploadWorker: No new crash or failure events to upload")
+            if (!hasNewCrash && !hasActionableFailures) {
+                if (latestFailureId != null && latestFailureId > lastUploadedFailureId) {
+                    OtaChannelManager.setLastUploadedFailureEventId(applicationContext, latestFailureId)
+                    Timber.d(
+                        "BetaTelemetryUploadWorker: Skipped non-actionable failures; advanced watermark $lastUploadedFailureId -> $latestFailureId"
+                    )
+                } else {
+                    Timber.d("BetaTelemetryUploadWorker: No new crash or actionable failure events to upload")
+                }
                 return@withContext Result.success()
             }
 
-            val latestFailureId = dao.getLatestFailureEventId()
             val uploadResult = TelemetryCloudUploader.uploadCurrentReport(
                 context = applicationContext,
                 trigger = UploadTrigger.AUTO_BETA

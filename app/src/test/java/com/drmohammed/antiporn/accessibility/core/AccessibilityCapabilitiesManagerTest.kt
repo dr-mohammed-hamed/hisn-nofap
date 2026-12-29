@@ -480,4 +480,52 @@ class AccessibilityCapabilitiesManagerTest {
         assertEquals(0, bankEvents and AccessibilityEvent.TYPE_VIEW_SCROLLED)
         assertEquals(0, bankFlags and AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS)
     }
+
+    @Test
+    fun syncServiceInfo_skipsPolicyLookupWhenVisionAiInactiveOrBanking() {
+        val service = allocateFakeService()
+        var currentInfo: AccessibilityServiceInfo? = allocateServiceInfo()
+        var policyCalls = 0
+        AccessibilityCapabilitiesManager.policyProviderForTesting = {
+            policyCalls++
+            DevicePolicyBundle.defaultPolicy().copy(isScreenAiEnabledGlobally = true)
+        }
+
+        // Vision AI inactive -> must skip policy lookup completely
+        AccessibilityCapabilitiesManager.visionAiActiveProviderForTesting = { false }
+        assertTrue(
+            AccessibilityCapabilitiesManager.syncServiceInfo(
+                service = service,
+                foregroundPackageProvider = { "com.android.chrome" },
+                serviceInfoGetter = { currentInfo },
+                serviceInfoSetter = { info -> currentInfo = info }
+            )
+        )
+        assertEquals(0, policyCalls)
+
+        // Vision AI active on banking app -> must still skip policy lookup
+        AccessibilityCapabilitiesManager.invalidateCache(service)
+        AccessibilityCapabilitiesManager.visionAiActiveProviderForTesting = { true }
+        assertFalse(
+            AccessibilityCapabilitiesManager.syncServiceInfo(
+                service = service,
+                foregroundPackageProvider = { "com.egyptianbanks.instapay" },
+                serviceInfoGetter = { currentInfo },
+                serviceInfoSetter = { info -> currentInfo = info }
+            )
+        )
+        assertEquals(0, policyCalls)
+
+        // Vision AI active on target package -> policy lookup is performed
+        AccessibilityCapabilitiesManager.invalidateCache(service)
+        assertTrue(
+            AccessibilityCapabilitiesManager.syncServiceInfo(
+                service = service,
+                foregroundPackageProvider = { "com.android.chrome" },
+                serviceInfoGetter = { currentInfo },
+                serviceInfoSetter = { info -> currentInfo = info }
+            )
+        )
+        assertEquals(1, policyCalls)
+    }
 }

@@ -62,6 +62,7 @@ class A11yBackgroundEventDispatcher internal constructor(
     private var pendingContentSnapshot: A11yEventSnapshot? = null
     private var pendingContentFuture: ScheduledFuture<*>? = null
     private var pendingForegroundFuture: Future<*>? = null
+    private val pendingEpochFutures = mutableListOf<ScheduledFuture<*>>()
     private var lastSyncGateAtMs: Long = UNSET_TIME_MS
 
     fun currentEpoch(): Long = foregroundEpoch.get()
@@ -84,6 +85,8 @@ class A11yBackgroundEventDispatcher internal constructor(
             pendingContentFuture = null
             pendingForegroundFuture?.cancel(false)
             pendingForegroundFuture = null
+            pendingEpochFutures.forEach { it.cancel(false) }
+            pendingEpochFutures.clear()
             lastSyncGateAtMs = UNSET_TIME_MS
         }
     }
@@ -186,7 +189,7 @@ class A11yBackgroundEventDispatcher internal constructor(
             return false
         }
         return try {
-            executor.schedule(
+            val future = executor.schedule(
                 {
                     if (isShutdown.get() || expectedEpoch != foregroundEpoch.get() || !isActiveProvider()) {
                         return@schedule
@@ -204,6 +207,14 @@ class A11yBackgroundEventDispatcher internal constructor(
                 delayMs.coerceAtLeast(0L),
                 TimeUnit.MILLISECONDS
             )
+            synchronized(stateLock) {
+                if (isShutdown.get() || expectedEpoch != foregroundEpoch.get()) {
+                    future.cancel(false)
+                    return false
+                }
+                pendingEpochFutures.removeAll { it.isDone || it.isCancelled }
+                pendingEpochFutures.add(future)
+            }
             true
         } catch (e: RejectedExecutionException) {
             Timber.tag(TAG).d(e, "Scheduled epoch task rejected during shutdown")

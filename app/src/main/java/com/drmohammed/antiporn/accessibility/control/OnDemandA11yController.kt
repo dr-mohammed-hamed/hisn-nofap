@@ -26,6 +26,7 @@ import com.drmohammed.antiporn.wordshield.engine.InstalledBrowsersCache
 import com.drmohammed.antiporn.wordshield.engine.WordShieldScopeResolver
 import com.drmohammed.antiporn.wordshield.model.WordShieldScopeMode
 import timber.log.Timber
+import java.util.concurrent.atomic.AtomicLong
 
 @VisibleForTesting
 internal data class OnDemandDeps(
@@ -78,10 +79,17 @@ object OnDemandA11yController {
 
     @VisibleForTesting @Volatile internal var deps = OnDemandDeps()
 
+    private data class ObservationState(
+        val seq: Long,
+        val foregroundPkg: String?,
+        val visiblePackages: Set<String>
+    )
+
     @Volatile private var standbyDormantMem = false
     @Volatile private var bootCountMem = -1
-    @Volatile private var lastObservedForegroundPkg: String? = null
-    @Volatile private var lastVisiblePackages: Set<String> = emptySet()
+    private val observationState = java.util.concurrent.atomic.AtomicReference(
+        ObservationState(0L, null, emptySet())
+    )
     @Volatile private var wakePendingUntilMs: Long = 0L
     @Volatile private var wakePendingPkg: String? = null
     @Volatile private var lastWakeRetryAtMs: Long = 0L
@@ -90,6 +98,7 @@ object OnDemandA11yController {
     @Volatile private var pendingToken: Any? = null
     @Volatile private var cachedBootCount = -1
     @Volatile private var bootCountCheckedAtMs = 0L
+    private val observationSeq = AtomicLong(0L)
 
     private val standbyLock = Any()
     private var pendingStandby: Runnable? = null
@@ -232,6 +241,7 @@ object OnDemandA11yController {
 
     fun clearStandbyState(context: Context) {
         synchronized(standbyLock) {
+            observationSeq.incrementAndGet()
             standbyGeneration++
             cancelPendingStandby()
             standbyDormantMem = false
@@ -266,7 +276,20 @@ object OnDemandA11yController {
     fun isStandbyOrWakePending(context: Context): Boolean =
         isStandbyDormant(context) || isWakePending()
 
-    internal fun lastObservedForegroundOrNull(): String? = lastObservedForegroundPkg
+    internal fun lastObservedForegroundOrNull(): String? = observationState.get().foregroundPkg
+
+    private fun updateObservationIfNewer(
+        seq: Long,
+        foregroundPkg: String?,
+        visiblePackages: Set<String>
+    ): Boolean {
+        while (true) {
+            val current = observationState.get()
+            if (seq < current.seq) return false
+            val next = ObservationState(seq, foregroundPkg, visiblePackages)
+            if (observationState.compareAndSet(current, next)) return true
+        }
+    }
 
     internal fun recordWakeTriggerForReconcile(packageName: String) {
         if (packageName.isNotBlank()) {
@@ -276,6 +299,8 @@ object OnDemandA11yController {
 
     fun cancelPendingStandby() {
         synchronized(standbyLock) {
+            observationSeq.incrementAndGet()
+            standbyGeneration++
             pendingStandby?.let { scheduler().removeCallbacks(it) }
             pendingStandby = null
             pendingToken = null
@@ -296,8 +321,7 @@ object OnDemandA11yController {
         pruneStaleStandbyOnBoot(c)
         clearStandbyState(c)
         val fg = HisnAccessibilityService.instance?.currentForegroundPackage
-        lastObservedForegroundPkg = fg
-        lastVisiblePackages = emptySet()
+        updateObservationIfNewer(observationSeq.incrementAndGet(), fg, emptySet())
         if (!fg.isNullOrBlank()) {
             val bundle = policy(c)
             val isBanking = deps.bankingCheck?.invoke(fg) ?: BankingAppRegistry.isAllowed(fg)
@@ -444,11 +468,12 @@ object OnDemandA11yController {
         val c = app(context)
         val bundle = policy(c)
         if (!isEligibleForOnDemand(c, bundle)) return
-        val fg = deps.foregroundProvider?.invoke() ?: lastObservedForegroundPkg
+        val obs = observationState.get()
+        val fg = deps.foregroundProvider?.invoke() ?: obs.foregroundPkg
             ?: HisnAccessibilityService.instance?.currentForegroundPackage
         if (fg.isNullOrBlank()) return
         val isBanking = deps.bankingCheck?.invoke(fg) ?: BankingAppRegistry.isAllowed(fg)
-        val anyVisibleRequires = !isBanking && lastVisiblePackages.any { requiresAccessibilityForPackage(c, bundle, it) }
+        val anyVisibleRequires = !isBanking && obs.visiblePackages.any { requiresAccessibilityForPackage(c, bundle, it) }
         if (requiresAccessibilityForPackage(c, bundle, fg) || anyVisibleRequires || cloaked(c)) return
         val isLauncher = deps.launcherCheck?.invoke(c, fg) ?: LauncherPackageCache.isDefaultLauncher(c, fg)
         if (bundle.isRecentsLockGuardEnabled && !isBanking) return
@@ -484,27 +509,64 @@ object OnDemandA11yController {
         onForegroundObservedByA11y(context, packageName, emptySet())
     }
 
+    /**
+     * Lock-free, zero-IPC banking fast-path invoked from the Accessibility main thread.
+     * Immediately supersedes any in-flight non-banking observation via [observationSeq] so
+     * stale background calls can never cancel or overwrite banking standby, then executes
+     * immediate standby entry on the dedicated standby thread.
+     */
+    fun scheduleBankingStandbyAsync(context: Context, packageName: String) {
+        val c = app(context)
+        val obsSeq = observationSeq.incrementAndGet()
+        updateObservationIfNewer(obsSeq, packageName, emptySet())
+        val runnable = Runnable {
+            val gen = synchronized(standbyLock) {
+                if (obsSeq != observationSeq.get()) return@Runnable
+                pendingStandby?.let { scheduler().removeCallbacks(it) }
+                pendingStandby = null
+                pendingToken = null
+                updateObservationIfNewer(obsSeq, packageName, emptySet())
+                ++standbyGeneration
+            }
+            enterIfIdle(c, gen)
+        }
+        val posted = scheduler().postDelayed(runnable, STANDBY_BANKING_IMMEDIATE_DELAY_MS)
+        if (!posted) {
+            Timber.tag(TAG).w("Failed posting async banking standby for %s", packageName)
+        }
+    }
+
     fun onForegroundObservedByA11y(
         context: Context,
         packageName: String,
         visiblePackages: Set<String>
     ) {
         val c = app(context)
-        lastObservedForegroundPkg = packageName
-        lastVisiblePackages = visiblePackages
-        val bundle = policy(c)
+        val obsSeq = observationSeq.incrementAndGet()
         val isBanking = deps.bankingCheck?.invoke(packageName) ?: BankingAppRegistry.isAllowed(packageName)
         if (isBanking) {
-            scheduleIdle(c, STANDBY_BANKING_IMMEDIATE_DELAY_MS)
+            synchronized(standbyLock) {
+                if (obsSeq != observationSeq.get()) return
+                if (!updateObservationIfNewer(obsSeq, packageName, emptySet())) return
+                scheduleIdle(c, STANDBY_BANKING_IMMEDIATE_DELAY_MS)
+            }
             return
         }
+        val bundle = policy(c)
+        if (obsSeq != observationSeq.get()) return
         val anyRequiresA11y = requiresAccessibilityForPackage(c, bundle, packageName) ||
             visiblePackages.any { requiresAccessibilityForPackage(c, bundle, it) }
-        if (anyRequiresA11y || bundle.isRecentsLockGuardEnabled) {
-            cancelPendingStandby()
-            return
+        val shouldCancel = anyRequiresA11y || bundle.isRecentsLockGuardEnabled
+        val idleDelayMs = if (shouldCancel) -1L else computeIdleDelayMs(c, packageName)
+        synchronized(standbyLock) {
+            if (obsSeq != observationSeq.get()) return
+            if (!updateObservationIfNewer(obsSeq, packageName, visiblePackages)) return
+            if (shouldCancel) {
+                cancelPendingStandby()
+                return
+            }
+            scheduleIdle(c, idleDelayMs)
         }
-        scheduleIdle(c, computeIdleDelayMs(c, packageName))
     }
 
     fun onForegroundObservedByUsageStats(context: Context, packageName: String) {
@@ -559,8 +621,8 @@ object OnDemandA11yController {
         synchronized(standbyLock) {
             standbyDormantMem = false
             bootCountMem = -1
-            lastObservedForegroundPkg = null
-            lastVisiblePackages = emptySet()
+            val nextSeq = observationSeq.incrementAndGet()
+            observationState.set(ObservationState(nextSeq, null, emptySet()))
             wakePendingUntilMs = 0L
             wakePendingPkg = null
             lastWakeRetryAtMs = 0L

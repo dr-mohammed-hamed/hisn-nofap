@@ -5,6 +5,7 @@ import androidx.core.content.edit
 import com.drmohammed.antiporn.accessibility.control.AccessibilityPolicyCoordinator
 import com.drmohammed.antiporn.accessibility.core.AccessibilityModuleRegistry
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
+import com.drmohammed.antiporn.core.network.dns.LocalVpnFallbackMigrator
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.curfew.CurfewConfig
 import com.drmohammed.antiporn.curfew.LegacyCurfewWhitelistMigrator
@@ -34,7 +35,8 @@ internal object PolicyColdStartReconciler {
         val didMigrateLegacyWhitelist: Boolean,
         val didMigrateWaqfaDefaults: Boolean = false,
         val preDhikrMigrated: Boolean = false,
-        val autoSeededWaqfa: Boolean = false
+        val autoSeededWaqfa: Boolean = false,
+        val didMigrateLocalVpnFallback: Boolean = false
     )
 
     fun loadFastPolicyFromCache(appContext: Context): DevicePolicyBundle? {
@@ -90,6 +92,7 @@ internal object PolicyColdStartReconciler {
                 }
                 try {
                     policyDao.saveDevicePolicyBlocking(entity)
+                    LocalVpnFallbackMigrator.markCompletedIfPending(appContext, bundle)
                     return@withLock
                 } catch (e: Exception) {
                     if (e is CancellationException) throw e
@@ -180,11 +183,30 @@ internal object PolicyColdStartReconciler {
                 needsSave = true
                 didMigrateWaqfaDefaults = true
             }
+            var didMigrateLocalVpnFallback = false
+            val localVpnFallbackMigration = LocalVpnFallbackMigrator.migrateOnColdStart(
+                context = appContext,
+                policy = workingPolicy,
+                hasPersistedPolicy = hasPersistedPolicy,
+                deferCompletionFlag = true
+            )
+            if (localVpnFallbackMigration.changed) {
+                workingPolicy = localVpnFallbackMigration.policy
+                needsSave = true
+                didMigrateLocalVpnFallback = true
+            }
             if (needsSave) {
                 val reconciled = workingPolicy.copy(
-                    version = if (didMigrateWaqfaDefaults) workingPolicy.version + 1L else workingPolicy.version,
+                    version = if (didMigrateWaqfaDefaults || didMigrateLocalVpnFallback) {
+                        workingPolicy.version + 1L
+                    } else {
+                        workingPolicy.version
+                    },
                     updatedAt = maxOf(TrustedTimeProvider.currentTimeMillis(appContext), workingPolicy.updatedAt)
                 )
+                if (didMigrateLocalVpnFallback) {
+                    LocalVpnFallbackMigrator.setPendingCompletionVersion(reconciled.version)
+                }
                 Timber.tag(TAG).i("Prepared standalone device policy reconciliation on cold boot (version=%d)", reconciled.version)
                 ReconcileResult(
                     reconciled,
@@ -192,7 +214,8 @@ internal object PolicyColdStartReconciler {
                     didMigrateLegacyWhitelist = didMigrateLegacyWhitelist,
                     didMigrateWaqfaDefaults = didMigrateWaqfaDefaults,
                     preDhikrMigrated = waqfaMigration.preDhikrMigrated,
-                    autoSeededWaqfa = waqfaMigration.autoSeeded
+                    autoSeededWaqfa = waqfaMigration.autoSeeded,
+                    didMigrateLocalVpnFallback = didMigrateLocalVpnFallback
                 )
             } else {
                 ReconcileResult(

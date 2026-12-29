@@ -271,11 +271,11 @@
     <string name="nap_countdown_format">متبقٍ %1$02d:%2$02d</string>
 
     <!-- Curfew Blackhole VPN Strings -->
-    <string name="curfew_vpn_channel_name">وضع التركيز</string>
+    <string name="curfew_vpn_channel_name">الحظر الليلي</string>
 
-    <string name="curfew_vpn_channel_desc">إشعارات وضع التركيز المجدول</string>
+    <string name="curfew_vpn_channel_desc">إشعارات الحظر الليلي المجدول</string>
 
-    <string name="curfew_vpn_notification_title">وضع التركيز نشط</string>
+    <string name="curfew_vpn_notification_title">الحظر الليلي نشط</string>
 
     <string name="curfew_vpn_notification_desc">الاتصال متوقف مؤقتاً. المكالمات وSMS تعمل.</string>
 
@@ -287,7 +287,7 @@
 
     <!-- Unified Protection & Curfew Notification Strings -->
     <string name="protection_vpn_channel_name">خدمة الشبكة</string>
-    <string name="protection_vpn_channel_desc">حالة تشغيل خدمة الشبكة وأوضاع التركيز</string>
+    <string name="protection_vpn_channel_desc">حالة تشغيل خدمة الشبكة والحظر الليلي</string>
     <string name="protection_events_channel_name">التنبيهات العامة</string>
     <string name="protection_events_channel_desc">تحديثات التطبيق والتنبيهات اليومية</string>
     <string name="critical_alerts_channel_name">تنبيهات مهمة</string>
@@ -302,9 +302,9 @@
     <string name="notif_action_extend_nap">تمديد 60 دقيقة</string>
     <string name="notif_nap_ended_title">انتهى وضع الراحة</string>
     <string name="notif_nap_ended_desc">التطبيقات والاتصال متاحان الآن.</string>
-    <string name="notif_nap_ended_desc_curfew_still_active">انتهت الراحة، ووضع التركيز المجدول مستمر.</string>
+    <string name="notif_nap_ended_desc_curfew_still_active">انتهت الراحة، والحظر الليلي المجدول مستمر.</string>
 
-    <string name="notif_curfew_active_title">وضع التركيز نشط</string>
+    <string name="notif_curfew_active_title">الحظر الليلي نشط</string>
     <string name="notif_curfew_active_desc_format">مفعّل حتى %1$s.</string>
 
     <string name="notif_apps_suspended_title">تطبيقات متوقفة مؤقتاً</string>
@@ -1421,11 +1421,11 @@
     <string name="btn_confirm_clear">مسح</string>
 
     <!-- Event Notification Strings -->
-    <string name="notif_curfew_pre_warn_title">وضع التركيز قريباً</string>
+    <string name="notif_curfew_pre_warn_title">الحظر الليلي قريباً</string>
     <string name="notif_curfew_pre_warn_msg">يبدأ خلال 15 دقيقة (%1$s).</string>
-    <string name="notif_curfew_start_title">بدأ وضع التركيز</string>
-    <string name="notif_curfew_start_msg">وضع التركيز مفعّل الآن.</string>
-    <string name="notif_curfew_end_title">انتهى وضع التركيز</string>
+    <string name="notif_curfew_start_title">بدأ الحظر الليلي</string>
+    <string name="notif_curfew_start_msg">الحظر الليلي مفعّل الآن.</string>
+    <string name="notif_curfew_end_title">انتهى الحظر الليلي</string>
     <string name="notif_curfew_end_msg">التطبيقات والاتصال متاحان الآن.</string>
     <string name="notif_tamper_alert_title">تحديث الإعدادات</string>
     <string name="notif_tamper_alert_msg">تمت إعادة ضبط إعدادات التطبيق تلقائياً.</string>
@@ -1448,7 +1448,7 @@
     <string name="notif_ota_repo_fail_msg">فشل تثبيت التحديث (%1$s): %2$s</string>
     <string name="notif_ota_repo_download_fail_title">تعذر تنزيل التحديث التلقائي</string>
     <string name="notif_ota_repo_download_fail_msg">حدث خطأ أثناء تنزيل أو معالجة التحديث (%1$s).</string>
-    <string name="notif_approval_deferred_curfew_desc">سيتاح %1$s بعد انتهاء وضع التركيز.</string>
+    <string name="notif_approval_deferred_curfew_desc">سيتاح %1$s بعد انتهاء الحظر الليلي.</string>
     <string name="notif_breakout_alert_title">تنبيه من حصن</string>
     <string name="notif_breakout_alert_desc">لديك طلب جديد من %1$s (متبقي %2$s). افتح التطبيق للمراجعة.</string>
     <string name="notif_ward_approval_req_title">طلب جديد</string>
@@ -1456,7 +1456,7 @@
     <string name="notif_ward_self_qr_approved_title">تحديث جديد</string>
     <string name="notif_ward_self_qr_approved_desc">تم تحديث حالة %1$s.</string>
     <string name="notif_self_qr_approval_granted_desc">أصبح %1$s متاحاً الآن.</string>
-    <string name="notif_self_qr_approval_deferred_curfew_desc">سيتاح %1$s بعد انتهاء وضع التركيز.</string>
+    <string name="notif_self_qr_approval_deferred_curfew_desc">سيتاح %1$s بعد انتهاء الحظر الليلي.</string>
     <string name="notif_self_qr_approval_rejected_desc">%1$s غير متاح حالياً.</string>
     <string name="notif_ward_self_qr_rejected_title">تحديث جديد</string>
     <string name="notif_ward_self_qr_rejected_desc">تم تحديث حالة %1$s.</string>
@@ -2350,11 +2350,11 @@
     <!-- Fortresses -->
     <string name="fortress_emergency_default_name">حصن الطوارئ</string>
     <string name="toast_fortress_extended">تم تمديد الحصن بنجاح</string>
-    <string name="notif_fortress_active_title">وضع التركيز نشط</string>
+    <string name="notif_fortress_active_title">الحصن نشط</string>
     <string name="notif_fortress_active_desc_format">«%1$s» قيد التشغيل.</string>
-    <string name="notif_fortress_ended_title">انتهى وضع التركيز</string>
+    <string name="notif_fortress_ended_title">انتهى الحصن</string>
     <string name="notif_fortress_ended_desc">التطبيقات والاتصال متاحان الآن.</string>
-    <string name="notif_fortress_ended_desc_curfew_still_active">انتهت الجلسة، ووضع التركيز المجدول مستمر.</string>
+    <string name="notif_fortress_ended_desc_curfew_still_active">انتهت الجلسة، والحظر الليلي المجدول مستمر.</string>
     <string name="notif_action_extend_fortress">تمديد الحصن</string>
     <string name="notif_apps_suspended_fortress_desc_format">وضع «%1$s» نشط.</string>
 
