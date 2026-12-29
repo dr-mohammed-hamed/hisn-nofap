@@ -33,6 +33,15 @@ interface PageDetectorStrategy {
         screenHeight: Int,
         className: String?
     ): Boolean = isPageDetected(service, event, screenWidth, screenHeight)
+
+    fun isPageDetected(context: PageEvaluationContext): Boolean =
+        isPageDetected(
+            service = context.service,
+            event = context.event,
+            screenWidth = context.screenWidth,
+            screenHeight = context.screenHeight,
+            className = context.className
+        )
 }
 
 /**
@@ -63,6 +72,14 @@ class ActivityClassStrategy(
                 resolvedClassName.endsWith(target, ignoreCase = true)
         }
     }
+    override fun isPageDetected(context: PageEvaluationContext): Boolean =
+        isPageDetected(
+            service = context.service,
+            event = context.event,
+            screenWidth = context.screenWidth,
+            screenHeight = context.screenHeight,
+            className = context.className
+        )
 }
 
 /**
@@ -81,58 +98,59 @@ class ViewIdResourceStrategy(
         event: AccessibilityEvent?,
         screenWidth: Int,
         screenHeight: Int
-    ): Boolean {
-        val rootNode = try {
-            service.rootInActiveWindow
-        } catch (e: Exception) {
-            Timber.tag(TAG).w("Failed to retrieve rootInActiveWindow: ${e.message}")
-            null
-        } ?: return false
+    ): Boolean = PageEvaluationContext(service, event, screenWidth, screenHeight).use {
+        isPageDetected(it)
+    }
+
+    override fun isPageDetected(context: PageEvaluationContext): Boolean {
+        val rootNode = context.rootNode() ?: return false
 
         var matched = false
-        try {
-            for (id in viewIdResourceNames) {
-                if (matched) break
-                val nodes = try {
-                    rootNode.findAccessibilityNodeInfosByViewId(id)
-                } catch (e: Exception) {
-                    Timber.tag(TAG).w(e, "Error querying viewId $id")
-                    emptyList<AccessibilityNodeInfo>()
-                }
+        for (id in viewIdResourceNames) {
+            if (matched) break
+            val nodes = try {
+                rootNode.findAccessibilityNodeInfosByViewId(id)
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "Error querying viewId $id")
+                emptyList<AccessibilityNodeInfo>()
+            }
 
-                if (!nodes.isNullOrEmpty()) {
-                    for (node in nodes) {
-                        if (node == null) continue
-                        try {
-                            if (!matched) {
-                                if (requireVisibleToUser && !node.isVisibleToUser) {
-                                    continue
-                                }
-
-                                if (screenWidth > 0 && screenHeight > 0) {
-                                    val bounds = Rect()
-                                    node.getBoundsInScreen(bounds)
-                                    val widthRatio = bounds.width().toFloat() / screenWidth.toFloat()
-                                    val heightRatio = bounds.height().toFloat() / screenHeight.toFloat()
-
-                                    // Guard against PiP, Mini-players, and homepage shelves
-                                    if (widthRatio >= minWidthRatio && heightRatio >= minHeightRatio) {
-                                        matched = true
-                                    }
-                                } else {
-                                    // Fail closed: without valid screen bounds we cannot
-                                    // distinguish a full-screen page from a PiP/mini-player.
-                                    continue
-                                }
+            if (!nodes.isNullOrEmpty()) {
+                for (node in nodes) {
+                    if (node == null) continue
+                    try {
+                        if (!matched) {
+                            if (requireVisibleToUser && !node.isVisibleToUser) {
+                                continue
                             }
-                        } finally {
+
+                            if (context.screenWidth > 0 && context.screenHeight > 0) {
+                                val bounds = Rect()
+                                node.getBoundsInScreen(bounds)
+                                // Guard against PiP, mini-players, homepage shelves, and offscreen ViewPager2 pages
+                                if (PageEvaluationContext.meetsVisibleBoundsRatio(
+                                        bounds = bounds,
+                                        screenWidth = context.screenWidth,
+                                        screenHeight = context.screenHeight,
+                                        minWidthRatio = minWidthRatio,
+                                        minHeightRatio = minHeightRatio
+                                    )
+                                ) {
+                                    matched = true
+                                }
+                            } else {
+                                // Fail closed: without valid screen bounds we cannot
+                                // distinguish a full-screen page from a PiP/mini-player.
+                                continue
+                            }
+                        }
+                    } finally {
+                        if (node !== rootNode) {
                             AccessibilityTreeWalker.safeRecycle(node)
                         }
                     }
                 }
             }
-        } finally {
-            AccessibilityTreeWalker.safeRecycle(rootNode)
         }
 
         return matched
@@ -152,7 +170,8 @@ class SemanticsAndTreeStrategy(
     private val excludedKeywords: Set<String> = emptySet(),
     private val requireSelected: Boolean = false,
     private val maxDepth: Int = 8,
-    private val maxNodes: Int = 150
+    private val maxNodes: Int = 150,
+    private val exactMatchKeywords: Set<String> = emptySet()
 ) : PageDetectorStrategy {
 
     override fun isPageDetected(
@@ -160,25 +179,19 @@ class SemanticsAndTreeStrategy(
         event: AccessibilityEvent?,
         screenWidth: Int,
         screenHeight: Int
-    ): Boolean {
-        val rootNode = try {
-            service.rootInActiveWindow
-        } catch (e: Exception) {
-            Timber.tag(TAG).w(e, "Failed to retrieve rootInActiveWindow")
-            null
-        } ?: return false
+    ): Boolean = PageEvaluationContext(service, event, screenWidth, screenHeight).use {
+        isPageDetected(it)
+    }
 
-        try {
-            return AccessibilityTreeWalker.traverse(
-                root = rootNode,
-                maxDepth = maxDepth,
-                maxNodes = maxNodes,
-                skipSensitiveNodes = true
-            ) { node ->
-                matchesTargetNode(node)
-            }
-        } finally {
-            AccessibilityTreeWalker.safeRecycle(rootNode)
+    override fun isPageDetected(context: PageEvaluationContext): Boolean {
+        val rootNode = context.rootNode() ?: return false
+        return AccessibilityTreeWalker.traverse(
+            root = rootNode,
+            maxDepth = maxDepth,
+            maxNodes = maxNodes,
+            skipSensitiveNodes = true
+        ) { node ->
+            matchesTargetNode(node)
         }
     }
 
@@ -195,14 +208,23 @@ class SemanticsAndTreeStrategy(
 
         val matchesText = targetKeywords.any { kw -> text.contains(kw, ignoreCase = true) }
         val matchesDesc = targetContentDescriptions.any { cd -> desc.contains(cd, ignoreCase = true) }
+        val normalizedText = text.replace(BIDI_MARKS_REGEX, "").trim()
+        val normalizedDesc = desc.replace(BIDI_MARKS_REGEX, "").trim()
+        val matchesExact = exactMatchKeywords.any { kw ->
+            normalizedText.equals(kw, ignoreCase = true) ||
+                normalizedDesc.equals(kw, ignoreCase = true) ||
+                normalizedDesc.startsWith("$kw،", ignoreCase = true) ||
+                normalizedDesc.startsWith("$kw,", ignoreCase = true)
+        }
 
-        return (matchesText || matchesDesc) &&
+        return (matchesText || matchesDesc || matchesExact) &&
             (!requireSelected || node.isSelected) &&
             node.isVisibleToUser
     }
 
     companion object {
         private const val TAG = "AntiPorn_SemanticsStrat"
+        private val BIDI_MARKS_REGEX = Regex("[\\u200E\\u200F\\u202A-\\u202E\\u2066-\\u2069]")
     }
 }
 
@@ -234,19 +256,20 @@ class CompositePageStrategy(
         screenWidth: Int,
         screenHeight: Int,
         className: String?
-    ): Boolean {
+    ): Boolean = PageEvaluationContext(service, event, screenWidth, screenHeight, className).use {
+        isPageDetected(it)
+    }
+
+    override fun isPageDetected(context: PageEvaluationContext): Boolean {
         return when (operator) {
             StrategyOperator.ANY -> {
-                primary.isPageDetected(service, event, screenWidth, screenHeight, className) ||
-                    secondary.isPageDetected(service, event, screenWidth, screenHeight, className)
+                primary.isPageDetected(context) || secondary.isPageDetected(context)
             }
             StrategyOperator.ALL -> {
-                primary.isPageDetected(service, event, screenWidth, screenHeight, className) &&
-                    secondary.isPageDetected(service, event, screenWidth, screenHeight, className)
+                primary.isPageDetected(context) && secondary.isPageDetected(context)
             }
             StrategyOperator.EXCLUDE -> {
-                primary.isPageDetected(service, event, screenWidth, screenHeight, className) &&
-                    !secondary.isPageDetected(service, event, screenWidth, screenHeight, className)
+                primary.isPageDetected(context) && !secondary.isPageDetected(context)
             }
         }
     }

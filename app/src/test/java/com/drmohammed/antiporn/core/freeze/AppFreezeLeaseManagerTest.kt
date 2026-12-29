@@ -198,4 +198,27 @@ class AppFreezeLeaseManagerTest {
         assertNull(lease)
         assertTrue(dpmCalls.isEmpty())
     }
+
+    @Test
+    fun freezeLeaseExpirationAndRemainingMs_handlesExactBoundary() {
+        val freezeStart = 1_000_000L
+        val freezeEnd = freezeStart + (15 * 60_000L)
+        val lease = FreezeLeaseStore.FreezeLease(
+            ownerShieldId = FreezeLeaseStore.SHIELD_PAGE_SHIELD,
+            packageName = "com.google.android.youtube",
+            appName = "YouTube",
+            freezeStartEpochMs = freezeStart,
+            freezeEndEpochMs = freezeEnd,
+            durationMinutes = 15
+        )
+
+        assertFalse(lease.isExpired(1_500_000L))
+        assertEquals(400_000L, lease.remainingMs(1_500_000L))
+
+        assertTrue(lease.isExpired(1_900_000L))
+        assertEquals(0L, lease.remainingMs(1_900_000L))
+
+        assertTrue(lease.isExpired(2_000_000L))
+        assertEquals(0L, lease.remainingMs(2_000_000L))
+    }
 }

@@ -4,6 +4,7 @@ import android.view.LayoutInflater
 import android.view.ViewGroup
 import androidx.core.view.isVisible
 import androidx.core.widget.doAfterTextChanged
+import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.RecyclerView
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.databinding.ItemPageShieldAppBinding
@@ -19,12 +20,14 @@ class PageShieldAppsAdapter(
     private val onPageToggled: (packageName: String, pageId: String, isChecked: Boolean) -> Unit,
     private val onReactionChanged: (packageName: String, reaction: PageShieldReaction) -> Unit,
     private val onFreezeDurationInputChanged: (packageName: String, rawText: String) -> Boolean,
-    private val isLocalMode: Boolean = true
+    private val isLocalMode: Boolean = true,
+    private val onFreezeDurationPresetSelected: (packageName: String, minutes: Int) -> Unit = { _, _ -> }
 ) : RecyclerView.Adapter<PageShieldAppsAdapter.AppViewHolder>() {
 
     private var apps: List<ProtectedAppDefinition> = emptyList()
     private var expandedPackages: Set<String> = emptySet()
     private var invalidFreezeDurationInputs: Map<String, String> = emptyMap()
+    private var installedPackages: Set<String> = emptySet()
     private var config: PageShieldConfig = PageShieldConfig()
     private var attachedRecyclerView: RecyclerView? = null
 
@@ -42,20 +45,39 @@ class PageShieldAppsAdapter(
         newApps: List<ProtectedAppDefinition>,
         newExpanded: Set<String>,
         newConfig: PageShieldConfig,
-        newInvalidFreezeDurationInputs: Map<String, String> = emptyMap()
+        newInvalidFreezeDurationInputs: Map<String, String> = emptyMap(),
+        newInstalledPackages: Set<String> = emptySet()
     ) {
         val oldApps = this.apps
         val oldExpanded = this.expandedPackages
         val oldConfig = this.config
         val oldInvalidInputs = this.invalidFreezeDurationInputs
+        val oldInstalled = this.installedPackages
 
         this.apps = newApps
         this.expandedPackages = newExpanded
         this.config = newConfig
         this.invalidFreezeDurationInputs = newInvalidFreezeDurationInputs
+        this.installedPackages = newInstalledPackages
 
         if (oldApps != newApps) {
-            notifyDataSetChanged()
+            val diff = DiffUtil.calculateDiff(object : DiffUtil.Callback() {
+                override fun getOldListSize(): Int = oldApps.size
+                override fun getNewListSize(): Int = newApps.size
+                override fun areItemsTheSame(oldItemPosition: Int, newItemPosition: Int): Boolean =
+                    oldApps[oldItemPosition].packageName == newApps[newItemPosition].packageName
+
+                override fun areContentsTheSame(oldItemPosition: Int, newItemPosition: Int): Boolean {
+                    val pkg = newApps[newItemPosition].packageName
+                    val installedSame = (pkg in oldInstalled) == (pkg in newInstalledPackages) &&
+                        oldInstalled.isEmpty() == newInstalledPackages.isEmpty()
+                    return installedSame &&
+                        (pkg in oldExpanded) == (pkg in newExpanded) &&
+                        oldConfig.appPolicies[pkg] == newConfig.appPolicies[pkg] &&
+                        oldInvalidInputs[pkg] == newInvalidFreezeDurationInputs[pkg]
+                }
+            })
+            diff.dispatchUpdatesTo(this)
             return
         }
 
@@ -63,6 +85,8 @@ class PageShieldAppsAdapter(
         for (i in newApps.indices) {
             val pkg = newApps[i].packageName
             val expandChanged = (pkg in oldExpanded) != (pkg in newExpanded)
+            val installedChanged = oldInstalled.isEmpty() != newInstalledPackages.isEmpty() ||
+                (pkg in oldInstalled) != (pkg in newInstalledPackages)
             val oldPolicy = oldConfig.appPolicies[pkg]
             val newPolicy = newConfig.appPolicies[pkg]
 
@@ -81,7 +105,7 @@ class PageShieldAppsAdapter(
             val isEditingFreezeInput = holder?.binding?.etFreezeDuration?.isFocused == true
             val invalidInputChanged = !isEditingFreezeInput && (oldInvalidInputs[pkg] != newInvalidFreezeDurationInputs[pkg])
 
-            if (expandChanged || policyChanged || invalidInputChanged) {
+            if (expandChanged || installedChanged || policyChanged || invalidInputChanged) {
                 notifyItemChanged(i)
             }
         }
@@ -103,6 +127,7 @@ class PageShieldAppsAdapter(
     override fun onViewRecycled(holder: AppViewHolder) {
         super.onViewRecycled(holder)
         AppIconResolver.cancelLoad(holder.binding.ivAppIcon)
+        holder.clearListeners()
     }
 
     override fun getItemCount(): Int = apps.size
@@ -114,8 +139,24 @@ class PageShieldAppsAdapter(
         private var freezeDurationWatcher: android.text.TextWatcher? = null
         private var isBinding = false
 
+        fun clearListeners() {
+            freezeDurationWatcher?.let { binding.etFreezeDuration.removeTextChangedListener(it) }
+            freezeDurationWatcher = null
+            binding.rgReaction.setOnCheckedChangeListener(null)
+            binding.chipGroupFreezePresets.setOnCheckedStateChangeListener(null)
+            binding.layoutAppHeader.setOnClickListener(null)
+        }
+
         fun bind(appDef: ProtectedAppDefinition) {
             isBinding = true
+            try {
+                bindInternal(appDef)
+            } finally {
+                isBinding = false
+            }
+        }
+
+        private fun bindInternal(appDef: ProtectedAppDefinition) {
             val context = itemView.context
             val packageName = appDef.packageName
             val policy = config.appPolicies[packageName] ?: AppPageShieldPolicy(packageName = packageName)
@@ -132,11 +173,22 @@ class PageShieldAppsAdapter(
 
             val enabledCount = policy.enabledPageIds.size
             val totalCount = appDef.pages.size
-            binding.tvAppSubtitle.text = if (enabledCount > 0) {
+            val baseSubtitle = if (enabledCount > 0) {
                 context.getString(R.string.page_shield_app_pages_count, enabledCount, totalCount)
             } else {
                 context.getString(R.string.page_shield_app_pages_none)
             }
+            val isUninstalled = isLocalMode && installedPackages.isNotEmpty() && packageName !in installedPackages
+            binding.tvAppSubtitle.text = if (isUninstalled) {
+                context.getString(
+                    R.string.page_shield_app_subtitle_not_installed,
+                    baseSubtitle,
+                    context.getString(R.string.page_shield_app_not_installed_suffix)
+                )
+            } else {
+                baseSubtitle
+            }
+            binding.ivAppIcon.alpha = if (isUninstalled) 0.5f else 1.0f
 
             // 2. Expand/Collapse State
             binding.layoutAppDetails.isVisible = isExpanded
@@ -212,15 +264,79 @@ class PageShieldAppsAdapter(
 
             freezeDurationWatcher = binding.etFreezeDuration.doAfterTextChanged { text ->
                 if (isBinding) return@doAfterTextChanged
-                val valid = onFreezeDurationInputChanged(packageName, text?.toString().orEmpty())
+                val raw = text?.toString().orEmpty()
+                val valid = onFreezeDurationInputChanged(packageName, raw)
                 binding.etFreezeDuration.error = if (valid) {
                     null
                 } else {
                     context.getString(R.string.page_shield_freeze_range_error)
                 }
+                val parsed = raw.trim().toIntOrNull()
+                val matchingChip = presetMinutesToChipId(parsed)
+                isBinding = true
+                try {
+                    if (matchingChip != null) {
+                        binding.chipGroupFreezePresets.check(matchingChip)
+                    } else {
+                        binding.chipGroupFreezePresets.clearCheck()
+                    }
+                } finally {
+                    isBinding = false
+                }
             }
 
-            isBinding = false
+            // 6. Quick Freeze Duration Preset Chips (5 / 15 / 30 / 60 min)
+            binding.chipGroupFreezePresets.setOnCheckedStateChangeListener(null)
+            val checkedChipId = if (invalidRaw == null) presetMinutesToChipId(policy.freezeDurationMinutes) else null
+            if (checkedChipId != null) {
+                binding.chipGroupFreezePresets.check(checkedChipId)
+            } else {
+                binding.chipGroupFreezePresets.clearCheck()
+            }
+            binding.chipGroupFreezePresets.setOnCheckedStateChangeListener { _, checkedIds ->
+                if (isBinding) return@setOnCheckedStateChangeListener
+                val minutes = chipIdToPresetMinutes(checkedIds.firstOrNull())
+                if (minutes == null) {
+                    val parsed = binding.etFreezeDuration.text?.toString()?.trim()?.toIntOrNull()
+                    val recheckId = presetMinutesToChipId(parsed)
+                    if (recheckId != null) {
+                        isBinding = true
+                        try {
+                            binding.chipGroupFreezePresets.check(recheckId)
+                        } finally {
+                            isBinding = false
+                        }
+                    }
+                    return@setOnCheckedStateChangeListener
+                }
+                onFreezeDurationPresetSelected(packageName, minutes)
+                val targetText = minutes.toString()
+                if (binding.etFreezeDuration.text?.toString() != targetText) {
+                    isBinding = true
+                    try {
+                        binding.etFreezeDuration.setText(targetText)
+                        binding.etFreezeDuration.error = null
+                    } finally {
+                        isBinding = false
+                    }
+                }
+            }
+        }
+
+        private fun presetMinutesToChipId(minutes: Int?): Int? = when (minutes) {
+            5 -> R.id.chipFreeze5m
+            15 -> R.id.chipFreeze15m
+            30 -> R.id.chipFreeze30m
+            60 -> R.id.chipFreeze60m
+            else -> null
+        }
+
+        private fun chipIdToPresetMinutes(chipId: Int?): Int? = when (chipId) {
+            R.id.chipFreeze5m -> 5
+            R.id.chipFreeze15m -> 15
+            R.id.chipFreeze30m -> 30
+            R.id.chipFreeze60m -> 60
+            else -> null
         }
     }
 }

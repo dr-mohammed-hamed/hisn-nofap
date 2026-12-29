@@ -1,8 +1,6 @@
 package com.drmohammed.antiporn.pageshield.engine
 
 import android.content.Context
-import com.drmohammed.antiporn.core.time.TrustedTimeProvider
-import com.drmohammed.antiporn.telemetry.SafeDpmGateway
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import timber.log.Timber

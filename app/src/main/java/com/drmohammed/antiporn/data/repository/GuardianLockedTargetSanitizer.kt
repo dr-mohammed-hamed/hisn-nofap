@@ -7,7 +7,7 @@ import com.drmohammed.antiporn.fortress.model.FortressAppMode
 import com.drmohammed.antiporn.fortress.model.FortressProfile
 import com.drmohammed.antiporn.fortress.model.FortressesConfig
 import com.drmohammed.antiporn.pageshield.model.PageShieldConfig
-import com.drmohammed.antiporn.pageshield.model.PageShieldReaction
+import com.drmohammed.antiporn.pageshield.model.PageShieldPolicyDiff
 import com.drmohammed.antiporn.ui.control.gate.engine.PolicyWeakeningDiffEvaluator
 import com.drmohammed.antiporn.ui.control.gate.model.GuardianTargetLockMode
 import com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds
@@ -121,7 +121,7 @@ object GuardianLockedTargetSanitizer {
             LockTargetIds.PAGE_APP_GROUPS -> weakened.any { it.startsWith(PREFIX_APP_GROUP) }
             LockTargetIds.PAGE_WAQFA -> weakened.any { it in WAQFA_TARGETS }
             LockTargetIds.PAGE_WORD_SHIELD -> weakened.any { it in WORD_SHIELD_TARGETS }
-            LockTargetIds.PAGE_PAGE_SHIELD -> isPageShieldWeakened(current.pageShieldConfig, draft.pageShieldConfig)
+            LockTargetIds.PAGE_PAGE_SHIELD -> PageShieldPolicyDiff.isWeakened(current.pageShieldConfig, draft.pageShieldConfig)
             LockTargetIds.PAGE_OTHER_SETTINGS -> weakened.any { it in OTHER_SETTINGS_TARGETS }
             else -> false
         }
@@ -165,23 +165,6 @@ object GuardianLockedTargetSanitizer {
         AiSensitivity.QUIET -> 0
         AiSensitivity.BALANCED -> 1
         AiSensitivity.STRICT -> 2
-    }
-
-    private fun isPageShieldWeakened(initial: PageShieldConfig, draft: PageShieldConfig): Boolean {
-        if (initial.isEnabled && !draft.isEnabled) return true
-        for ((pkg, initPolicy) in initial.appPolicies) {
-            if (initPolicy.enabledPageIds.isEmpty()) continue
-            val draftPolicy = draft.appPolicies[pkg] ?: return true
-            if (!draftPolicy.enabledPageIds.containsAll(initPolicy.enabledPageIds)) return true
-            if (initPolicy.reaction == PageShieldReaction.EXIT_AND_FREEZE &&
-                draftPolicy.reaction == PageShieldReaction.EXIT_ONLY
-            ) return true
-            if (initPolicy.reaction == PageShieldReaction.EXIT_AND_FREEZE &&
-                draftPolicy.reaction == PageShieldReaction.EXIT_AND_FREEZE &&
-                draftPolicy.freezeDurationMinutes < initPolicy.freezeDurationMinutes
-            ) return true
-        }
-        return false
     }
 
     private fun revertTarget(

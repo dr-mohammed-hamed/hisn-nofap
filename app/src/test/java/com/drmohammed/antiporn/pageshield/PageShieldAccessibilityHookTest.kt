@@ -629,4 +629,41 @@ class PageShieldAccessibilityHookTest {
         assertTrue(excludeStrategy.isPageDetected(service, null, 1080, 2400, "com.example.TargetActivity"))
         assertFalse(excludeStrategy.isPageDetected(service, null, 1080, 2400, "com.example.ExcludedActivity"))
     }
+
+    @Test
+    fun isPackageInForeground_tracksCurrentForegroundAndClearsOnDisconnect() {
+        val harness = createHarness(provideActiveService = true)
+        harness.hook.updateConfig(youtubeEnabledConfig())
+
+        assertFalse(harness.hook.isPackageInForeground(PageShieldRegistry.PACKAGE_YOUTUBE))
+
+        harness.hook.onForegroundChanged(
+            service = harness.service,
+            packageName = PageShieldRegistry.PACKAGE_YOUTUBE,
+            className = null,
+            event = null,
+            alreadyBlockedByHigherPriority = false
+        )
+        assertTrue(harness.hook.isPackageInForeground(PageShieldRegistry.PACKAGE_YOUTUBE))
+        assertTrue(harness.hook.isPackageInForeground(PageShieldRegistry.PACKAGE_YOUTUBE.uppercase()))
+        assertFalse(harness.hook.isPackageInForeground(PageShieldRegistry.PACKAGE_FACEBOOK))
+
+        harness.hook.onServiceDisconnected()
+        assertFalse(harness.hook.isPackageInForeground(PageShieldRegistry.PACKAGE_YOUTUBE))
+    }
+
+    @Test
+    fun isNoisyEventClass_filtersSeekBarAndProgressBarEvents() {
+        assertTrue(PageShieldAccessibilityHook.isNoisyEventClass("android.widget.SeekBar"))
+        assertTrue(PageShieldAccessibilityHook.isNoisyEventClass("androidx.appcompat.widget.AppCompatSeekBar"))
+        assertTrue(PageShieldAccessibilityHook.isNoisyEventClass("com.google.android.youtube.reel.SeekBar"))
+        assertTrue(PageShieldAccessibilityHook.isNoisyEventClass("android.widget.ProgressBar"))
+        assertTrue(PageShieldAccessibilityHook.isNoisyEventClass("com.example.CustomProgressBar"))
+
+        assertFalse(PageShieldAccessibilityHook.isNoisyEventClass(null))
+        assertFalse(PageShieldAccessibilityHook.isNoisyEventClass(""))
+        assertFalse(PageShieldAccessibilityHook.isNoisyEventClass("android.widget.FrameLayout"))
+        assertFalse(PageShieldAccessibilityHook.isNoisyEventClass("com.google.android.youtube.app.HomeActivity"))
+        assertFalse(PageShieldAccessibilityHook.isNoisyEventClass("com.example.ProgressBarOverlayActivity"))
+    }
 }

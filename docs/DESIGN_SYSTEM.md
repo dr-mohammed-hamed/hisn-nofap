@@ -247,7 +247,7 @@ Persisted in local `SelfControlLockStore` and cloud `guardianLockedTargets` (`Gu
 | Full Kiosk Mode | **وضع العزل الكامل (الكشك)** | `استخدام القوة الكاملة لتطبيق حصن`، `وضع القوة الكاملة` | `FortressEditorActivity`, start dialog |
 | Strict Whitelist Mode | **وضع القائمة البيضاء الصارم** | `حظر الكل باستثناء...` كزر رئيسي موازٍ | `web_whitelist_switch_cta` (secondary option) |
 | In-App / External Links | **المتصفح الداخلي / الروابط الخارجية** | `WebView`، `Custom Tabs` | `hidden_browser_mode_{all,external,internal}` |
-| Shield Reaction (Exit) | **إغلاق التطبيق فقط** | `الإخراج من التطبيق فقط (Exit Only)`، `Exit Only` | `page_shield_reaction_exit_only` |
+| Shield Reaction (Exit) | **رجوع للخلف ومنع البقاء في الصفحة** | `الإخراج من التطبيق فقط (Exit Only)`، `Exit Only` | `page_shield_reaction_exit_only` |
 | Shield Reaction (Freeze) | **إغلاق وتجميد مؤقت** | `الإخراج وتجميد التطبيق (Exit & Freeze)`، `Exit & Freeze` | `page_shield_reaction_exit_and_freeze` |
 | Prevent Clear Data | **منع مسح بيانات التطبيقات** | `السماح بمسح بيانات التطبيقات` | `other_prevent_clear_data_title` (UI-inverted) |
 | Prevent Dual Apps | **منع التطبيقات المزدوجة (شاومي)** | `السماح بالتطبيقات المزدوجة (شاومي)` | `other_prevent_dual_apps_title` (UI-inverted) |

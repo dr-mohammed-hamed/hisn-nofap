@@ -3,7 +3,6 @@ package com.drmohammed.antiporn.pageshield
 import android.accessibilityservice.AccessibilityService
 import android.view.accessibility.AccessibilityEvent
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
-import com.drmohammed.antiporn.pageshield.engine.PageShieldFreezeStore
 import com.drmohammed.antiporn.pageshield.model.AppPageShieldPolicy
 import com.drmohammed.antiporn.pageshield.model.PageShieldConfig
 import com.drmohammed.antiporn.pageshield.model.PageShieldReaction
@@ -209,29 +208,6 @@ class PageShieldUnitTest {
     }
 
     @Test
-    fun testFrozenAppRecordExpiration() {
-        val freezeStart = 1_000_000L
-        val freezeEnd = freezeStart + (15 * 60_000L) // 15 mins later = 1_900_000L
-
-        val record = PageShieldFreezeStore.FrozenAppRecord(
-            packageName = "com.google.android.youtube",
-            appName = "YouTube",
-            freezeStartEpochMs = freezeStart,
-            freezeEndEpochMs = freezeEnd,
-            durationMinutes = 15
-        )
-
-        assertFalse(record.isExpired(1_500_000L))
-        assertEquals(400_000L, record.remainingMs(1_500_000L))
-
-        assertTrue(record.isExpired(1_900_000L))
-        assertEquals(0L, record.remainingMs(1_900_000L))
-
-        assertTrue(record.isExpired(2_000_000L))
-        assertEquals(0L, record.remainingMs(2_000_000L))
-    }
-
-    @Test
     fun testAppPageShieldPolicyValidationBounds() {
         // Valid duration within [1, 1440]
         val valid = AppPageShieldPolicy(
@@ -399,6 +375,225 @@ class PageShieldUnitTest {
                 invalidFreezeDurationInputs = invalidMap
             ).hasValidationErrors
         )
+    }
+
+    @Test
+    fun testPolicyDiff_detectsDisableRemovedPageDowngradedReactionAndShorterFreeze() {
+        val pkg = PageShieldRegistry.PACKAGE_YOUTUBE
+        val initial = PageShieldConfig(
+            isEnabled = true,
+            appPolicies = mapOf(
+                pkg to AppPageShieldPolicy(
+                    packageName = pkg,
+                    enabledPageIds = setOf(PageShieldRegistry.PAGE_YOUTUBE_SHORTS),
+                    reaction = PageShieldReaction.EXIT_AND_FREEZE,
+                    freezeDurationMinutes = 30
+                )
+            )
+        )
+        val diff = com.drmohammed.antiporn.pageshield.model.PageShieldPolicyDiff
+
+        // Disabling shield
+        assertTrue(diff.isWeakened(initial, initial.copy(isEnabled = false)))
+        // Removing app policy
+        assertTrue(diff.isWeakened(initial, initial.copy(appPolicies = emptyMap())))
+        // Removing enabled page
+        assertTrue(
+            diff.isWeakened(
+                initial,
+                initial.copy(
+                    appPolicies = mapOf(
+                        pkg to initial.appPolicies.getValue(pkg).copy(enabledPageIds = emptySet())
+                    )
+                )
+            )
+        )
+        // Downgrading reaction EXIT_AND_FREEZE -> EXIT_ONLY
+        assertTrue(
+            diff.isWeakened(
+                initial,
+                initial.copy(
+                    appPolicies = mapOf(
+                        pkg to initial.appPolicies.getValue(pkg).copy(reaction = PageShieldReaction.EXIT_ONLY)
+                    )
+                )
+            )
+        )
+        // Shortening freeze duration
+        assertTrue(
+            diff.isWeakened(
+                initial,
+                initial.copy(
+                    appPolicies = mapOf(
+                        pkg to initial.appPolicies.getValue(pkg).copy(freezeDurationMinutes = 15)
+                    )
+                )
+            )
+        )
+    }
+
+    @Test
+    fun testPolicyDiff_returnsFalseWhenStrengthenedOrUnchanged() {
+        val pkg = PageShieldRegistry.PACKAGE_YOUTUBE
+        val initial = PageShieldConfig(
+            isEnabled = true,
+            appPolicies = mapOf(
+                pkg to AppPageShieldPolicy(
+                    packageName = pkg,
+                    enabledPageIds = setOf(PageShieldRegistry.PAGE_YOUTUBE_SHORTS),
+                    reaction = PageShieldReaction.EXIT_ONLY,
+                    freezeDurationMinutes = 15
+                )
+            )
+        )
+        val diff = com.drmohammed.antiporn.pageshield.model.PageShieldPolicyDiff
+
+        // Unchanged
+        assertFalse(diff.isWeakened(initial, initial))
+        // Upgraded reaction
+        val upgraded = initial.copy(
+            appPolicies = mapOf(
+                pkg to initial.appPolicies.getValue(pkg).copy(
+                    reaction = PageShieldReaction.EXIT_AND_FREEZE,
+                    freezeDurationMinutes = 30
+                )
+            )
+        )
+        assertFalse(diff.isWeakened(initial, upgraded))
+        // Longer freeze duration
+        val longerFreeze = upgraded.copy(
+            appPolicies = mapOf(
+                pkg to upgraded.appPolicies.getValue(pkg).copy(freezeDurationMinutes = 60)
+            )
+        )
+        assertFalse(diff.isWeakened(upgraded, longerFreeze))
+    }
+
+    @Test
+    fun testPolicyDiff_handlesTikTokTrillAliasWithoutFalseWeakening() {
+        val initial = PageShieldConfig(
+            isEnabled = true,
+            appPolicies = mapOf(
+                PageShieldRegistry.PACKAGE_TIKTOK_TRILL to AppPageShieldPolicy(
+                    packageName = PageShieldRegistry.PACKAGE_TIKTOK_TRILL,
+                    enabledPageIds = setOf(PageShieldRegistry.PAGE_TIKTOK_FOR_YOU),
+                    reaction = PageShieldReaction.EXIT_AND_FREEZE,
+                    freezeDurationMinutes = 15
+                )
+            )
+        )
+        val canonicalDraft = PageShieldConfig(
+            isEnabled = true,
+            appPolicies = mapOf(
+                PageShieldRegistry.PACKAGE_TIKTOK to AppPageShieldPolicy(
+                    packageName = PageShieldRegistry.PACKAGE_TIKTOK,
+                    enabledPageIds = setOf(PageShieldRegistry.PAGE_TIKTOK_FOR_YOU),
+                    reaction = PageShieldReaction.EXIT_AND_FREEZE,
+                    freezeDurationMinutes = 15
+                )
+            )
+        )
+        assertFalse(
+            com.drmohammed.antiporn.pageshield.model.PageShieldPolicyDiff.isWeakened(
+                initial,
+                canonicalDraft
+            )
+        )
+        // Reverse direction: canonical initial vs legacy trill draft must also match
+        assertFalse(
+            com.drmohammed.antiporn.pageshield.model.PageShieldPolicyDiff.isWeakened(
+                canonicalDraft,
+                initial
+            )
+        )
+    }
+
+    @Test
+    fun testVisibleBoundsRatio_rejectsExtremeOverflowingBounds() {
+        val result = com.drmohammed.antiporn.pageshield.registry.PageEvaluationContext.meetsVisibleBoundsRatio(
+            left = Int.MAX_VALUE,
+            top = 0,
+            right = -100,
+            bottom = 2400,
+            screenWidth = 1080,
+            screenHeight = 2400,
+            minWidthRatio = 0.80f,
+            minHeightRatio = 0.60f
+        )
+        assertFalse(result)
+    }
+
+    @Test
+    fun testVisibleBoundsRatio_rejectsOffscreenNegativeOffsetNode() {
+        val result = com.drmohammed.antiporn.pageshield.registry.PageEvaluationContext.meetsVisibleBoundsRatio(
+            left = -3240,
+            top = 97,
+            right = -2160,
+            bottom = 2200,
+            screenWidth = 1080,
+            screenHeight = 2400,
+            minWidthRatio = 0.80f,
+            minHeightRatio = 0.60f
+        )
+        assertFalse(result)
+    }
+
+    @Test
+    fun testVisibleBoundsRatio_acceptsFullScreenNode() {
+        val result = com.drmohammed.antiporn.pageshield.registry.PageEvaluationContext.meetsVisibleBoundsRatio(
+            left = 0,
+            top = 100,
+            right = 1080,
+            bottom = 2200,
+            screenWidth = 1080,
+            screenHeight = 2400,
+            minWidthRatio = 0.80f,
+            minHeightRatio = 0.60f
+        )
+        assertTrue(result)
+    }
+
+    @Test
+    fun testVisibleBoundsRatio_rejectsPipMiniPlayer() {
+        val result = com.drmohammed.antiporn.pageshield.registry.PageEvaluationContext.meetsVisibleBoundsRatio(
+            left = 600,
+            top = 1600,
+            right = 1050,
+            bottom = 2100,
+            screenWidth = 1080,
+            screenHeight = 2400,
+            minWidthRatio = 0.80f,
+            minHeightRatio = 0.60f
+        )
+        assertFalse(result)
+    }
+
+    @Test
+    fun testAppListResolver_sortsInstalledFirstInLocalModeAndPreservesOrderInRemoteMode() {
+        val apps = PageShieldRegistry.registeredApps
+        val installed = setOf(PageShieldRegistry.PACKAGE_TIKTOK, PageShieldRegistry.PACKAGE_INSTAGRAM)
+
+        val localSorted = com.drmohammed.antiporn.pageshield.ui.PageShieldAppListResolver.sortApps(
+            apps = apps,
+            installedPackages = installed,
+            isRemote = false
+        )
+        assertEquals(
+            listOf(
+                PageShieldRegistry.PACKAGE_INSTAGRAM,
+                PageShieldRegistry.PACKAGE_TIKTOK,
+                PageShieldRegistry.PACKAGE_YOUTUBE,
+                PageShieldRegistry.PACKAGE_FACEBOOK
+            ),
+            localSorted.map { it.packageName }
+        )
+
+        val remoteSorted = com.drmohammed.antiporn.pageshield.ui.PageShieldAppListResolver.sortApps(
+            apps = apps,
+            installedPackages = installed,
+            isRemote = true
+        )
+        assertEquals(apps.map { it.packageName }, remoteSorted.map { it.packageName })
     }
 
     private fun fakeService(): AccessibilityService {

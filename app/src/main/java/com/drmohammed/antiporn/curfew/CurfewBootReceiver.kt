@@ -121,7 +121,6 @@ class CurfewBootReceiver : BroadcastReceiver() {
                     ZeroTrustForegroundWatcher.syncWatcherState(appContext)
                     com.drmohammed.antiporn.core.freeze.AppFreezeLeaseManager.onBoot(appContext)
                     com.drmohammed.antiporn.waqfa.engine.WaqfaBootHandler.onBoot(appContext)
-                    com.drmohammed.antiporn.pageshield.engine.PageShieldBootHandler.onBoot(appContext)
                     com.drmohammed.antiporn.apptimer.engine.AppTimerCoordinator.getInstance(appContext).onBootOrTimeChanged()
                     com.drmohammed.antiporn.appschedule.engine.AppScheduleCoordinator.resolve(appContext).onBootOrTimeChanged()
                     runCatching {

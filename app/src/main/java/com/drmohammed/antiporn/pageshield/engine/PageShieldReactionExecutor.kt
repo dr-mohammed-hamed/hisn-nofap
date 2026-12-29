@@ -2,6 +2,8 @@ package com.drmohammed.antiporn.pageshield.engine
 
 import android.accessibilityservice.AccessibilityService
 import android.content.Context
+import com.drmohammed.antiporn.accessibility.HisnAccessibilityService
+import com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard
 import com.drmohammed.antiporn.core.freeze.AppFreezeLeaseManager
 import com.drmohammed.antiporn.core.freeze.FreezeLeaseStore
 import com.drmohammed.antiporn.core.policy.AppPolicyRegistry
@@ -9,8 +11,12 @@ import com.drmohammed.antiporn.pageshield.model.AppPageShieldPolicy
 import com.drmohammed.antiporn.pageshield.model.PageShieldReaction
 import com.drmohammed.antiporn.pageshield.registry.PageShieldRegistry
 import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.delay
@@ -25,6 +31,31 @@ object PageShieldReactionExecutor {
 
     private const val TAG = "AntiPorn_PageShieldExec"
     private val executorScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val pendingReactions = ConcurrentHashMap<String, Job>()
+
+    private fun trackReactionJob(packageName: String, block: suspend () -> Unit) {
+        val key = packageName.lowercase()
+        val job = executorScope.launch(start = CoroutineStart.LAZY) {
+            try {
+                block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "Error in delayed PageShield reaction for %s", packageName)
+            }
+        }
+        job.invokeOnCompletion { pendingReactions.remove(key, job) }
+        pendingReactions.put(key, job)?.cancel()
+        job.start()
+    }
+
+    fun cancelPendingForServiceDisconnect() {
+        for ((pkg, job) in pendingReactions) {
+            if (pendingReactions.remove(pkg, job)) {
+                job.cancel()
+            }
+        }
+    }
 
     fun executeReaction(
         service: AccessibilityService,
@@ -32,11 +63,11 @@ object PageShieldReactionExecutor {
         pageId: String,
         policy: AppPageShieldPolicy
     ) {
-        val appContext = service.applicationContext
+        val appContext = service.applicationContext ?: return
 
         // Immunity check: Never touch AntiPorn or critical system immune apps
         if (packageName == appContext.packageName || AppPolicyRegistry.isImmune(packageName)) {
-            Timber.tag(TAG).w("Immunity Guard: Refusing to execute PageShield reaction on immune package $packageName")
+            Timber.tag(TAG).w("Immunity Guard: Refusing to execute PageShield reaction on immune package %s", packageName)
             return
         }
 
@@ -50,48 +81,80 @@ object PageShieldReactionExecutor {
 
         when (policy.reaction) {
             PageShieldReaction.EXIT_ONLY -> {
-                handleExitOnly(service, packageName, pageId, appName)
+                handleExitOnly(service, appContext, packageName, pageId)
             }
             PageShieldReaction.EXIT_AND_FREEZE -> {
-                handleExitAndFreeze(service, packageName, pageId, appName, policy.freezeDurationMinutes)
+                handleExitAndFreeze(service, appContext, packageName, pageId, appName, policy.freezeDurationMinutes)
             }
+        }
+    }
+
+    /**
+     * Dispatches a media pause key event when music is active. Note: without active session
+     * inspection via NotificationListenerService, this can pause background audio if the blocked
+     * page opened muted.
+     */
+    private fun requestMediaPause(context: Context) {
+        try {
+            val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager
+                ?: return
+            if (!audioManager.isMusicActive) return
+            val down = android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_MEDIA_PAUSE)
+            val up = android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_MEDIA_PAUSE)
+            audioManager.dispatchMediaKeyEvent(down)
+            audioManager.dispatchMediaKeyEvent(up)
+        } catch (e: Exception) {
+            Timber.tag(TAG).d(e, "Optional media pause dispatch failed")
         }
     }
 
     private fun handleExitOnly(
         service: AccessibilityService,
+        appContext: Context,
         packageName: String,
-        pageId: String,
-        appName: String
+        pageId: String
     ) {
-        Timber.tag(TAG).i("Executing EXIT_ONLY for $packageName (page: $pageId). Performing BACK...")
-        // 1. First step: send BACK to return user to previous safe tab/feed in the app
+        Timber.tag(TAG).i("Executing EXIT_ONLY for %s (page: %s). Performing BACK...", packageName, pageId)
         service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
 
         BlackBoxRecorder.recordPageShield(
-            context = service.applicationContext,
+            context = appContext,
             action = "EXIT_ONLY_BACK_TRIGGERED",
             isSuccess = true,
             details = "pkg=$packageName, page=$pageId"
         )
 
-        // 2. Second step: Verify after 300ms; if blocked page is still present (e.g. opened via deep link), escalate to HOME
-        executorScope.launch {
+        trackReactionJob(packageName) {
             delay(300L)
+            if (ProtectionTransitionGuard.isTeardownInProgress) return@trackReactionJob
+            if (HisnAccessibilityService.instance !== service) return@trackReactionJob
+            if (!PageShieldAccessibilityHook.getInstance().isPackageInForeground(packageName)) return@trackReactionJob
+            val metrics = try {
+                service.resources?.displayMetrics
+            } catch (e: Exception) {
+                Timber.tag(TAG).d(e, "Failed reading displayMetrics during EXIT_ONLY verify")
+                null
+            } ?: return@trackReactionJob
+            if (metrics.widthPixels <= 0 || metrics.heightPixels <= 0) return@trackReactionJob
+
             val pageDef = PageShieldRegistry.findPage(packageName, pageId)
-            val displayMetrics = service.resources.displayMetrics
             val isStillBlocked = pageDef?.detectorStrategy?.isPageDetected(
                 service = service,
                 event = null,
-                screenWidth = displayMetrics.widthPixels,
-                screenHeight = displayMetrics.heightPixels
+                screenWidth = metrics.widthPixels,
+                screenHeight = metrics.heightPixels
             ) == true
 
-            if (isStillBlocked) {
-                Timber.tag(TAG).w("Blocked page $pageId still visible after BACK; escalating to HOME.")
+            if (isStillBlocked &&
+                !ProtectionTransitionGuard.isTeardownInProgress &&
+                HisnAccessibilityService.instance === service &&
+                PageShieldAccessibilityHook.getInstance().isPackageInForeground(packageName)
+            ) {
+                Timber.tag(TAG).w("Blocked page %s still visible after BACK; escalating to HOME.", pageId)
+                requestMediaPause(appContext)
                 service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
                 BlackBoxRecorder.recordPageShield(
-                    context = service.applicationContext,
+                    context = appContext,
                     action = "EXIT_ONLY_ESCALATED_HOME",
                     isSuccess = true,
                     details = "pkg=$packageName, page=$pageId"
@@ -102,28 +165,25 @@ object PageShieldReactionExecutor {
 
     private fun handleExitAndFreeze(
         service: AccessibilityService,
+        appContext: Context,
         packageName: String,
         pageId: String,
         appName: String,
         durationMinutes: Int
     ) {
-        Timber.tag(TAG).i("Executing EXIT_AND_FREEZE for $packageName (page: $pageId, freeze: ${durationMinutes}m)...")
-        val appContext = service.applicationContext
-
-        // Step 1: Perform BACK first to dismiss the Shorts player from YouTube's backstack
-        // This ensures YouTube will not reopen onto Shorts when unfrozen later.
+        Timber.tag(TAG).i("Executing EXIT_AND_FREEZE for %s (page: %s, freeze: %dm)...", packageName, pageId, durationMinutes)
         service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
 
-        executorScope.launch {
-            // Step 2: Allow YouTube UI to pop the backstack
+        trackReactionJob(packageName) {
             delay(250L)
-            if (com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard.isTeardownInProgress) return@launch
+            if (ProtectionTransitionGuard.isTeardownInProgress) return@trackReactionJob
+            if (HisnAccessibilityService.instance !== service) return@trackReactionJob
+            if (PageShieldAccessibilityHook.getInstance().isPackageInForeground(packageName)) {
+                requestMediaPause(appContext)
+                service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+            }
+            if (ProtectionTransitionGuard.isTeardownInProgress) return@trackReactionJob
 
-            // Step 3: Exit to Home Screen
-            service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
-            if (com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard.isTeardownInProgress) return@launch
-
-            // Step 4: Acquire unified temporary freeze lease (suspends via SafeDpmGateway & schedules alarm)
             val lease = AppFreezeLeaseManager.acquireFreezeLease(
                 context = appContext,
                 ownerShieldId = FreezeLeaseStore.SHIELD_PAGE_SHIELD,
@@ -147,13 +207,13 @@ object PageShieldReactionExecutor {
      * تفكيك آمن لكافة تجميدات درع الصفحات عند إلغاء تنصيب مسؤول الجهاز.
      */
     suspend fun teardown(context: Context) {
+        cancelPendingForServiceDisconnect()
         executorScope.coroutineContext.cancelChildren()
-        val appContext = context.applicationContext
+        val appContext = context.applicationContext ?: context
         Timber.tag(TAG).i("Executing PageShield teardown: clearing PageShield freeze leases...")
         val leases = FreezeLeaseStore.getAllLeases(appContext)
             .filter { it.ownerShieldId == FreezeLeaseStore.SHIELD_PAGE_SHIELD }
         for (lease in leases) {
-            PageShieldAlarmScheduler.cancelUnfreezeAlarm(appContext, lease.packageName)
             AppFreezeLeaseManager.releaseFreezeLease(
                 context = appContext,
                 ownerShieldId = FreezeLeaseStore.SHIELD_PAGE_SHIELD,

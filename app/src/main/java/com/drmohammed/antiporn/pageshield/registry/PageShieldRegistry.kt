@@ -252,11 +252,12 @@ object PageShieldRegistry {
             requireVisibleToUser = true
         )
         val fypSemantics = SemanticsAndTreeStrategy(
-            targetKeywords = setOf("For You", "لك"),
-            targetContentDescriptions = setOf("For You", "لك"),
+            targetKeywords = setOf("For You"),
+            targetContentDescriptions = setOf("For You"),
             excludedKeywords = emptySet(),
             requireSelected = true,
-            maxDepth = 8
+            maxDepth = 8,
+            exactMatchKeywords = setOf("لك")
         )
         val fypPage = ProtectedPageDefinition(
             pageId = PAGE_TIKTOK_FOR_YOU,

@@ -49,6 +49,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
+                    android:textAlignment="viewStart"
                     android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
                     android:textColor="?attr/colorOnSurfaceVariant" />
             </LinearLayout>
@@ -135,41 +136,90 @@
                 android:layout_height="wrap_content"
                 android:layout_marginStart="12dp"
                 android:layout_marginTop="8dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
+                android:orientation="vertical"
                 android:visibility="gone">
 
-                <TextView
-                    android:layout_width="0dp"
+                <LinearLayout
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginEnd="8dp"
-                    android:layout_weight="1"
-                    android:text="@string/page_shield_freeze_duration_label"
-                    android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
-                    android:textColor="?attr/colorOnSurface" />
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
 
-                <com.google.android.material.textfield.TextInputLayout
-                    android:id="@+id/tilFreezeDuration"
-                    android:layout_width="100dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="12dp"
-                    app:boxBackgroundMode="outline"
-                    app:boxCornerRadiusBottomEnd="8dp"
-                    app:boxCornerRadiusBottomStart="8dp"
-                    app:boxCornerRadiusTopEnd="8dp"
-                    app:boxCornerRadiusTopStart="8dp">
-
-                    <com.google.android.material.textfield.TextInputEditText
-                        android:id="@+id/etFreezeDuration"
-                        android:layout_width="match_parent"
+                    <TextView
+                        android:id="@+id/tvFreezeDurationLabel"
+                        android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:gravity="center"
-                        android:hint="@string/page_shield_freeze_duration_hint"
-                        android:inputType="number"
-                        android:maxLength="4"
-                        android:maxLines="1"
-                        android:textAppearance="@style/TextAppearance.Hisn.BodyMedium" />
-                </com.google.android.material.textfield.TextInputLayout>
+                        android:layout_marginEnd="8dp"
+                        android:layout_weight="1"
+                        android:labelFor="@id/etFreezeDuration"
+                        android:text="@string/page_shield_freeze_duration_label"
+                        android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
+                        android:textColor="?attr/colorOnSurface" />
+
+                    <com.google.android.material.textfield.TextInputLayout
+                        android:id="@+id/tilFreezeDuration"
+                        android:layout_width="100dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="12dp"
+                        app:boxBackgroundMode="outline"
+                        app:boxCornerRadiusBottomEnd="8dp"
+                        app:boxCornerRadiusBottomStart="8dp"
+                        app:boxCornerRadiusTopEnd="8dp"
+                        app:boxCornerRadiusTopStart="8dp">
+
+                        <com.google.android.material.textfield.TextInputEditText
+                            android:id="@+id/etFreezeDuration"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center"
+                            android:hint="@string/page_shield_freeze_duration_hint"
+                            android:inputType="number"
+                            android:maxLength="4"
+                            android:maxLines="1"
+                            android:textAppearance="@style/TextAppearance.Hisn.BodyMedium" />
+                    </com.google.android.material.textfield.TextInputLayout>
+                </LinearLayout>
+
+                <com.google.android.material.chip.ChipGroup
+                    android:id="@+id/chipGroupFreezePresets"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    app:selectionRequired="false"
+                    app:singleSelection="true">
+
+                    <com.google.android.material.chip.Chip
+                        android:id="@+id/chipFreeze5m"
+                        style="@style/Widget.Hisn.Chip.Filter"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:contentDescription="@string/page_shield_freeze_preset_5m_cd"
+                        android:text="@string/page_shield_freeze_preset_5m" />
+
+                    <com.google.android.material.chip.Chip
+                        android:id="@+id/chipFreeze15m"
+                        style="@style/Widget.Hisn.Chip.Filter"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:contentDescription="@string/page_shield_freeze_preset_15m_cd"
+                        android:text="@string/page_shield_freeze_preset_15m" />
+
+                    <com.google.android.material.chip.Chip
+                        android:id="@+id/chipFreeze30m"
+                        style="@style/Widget.Hisn.Chip.Filter"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:contentDescription="@string/page_shield_freeze_preset_30m_cd"
+                        android:text="@string/page_shield_freeze_preset_30m" />
+
+                    <com.google.android.material.chip.Chip
+                        android:id="@+id/chipFreeze60m"
+                        style="@style/Widget.Hisn.Chip.Filter"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:contentDescription="@string/page_shield_freeze_preset_60m_cd"
+                        android:text="@string/page_shield_freeze_preset_60m" />
+                </com.google.android.material.chip.ChipGroup>
             </LinearLayout>
         </LinearLayout>
     </LinearLayout>

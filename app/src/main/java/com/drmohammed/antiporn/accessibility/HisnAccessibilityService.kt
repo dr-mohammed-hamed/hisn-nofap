@@ -734,18 +734,19 @@ class HisnAccessibilityService : AccessibilityService() {
     private fun schedulePageShieldEventIfTargeted(evt: AccessibilityEvent, eventPkg: String?) {
         if (eventPkg.isNullOrBlank()) return
         if (!PageShieldAccessibilityHook.getInstance().hasActiveRulesForPackage(eventPkg)) return
+        val className = try {
+            evt.className?.toString()
+        } catch (e: Exception) {
+            Timber.tag(TAG).d(e, "Failed reading evt.className for PageShield offload")
+            null
+        }
+        if (PageShieldAccessibilityHook.isNoisyEventClass(className)) return
         val now = SystemClock.elapsedRealtime()
         val prev = lastPageShieldEventDispatchMs.get()
         if (now - prev in 0L until PAGE_SHIELD_EVENT_THROTTLE_MS ||
             !lastPageShieldEventDispatchMs.compareAndSet(prev, now)
         ) {
             return
-        }
-        val className = try {
-            evt.className?.toString()
-        } catch (e: Exception) {
-            Timber.tag(TAG).d(e, "Failed reading evt.className for PageShield offload")
-            null
         }
         val epoch = backgroundDispatcher.currentEpoch()
         backgroundDispatcher.scheduleEpochTask(0L, epoch) { shouldAbort ->

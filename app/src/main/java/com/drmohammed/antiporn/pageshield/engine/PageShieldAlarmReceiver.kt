@@ -3,16 +3,9 @@ package com.drmohammed.antiporn.pageshield.engine
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import com.drmohammed.antiporn.core.policy.AppPolicyRegistry
-import com.drmohammed.antiporn.curfew.CurfewAppResolver
-import com.drmohammed.antiporn.curfew.CurfewConfig
-import com.drmohammed.antiporn.curfew.CurfewEnforcer
-import com.drmohammed.antiporn.data.repository.ApprovalRepository
-import com.drmohammed.antiporn.data.repository.PolicyRepository
+import androidx.core.content.edit
 import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
-import com.drmohammed.antiporn.telemetry.SafeDpmGateway
-import com.drmohammed.antiporn.waqfa.engine.WaqfaCooldownStore
-import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import timber.log.Timber
@@ -25,20 +18,28 @@ class PageShieldAlarmReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context?, intent: Intent?) {
         if (context == null || intent == null) return
-        if (intent.action != PageShieldAlarmScheduler.ACTION_UNFREEZE) return
+        if (intent.action != ACTION_UNFREEZE) return
 
-        val packageName = intent.getStringExtra(PageShieldAlarmScheduler.EXTRA_PACKAGE_NAME) ?: return
-        val appName = intent.getStringExtra(PageShieldAlarmScheduler.EXTRA_APP_NAME) ?: packageName
+        val packageName = intent.getStringExtra(EXTRA_PACKAGE_NAME)?.takeIf { it.isNotBlank() } ?: return
+        val appName = intent.getStringExtra(EXTRA_APP_NAME) ?: packageName
 
         val appContext = context.applicationContext ?: context
         val pendingResult = goAsync()
 
-        CoroutineScope(Dispatchers.IO).launch {
+        val appScope = (appContext as? com.drmohammed.antiporn.AntiPornApplication)?.applicationScope
+        if (appScope == null) {
+            Timber.tag(TAG).w("ApplicationScope unavailable in PageShieldAlarmReceiver; skipping %s", packageName)
+            pendingResult.finish()
+            return
+        }
+        appScope.launch(Dispatchers.IO) {
             try {
-                Timber.tag(TAG).i("Alarm fired: lifting PageShield freeze for $packageName")
+                Timber.tag(TAG).i("Legacy alarm fired: lifting PageShield freeze for %s", packageName)
                 liftFreezeChecked(appContext, packageName, appName)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                Timber.tag(TAG).e(e, "Error lifting PageShield freeze in receiver for $packageName")
+                Timber.tag(TAG).e(e, "Error lifting PageShield freeze in receiver for %s", packageName)
             } finally {
                 pendingResult.finish()
             }
@@ -47,6 +48,11 @@ class PageShieldAlarmReceiver : BroadcastReceiver() {
 
     companion object {
         private const val TAG = "AntiPorn_PageShieldAlarm"
+        const val ACTION_UNFREEZE = "com.drmohammed.antiporn.ACTION_PAGE_SHIELD_UNFREEZE"
+        const val EXTRA_PACKAGE_NAME = "extra_package_name"
+        const val EXTRA_APP_NAME = "extra_app_name"
+        private const val LEGACY_PREFS_NAME = "pageshield_freeze_prefs"
+        private const val LEGACY_KEY_PREFIX = "frozen_"
 
         suspend fun liftFreezeChecked(context: Context, packageName: String, appName: String) {
             val lease = com.drmohammed.antiporn.core.freeze.FreezeLeaseStore.getLease(
@@ -67,27 +73,30 @@ class PageShieldAlarmReceiver : BroadcastReceiver() {
                 return
             }
 
-            PageShieldFreezeStore.clearFreeze(context, packageName)
+            val appCtx = context.applicationContext ?: context
+            appCtx.getSharedPreferences(LEGACY_PREFS_NAME, Context.MODE_PRIVATE).edit {
+                remove(LEGACY_KEY_PREFIX + packageName)
+            }
             val unsuspended = com.drmohammed.antiporn.core.freeze.AppFreezeLeaseManager.releaseFreezeLease(
-                context = context,
+                context = appCtx,
                 ownerShieldId = com.drmohammed.antiporn.core.freeze.FreezeLeaseStore.SHIELD_PAGE_SHIELD,
                 packageName = packageName
             ) {
-                PageShieldNotificationHelper.postUnfreezeNotification(context, appName)
+                PageShieldNotificationHelper.postUnfreezeNotification(appCtx, appName)
             }
 
-            if (unsuspended) {
-                Timber.tag(TAG).i("Successfully unsuspended $packageName via AppFreezeLeaseManager")
+            if (unsuspended && lease != null) {
+                Timber.tag(TAG).i("Successfully unsuspended %s via AppFreezeLeaseManager", packageName)
                 BlackBoxRecorder.recordPageShield(
-                    context = context,
+                    context = appCtx,
                     action = "APP_UNFROZEN",
                     isSuccess = true,
                     details = "pkg=$packageName, app=$appName"
                 )
-            } else {
-                Timber.tag(TAG).w("Package $packageName remains suspended due to active lease/constraint")
+            } else if (!unsuspended) {
+                Timber.tag(TAG).w("Package %s remains suspended due to active lease/constraint", packageName)
                 BlackBoxRecorder.recordPageShield(
-                    context = context,
+                    context = appCtx,
                     action = "UNFREEZE_SKIPPED_DUE_TO_OTHER_SHIELD",
                     isSuccess = true,
                     details = "pkg=$packageName, app=$appName"

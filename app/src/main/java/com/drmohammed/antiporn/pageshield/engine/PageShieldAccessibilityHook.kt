@@ -12,16 +12,10 @@ import com.drmohammed.antiporn.accessibility.util.AccessibilityThrottle
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.pageshield.model.AppPageShieldPolicy
 import com.drmohammed.antiporn.pageshield.model.PageShieldConfig
+import com.drmohammed.antiporn.pageshield.registry.PageEvaluationContext
 import com.drmohammed.antiporn.pageshield.registry.PageShieldRegistry
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import timber.log.Timber
 
 /**
@@ -57,7 +51,7 @@ class PageShieldAccessibilityHook internal constructor(
     override val priority: Int = 30
     override val requirementReason: AccessibilityRequirementReason = AccessibilityRequirementReason.PAGE_SHIELD
 
-    private val hookScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val retryScheduler = PageShieldRetryScheduler()
 
     @Volatile
     private var cachedConfig: PageShieldConfig = PageShieldConfig()
@@ -67,7 +61,6 @@ class PageShieldAccessibilityHook internal constructor(
 
     private val eventThrottle = AccessibilityThrottle(clockMs)
     private val lastTriggerTime = ConcurrentHashMap<String, Long>()
-    private val pendingRetryJobs = ConcurrentHashMap<String, Job>()
 
     override fun isRequired(policy: DevicePolicyBundle, sdkInt: Int): Boolean =
         policy.pageShieldConfig.isEnabled && policy.pageShieldConfig.getTargetPackages().isNotEmpty()
@@ -118,24 +111,22 @@ class PageShieldAccessibilityHook internal constructor(
 
     override fun onServiceDisconnected() {
         currentForegroundPackage = null
-        pendingRetryJobs.values.forEach { it.cancel() }
-        pendingRetryJobs.clear()
+        retryScheduler.cancelAll()
+        PageShieldReactionExecutor.cancelPendingForServiceDisconnect()
     }
 
     fun hasActiveRulesForPackage(packageName: String): Boolean =
         cachedConfig.hasActiveRulesForPackage(packageName)
 
+    fun isPackageInForeground(packageName: String): Boolean =
+        currentForegroundPackage.equals(packageName, ignoreCase = true)
+
     fun onForegroundStateReset(packageName: String) {
         currentForegroundPackage = packageName
-        val hasRules = cachedConfig.hasActiveRulesForPackage(packageName)
-        val iterator = pendingRetryJobs.entries.iterator()
-        while (iterator.hasNext()) {
-            val (pkg, job) = iterator.next()
-            if (pkg != packageName || !hasRules) {
-                job.cancel()
-                iterator.remove()
-            }
-        }
+        retryScheduler.cancelOtherPackages(
+            activePackage = packageName,
+            keepActive = cachedConfig.hasActiveRulesForPackage(packageName)
+        )
     }
 
     override fun onForegroundChanged(
@@ -150,7 +141,7 @@ class PageShieldAccessibilityHook internal constructor(
             (event != null && isPasswordEventProvider(event)) ||
             !cachedConfig.hasActiveRulesForPackage(packageName)
         ) {
-            pendingRetryJobs.remove(packageName)?.cancel()
+            retryScheduler.cancelForPackage(packageName)
             return ModuleDispatchResult.IGNORED
         }
         return evaluatePackageEvents(service, event, packageName)
@@ -168,6 +159,15 @@ class PageShieldAccessibilityHook internal constructor(
 
         // O(1) Package Gate: Reject immediately if package has no active rules in current policy
         if (!cachedConfig.hasActiveRulesForPackage(packageName)) {
+            return ModuleDispatchResult.IGNORED
+        }
+        val eventClassName = try {
+            event.className?.toString()
+        } catch (e: Exception) {
+            Timber.tag(TAG).d(e, "Failed reading event.className in PageShieldHook")
+            null
+        }
+        if (isNoisyEventClass(eventClassName)) {
             return ModuleDispatchResult.IGNORED
         }
 
@@ -193,27 +193,18 @@ class PageShieldAccessibilityHook internal constructor(
         val policy = config.policyForPackage(packageName) ?: return ModuleDispatchResult.IGNORED
 
         val now = clockMs()
-        val lastTrigger = lastTriggerTime[packageName]
+        val key = packageName.lowercase()
+        val lastTrigger = lastTriggerTime[key]
         if (lastTrigger != null && now - lastTrigger < POST_TRIGGER_COOLDOWN_MS) {
             return ModuleDispatchResult.OBSERVED
         }
-        if (!bypassThrottle && !eventThrottle.shouldAllow(THROTTLE_KEY, THROTTLE_INTERVAL_MS)) {
+        if (!bypassThrottle && !eventThrottle.shouldAllow("$THROTTLE_KEY:$key", THROTTLE_INTERVAL_MS)) {
             return ModuleDispatchResult.OBSERVED
         }
         val (width, height) = displaySizeProvider(service) ?: return ModuleDispatchResult.IGNORED
         if (!isStillValid()) return ModuleDispatchResult.IGNORED
-        if (checkAndExecuteMatch(
-                service = service,
-                event = null,
-                packageName = packageName,
-                policy = policy,
-                screenWidth = width,
-                screenHeight = height,
-                className = className,
-                isStillValid = isStillValid
-            )
-        ) {
-            pendingRetryJobs.remove(packageName)?.cancel()
+        if (checkAndExecuteMatch(service, null, packageName, policy, width, height, className, isStillValid)) {
+            retryScheduler.cancelForPackage(packageName)
             return ModuleDispatchResult.ACTION_TAKEN
         }
         if (scheduleRetryIfAbsent && isStillValid()) {
@@ -222,10 +213,7 @@ class PageShieldAccessibilityHook internal constructor(
         return ModuleDispatchResult.OBSERVED
     }
 
-    /**
-     * Evaluates settled coalesced `TYPE_WINDOW_CONTENT_CHANGED` events on the background
-     * dispatcher so pages finishing render inside the coalesce window are never starved.
-     */
+    /** Evaluates settled coalesced `TYPE_WINDOW_CONTENT_CHANGED` events on the background dispatcher. */
     fun evaluateSettledContent(
         service: AccessibilityService,
         packageName: String,
@@ -236,10 +224,8 @@ class PageShieldAccessibilityHook internal constructor(
         val config = cachedConfig
         if (!config.hasActiveRulesForPackage(packageName)) return ModuleDispatchResult.IGNORED
         val policy = config.policyForPackage(packageName) ?: return ModuleDispatchResult.IGNORED
-
-        val now = clockMs()
-        val lastTrigger = lastTriggerTime[packageName]
-        if (lastTrigger != null && now - lastTrigger < POST_TRIGGER_COOLDOWN_MS) {
+        val lastTrigger = lastTriggerTime[packageName.lowercase()]
+        if (lastTrigger != null && clockMs() - lastTrigger < POST_TRIGGER_COOLDOWN_MS) {
             return ModuleDispatchResult.OBSERVED
         }
         if (!eventThrottle.shouldAllow(SETTLED_THROTTLE_KEY, THROTTLE_INTERVAL_MS)) {
@@ -247,18 +233,8 @@ class PageShieldAccessibilityHook internal constructor(
         }
         val (width, height) = displaySizeProvider(service) ?: return ModuleDispatchResult.IGNORED
         if (!isStillValid()) return ModuleDispatchResult.IGNORED
-        if (checkAndExecuteMatch(
-                service = service,
-                event = null,
-                packageName = packageName,
-                policy = policy,
-                screenWidth = width,
-                screenHeight = height,
-                className = className,
-                isStillValid = isStillValid
-            )
-        ) {
-            pendingRetryJobs.remove(packageName)?.cancel()
+        if (checkAndExecuteMatch(service, null, packageName, policy, width, height, className, isStillValid)) {
+            retryScheduler.cancelForPackage(packageName)
             return ModuleDispatchResult.ACTION_TAKEN
         }
         return ModuleDispatchResult.OBSERVED
@@ -271,7 +247,7 @@ class PageShieldAccessibilityHook internal constructor(
     ): ModuleDispatchResult {
         // Post-Trigger Cooldown check
         val now = clockMs()
-        val lastTrigger = lastTriggerTime[packageName]
+        val lastTrigger = lastTriggerTime[packageName.lowercase()]
         if (lastTrigger != null && now - lastTrigger < POST_TRIGGER_COOLDOWN_MS) {
             return ModuleDispatchResult.OBSERVED
         }
@@ -281,7 +257,7 @@ class PageShieldAccessibilityHook internal constructor(
 
         // 1. Direct Evaluation
         if (checkAndExecuteMatch(service, event, packageName, policy, width, height)) {
-            pendingRetryJobs.remove(packageName)?.cancel()
+            retryScheduler.cancelForPackage(packageName)
             return ModuleDispatchResult.ACTION_TAKEN
         }
 
@@ -296,36 +272,17 @@ class PageShieldAccessibilityHook internal constructor(
         packageName: String,
         isStillValid: () -> Boolean
     ) {
-        val retryJob = hookScope.launch {
-            try {
-                delay(150L)
-                if (isStillValid() && currentForegroundPackage == packageName && activeServiceProvider() === service) {
-                    val freshConfig = cachedConfig
-                    if (freshConfig.hasActiveRulesForPackage(packageName)) {
-                        val freshPolicy = freshConfig.policyForPackage(packageName)
-                        if (freshPolicy != null) {
-                            val retrySize = displaySizeProvider(service) ?: return@launch
-                            checkAndExecuteMatch(
-                                service = service,
-                                event = null,
-                                packageName = packageName,
-                                policy = freshPolicy,
-                                screenWidth = retrySize.first,
-                                screenHeight = retrySize.second,
-                                isStillValid = isStillValid
-                            )
-                        }
-                    }
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Timber.tag(TAG).w(e, "Error in delayed PageShield evaluation for %s", packageName)
+        retryScheduler.schedule(packageName) {
+            if (!isStillValid() || !currentForegroundPackage.equals(packageName, ignoreCase = true) || activeServiceProvider() !== service) {
+                return@schedule
             }
-        }
-        pendingRetryJobs.put(packageName, retryJob)?.cancel()
-        retryJob.invokeOnCompletion {
-            pendingRetryJobs.remove(packageName, retryJob)
+            val freshConfig = cachedConfig
+            if (!freshConfig.hasActiveRulesForPackage(packageName)) return@schedule
+            val freshPolicy = freshConfig.policyForPackage(packageName) ?: return@schedule
+            val retrySize = displaySizeProvider(service) ?: return@schedule
+            checkAndExecuteMatch(
+                service, null, packageName, freshPolicy, retrySize.first, retrySize.second, null, isStillValid
+            )
         }
     }
 
@@ -339,50 +296,65 @@ class PageShieldAccessibilityHook internal constructor(
         className: String? = null,
         isStillValid: () -> Boolean = { true }
     ): Boolean {
+        val key = packageName.lowercase()
         val now = clockMs()
-        val lastTrigger = lastTriggerTime[packageName]
+        val lastTrigger = lastTriggerTime[key]
         if (lastTrigger != null && now - lastTrigger < POST_TRIGGER_COOLDOWN_MS) {
             return false
         }
 
-        for (pageId in policy.enabledPageIds) {
-            if (!isStillValid()) return false
-            val detected = if (className != null && pageDetector === DEFAULT_PAGE_DETECTOR) {
-                PageShieldRegistry.findPage(packageName, pageId)?.detectorStrategy?.isPageDetected(
-                    service = service,
-                    event = event,
-                    screenWidth = screenWidth,
-                    screenHeight = screenHeight,
-                    className = className
-                ) == true
-            } else {
-                pageDetector(service, event, packageName, pageId, screenWidth, screenHeight)
-            }
-
-            if (detected) {
-                if (!isStillValid()) return false
-                var claimed = false
-                val triggerNow = clockMs()
-                lastTriggerTime.compute(packageName) { _, existing ->
-                    if (existing != null && triggerNow - existing < POST_TRIGGER_COOLDOWN_MS) {
-                        existing
-                    } else {
-                        claimed = true
-                        triggerNow
+        val matchedPageId = if (pageDetector === DEFAULT_PAGE_DETECTOR) {
+            PageEvaluationContext(service, event, screenWidth, screenHeight, className).use { evalCtx ->
+                var found: String? = null
+                for (pageId in policy.enabledPageIds) {
+                    if (!isStillValid()) return false
+                    if (PageShieldRegistry.findPage(packageName, pageId)?.detectorStrategy?.isPageDetected(evalCtx) == true) {
+                        found = pageId
+                        break
                     }
                 }
-                if (!claimed) {
-                    return false
-                }
-                Timber.tag(TAG).i("Target page $pageId DETECTED in $packageName!")
-                reactionExecutor(service, packageName, pageId, policy)
-                return true
+                found
             }
+        } else {
+            var found: String? = null
+            for (pageId in policy.enabledPageIds) {
+                if (!isStillValid()) return false
+                if (pageDetector(service, event, packageName, pageId, screenWidth, screenHeight)) {
+                    found = pageId
+                    break
+                }
+            }
+            found
+        }
+
+        if (matchedPageId != null) {
+            if (!isStillValid() || activeServiceProvider() !== service) return false
+            var claimed = false
+            lastTriggerTime.compute(key) { _, existing ->
+                val triggerNow = clockMs()
+                if (existing != null && triggerNow - existing in 0L until POST_TRIGGER_COOLDOWN_MS) {
+                    existing
+                } else {
+                    claimed = true
+                    triggerNow
+                }
+            }
+            if (!claimed || !isStillValid() || activeServiceProvider() !== service) {
+                return false
+            }
+            Timber.tag(TAG).i("Target page %s DETECTED in %s!", matchedPageId, packageName)
+            reactionExecutor(service, packageName, matchedPageId, policy)
+            return true
         }
         return false
     }
 
     companion object {
+        internal fun isNoisyEventClass(className: String?): Boolean {
+            if (className.isNullOrBlank()) return false
+            return className.endsWith("SeekBar", ignoreCase = true) ||
+                className.endsWith("ProgressBar", ignoreCase = true)
+        }
         const val MODULE_ID = "page_shield"
         private const val TAG = "AntiPorn_PageShieldHook"
         private const val THROTTLE_KEY = "page_shield_event"
