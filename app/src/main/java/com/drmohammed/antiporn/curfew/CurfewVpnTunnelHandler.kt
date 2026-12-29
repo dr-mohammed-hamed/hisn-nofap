@@ -190,11 +190,7 @@ internal object CurfewVpnTunnelHandler {
             }
         } else {
             syncAlwaysOnDnsMode(appContext, targetMode)
-            val autoPureBankingDnsBypassed = resolveAutomaticPureBankingDnsExclusions(appContext)
-            val temporaryDnsBypassed = TelecomZeroRatedBypassManager.getActiveBypassPackagesSet(appContext) +
-                com.drmohammed.antiporn.banking.BankingVpnBypassManager.getActiveBypassPackagesSet(appContext) +
-                com.drmohammed.antiporn.shields.KspDnsBypassManager.getActiveBypassPackagesSet(appContext) +
-                autoPureBankingDnsBypassed
+            val temporaryDnsBypassed = resolveExpectedDnsBypassPackages(appContext)
             appliedBypassedPackages = temporaryDnsBypassed
             for (captivePkg in CAPTIVE_PORTAL_LOGIN_PACKAGES) {
                 try {
@@ -216,6 +212,12 @@ internal object CurfewVpnTunnelHandler {
 
         return TunnelConfigResult(builder, appliedBypassedPackages, hasIpv6 = hasIpv6)
     }
+
+    internal fun resolveExpectedDnsBypassPackages(appContext: Context): Set<String> =
+        TelecomZeroRatedBypassManager.getActiveBypassPackagesSet(appContext) +
+            com.drmohammed.antiporn.banking.BankingVpnBypassManager.getActiveBypassPackagesSet(appContext) +
+            com.drmohammed.antiporn.shields.KspDnsBypassManager.getActiveBypassPackagesSet(appContext) +
+            resolveAutomaticPureBankingDnsExclusions(appContext)
 
     internal fun resolveAutomaticPureBankingDnsExclusions(appContext: Context): Set<String> {
         val isEmergencyActive = try {

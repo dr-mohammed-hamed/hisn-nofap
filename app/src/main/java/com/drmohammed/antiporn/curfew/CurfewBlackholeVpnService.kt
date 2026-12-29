@@ -427,9 +427,7 @@ class CurfewBlackholeVpnService : VpnService() {
                     }
                 } else if (dnsWorkerJob?.isActive == true) {
                     val currentHasIpv6 = PhysicalNetworkResolver.detectActivePhysicalLinkFamilies(appContext).hasIpv6
-                    val expectedDnsBypass = TelecomZeroRatedBypassManager.getActiveBypassPackagesSet(appContext) +
-                        com.drmohammed.antiporn.shields.KspDnsBypassManager.getActiveBypassPackagesSet(appContext) +
-                        bankingBypass
+                    val expectedDnsBypass = CurfewVpnTunnelHandler.resolveExpectedDnsBypassPackages(appContext)
                     if (lastAppliedHasIpv6 == currentHasIpv6 && lastBypassedPackages == expectedDnsBypass) {
                         CurfewVpnStateCoordinator.completeTunnelWaiters(true)
                         return@withLock
