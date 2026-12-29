@@ -110,6 +110,102 @@ class VpnProcessResilienceGuardTest {
     }
 
     @Test
+    fun evaluatePure_returnsAggressiveKillWhenRecentTecnoReclaimProcessAvail() {
+        val nowMs = 10_000_000L
+        val tenMinutesAgoMs = nowMs - (10L * 60L * 1000L)
+        for (desc in listOf("reclaim_process_avail", "MEMAVAILABLE LESS THAN THRESHOLD")) {
+            val snapshot = VpnProcessResilienceGuard.evaluatePure(
+                isLowRamFlag = false,
+                totalMemBytes = 7682L * 1024L * 1024L,
+                recentExits = listOf(
+                    VpnProcessResilienceGuard.ExitRecord(
+                        reason = ApplicationExitInfo.REASON_OTHER,
+                        importance = ActivityManager.RunningAppProcessInfo.IMPORTANCE_CACHED,
+                        timestampMs = tenMinutesAgoMs,
+                        description = desc
+                    )
+                ),
+                nowWallMs = nowMs,
+                sdkInt = 35,
+                manufacturer = "TECNO",
+                brand = "TECNO"
+            )
+            assertEquals(VpnProcessResilienceGuard.ForcedFgsReason.RECENT_AGGRESSIVE_OS_KILL, snapshot.reason)
+            assertTrue(snapshot.requiresForcedFgs)
+        }
+    }
+
+    @Test
+    fun evaluatePure_ignoresOemCleanerSignatureOnBenignExitReason() {
+        val nowMs = 10_000_000L
+        val snapshot = VpnProcessResilienceGuard.evaluatePure(
+            isLowRamFlag = false,
+            totalMemBytes = 7682L * 1024L * 1024L,
+            recentExits = listOf(
+                VpnProcessResilienceGuard.ExitRecord(
+                    reason = ApplicationExitInfo.REASON_USER_REQUESTED,
+                    importance = ActivityManager.RunningAppProcessInfo.IMPORTANCE_CACHED,
+                    timestampMs = nowMs - 60_000L,
+                    description = "reclaim_process_avail"
+                )
+            ),
+            nowWallMs = nowMs,
+            sdkInt = 35,
+            manufacturer = "TECNO",
+            brand = "TECNO"
+        )
+        assertEquals(VpnProcessResilienceGuard.ForcedFgsReason.NONE, snapshot.reason)
+        assertFalse(snapshot.requiresForcedFgs)
+    }
+
+    @Test
+    fun evaluatePure_ignoresStaleTecnoReclaimProcessAvailOlderThan24Hours() {
+        val nowMs = 100_000_000L
+        val twentyFiveHoursAgoMs = nowMs - (25L * 60L * 60L * 1000L)
+        val snapshot = VpnProcessResilienceGuard.evaluatePure(
+            isLowRamFlag = false,
+            totalMemBytes = 7682L * 1024L * 1024L,
+            recentExits = listOf(
+                VpnProcessResilienceGuard.ExitRecord(
+                    reason = ApplicationExitInfo.REASON_OTHER,
+                    importance = ActivityManager.RunningAppProcessInfo.IMPORTANCE_CACHED,
+                    timestampMs = twentyFiveHoursAgoMs,
+                    description = "[memAvailable less than threshold] reclaim_process_avail"
+                )
+            ),
+            nowWallMs = nowMs,
+            sdkInt = 35,
+            manufacturer = "TECNO",
+            brand = "TECNO"
+        )
+        assertEquals(VpnProcessResilienceGuard.ForcedFgsReason.NONE, snapshot.reason)
+        assertFalse(snapshot.requiresForcedFgs)
+    }
+
+    @Test
+    fun evaluatePure_ignoresGenericCachedReasonOtherAtImp400WithoutKillerSignature() {
+        val nowMs = 10_000_000L
+        val snapshot = VpnProcessResilienceGuard.evaluatePure(
+            isLowRamFlag = false,
+            totalMemBytes = 7682L * 1024L * 1024L,
+            recentExits = listOf(
+                VpnProcessResilienceGuard.ExitRecord(
+                    reason = ApplicationExitInfo.REASON_OTHER,
+                    importance = ActivityManager.RunningAppProcessInfo.IMPORTANCE_CACHED,
+                    timestampMs = nowMs - 60_000L,
+                    description = "stop due to routine cached cleanup"
+                )
+            ),
+            nowWallMs = nowMs,
+            sdkInt = 35,
+            manufacturer = "TECNO",
+            brand = "TECNO"
+        )
+        assertEquals(VpnProcessResilienceGuard.ForcedFgsReason.NONE, snapshot.reason)
+        assertFalse(snapshot.requiresForcedFgs)
+    }
+
+    @Test
     fun evaluatePure_returnsNoneOnHealthyHighRamDevice() {
         val snapshot = VpnProcessResilienceGuard.evaluatePure(
             isLowRamFlag = false,

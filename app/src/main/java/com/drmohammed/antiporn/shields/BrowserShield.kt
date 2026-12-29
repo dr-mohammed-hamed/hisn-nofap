@@ -15,6 +15,9 @@ import com.drmohammed.antiporn.core.model.ShieldResult
 import com.drmohammed.antiporn.core.model.ShieldStatus
 import com.drmohammed.antiporn.core.policy.AppPolicyRegistry
 import com.drmohammed.antiporn.data.repository.PolicyRepository
+import com.drmohammed.antiporn.shields.BrowserPolicyDriftChecker.getTypedBoolean
+import com.drmohammed.antiporn.shields.BrowserPolicyDriftChecker.getTypedInt
+import timber.log.Timber
 
 /**
  * Isolated security shield that disables Incognito / Private browsing and enforces
@@ -55,6 +58,14 @@ object BrowserShield : ProtectionShield {
     fun invalidateRestrictionsCache() {
         synchronized(restrictionsLock) {
             lastAppliedCacheKey = null
+        }
+    }
+
+    private fun invalidateIfUnchanged(snapshotKey: BrowserRestrictionsCacheKey?) {
+        synchronized(restrictionsLock) {
+            if (lastAppliedCacheKey == snapshotKey) {
+                lastAppliedCacheKey = null
+            }
         }
     }
 
@@ -236,12 +247,13 @@ object BrowserShield : ProtectionShield {
         val policy = try {
             PolicyRepository.getInstance(context.applicationContext).getCurrentPolicy()
         } catch (e: Exception) {
-            null
+            Timber.tag(TAG).w(e, "PolicyRepository read failed during browser drift check; skipping invalidation")
+            return true
         }
-        val isIncognitoBlocked = policy?.isIncognitoBlocked ?: true
-        val isForceGoogleSearchEnabled = policy?.isForceGoogleSearchEnabled ?: true
-
-        val expectedMode = if (isIncognitoBlocked) 1 else 0
+        val isIncognitoBlocked = policy.isIncognitoBlocked
+        val isForceGoogleSearchEnabled = policy.isForceGoogleSearchEnabled
+        val isYouTubeRestrictedModeEnabled = policy.isYouTubeRestrictedModeEnabled
+        val cacheKeyBeforeCheck = synchronized(restrictionsLock) { lastAppliedCacheKey }
 
         val pm = context.packageManager
         val installedBrowsers = TARGET_BROWSER_PACKAGES.filter { pkg ->
@@ -254,54 +266,57 @@ object BrowserShield : ProtectionShield {
         }
 
         if (installedBrowsers.isNotEmpty()) {
-            val precomputedWordShieldDomains = policy?.let { extractExplicitDomainsFromWordShield(it) }
+            val precomputedWordShieldDomains = extractExplicitDomainsFromWordShield(policy)
             for (pkg in installedBrowsers) {
                 try {
                     val restrictions: Bundle? = try {
                         dpm.getApplicationRestrictions(admin, pkg)
                     } catch (e: Exception) {
-                        null
-                    }
-                    val currentMode = restrictions?.getInt("IncognitoModeAvailability", 0) ?: 0
-                    if (currentMode != expectedMode) {
-                        Log.w(TAG, "Installed browser $pkg Incognito mode ($currentMode) does not match expected ($expectedMode)!")
-                        invalidateRestrictionsCache()
+                        Timber.tag(TAG).w(e, "Failed reading application restrictions for $pkg")
                         return false
                     }
-                    if (isForceGoogleSearchEnabled &&
-                        restrictions?.getBoolean("DefaultSearchProviderEnabled", false) != true
+                    val driftedKey = BrowserPolicyDriftChecker.findCorePolicyDriftKey(
+                        incognitoModeAvailability = restrictions?.getTypedInt("IncognitoModeAvailability"),
+                        forceGoogleSafeSearch = restrictions?.getTypedBoolean("ForceGoogleSafeSearch"),
+                        safeSitesFilterBehavior = restrictions?.getTypedInt("SafeSitesFilterBehavior"),
+                        builtInDnsClientEnabled = restrictions?.getTypedBoolean("BuiltInDnsClientEnabled"),
+                        dnsOverHttpsMode = restrictions?.getString("DnsOverHttpsMode"),
+                        forceYouTubeRestrict = restrictions?.getTypedInt("ForceYouTubeRestrict"),
+                        defaultSearchProviderEnabled = restrictions?.getTypedBoolean("DefaultSearchProviderEnabled"),
+                        isIncognitoBlocked = isIncognitoBlocked,
+                        isForceGoogleSearchEnabled = isForceGoogleSearchEnabled,
+                        isYouTubeRestrictedModeEnabled = isYouTubeRestrictedModeEnabled
+                    )
+                    if (driftedKey != null) {
+                        Timber.tag(TAG).w("Installed browser $pkg policy key '$driftedKey' drifted or missing from active policy!")
+                        invalidateIfUnchanged(cacheKeyBeforeCheck)
+                        return false
+                    }
+                    val isSamsung = BrowserUrlFilterBuilder.isSamsungInternetPackage(pkg)
+                    val actualBlocklist = restrictions?.getStringArray("URLBlocklist")
+                    val actualAllowlist = restrictions?.getStringArray("URLAllowlist")
+                    if (BrowserUrlFilterBuilder.hasUrlFilterDrift(
+                            policy = policy,
+                            actualBlocklist = actualBlocklist,
+                            actualAllowlist = actualAllowlist,
+                            isSamsungInternet = isSamsung,
+                            precomputedWordShieldDomains = precomputedWordShieldDomains
+                        )
                     ) {
-                        Log.w(TAG, "Installed browser $pkg DefaultSearchProviderEnabled does not match expected (true)!")
-                        invalidateRestrictionsCache()
+                        Timber.tag(TAG).w("Installed browser $pkg URLBlocklist/URLAllowlist drifted from active policy!")
+                        invalidateIfUnchanged(cacheKeyBeforeCheck)
                         return false
-                    }
-                    if (policy != null) {
-                        val isSamsung = BrowserUrlFilterBuilder.isSamsungInternetPackage(pkg)
-                        val actualBlocklist = restrictions?.getStringArray("URLBlocklist")
-                        val actualAllowlist = restrictions?.getStringArray("URLAllowlist")
-                        if (BrowserUrlFilterBuilder.hasUrlFilterDrift(
-                                policy = policy,
-                                actualBlocklist = actualBlocklist,
-                                actualAllowlist = actualAllowlist,
-                                isSamsungInternet = isSamsung,
-                                precomputedWordShieldDomains = precomputedWordShieldDomains
-                            )
-                        ) {
-                            Log.w(TAG, "Installed browser $pkg URLBlocklist/URLAllowlist drifted from active policy!")
-                            invalidateRestrictionsCache()
-                            return false
-                        }
                     }
                 } catch (e: Exception) {
-                    Log.d(TAG, "Could not check restrictions for $pkg: ${e.message}")
-                    invalidateRestrictionsCache()
+                    Timber.tag(TAG).w(e, "Could not check restrictions for $pkg")
+                    invalidateIfUnchanged(cacheKeyBeforeCheck)
                     return false
                 }
             }
             return true
         }
 
-        // Fallback when no target browser is installed yet: check if DPM has restrictions recorded
+        // Fallback when no target browser is installed yet: check if DPM has incognito restriction pre-seeded
         return checkBrowserRestrictions(dpm, admin, isIncognitoBlocked)
     }
 

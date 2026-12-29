@@ -188,10 +188,17 @@ internal object VpnProcessResilienceGuard {
             if (!isRecent) return@firstOrNull false
 
             val desc = exit.description.orEmpty()
-            val isOemCleaner = desc.contains("PeriodicCleaner", ignoreCase = true) ||
-                desc.contains("OneKeyClean", ignoreCase = true) ||
-                desc.contains("ProcessKiller", ignoreCase = true) ||
-                desc.contains("SmartPower", ignoreCase = true)
+            val isBenignExitReason = exit.reason == ApplicationExitInfo.REASON_USER_REQUESTED ||
+                exit.reason == ApplicationExitInfo.REASON_EXIT_SELF ||
+                exit.reason == ApplicationExitInfo.REASON_PACKAGE_UPDATED
+            val isOemCleaner = !isBenignExitReason && (
+                desc.contains("PeriodicCleaner", ignoreCase = true) ||
+                    desc.contains("OneKeyClean", ignoreCase = true) ||
+                    desc.contains("ProcessKiller", ignoreCase = true) ||
+                    desc.contains("SmartPower", ignoreCase = true) ||
+                    desc.contains("reclaim_process_avail", ignoreCase = true) ||
+                    desc.contains("memAvailable less than threshold", ignoreCase = true)
+                )
             val isLowMemoryKill = exit.reason == ApplicationExitInfo.REASON_LOW_MEMORY
             val isHighImportanceOtherKill = exit.reason == ApplicationExitInfo.REASON_OTHER &&
                 exit.importance in 1..ActivityManager.RunningAppProcessInfo.IMPORTANCE_SERVICE

@@ -312,6 +312,174 @@ class BrowserShieldTest {
     }
 
     @Test
+    fun findCorePolicyDriftKey_returnsNullWhenAllSecurityKeysMatch() {
+        val drift = BrowserPolicyDriftChecker.findCorePolicyDriftKey(
+            incognitoModeAvailability = 1,
+            forceGoogleSafeSearch = true,
+            safeSitesFilterBehavior = 1,
+            builtInDnsClientEnabled = false,
+            dnsOverHttpsMode = "off",
+            forceYouTubeRestrict = 0,
+            defaultSearchProviderEnabled = true,
+            isIncognitoBlocked = true,
+            isForceGoogleSearchEnabled = true,
+            isYouTubeRestrictedModeEnabled = false
+        )
+        assertEquals(null, drift)
+        val ytStrictMatch = BrowserPolicyDriftChecker.findCorePolicyDriftKey(
+            incognitoModeAvailability = 0,
+            forceGoogleSafeSearch = true,
+            safeSitesFilterBehavior = 1,
+            builtInDnsClientEnabled = false,
+            dnsOverHttpsMode = "off",
+            forceYouTubeRestrict = 2,
+            defaultSearchProviderEnabled = null,
+            isIncognitoBlocked = false,
+            isForceGoogleSearchEnabled = false,
+            isYouTubeRestrictedModeEnabled = true
+        )
+        assertEquals(null, ytStrictMatch)
+    }
+
+    @Test
+    fun findCorePolicyDriftKey_detectsMissingOrDriftedSafeSearchAndDnsKeys() {
+        assertEquals(
+            "IncognitoModeAvailability",
+            BrowserPolicyDriftChecker.findCorePolicyDriftKey(
+                incognitoModeAvailability = 0,
+                forceGoogleSafeSearch = true,
+                safeSitesFilterBehavior = 1,
+                builtInDnsClientEnabled = false,
+                dnsOverHttpsMode = "off",
+                forceYouTubeRestrict = 0,
+                defaultSearchProviderEnabled = true,
+                isIncognitoBlocked = true,
+                isForceGoogleSearchEnabled = true,
+                isYouTubeRestrictedModeEnabled = false
+            )
+        )
+        assertEquals(
+            "IncognitoModeAvailability",
+            BrowserPolicyDriftChecker.findCorePolicyDriftKey(
+                incognitoModeAvailability = 1,
+                forceGoogleSafeSearch = true,
+                safeSitesFilterBehavior = 1,
+                builtInDnsClientEnabled = false,
+                dnsOverHttpsMode = "off",
+                forceYouTubeRestrict = 0,
+                defaultSearchProviderEnabled = true,
+                isIncognitoBlocked = false,
+                isForceGoogleSearchEnabled = true,
+                isYouTubeRestrictedModeEnabled = false
+            )
+        )
+        assertEquals(
+            "ForceGoogleSafeSearch",
+            BrowserPolicyDriftChecker.findCorePolicyDriftKey(
+                incognitoModeAvailability = 1,
+                forceGoogleSafeSearch = null,
+                safeSitesFilterBehavior = 1,
+                builtInDnsClientEnabled = false,
+                dnsOverHttpsMode = "off",
+                forceYouTubeRestrict = 0,
+                defaultSearchProviderEnabled = true,
+                isIncognitoBlocked = true,
+                isForceGoogleSearchEnabled = true,
+                isYouTubeRestrictedModeEnabled = false
+            )
+        )
+        assertEquals(
+            "SafeSitesFilterBehavior",
+            BrowserPolicyDriftChecker.findCorePolicyDriftKey(
+                incognitoModeAvailability = 1,
+                forceGoogleSafeSearch = true,
+                safeSitesFilterBehavior = 0,
+                builtInDnsClientEnabled = false,
+                dnsOverHttpsMode = "off",
+                forceYouTubeRestrict = 0,
+                defaultSearchProviderEnabled = true,
+                isIncognitoBlocked = true,
+                isForceGoogleSearchEnabled = true,
+                isYouTubeRestrictedModeEnabled = false
+            )
+        )
+        assertEquals(
+            "BuiltInDnsClientEnabled",
+            BrowserPolicyDriftChecker.findCorePolicyDriftKey(
+                incognitoModeAvailability = 1,
+                forceGoogleSafeSearch = true,
+                safeSitesFilterBehavior = 1,
+                builtInDnsClientEnabled = null,
+                dnsOverHttpsMode = "off",
+                forceYouTubeRestrict = 0,
+                defaultSearchProviderEnabled = true,
+                isIncognitoBlocked = true,
+                isForceGoogleSearchEnabled = true,
+                isYouTubeRestrictedModeEnabled = false
+            )
+        )
+        assertEquals(
+            "DnsOverHttpsMode",
+            BrowserPolicyDriftChecker.findCorePolicyDriftKey(
+                incognitoModeAvailability = 1,
+                forceGoogleSafeSearch = true,
+                safeSitesFilterBehavior = 1,
+                builtInDnsClientEnabled = false,
+                dnsOverHttpsMode = "automatic",
+                forceYouTubeRestrict = 0,
+                defaultSearchProviderEnabled = true,
+                isIncognitoBlocked = true,
+                isForceGoogleSearchEnabled = true,
+                isYouTubeRestrictedModeEnabled = false
+            )
+        )
+        assertEquals(
+            "ForceYouTubeRestrict",
+            BrowserPolicyDriftChecker.findCorePolicyDriftKey(
+                incognitoModeAvailability = 1,
+                forceGoogleSafeSearch = true,
+                safeSitesFilterBehavior = 1,
+                builtInDnsClientEnabled = false,
+                dnsOverHttpsMode = "off",
+                forceYouTubeRestrict = 0,
+                defaultSearchProviderEnabled = true,
+                isIncognitoBlocked = true,
+                isForceGoogleSearchEnabled = true,
+                isYouTubeRestrictedModeEnabled = true
+            )
+        )
+        assertEquals(
+            "DefaultSearchProviderEnabled",
+            BrowserPolicyDriftChecker.findCorePolicyDriftKey(
+                incognitoModeAvailability = 1,
+                forceGoogleSafeSearch = true,
+                safeSitesFilterBehavior = 1,
+                builtInDnsClientEnabled = false,
+                dnsOverHttpsMode = "off",
+                forceYouTubeRestrict = 0,
+                defaultSearchProviderEnabled = null,
+                isIncognitoBlocked = true,
+                isForceGoogleSearchEnabled = true,
+                isYouTubeRestrictedModeEnabled = false
+            )
+        )
+    }
+
+    @Test
+    fun buildBrowserRestrictionsEntries_alwaysEnablesSafeSitesFilter() {
+        val offPolicy = DevicePolicyBundle.defaultPolicy().copy(
+            isForceGoogleSearchEnabled = false,
+            isYouTubeRestrictedModeEnabled = false
+        )
+        val entries = BrowserShield.buildBrowserRestrictionsEntries(offPolicy)
+        assertEquals(1, entries["SafeSitesFilterBehavior"])
+        assertEquals(true, entries["ForceGoogleSafeSearch"])
+        assertEquals(false, entries["BuiltInDnsClientEnabled"])
+        assertEquals("off", entries["DnsOverHttpsMode"])
+        assertEquals(0, entries["ForceYouTubeRestrict"])
+    }
+
+    @Test
     fun resolveUrlFilterLists_blocklist_preservesBuiltInsWhenCustomExceeds1000AndDedupesCaseInsensitively() {
         val customBlocked = (1..1050).map { "custom$it.example" }.toSet() + setOf("CUSTOM1.EXAMPLE")
         val policy = DevicePolicyBundle.defaultPolicy().copy(

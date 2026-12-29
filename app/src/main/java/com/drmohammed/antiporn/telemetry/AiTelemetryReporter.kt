@@ -369,6 +369,42 @@ object AiTelemetryReporter {
             sb.appendLine("| **VPN Process Resilience Guard** | `reason=${resilienceGuard.reason.name}, forcedFgs=${resilienceGuard.requiresForcedFgs}` |")
             sb.appendLine("| **Hotspot & Tethering Blocked (DO)** | `${if (currentPolicy.isTetheringBlocked) "[YES]" else "[NO]"}` |")
             sb.appendLine("| **Browser Filter Mode** | `${currentPolicy.browserFilterMode}` |")
+            sb.appendLine("| **Force Google SafeSearch (Policy)** | `${if (currentPolicy.isForceGoogleSearchEnabled) "[YES]" else "[NO]"}` |")
+            sb.appendLine("| **YouTube Restricted Mode (Policy)** | `${if (currentPolicy.isYouTubeRestrictedModeEnabled) "[YES]" else "[NO]"}` |")
+            val browserRestrictionsSummary = if (ProtectionEngine.isDeviceOwner(appContext)) {
+                try {
+                    val pm = appContext.packageManager
+                    val targetBrowser = com.drmohammed.antiporn.shields.BrowserShield.TARGET_BROWSER_PACKAGES
+                        .firstOrNull { pkg ->
+                            try {
+                                pm.getPackageInfo(pkg, 0)
+                                true
+                            } catch (_: Exception) {
+                                false
+                            }
+                        } ?: "com.android.chrome"
+                    when (val result = SafeDpmGateway.getApplicationRestrictionsBlocking(appContext, targetBrowser)) {
+                        is DpmExecutionResult.Success -> {
+                            val summary = com.drmohammed.antiporn.shields.BrowserPolicyDriftChecker
+                                .formatRestrictionsSummary(result.data)
+                            "$targetBrowser: $summary"
+                        }
+                        is DpmExecutionResult.Failure -> {
+                            val reason = redactSensitiveIdentifiers(result.message ?: result.errorType.name)
+                            "$targetBrowser: DPM_UNAVAILABLE ($reason)"
+                        }
+                    }
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (e: Exception) {
+                    Timber.tag(TAG).w(e, "Failed reading browser managed restrictions for telemetry")
+                    val reason = redactSensitiveIdentifiers(e.message ?: "unknown")
+                    "ERROR ($reason)"
+                }
+            } else {
+                "N/A (not Device Owner)"
+            }
+            sb.appendLine("| **Browser Managed Restrictions Live** | `${sanitizeMarkdownCell(browserRestrictionsSummary)}` |")
             sb.appendLine("| **Active DNS Host (Policy)** | `${sanitizeMarkdownCell(TelemetryRedactor.redactDnsHost(currentPolicy.dnsHost))}` |")
             val runtimeDnsHost = com.drmohammed.antiporn.shields.DnsShield.getEffectiveDnsHost(appContext)
             val resilienceSnapshot = com.drmohammed.antiporn.core.network.dns.DnsResilienceManager.getRuntimeSnapshot()
