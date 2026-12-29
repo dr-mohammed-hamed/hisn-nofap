@@ -756,4 +756,118 @@ class RecentsLockGuardMatcherTest {
         assertTrue(arabicResult.shouldBlock)
         assertEquals(RecentsGuardMatchType.OEM_SECURITY_LOCK_MANAGER, arabicResult.matchType)
     }
+
+    @Test
+    fun containsHisnAnchor_acceptsFullyVisibleRightColumnRtlCardInTwoColumnGrid() {
+        assertTrue(
+            RecentsLockGuardMatcher.containsHisnAnchor(
+                listOf(
+                    GuardNodeSnapshot(
+                        text = "حصن",
+                        isInActiveWindow = true,
+                        centerX = 925,
+                        left = 875,
+                        right = 975
+                    )
+                ),
+                screenWidthPx = 1080
+            )
+        )
+    }
+
+    @Test
+    fun containsHisnAnchor_rejectsOffScreenClippedPeekingCardEvenWithBounds() {
+        assertFalse(
+            RecentsLockGuardMatcher.containsHisnAnchor(
+                listOf(
+                    GuardNodeSnapshot(
+                        text = "حصن",
+                        isInActiveWindow = true,
+                        centerX = 1100,
+                        left = 980,
+                        right = 1220
+                    )
+                ),
+                screenWidthPx = 1080
+            )
+        )
+        assertFalse(
+            RecentsLockGuardMatcher.containsHisnAnchor(
+                listOf(
+                    GuardNodeSnapshot(
+                        text = "حصن",
+                        isInActiveWindow = true,
+                        centerX = -20,
+                        left = -120,
+                        right = 80
+                    )
+                ),
+                screenWidthPx = 1080
+            )
+        )
+        // Viewport-clipped peeking cards abutting screen edges must be rejected
+        assertFalse(
+            RecentsLockGuardMatcher.containsHisnAnchor(
+                listOf(
+                    GuardNodeSnapshot(
+                        text = "حصن",
+                        isInActiveWindow = true,
+                        centerX = 1030,
+                        left = 980,
+                        right = 1080
+                    )
+                ),
+                screenWidthPx = 1080
+            )
+        )
+        assertFalse(
+            RecentsLockGuardMatcher.containsHisnAnchor(
+                listOf(
+                    GuardNodeSnapshot(
+                        text = "حصن",
+                        isInActiveWindow = true,
+                        centerX = 50,
+                        left = 0,
+                        right = 100
+                    )
+                ),
+                screenWidthPx = 1080
+            )
+        )
+        // Outer 5% edge-sliver boundaries (5% of 1080 = 54, 95% = 1026)
+        assertFalse(
+            RecentsLockGuardMatcher.containsHisnAnchor(
+                listOf(GuardNodeSnapshot(text = "حصن", isInActiveWindow = true, centerX = 30, left = 6, right = 54)),
+                screenWidthPx = 1080
+            )
+        )
+        assertFalse(
+            RecentsLockGuardMatcher.containsHisnAnchor(
+                listOf(GuardNodeSnapshot(text = "حصن", isInActiveWindow = true, centerX = 1050, left = 1026, right = 1074)),
+                screenWidthPx = 1080
+            )
+        )
+        // Non-abutting edge peeking card near right edge (within 4% abut zone with centerX > 85%)
+        assertFalse(
+            RecentsLockGuardMatcher.containsHisnAnchor(
+                listOf(GuardNodeSnapshot(text = "حصن", isInActiveWindow = true, centerX = 1000, left = 950, right = 1050)),
+                screenWidthPx = 1080
+            )
+        )
+    }
+
+    @Test
+    fun evaluate_doesNotMatchHisnGramAsHisnAnchor() {
+        val result = RecentsLockGuardMatcher.evaluate(
+            packageName = "com.miui.home",
+            isDefaultLauncher = true,
+            nodes = listOf(
+                GuardNodeSnapshot(text = "HisnGram"),
+                GuardNodeSnapshot(text = "إلغاء القفل")
+            ),
+            recentHisnAnchorActive = false
+        )
+        assertFalse(result.shouldBlock)
+        assertEquals(RecentsGuardMatchType.NONE, result.matchType)
+    }
 }

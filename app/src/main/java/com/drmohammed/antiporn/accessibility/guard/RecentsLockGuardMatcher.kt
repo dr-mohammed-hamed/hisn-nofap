@@ -13,7 +13,9 @@ data class GuardNodeSnapshot(
     val isClickable: Boolean = false,
     val isInActiveWindow: Boolean = true,
     val centerX: Int = -1,
-    val centerY: Int = -1
+    val centerY: Int = -1,
+    val left: Int = -1,
+    val right: Int = -1
 )
 
 enum class RecentsGuardMatchType {
@@ -40,123 +42,44 @@ data class RecentsGuardMatchResult(
 object RecentsLockGuardMatcher {
 
     private val ARABIC_DIACRITICS_REGEX = Regex("[\\u064B-\\u065F\\u0670\\u0640]")
-
-    // Word-boundary regex for short "حصن" / "hisn" anchors so unrelated words like "محصن" or "حصني" do not match
     private val HISN_WORD_BOUNDARY_REGEX = Regex("(?<![\\p{L}\\p{N}_])(?:حصن|hisn)(?![\\p{L}\\p{N}_])")
-
-    // Longer identifier anchors where substring matching is unambiguous
     private val HISN_SUBSTRING_ANCHORS = listOf("antiporn", "com.drmohammed.antiporn")
-
-    // Phrases that collide with "حصن" / "hisn" (e.g. Hisn al-Muslim) and must never trigger the guard
     private val EXCLUDED_ANCHOR_PHRASES = listOf("حصن المسلم", "اذكار حصن", "hisn al", "hisnul", "حصن مسلم")
-
-    // Strict unlock/unpin text & contentDescription tokens (normalized AR + EN across MIUI, One UI, ColorOS, EMUI, Funtouch, XOS)
     private val UNLOCK_ACTION_TOKENS = listOf(
-        "الغاء التامين",
-        "فك التامين",
-        "ازالة التامين",
-        "الغاء القفل",
-        "فك القفل",
-        "ازالة القفل",
-        "فتح القفل",
-        "ايقاف الابقاء مفتوح",
-        "ايقاف ابقاء التطبيق مفتوح",
-        "عدم الابقاء مفتوح",
-        "الغاء الابقاء مفتوح",
-        "الغاء التثبيت في الخلفية",
-        "فك التثبيت",
-        "unlock app",
-        "unlock",
-        "unpin",
-        "remove lock",
-        "release lock",
-        "stop keeping open",
-        "don't keep open",
-        "unprotect"
+        "الغاء التامين", "فك التامين", "ازالة التامين", "الغاء القفل", "فك القفل",
+        "ازالة القفل", "فتح القفل", "ايقاف الابقاء مفتوح", "ايقاف ابقاء التطبيق مفتوح",
+        "عدم الابقاء مفتوح", "الغاء الابقاء مفتوح", "الغاء التثبيت في الخلفية", "فك التثبيت",
+        "unlock app", "unlock", "unpin", "remove lock", "release lock",
+        "stop keeping open", "don't keep open", "unprotect"
     )
-
-    // "Manage" / "إدارة" in ColorOS/Realme Recents popup only triggers when paired with a sibling Recents menu item
     private val RECENTS_MANAGE_TOKENS = listOf("ادارة", "manage")
-
     private val RECENTS_MENU_SIBLING_TOKENS = listOf(
-        "تقسيم الشاشة",
-        "نافذة عائمة",
-        "نوافذ مرنة",
-        "معلومات التطبيق",
-        "ايقاف اجباري",
-        "split screen",
-        "floating window",
-        "flexible windows",
-        "app info"
+        "تقسيم الشاشة", "نافذة عائمة", "نوافذ مرنة", "معلومات التطبيق", "ايقاف اجباري",
+        "split screen", "floating window", "flexible windows", "app info"
     )
-
-    // Dedicated Recents lock-menu action viewIds (explicit popup menu buttons across MIUI, ColorOS, One UI)
     private val LAUNCHER_LOCK_MENU_VIEW_IDS = listOf("menu_item_lock", "btn_lock", "action_lock")
-
-    // Ambiguous lock icon / task-lock viewIds that can also appear as static locked-state badges on Recents cards;
-    // require clickability so casual Recents scrolling past a locked Hisn card never triggers a false positive.
     private val LAUNCHER_CLICKABLE_LOCK_VIEW_IDS = listOf(
-        "iv_lock",
-        "lock_icon",
-        "img_lock",
-        "icon_lock",
-        "task_lock",
-        "recents_lock",
-        "keep_open",
-        "lock_task",
-        "task_view_lock"
+        "iv_lock", "lock_icon", "img_lock", "icon_lock", "task_lock",
+        "recents_lock", "keep_open", "lock_task", "task_view_lock"
     )
-
-    // Subset of lock-manager markers that OEMs host directly inside a Launcher package
-    // (excludes generic Home screen cleaner widgets and AppLock shortcuts)
     private val LAUNCHER_HOSTED_LOCK_MANAGER_MARKERS = listOf(
         "التطبيقات المؤمنة", "تامين التطبيقات", "ادارة التطبيقات المقفلة", "locked apps"
     )
-
-    // OEM Security Center / Phone Manager screens that control locked apps or background killing (normalized)
     private val SECURITY_SCREEN_MARKERS = listOf(
-        "التطبيقات المؤمنة",
-        "تامين التطبيقات",
-        "ادارة التطبيقات المقفلة",
-        "قفل التطبيقات",
-        "التطبيقات المقفلة",
-        "التجميد السريع للتطبيقات",
-        "تعزيز السرعة",
-        "التشغيل التلقائي",
-        "تشغيل التطبيق",
-        "ادارة التطبيقات في الخلفية",
-        "حدود استخدام الخلفية",
-        "تطبيقات السكون",
-        "locked apps",
-        "lock apps",
-        "app quick freeze",
-        "boost speed",
-        "autostart",
-        "auto-launch",
-        "app launch",
-        "background power",
-        "background usage limits",
-        "never auto sleeping",
-        "memory cleanup"
+        "التطبيقات المؤمنة", "تامين التطبيقات", "ادارة التطبيقات المقفلة", "قفل التطبيقات",
+        "التطبيقات المقفلة", "التجميد السريع للتطبيقات", "تعزيز السرعة", "التشغيل التلقائي",
+        "تشغيل التطبيق", "ادارة التطبيقات في الخلفية", "حدود استخدام الخلفية", "تطبيقات السكون",
+        "locked apps", "lock apps", "app quick freeze", "boost speed", "autostart",
+        "auto-launch", "app launch", "background power", "background usage limits",
+        "never auto sleeping", "memory cleanup"
     )
-
-    // Strict lock-manager markers allowed inside com.android.settings (excludes generic App Info / Battery / Autostart labels)
     private val SETTINGS_STRICT_LOCK_MARKERS = listOf(
         "التطبيقات المؤمنة", "تامين التطبيقات", "ادارة التطبيقات المقفلة",
         "التجميد السريع للتطبيقات", "locked apps", "app quick freeze"
     )
-
-    // Safe Android Settings Accessibility detail pages that may display "حصن"
     private val SAFE_ACCESSIBILITY_SETTINGS_MARKERS = listOf(
-        "امكانية الوصول",
-        "الخدمات التي تم تنزيلها",
-        "التطبيقات التي تم تنزيلها",
-        "استخدام الخدمة",
-        "accessibility",
-        "downloaded apps",
-        "downloaded services",
-        "installed services",
-        "use service"
+        "امكانية الوصول", "الخدمات التي تم تنزيلها", "التطبيقات التي تم تنزيلها", "استخدام الخدمة",
+        "accessibility", "downloaded apps", "downloaded services", "installed services", "use service"
     )
 
     fun evaluate(
@@ -343,9 +266,23 @@ object RecentsLockGuardMatcher {
     }
 
     internal fun isNodeCenteredHorizontally(node: GuardNodeSnapshot, screenWidthPx: Int): Boolean {
-        if (screenWidthPx <= 0 || node.centerX < 0) return true
+        if (screenWidthPx <= 0) return true
         val minX = (screenWidthPx * CENTER_BAND_MIN_PERCENT) / 100
         val maxX = (screenWidthPx * CENTER_BAND_MAX_PERCENT) / 100
+        if (node.right > node.left) {
+            if (node.left < 0 || node.right > screenWidthPx) return false
+            val edgeSliverPx = (screenWidthPx * PEEK_EDGE_SLIVER_PERCENT) / 100
+            if (node.right <= edgeSliverPx || node.left >= screenWidthPx - edgeSliverPx) return false
+            val edgeAbutPx = (screenWidthPx * PEEK_EDGE_ABUT_PERCENT) / 100
+            val effectiveCenterX = if (node.centerX >= 0) node.centerX else (node.left + node.right) / 2
+            if ((node.left <= edgeAbutPx && effectiveCenterX < minX) ||
+                (node.right >= screenWidthPx - edgeAbutPx && effectiveCenterX > maxX)
+            ) {
+                return false
+            }
+            return true
+        }
+        if (node.centerX < 0) return true
         return node.centerX in minX..maxX
     }
 
@@ -390,4 +327,6 @@ object RecentsLockGuardMatcher {
     private const val MAX_ANCHOR_LABEL_LENGTH = 48
     private const val CENTER_BAND_MIN_PERCENT = 15
     private const val CENTER_BAND_MAX_PERCENT = 85
+    private const val PEEK_EDGE_SLIVER_PERCENT = 5
+    private const val PEEK_EDGE_ABUT_PERCENT = 4
 }

@@ -47,7 +47,11 @@ class RecentsLockGuardModule private constructor() : HisnAccessibilityModule {
     @Volatile private var appContextRef: Context? = null
     @Volatile private var cachedLauncher: Pair<String, Long>? = null
     @Volatile private var lastReactionElapsedMs: Long = 0L
-    @Volatile private var lastHisnAnchorElapsedMs: Long = 0L
+    private val anchorTracker = RecentsLockGuardAnchorTracker()
+    @Volatile private var pendingScanIsContentChange: Boolean = false
+    private var inFlightHighPriorityScans: Int = 0
+    private var inFlightContentChangeScans: Int = 0
+    @Volatile private var lastLauncherContentEnqueueMs: Long = 0L
     @Volatile private var lastClickElapsedMs: Long = 0L
     @Volatile private var lastClickedSnapshot: GuardNodeSnapshot? = null
     @Volatile private var pendingScanRunnable: Runnable? = null
@@ -62,16 +66,19 @@ class RecentsLockGuardModule private constructor() : HisnAccessibilityModule {
 
     fun isGuardActive(): Boolean = isEnabled
 
-    fun hasRecentHisnAnchor(): Boolean {
-        val anchorMs = lastHisnAnchorElapsedMs
-        return anchorMs > 0L && (monotonicNowMs() - anchorMs) in 0L..HISN_ANCHOR_TTL_MS
-    }
+    fun hasRecentHisnAnchor(): Boolean = anchorTracker.hasRecentHisnAnchor(monotonicNowMs())
 
     override fun isRequired(policy: DevicePolicyBundle, sdkInt: Int): Boolean = policy.isRecentsLockGuardEnabled
 
     override fun onPolicyUpdated(policy: DevicePolicyBundle) {
         isEnabled = policy.isRecentsLockGuardEnabled
-        if (!isEnabled) invalidatePendingScans()
+        if (!isEnabled) {
+            invalidatePendingScans(resetContentDebounce = true)
+            cachedLauncher = null
+            anchorTracker.clearAll()
+            lastClickElapsedMs = 0L
+            lastClickedSnapshot = null
+        }
     }
 
     override fun onServiceConnected(service: AccessibilityService) {
@@ -79,10 +86,11 @@ class RecentsLockGuardModule private constructor() : HisnAccessibilityModule {
     }
 
     override fun onServiceDisconnected() {
-        invalidatePendingScans()
+        invalidatePendingScans(resetContentDebounce = true)
+        appContextRef = null
         cachedLauncher = null
         lastReactionElapsedMs = 0L
-        lastHisnAnchorElapsedMs = 0L
+        anchorTracker.clearAll()
         lastClickElapsedMs = 0L
         lastClickedSnapshot = null
     }
@@ -91,12 +99,17 @@ class RecentsLockGuardModule private constructor() : HisnAccessibilityModule {
         if (!isEnabled) return 0
         if (foregroundPackage.isNullOrBlank()) return AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
         if (BankingAppRegistry.isAllowed(foregroundPackage)) return 0
-        return if (isMonitoredPackage(foregroundPackage)) {
-            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or
-                AccessibilityEvent.TYPE_VIEW_CLICKED or
-                AccessibilityEvent.TYPE_VIEW_LONG_CLICKED or
-                AccessibilityEvent.TYPE_VIEW_SCROLLED
-        } else 0
+        val baseMask = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or
+            AccessibilityEvent.TYPE_VIEW_CLICKED or
+            AccessibilityEvent.TYPE_VIEW_LONG_CLICKED or
+            AccessibilityEvent.TYPE_VIEW_SCROLLED
+        if (RecentsLockGuardPackages.isSecurityOrSettingsPackage(foregroundPackage)) {
+            return baseMask
+        }
+        if (isLauncherOrRecentsMonitored(foregroundPackage)) {
+            return baseMask or AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+        }
+        return 0
     }
 
     override fun requiredFlags(foregroundPackage: String?): Int {
@@ -117,15 +130,95 @@ class RecentsLockGuardModule private constructor() : HisnAccessibilityModule {
     ): ModuleDispatchResult =
         inspectAndProtect(service, event.packageName?.toString().orEmpty(), null, event, alreadyBlockedByHigherPriority)
 
-    private fun isMonitoredPackage(packageName: String): Boolean {
-        if (RecentsLockGuardPackages.isSecurityOrSettingsPackage(packageName)) return true
-        if (RecentsLockGuardPackages.isLauncherOrRecentsPackage(packageName, isCachedLauncherValid(packageName))) return true
+    private fun isMonitoredPackage(packageName: String): Boolean =
+        RecentsLockGuardPackages.isSecurityOrSettingsPackage(packageName) ||
+            isLauncherOrRecentsMonitored(packageName)
+
+    private fun isLauncherOrRecentsMonitored(packageName: String): Boolean {
+        if (RecentsLockGuardPackages.isLauncherOrRecentsPackage(packageName, isCachedLauncherValid(packageName))) {
+            return true
+        }
         val ctx = appContextRef ?: return false
         val isLauncher = isDefaultLauncherSafely(ctx, packageName)
         if (isLauncher) {
             cachedLauncher = packageName to monotonicNowMs()
         }
         return isLauncher
+    }
+
+    fun isLauncherContentChangeTarget(context: Context, packageName: String): Boolean {
+        if (!isEnabled || packageName.isBlank()) return false
+        if (BankingAppRegistry.isAllowed(packageName)) return false
+        if (RecentsLockGuardPackages.isSecurityOrSettingsPackage(packageName)) return false
+        val appCtx = appContextRef ?: (context.applicationContext ?: context).also { appContextRef = it }
+        val ownPkg = safeOwnPackageName(appCtx)
+        if (ownPkg.isNotEmpty() && packageName == ownPkg) return false
+        return isLauncherOrRecentsMonitored(packageName)
+    }
+
+    fun onLauncherContentChanged(
+        service: AccessibilityService,
+        packageName: String,
+        className: String?,
+        event: AccessibilityEvent
+    ) {
+        if (!isEnabled || ProtectionTransitionGuard.isTeardownInProgress) return
+        val isPassword = try {
+            event.isPassword
+        } catch (e: Exception) {
+            Timber.tag(TAG).d(e, "Failed reading event.isPassword on launcher content change")
+            return
+        }
+        if (isPassword) return
+        val changeTypes = try {
+            event.contentChangeTypes
+        } catch (e: Exception) {
+            Timber.tag(TAG).d(e, "Failed reading contentChangeTypes on launcher content change")
+            return
+        }
+        dispatchLauncherContentChangeInternal(service, packageName, className, changeTypes)
+    }
+
+    private fun dispatchLauncherContentChangeInternal(
+        service: AccessibilityService,
+        packageName: String,
+        className: String?,
+        changeTypes: Int
+    ) {
+        if (!isEnabled || ProtectionTransitionGuard.isTeardownInProgress) return
+        if (packageName == RecentsLockGuardPackages.SYSTEM_UI_PACKAGE &&
+            com.drmohammed.antiporn.accessibility.core.A11yWindowStateHandler.isSystemUiShadeOrKeyguard(className.orEmpty())
+        ) {
+            return
+        }
+        val activeFg = HisnAccessibilityService.instance?.currentForegroundPackage
+        if (!activeFg.isNullOrBlank() && !isLauncherOrRecentsMonitored(activeFg)) {
+            return
+        }
+        if (changeTypes != 0 &&
+            (changeTypes and (AccessibilityEvent.CONTENT_CHANGE_TYPE_SUBTREE or
+                AccessibilityEvent.CONTENT_CHANGE_TYPE_UNDEFINED)) == 0
+        ) {
+            return
+        }
+        val now = monotonicNowMs()
+        if (lastLauncherContentEnqueueMs > 0L &&
+            (now - lastLauncherContentEnqueueMs) in 0L until LAUNCHER_CONTENT_DEBOUNCE_MS
+        ) {
+            return
+        }
+        val appCtx = appContextRef ?: (service.applicationContext ?: service).also { appContextRef = it }
+        if (isCloakedSafely(appCtx) || isKeyguardLockedSafely(appCtx)) return
+        val hint = ScanEventHint(
+            packageName = packageName,
+            className = className.orEmpty(),
+            eventType = AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED,
+            safeText = "",
+            contentDesc = ""
+        )
+        if (scheduleWorkerScan(service, hint, LAUNCHER_CONTENT_DEBOUNCE_MS, isContentChange = true)) {
+            lastLauncherContentEnqueueMs = now
+        }
     }
 
     private fun isCachedLauncherValid(packageName: String): Boolean {
@@ -156,7 +249,7 @@ class RecentsLockGuardModule private constructor() : HisnAccessibilityModule {
         val pkg = event?.packageName?.toString()?.takeIf { it.isNotBlank() } ?: fallbackPackageName
         if (pkg.isBlank() || (ownPackageName.isNotEmpty() && pkg == ownPackageName) || BankingAppRegistry.isAllowed(pkg)) {
             invalidatePendingScans()
-            lastHisnAnchorElapsedMs = 0L
+            anchorTracker.clearAll()
             lastClickElapsedMs = 0L
             lastClickedSnapshot = null
             return ModuleDispatchResult.IGNORED
@@ -185,9 +278,9 @@ class RecentsLockGuardModule private constructor() : HisnAccessibilityModule {
         val isSecurity = RecentsLockGuardPackages.isSecurityOrSettingsPackage(pkg)
         val isLauncherOrSysUi = RecentsLockGuardPackages.isLauncherOrRecentsPackage(pkg, isLauncher)
         if (!isLauncherOrSysUi && !isSecurity) {
-            invalidatePendingScans()
+            invalidatePendingScans(resetContentDebounce = true)
             if (eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-                lastHisnAnchorElapsedMs = 0L
+                anchorTracker.clearAll()
                 lastClickElapsedMs = 0L
                 lastClickedSnapshot = null
             }
@@ -206,12 +299,18 @@ class RecentsLockGuardModule private constructor() : HisnAccessibilityModule {
             scheduleWorkerScan(service, scrollHint, SCROLL_SETTLE_DEBOUNCE_MS)
             return ModuleDispatchResult.OBSERVED
         }
-        val clickedSnapshot = RecentsLockGuardScanner.extractClickedNodeSnapshot(event)
+        val touchedCard = RecentsLockGuardCardClassifier.extractTouchedCardResult(event)
+        val clickedSnapshot = touchedCard.snapshot
         val isRawClick = eventType == AccessibilityEvent.TYPE_VIEW_CLICKED ||
             eventType == AccessibilityEvent.TYPE_VIEW_LONG_CLICKED
         if (isRawClick) {
             lastClickElapsedMs = now
             lastClickedSnapshot = clickedSnapshot
+            when (touchedCard.cardKind) {
+                TouchedCardKind.HISN -> anchorTracker.recordHisnAnchor(now)
+                TouchedCardKind.OTHER_APP -> anchorTracker.recordOtherCardTouched(now)
+                TouchedCardKind.UNKNOWN -> Unit
+            }
         }
         val carryClick = !isRawClick &&
             eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
@@ -232,32 +331,59 @@ class RecentsLockGuardModule private constructor() : HisnAccessibilityModule {
         return ModuleDispatchResult.OBSERVED
     }
 
-    private fun scheduleWorkerScan(service: AccessibilityService, hint: ScanEventHint, delayMs: Long) {
+    private fun scheduleWorkerScan(
+        service: AccessibilityService,
+        hint: ScanEventHint,
+        delayMs: Long,
+        isContentChange: Boolean = false
+    ): Boolean {
         val serviceRef = WeakReference(service)
         lateinit var runnable: Runnable
         val expectedGen = synchronized(workerLock) {
+            if (isContentChange && (
+                    pendingScanRunnable != null ||
+                        inFlightHighPriorityScans > 0 ||
+                        inFlightContentChangeScans > 0
+                    )
+            ) {
+                return false
+            }
             val gen = invalidatePendingScansLocked()
             runnable = Runnable {
                 synchronized(workerLock) {
                     if (pendingScanRunnable === runnable) {
                         pendingScanRunnable = null
+                        pendingScanIsContentChange = false
                     }
+                    if (isContentChange) inFlightContentChangeScans++ else inFlightHighPriorityScans++
                 }
                 try {
                     executeScanOnWorker(serviceRef, hint, gen)
                 } catch (t: Throwable) {
                     Timber.tag(TAG).e(t, "Unhandled failure in Recents guard worker")
+                } finally {
+                    synchronized(workerLock) {
+                        if (isContentChange) {
+                            inFlightContentChangeScans = (inFlightContentChangeScans - 1).coerceAtLeast(0)
+                        } else {
+                            inFlightHighPriorityScans = (inFlightHighPriorityScans - 1).coerceAtLeast(0)
+                        }
+                    }
                 }
             }
             pendingScanRunnable = runnable
+            pendingScanIsContentChange = isContentChange
             gen
         }
-        scanExecutorOverride?.let { it.invoke(runnable); return }
+        scanExecutorOverride?.let { it.invoke(runnable); return true }
         val handler = getOrCreateWorkerHandler() ?: run {
             synchronized(workerLock) {
-                if (pendingScanRunnable === runnable) pendingScanRunnable = null
+                if (pendingScanRunnable === runnable) {
+                    pendingScanRunnable = null
+                    pendingScanIsContentChange = false
+                }
             }
-            return
+            return false
         }
         val posted = runCatching {
             if (delayMs > 0L) handler.postDelayed(runnable, delayMs) else handler.post(runnable)
@@ -265,9 +391,14 @@ class RecentsLockGuardModule private constructor() : HisnAccessibilityModule {
             .getOrDefault(false)
         if (!posted) {
             synchronized(workerLock) {
-                if (pendingScanRunnable === runnable) pendingScanRunnable = null
+                if (pendingScanRunnable === runnable) {
+                    pendingScanRunnable = null
+                    pendingScanIsContentChange = false
+                }
             }
+            return false
         }
+        return true
     }
 
     private fun executeScanOnWorker(serviceRef: WeakReference<AccessibilityService>, hint: ScanEventHint, expectedGen: Long) {
@@ -309,18 +440,21 @@ class RecentsLockGuardModule private constructor() : HisnAccessibilityModule {
         )
         val hasCenteredHisnAnchor = inRecentsOrPopupContext &&
             RecentsLockGuardMatcher.containsHisnAnchor(anchorCandidates, screenWidthPx)
+        if (scanGeneration.get() != expectedGen || !isEnabled || ProtectionTransitionGuard.isTeardownInProgress) return
+        val isContentChangeEvent = hint.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
         if (hasCenteredHisnAnchor) {
-            lastHisnAnchorElapsedMs = scanStartMs
-        } else if ((!inRecentsOrPopupContext && hint.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) ||
-            (inRecentsOrPopupContext &&
-                !hint.isFollowUpScan &&
-                !RecentsLockGuardMatcher.hasUnlockOrMenuSignal(anchorCandidates))
+            anchorTracker.recordHisnAnchorFromScan(scanStartMs)
+        } else if (!isContentChangeEvent &&
+            ((!inRecentsOrPopupContext && hint.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) ||
+                (inRecentsOrPopupContext &&
+                    !hint.isFollowUpScan &&
+                    !RecentsLockGuardMatcher.hasUnlockOrMenuSignal(anchorCandidates)))
         ) {
-            lastHisnAnchorElapsedMs = 0L
+            anchorTracker.clearHisnAnchorIfOlderThan(scanStartMs)
         }
         val isLauncher = isCachedLauncherValid(hint.packageName) || isDefaultLauncherSafely(appCtx, hint.packageName)
         val isLauncherOrSysUi = RecentsLockGuardPackages.isLauncherOrRecentsPackage(hint.packageName, isLauncher)
-        val recentAnchorActive = isLauncherOrSysUi && hasRecentHisnAnchor()
+        val recentAnchorActive = isLauncherOrSysUi && anchorTracker.isEffectiveRecentAnchorActive(scanStartMs)
 
         val result = RecentsLockGuardMatcher.evaluate(
             packageName = hint.packageName,
@@ -336,7 +470,7 @@ class RecentsLockGuardModule private constructor() : HisnAccessibilityModule {
                 val nextDelayMs = hint.remainingFollowUpDelaysMs.firstOrNull()
                 if (nextDelayMs != null &&
                     isLauncherOrSysUi &&
-                    hasRecentHisnAnchor() &&
+                    anchorTracker.isEffectiveRecentAnchorActive(scanStartMs) &&
                     scanGeneration.get() == expectedGen
                 ) {
                     val followUpHint = hint.copy(
@@ -453,7 +587,8 @@ class RecentsLockGuardModule private constructor() : HisnAccessibilityModule {
         }
     }
 
-    private fun invalidatePendingScans(): Long = synchronized(workerLock) {
+    private fun invalidatePendingScans(resetContentDebounce: Boolean = false): Long = synchronized(workerLock) {
+        if (resetContentDebounce) lastLauncherContentEnqueueMs = 0L
         invalidatePendingScansLocked()
     }
 
@@ -461,6 +596,7 @@ class RecentsLockGuardModule private constructor() : HisnAccessibilityModule {
         val gen = scanGeneration.incrementAndGet()
         val runnable = pendingScanRunnable ?: return gen
         pendingScanRunnable = null
+        pendingScanIsContentChange = false
         runCatching { workerHandler?.removeCallbacks(runnable) }
             .onFailure { Timber.tag(TAG).d(it, "Failed removing pending Recents guard scan callback") }
         return gen
@@ -482,12 +618,8 @@ class RecentsLockGuardModule private constructor() : HisnAccessibilityModule {
 
     private fun isMonitoredOrLauncher(ctx: Context, pkg: String): Boolean {
         if (pkg.isBlank()) return false
-        if (RecentsLockGuardPackages.isSecurityOrSettingsPackage(pkg)) return true
-        val isLauncher = isCachedLauncherValid(pkg) || isDefaultLauncherSafely(ctx, pkg)
-        if (isLauncher && !isCachedLauncherValid(pkg)) {
-            cachedLauncher = pkg to monotonicNowMs()
-        }
-        return RecentsLockGuardPackages.isLauncherOrRecentsPackage(pkg, isLauncher)
+        if (appContextRef == null) appContextRef = ctx.applicationContext ?: ctx
+        return isMonitoredPackage(pkg)
     }
 
     private fun isPackageAllowedForGuard(ctx: Context, pkg: String, ownPackageName: String): Boolean {
@@ -512,7 +644,9 @@ class RecentsLockGuardModule private constructor() : HisnAccessibilityModule {
     @VisibleForTesting internal fun setCachedLauncherForTesting(launcherPkg: String?) {
         cachedLauncher = launcherPkg?.let { it to monotonicNowMs() }
     }
-    @VisibleForTesting internal fun setLastHisnAnchorElapsedForTesting(elapsedMs: Long) { lastHisnAnchorElapsedMs = elapsedMs }
+    @VisibleForTesting internal fun setLastHisnAnchorElapsedForTesting(elapsedMs: Long) {
+        anchorTracker.setLastHisnAnchorElapsedForTesting(elapsedMs)
+    }
     @VisibleForTesting internal fun dispatchEventForTesting(
         service: AccessibilityService,
         packageName: String,
@@ -526,20 +660,32 @@ class RecentsLockGuardModule private constructor() : HisnAccessibilityModule {
         alreadyBlockedByHigherPriority = false,
         eventTypeOverride = eventType
     )
+    @VisibleForTesting internal fun onLauncherContentChangedForTesting(
+        service: AccessibilityService,
+        packageName: String,
+        className: String? = null,
+        changeTypes: Int = AccessibilityEvent.CONTENT_CHANGE_TYPE_SUBTREE
+    ) = dispatchLauncherContentChangeInternal(service, packageName, className, changeTypes)
     @VisibleForTesting internal fun currentScanGenerationForTesting(): Long = scanGeneration.get()
     @VisibleForTesting internal fun hasPendingScanForTesting(): Boolean = pendingScanRunnable != null
     @VisibleForTesting internal fun isKeyguardLockedForTesting(ctx: Context): Boolean = isKeyguardLockedSafely(ctx)
 
     @VisibleForTesting
     internal fun resetForTesting() {
-        invalidatePendingScans()
+        invalidatePendingScans(resetContentDebounce = true)
         scanExecutorOverride = null
         keyguardLockedOverrideForTesting = null
         isEnabled = false
         appContextRef = null
         cachedLauncher = null
         lastReactionElapsedMs = 0L
-        lastHisnAnchorElapsedMs = 0L
+        anchorTracker.clearAll()
+        pendingScanIsContentChange = false
+        synchronized(workerLock) {
+            inFlightHighPriorityScans = 0
+            inFlightContentChangeScans = 0
+        }
+        lastLauncherContentEnqueueMs = 0L
         lastClickElapsedMs = 0L
         lastClickedSnapshot = null
     }
@@ -549,9 +695,9 @@ class RecentsLockGuardModule private constructor() : HisnAccessibilityModule {
         const val MODULE_ID = "recents_lock_guard"
         const val PRIORITY = 15
         private const val REACTION_COOLDOWN_MS = 800L
-        private const val HISN_ANCHOR_TTL_MS = 10 * 60_000L
         private const val CLICK_CARRYOVER_MS = 350L
         private const val SCROLL_SETTLE_DEBOUNCE_MS = 200L
+        private const val LAUNCHER_CONTENT_DEBOUNCE_MS = 300L
         private const val LAUNCHER_CACHE_TTL_MS = 5 * 60_000L
         private val POST_CLICK_FOLLOW_UP_DELAYS_MS = listOf(150L, 170L)
 

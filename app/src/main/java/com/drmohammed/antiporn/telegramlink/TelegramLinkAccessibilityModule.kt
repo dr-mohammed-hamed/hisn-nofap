@@ -9,6 +9,7 @@ import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.accessibility.control.AccessibilityRequirementReason
 import com.drmohammed.antiporn.accessibility.core.HisnAccessibilityModule
 import com.drmohammed.antiporn.accessibility.core.ModuleDispatchResult
+import com.drmohammed.antiporn.accessibility.guard.RecentsLockGuardPackages
 import com.drmohammed.antiporn.accessibility.util.AccessibilityThrottle
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.wordshield.engine.BrowserUrlBarExtractor
@@ -63,17 +64,22 @@ class TelegramLinkAccessibilityModule internal constructor(
 
     override fun requiredEventTypes(foregroundPackage: String?): Int {
         if (!snapshot.isRedirectActive || foregroundPackage.isNullOrBlank()) return 0
+        if (isIgnoredSystemOrLauncherPackage(foregroundPackage)) return 0
         return AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
     }
 
     override fun requiredFlags(foregroundPackage: String?): Int {
         if (!snapshot.isRedirectActive || foregroundPackage.isNullOrBlank()) return 0
+        if (isIgnoredSystemOrLauncherPackage(foregroundPackage)) return 0
         return AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
     }
 
     fun isTargetedForBackgroundScan(packageName: String): Boolean =
-        snapshot.isRedirectActive && packageName.isNotBlank()
+        snapshot.isRedirectActive && packageName.isNotBlank() && !isIgnoredSystemOrLauncherPackage(packageName)
+
+    private fun isIgnoredSystemOrLauncherPackage(packageName: String): Boolean =
+        RecentsLockGuardPackages.isLauncherOrRecentsPackage(packageName, isDefaultLauncher = false)
 
     fun evaluateFromBackground(
         service: AccessibilityService,

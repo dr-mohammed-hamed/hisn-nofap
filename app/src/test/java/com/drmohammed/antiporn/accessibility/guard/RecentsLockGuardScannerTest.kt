@@ -1,6 +1,7 @@
 package com.drmohammed.antiporn.accessibility.guard
 
 import android.view.accessibility.AccessibilityEvent
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -36,8 +37,9 @@ class RecentsLockGuardScannerTest {
     }
 
     @Test
-    fun extractClickedNodeSnapshot_returnsNullForNullEvent() {
-        assertNull(RecentsLockGuardScanner.extractClickedNodeSnapshot(null))
+    fun extractTouchedCardResult_returnsNullForNullEvent() {
+        assertNull(RecentsLockGuardCardClassifier.extractTouchedCardResult(null).snapshot)
+        assertEquals(TouchedCardKind.UNKNOWN, RecentsLockGuardCardClassifier.extractTouchedCardResult(null).cardKind)
     }
 
     @Test
@@ -107,5 +109,76 @@ class RecentsLockGuardScannerTest {
                 screenWidthPx = 0
             )
         )
+    }
+
+    @Test
+    fun classifyTouchedProbes_identifiesHisnCardInsideTaskContainer() {
+        val (kind, label) = RecentsLockGuardCardClassifier.classifyTouchedProbes(
+            probes = listOf(
+                TouchedNodeProbe("", "", "com.miui.home:id/task_view_thumbnail", isClickable = true),
+                TouchedNodeProbe("حصن", "", "com.miui.home:id/title", isClickable = false)
+            ),
+            isInsideTaskContainer = true
+        )
+        assertEquals(TouchedCardKind.HISN, kind)
+        assertEquals("حصن", label)
+    }
+
+    @Test
+    fun classifyTouchedProbes_identifiesNeighborHisnGramCardAsOtherApp() {
+        val (kind, label) = RecentsLockGuardCardClassifier.classifyTouchedProbes(
+            probes = listOf(
+                TouchedNodeProbe("", "", "com.miui.home:id/task_view_thumbnail", isClickable = true),
+                TouchedNodeProbe("HisnGram", "", "com.miui.home:id/title", isClickable = false)
+            ),
+            isInsideTaskContainer = true
+        )
+        assertEquals(TouchedCardKind.OTHER_APP, kind)
+        assertEquals("HisnGram", label)
+    }
+
+    @Test
+    fun classifyTouchedProbes_ignoresStaticNonClickableLockBadgeInsideHisnCard() {
+        val (kind, label) = RecentsLockGuardCardClassifier.classifyTouchedProbes(
+            probes = listOf(
+                TouchedNodeProbe("", "", "com.miui.home:id/iv_lock", isClickable = false),
+                TouchedNodeProbe("حصن", "", "com.miui.home:id/title", isClickable = false)
+            ),
+            isInsideTaskContainer = true
+        )
+        assertEquals(TouchedCardKind.HISN, kind)
+        assertEquals("حصن", label)
+    }
+
+    @Test
+    fun classifyTouchedProbes_neverClassifiesUnlockMenuOrChromeAsOtherApp() {
+        val (unlockKind, unlockLabel) = RecentsLockGuardCardClassifier.classifyTouchedProbes(
+            probes = listOf(TouchedNodeProbe("إلغاء القفل", "", "com.miui.home:id/menu_item_lock", isClickable = true)),
+            isInsideTaskContainer = true
+        )
+        assertEquals(TouchedCardKind.UNKNOWN, unlockKind)
+        assertEquals("", unlockLabel)
+
+        val (chromeKind, _) = RecentsLockGuardCardClassifier.classifyTouchedProbes(
+            probes = listOf(TouchedNodeProbe("مسح الكل", "", "com.miui.home:id/clear_all", isClickable = true)),
+            isInsideTaskContainer = true
+        )
+        assertEquals(TouchedCardKind.UNKNOWN, chromeKind)
+
+        val (optionsKind, _) = RecentsLockGuardCardClassifier.classifyTouchedProbes(
+            probes = listOf(TouchedNodeProbe("Options", "", "com.miui.home:id/btn_more", isClickable = true)),
+            isInsideTaskContainer = true
+        )
+        assertEquals(TouchedCardKind.UNKNOWN, optionsKind)
+
+        val (outsideKind, _) = RecentsLockGuardCardClassifier.classifyTouchedProbes(
+            probes = listOf(TouchedNodeProbe("Chrome", "", "com.miui.home:id/title", isClickable = false)),
+            isInsideTaskContainer = false
+        )
+        assertEquals(TouchedCardKind.UNKNOWN, outsideKind)
+
+        assertTrue(RecentsLockGuardCardClassifier.isMultiCardListContainer("com.miui.home:id/recents_view", "android.widget.FrameLayout"))
+        assertTrue(RecentsLockGuardCardClassifier.isMultiCardListContainer("", "androidx.recyclerview.widget.RecyclerView"))
+        assertFalse(RecentsLockGuardCardClassifier.isMultiCardListContainer("com.miui.home:id/task_view", "android.widget.FrameLayout"))
     }
 }

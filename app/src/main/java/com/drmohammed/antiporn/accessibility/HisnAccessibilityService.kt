@@ -452,6 +452,10 @@ class HisnAccessibilityService : AccessibilityService() {
                 restoreFromTransientSystemUiIfNeeded(pkg)
             }
             clearSystemUiShadeIfNeeded(pkg)
+            val recentsGuard = RecentsLockGuardModule.getInstance()
+            if (recentsGuard.isGuardActive() && recentsGuard.isLauncherContentChangeTarget(this, pkg)) {
+                recentsGuard.onLauncherContentChanged(this, pkg, className, evt)
+            }
             val snapshot = A11yEventSnapshot(
                 packageName = pkg,
                 className = className,

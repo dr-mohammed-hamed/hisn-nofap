@@ -16,12 +16,15 @@ object LauncherPackageCache {
 
     private const val TAG = "AntiPorn_LauncherCache"
     private const val CACHE_TTL_MS = 300_000L
+    private const val NEGATIVE_CACHE_TTL_MS = 15_000L
+
+    private data class CacheEntry(
+        val packageName: String?,
+        val cachedAtMs: Long
+    )
 
     @Volatile
-    private var cachedPackage: String? = null
-
-    @Volatile
-    private var cachedAtMs: Long = 0L
+    private var cacheEntry: CacheEntry? = null
 
     private val clockFallbackLogged = AtomicBoolean(false)
 
@@ -37,10 +40,11 @@ object LauncherPackageCache {
     }
 
     fun getDefaultLauncherPackage(context: Context): String? {
-        val cached = cachedPackage
-        if (cached != null) {
-            val age = nowMs() - cachedAtMs
-            if (age in 0L..CACHE_TTL_MS) return cached
+        val entry = cacheEntry
+        if (entry != null) {
+            val ttl = if (entry.packageName != null) CACHE_TTL_MS else NEGATIVE_CACHE_TTL_MS
+            val age = nowMs() - entry.cachedAtMs
+            if (age in 0L..ttl) return entry.packageName
         }
         return try {
             val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
@@ -49,11 +53,11 @@ object LauncherPackageCache {
                 PackageManager.MATCH_DEFAULT_ONLY
             )
             val launcher = resolved?.activityInfo?.packageName?.takeIf { it.isNotBlank() }
-            cachedPackage = launcher
-            cachedAtMs = nowMs()
+            cacheEntry = CacheEntry(launcher, nowMs())
             launcher
         } catch (e: Exception) {
             Timber.tag(TAG).w(e, "Failed resolving default launcher package")
+            cacheEntry = CacheEntry(null, nowMs())
             null
         }
     }
@@ -65,8 +69,7 @@ object LauncherPackageCache {
     }
 
     fun invalidate() {
-        cachedPackage = null
-        cachedAtMs = 0L
+        cacheEntry = null
     }
 
     @VisibleForTesting

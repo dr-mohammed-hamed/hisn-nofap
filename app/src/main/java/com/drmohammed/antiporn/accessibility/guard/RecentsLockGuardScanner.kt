@@ -43,39 +43,6 @@ internal object RecentsLockGuardScanner {
     private const val MAX_TREE_NODES = 80
     private const val MAX_OEM_SECURITY_TREE_NODES = 180
 
-    fun extractClickedNodeSnapshot(event: AccessibilityEvent?): GuardNodeSnapshot? {
-        if (event == null || event.isPassword) return null
-        val type = event.eventType
-        if (type != AccessibilityEvent.TYPE_VIEW_CLICKED &&
-            type != AccessibilityEvent.TYPE_VIEW_LONG_CLICKED
-        ) return null
-        val source = try {
-            event.source
-        } catch (e: Exception) {
-            Timber.tag(TAG).d(e, "Failed reading clicked event source")
-            null
-        } ?: return null
-        return try {
-            if (AccessibilityTreeWalker.isSensitiveInputNode(source)) return null
-            val text = try { source.text?.toString().orEmpty() } catch (e: Exception) { Timber.tag(TAG).d(e, "Failed reading source text"); "" }
-            val desc = try { source.contentDescription?.toString().orEmpty() } catch (e: Exception) { Timber.tag(TAG).d(e, "Failed reading source desc"); "" }
-            val viewId = try { source.viewIdResourceName.orEmpty() } catch (e: Exception) { Timber.tag(TAG).d(e, "Failed reading source viewId"); "" }
-            val className = try { source.className?.toString().orEmpty() } catch (e: Exception) { Timber.tag(TAG).d(e, "Failed reading source className"); "" }
-            val clickable = try { source.isClickable } catch (e: Exception) { Timber.tag(TAG).d(e, "Failed reading source isClickable"); true }
-            if (text.isBlank() && desc.isBlank() && viewId.isBlank()) return null
-            GuardNodeSnapshot(
-                text = text,
-                contentDescription = desc,
-                viewIdResourceName = viewId,
-                className = className,
-                isClickable = clickable,
-                isInActiveWindow = true
-            )
-        } finally {
-            AccessibilityTreeWalker.safeRecycle(source)
-        }
-    }
-
     fun collectActiveWindowSnapshots(
         service: AccessibilityService,
         hint: ScanEventHint,
@@ -185,7 +152,9 @@ internal object RecentsLockGuardScanner {
         text: String,
         contentDescription: String,
         centerX: Int,
-        screenWidthPx: Int
+        screenWidthPx: Int,
+        left: Int = -1,
+        right: Int = -1
     ): Boolean {
         if (screenWidthPx <= 0 || centerX < 0) return false
         if (!RecentsLockGuardMatcher.isPotentialHisnAnchor(text, contentDescription)) return false
@@ -193,7 +162,9 @@ internal object RecentsLockGuardScanner {
             text = text,
             contentDescription = contentDescription,
             isInActiveWindow = true,
-            centerX = centerX
+            centerX = centerX,
+            left = left,
+            right = right
         )
         return RecentsLockGuardMatcher.isNodeCenteredHorizontally(probe, screenWidthPx)
     }
@@ -314,20 +285,26 @@ internal object RecentsLockGuardScanner {
                 return@traverse false
             }
             if (text.isNotBlank() || desc.isNotBlank() || viewId.isNotBlank()) {
-                val (cx, cy) = if (isPotentialAnchor) {
+                var cx = -1
+                var cy = -1
+                var left = -1
+                var right = -1
+                if (isPotentialAnchor) {
                     try {
                         scratchRect.setEmpty()
                         node.getBoundsInScreen(scratchRect)
                         if (scratchRect.width() > 0 && scratchRect.height() > 0) {
-                            scratchRect.centerX() to scratchRect.centerY()
-                        } else -1 to -1
+                            cx = scratchRect.centerX()
+                            cy = scratchRect.centerY()
+                            left = scratchRect.left
+                            right = scratchRect.right
+                        }
                     } catch (e: Exception) {
                         Timber.tag(TAG).d(e, "Failed reading node bounds")
-                        -1 to -1
                     }
-                } else -1 to -1
+                }
                 if (anchorsOnly) {
-                    if (!isBackgroundAnchorAccepted(text, desc, cx, screenWidthPx)) {
+                    if (!isBackgroundAnchorAccepted(text, desc, cx, screenWidthPx, left, right)) {
                         return@traverse false
                     }
                     snapshots.add(
@@ -339,7 +316,9 @@ internal object RecentsLockGuardScanner {
                             isClickable = clickable,
                             isInActiveWindow = true,
                             centerX = cx,
-                            centerY = cy
+                            centerY = cy,
+                            left = left,
+                            right = right
                         )
                     )
                     return@traverse true
@@ -353,7 +332,9 @@ internal object RecentsLockGuardScanner {
                         isClickable = clickable,
                         isInActiveWindow = true,
                         centerX = cx,
-                        centerY = cy
+                        centerY = cy,
+                        left = left,
+                        right = right
                     )
                 )
             }
