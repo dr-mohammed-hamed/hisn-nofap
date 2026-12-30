@@ -5,6 +5,8 @@ import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
 import androidx.core.view.isVisible
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.databinding.ActivityPlusCustomizationBinding
 import com.drmohammed.antiporn.plus.domain.PlusAppLockCoordinator
@@ -45,6 +47,18 @@ class PlusAppLockSectionBinder(
             pendingTimeout = timeoutWire?.let { PlusAppLockTimeout.fromWire(it) }
             isPromptShowing = savedInstanceState.getBoolean(KEY_PROMPT_SHOWING, false)
         }
+        // Clear in-app verification guard if the host Activity is destroyed (not rotated)
+        // while a system credential prompt is active.
+        activity.lifecycle.addObserver(
+            object : DefaultLifecycleObserver {
+                override fun onDestroy(owner: LifecycleOwner) {
+                    if (!activity.isChangingConfigurations && isPromptShowing) {
+                        appLockCoordinator.onInAppVerificationFinished(authenticated = false)
+                    }
+                }
+            }
+        )
+
         // Eagerly construct BiometricPrompt in onCreate so retained BiometricFragment
         // reattaches callbacks cleanly across configuration changes.
         biometricPrompt = BiometricPrompt(
@@ -59,7 +73,7 @@ class PlusAppLockSectionBinder(
                     if (activity.isFinishing || activity.isDestroyed) return
                     // Always mark session unlocked so ConfirmDeviceCredentialActivity's stop
                     // event cannot trigger a double prompt while disabling with IMMEDIATE timeout.
-                    appLockCoordinator.markSessionUnlocked()
+                    appLockCoordinator.onInAppVerificationFinished(authenticated = true)
                     if (toggleTarget != null) {
                         onToggleConfirmed(toggleTarget)
                     } else if (timeoutTarget != null) {
@@ -70,6 +84,7 @@ class PlusAppLockSectionBinder(
                 override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
                     isPromptShowing = false
                     clearPendingAction()
+                    appLockCoordinator.onInAppVerificationFinished(authenticated = false)
                     if (activity.isFinishing || activity.isDestroyed) return
                     if (isUserDismissError(errorCode)) return
                     val message = errString.toString().takeIf { it.isNotBlank() }
@@ -205,11 +220,13 @@ class PlusAppLockSectionBinder(
             .build()
 
         isPromptShowing = true
+        appLockCoordinator.onInAppVerificationStarted()
         runCatching {
             biometricPrompt.authenticate(promptInfo)
         }.onFailure { throwable ->
             isPromptShowing = false
             clearPendingAction()
+            appLockCoordinator.onInAppVerificationFinished(authenticated = false)
             Timber.tag(TAG).e(throwable, "Failed launching biometric verification prompt")
             HisnFeedback.show(
                 binding.root,

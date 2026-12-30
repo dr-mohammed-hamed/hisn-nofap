@@ -1,12 +1,12 @@
 {
-    "versionCode":  60,
-    "versionName":  "1.99.6",
+    "versionCode":  71,
+    "versionName":  "2.0.1",
     "minSupportedVersion":  1,
-    "apkFileName":  "antiporn-release-v1.99.6.apk",
-    "downloadUrl":  "https://pub-e568dc85c0ec4f2fb3d1b90e310b4310.r2.dev/antiporn-release-v1.99.6.apk",
-    "fileSizeBytes":  36608057,
-    "sha256ApkHash":  "61dbc5cfb2409c1f92f6c0286f74a599bed911666e035e1d5171657c28422783",
+    "apkFileName":  "antiporn-release-v2.0.1.apk",
+    "downloadUrl":  "https://pub-e568dc85c0ec4f2fb3d1b90e310b4310.r2.dev/antiporn-release-v2.0.1.apk",
+    "fileSizeBytes":  40828676,
+    "sha256ApkHash":  "397506709aa83dcce1fdbec74a95a5b46afb33a67c486067f2a10241169f28fa",
     "sha256CertificateChecksum":  "Cxi7DKn3ddcJXYIuDNXdlKN84EuKu8Bf0L0SkSPCOMk",
-    "releaseNotes":  "إصدار 1.99.6 (كود البناء 60): تحسين استقرار التحديثات الهوائية (OTA) واستئناف التحميل، وتعزيز مرونة خدمة VPN وتجاوز DNS المؤقت لـ Knox، ودعم تسريع GPU لـ LiteRT وإصلاحات الذكاء الاصطناعي والوصول، وحل مشكلة فتح متجر Galaxy Store على أجهزة سامسونج One UI 8.5+.",
-    "releaseDate":  "2026-12-08"
+    "releaseNotes":  "إصدار 2.0.1 (بناء 71): إصلاح عاجل لحل تكرار شاشة قفل التطبيق بالبصمة بعد فتح الجلسة، ومنع الإطلاق المزدوج لشاشة القفل، وتحسين توافق التحقق بالبصمة على أندرويد 10.",
+    "releaseDate":  "2026-12-30"
 }

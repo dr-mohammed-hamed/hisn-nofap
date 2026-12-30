@@ -1,12 +1,12 @@
 {
-    "versionCode":  69,
-    "versionName":  "1.99.7-beta.9",
+    "versionCode":  70,
+    "versionName":  "2.0",
     "minSupportedVersion":  1,
-    "apkFileName":  "antiporn-beta-v1.99.7-beta.9-b69.apk",
-    "downloadUrl":  "https://pub-e568dc85c0ec4f2fb3d1b90e310b4310.r2.dev/antiporn-beta-v1.99.7-beta.9-b69.apk",
-    "fileSizeBytes":  39865950,
-    "sha256ApkHash":  "c1392571a7184aad275ce46f379aa13bd9271c38594f0d109bde40e39c538a09",
+    "apkFileName":  "antiporn-release-v2.0.apk",
+    "downloadUrl":  "https://pub-e568dc85c0ec4f2fb3d1b90e310b4310.r2.dev/antiporn-release-v2.0.apk",
+    "fileSizeBytes":  40824580,
+    "sha256ApkHash":  "43555e140610c71406c291af22d763acf1772672c18e81a0f990f0ddcd909b64",
     "sha256CertificateChecksum":  "Cxi7DKn3ddcJXYIuDNXdlKN84EuKu8Bf0L0SkSPCOMk",
-    "releaseNotes":  "إصدار تجريبي 1.99.7-beta.9 (بناء 69): إضافة جدار الحماية الأساسية وخزنة المفاتيح وتجربة الضبط الذاتي المحدّثة، ومحرك قواعد درع الصفحات (PageShield) الموقّع عبر R2 مع إعدادات التجميد، ومعرض السمات وخطط «حِصْن بلس» وخيارات الدفع الإقليمية، وتحسينات حارس التطبيقات الأخيرة ومرونة خدمة VPN وDNS وتقارير الأعطال.",
-    "releaseDate":  "2026-12-29"
+    "releaseNotes":  "إصدار 2.0 (بناء 70): إطلاق «حِصْن بلس» مع تجربة مجانية 48 ساعة وقفل التطبيق بالبصمة وأيقونات التمويه والسمات والخطوط، وشاشة بداية متحركة متوافقة مع التمويه، وجدار الحماية الأساسية وخزنة المفاتيح، وكتالوج التجميد الديناميكي الموقّع ودرع الصفحات (PageShield)، وتحسينات كبرى في أداء VPN وDNS والأجهزة الضعيفة والوصول واستقرار التطبيق.",
+    "releaseDate":  "2026-12-30"
 }

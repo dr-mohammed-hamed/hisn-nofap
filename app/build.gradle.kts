@@ -128,8 +128,8 @@ android {
         applicationId = "com.drmohammed.antiporn"
         minSdk = 24
         targetSdk = 36
-        versionCode = 69
-        versionName = "1.99.7-beta.9"
+        versionCode = 71
+        versionName = "2.0.1"
 
         fun escapeBuildConfigString(raw: String): String =
             raw.replace("\\", "\\\\").replace("\"", "\\\"")
@@ -362,6 +362,7 @@ tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach 
 }
 
 apply(from = "filter_generator.gradle.kts")
+
 
 
 

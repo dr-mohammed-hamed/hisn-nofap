@@ -14,7 +14,6 @@ import android.view.WindowManager
 import androidx.biometric.BiometricManager
 import androidx.core.content.ContextCompat
 import com.drmohammed.antiporn.plus.data.PlusAppearanceStore
-import com.drmohammed.antiporn.plus.model.PlusAppLockTimeout
 import com.drmohammed.antiporn.plus.ui.PlusAppLockActivity
 import timber.log.Timber
 import java.lang.ref.WeakReference
@@ -23,8 +22,9 @@ import java.util.WeakHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Tracks foreground session unlock state, background timeout, and `ACTION_SCREEN_OFF` locking
- * for Hisn Plus biometric app lock, launching [PlusAppLockActivity] when required.
+ * Coordinates Hisn Plus biometric app lock across Activity lifecycles and `ACTION_SCREEN_OFF`,
+ * delegating session state transitions to [PlusAppLockStateMachine] and launching
+ * [PlusAppLockActivity] when authentication is required.
  */
 class PlusAppLockCoordinator(
     context: Context,
@@ -33,27 +33,15 @@ class PlusAppLockCoordinator(
 ) {
     private val appContext: Context = context.applicationContext
     private val receiverRegistered = AtomicBoolean(false)
-    private val stateLock = Any()
+    private val activeLockRefLock = Any()
     private val securedActivities = Collections.newSetFromMap(WeakHashMap<Activity, Boolean>())
-
-    private var isSessionUnlocked: Boolean = false
-    private var lastBackgroundedElapsedMs: Long? = null
-    private var screenTurnedOffSinceLockCheck: Boolean = false
-    private var startedActivityCount: Int = 0
-    private var isLockScreenActive: Boolean = false
-    private var lockLaunchRequestedAtElapsedMs: Long = 0L
-    private var pendingLockTaskId: Int? = null
+    private val stateMachine = PlusAppLockStateMachine()
     private var activeLockActivityRef: WeakReference<PlusAppLockActivity>? = null
-    private var rotatingConfigChangePending: Boolean = false
-    private var rotatingConfigChangeAtElapsedMs: Long = 0L
 
     private val screenOffReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action == Intent.ACTION_SCREEN_OFF) {
-                synchronized(stateLock) {
-                    isSessionUnlocked = false
-                    screenTurnedOffSinceLockCheck = true
-                }
+                stateMachine.onScreenOff()
             }
         }
     }
@@ -87,75 +75,75 @@ class PlusAppLockCoordinator(
             isDeviceSecure = isDeviceSecure(context)
         )
 
-    fun isSessionCurrentlyUnlocked(): Boolean = synchronized(stateLock) { isSessionUnlocked }
+    fun isSessionCurrentlyUnlocked(): Boolean = stateMachine.isSessionCurrentlyUnlocked()
 
     fun isUnlockCurrentlyRequired(className: String): Boolean {
         val prefs = appearanceStore.currentPrefs()
         val isPlusActive = entitlementManager.isPlusActiveNow()
-        if (!PlusAppLockPolicy.isLockFeatureActive(isPlusActive, prefs.appBiometricLockEnabled)) {
-            return false
-        }
-        if (PlusAppLockPolicy.isExcludedActivity(className)) return false
-
-        val nowElapsedMs = SystemClock.elapsedRealtime()
-        val needsUnlock = synchronized(stateLock) {
-            if (!isSessionUnlocked) {
-                true
-            } else if (screenTurnedOffSinceLockCheck) {
-                true
-            } else if (startedActivityCount == 0 && !isWithinRotationGraceLocked(nowElapsedMs)) {
-                PlusAppLockPolicy.shouldLockForTimeout(
-                    lastBackgroundedElapsedMs = lastBackgroundedElapsedMs,
-                    nowElapsedMs = nowElapsedMs,
-                    timeout = prefs.appBiometricLockTimeout,
-                    screenTurnedOffWhileBackground = screenTurnedOffSinceLockCheck
-                )
-            } else {
-                false
-            }
-        }
+        val needsUnlock = stateMachine.isUnlockCurrentlyRequired(
+            className = className,
+            isPlusActive = isPlusActive,
+            isLockEnabled = prefs.appBiometricLockEnabled,
+            timeout = prefs.appBiometricLockTimeout,
+            nowElapsedMs = SystemClock.elapsedRealtime()
+        )
         if (!needsUnlock) return false
         return !shouldFailOpen(appContext)
     }
 
     fun markSessionUnlocked() {
-        synchronized(stateLock) {
-            isSessionUnlocked = true
-            lastBackgroundedElapsedMs = null
-            screenTurnedOffSinceLockCheck = false
-            isLockScreenActive = false
-            lockLaunchRequestedAtElapsedMs = 0L
-            pendingLockTaskId = null
+        synchronized(activeLockRefLock) {
             activeLockActivityRef = null
-            rotatingConfigChangePending = false
-            rotatingConfigChangeAtElapsedMs = 0L
         }
+        stateMachine.markSessionUnlocked(SystemClock.elapsedRealtime())
+    }
+
+    fun onInAppVerificationStarted() {
+        stateMachine.beginInAppVerification(SystemClock.elapsedRealtime())
+    }
+
+    fun onInAppVerificationFinished(authenticated: Boolean) {
+        if (authenticated) {
+            synchronized(activeLockRefLock) {
+                activeLockActivityRef = null
+            }
+        }
+        stateMachine.endInAppVerification(
+            authenticated = authenticated,
+            nowElapsedMs = SystemClock.elapsedRealtime()
+        )
     }
 
     fun onLockScreenCreated(activity: PlusAppLockActivity) {
-        synchronized(stateLock) {
+        val previousDuplicate = synchronized(activeLockRefLock) {
+            val existing = activeLockActivityRef?.get()
             activeLockActivityRef = WeakReference(activity)
-            pendingLockTaskId = activity.taskId
-            isLockScreenActive = true
+            existing?.takeIf { it !== activity && !it.isFinishing && !it.isDestroyed }
+        }
+        stateMachine.onLockScreenActive(activity.taskId)
+        previousDuplicate?.let { duplicate ->
+            runCatching { duplicate.finish() }
         }
     }
 
     fun onLockScreenStarted(activity: PlusAppLockActivity) {
-        synchronized(stateLock) {
+        synchronized(activeLockRefLock) {
             activeLockActivityRef = WeakReference(activity)
-            pendingLockTaskId = activity.taskId
-            isLockScreenActive = true
         }
+        stateMachine.onLockScreenActive(activity.taskId)
     }
 
     fun onLockScreenDestroyed(activity: PlusAppLockActivity) {
-        synchronized(stateLock) {
+        val shouldClear = synchronized(activeLockRefLock) {
             if (activeLockActivityRef?.get() === activity) {
                 activeLockActivityRef = null
-                isLockScreenActive = false
-                lockLaunchRequestedAtElapsedMs = 0L
-                pendingLockTaskId = null
+                true
+            } else {
+                false
             }
+        }
+        if (shouldClear) {
+            stateMachine.onLockScreenCleared()
         }
     }
 
@@ -168,50 +156,16 @@ class PlusAppLockCoordinator(
             override fun onActivityStarted(activity: Activity) {
                 if (activity is PlusAppLockActivity) return
                 syncSecureFlag(activity)
-
                 if (PlusAppLockPolicy.isExcludedActivity(activity.javaClass.name)) return
 
                 val prefs = appearanceStore.currentPrefs()
-                val isPlusActive = entitlementManager.isPlusActiveNow()
-                val nowElapsedMs = SystemClock.elapsedRealtime()
-                val shouldIntercept = synchronized(stateLock) {
-                    val wasInBackground = startedActivityCount == 0
-                    startedActivityCount += 1
-
-                    val isConfigRotationResume = wasInBackground && isWithinRotationGraceLocked(nowElapsedMs)
-                    if (wasInBackground) {
-                        rotatingConfigChangePending = false
-                        rotatingConfigChangeAtElapsedMs = 0L
-                    }
-
-                    if (!PlusAppLockPolicy.isLockFeatureActive(isPlusActive, prefs.appBiometricLockEnabled)) {
-                        return@synchronized false
-                    }
-
-                    if (wasInBackground && isSessionUnlocked) {
-                        val shouldRelock = screenTurnedOffSinceLockCheck || (
-                            !isConfigRotationResume &&
-                                PlusAppLockPolicy.shouldLockForTimeout(
-                                    lastBackgroundedElapsedMs = lastBackgroundedElapsedMs,
-                                    nowElapsedMs = nowElapsedMs,
-                                    timeout = prefs.appBiometricLockTimeout,
-                                    screenTurnedOffWhileBackground = screenTurnedOffSinceLockCheck
-                                )
-                            )
-                        if (shouldRelock) {
-                            isSessionUnlocked = false
-                        } else {
-                            lastBackgroundedElapsedMs = null
-                        }
-                    }
-
-                    PlusAppLockPolicy.shouldInterceptActivity(
-                        className = activity.javaClass.name,
-                        isPlusActive = isPlusActive,
-                        isLockEnabled = prefs.appBiometricLockEnabled,
-                        isSessionUnlocked = isSessionUnlocked
-                    )
-                }
+                val shouldIntercept = stateMachine.onHostActivityStarted(
+                    className = activity.javaClass.name,
+                    isPlusActive = entitlementManager.isPlusActiveNow(),
+                    isLockEnabled = prefs.appBiometricLockEnabled,
+                    timeout = prefs.appBiometricLockTimeout,
+                    nowElapsedMs = SystemClock.elapsedRealtime()
+                )
                 if (!shouldIntercept) return
 
                 if (shouldFailOpen(activity)) {
@@ -229,16 +183,10 @@ class PlusAppLockCoordinator(
                 if (PlusAppLockPolicy.isExcludedActivity(activity.javaClass.name)) return
 
                 val prefs = appearanceStore.currentPrefs()
-                val isPlusActive = entitlementManager.isPlusActiveNow()
-                val shouldReIntercept = synchronized(stateLock) {
-                    if (!PlusAppLockPolicy.isLockFeatureActive(isPlusActive, prefs.appBiometricLockEnabled)) {
-                        return@synchronized false
-                    }
-                    if (screenTurnedOffSinceLockCheck) {
-                        isSessionUnlocked = false
-                    }
-                    !isSessionUnlocked
-                }
+                val shouldReIntercept = stateMachine.onHostActivityResumed(
+                    isPlusActive = entitlementManager.isPlusActiveNow(),
+                    isLockEnabled = prefs.appBiometricLockEnabled
+                )
                 if (!shouldReIntercept) return
 
                 if (shouldFailOpen(activity)) {
@@ -247,8 +195,6 @@ class PlusAppLockCoordinator(
                     return
                 }
 
-                // If a host activity reached onResume() while locked, any previous launch attempt
-                // was dropped or cleared by singleTask; allow immediate re-launch.
                 launchLockScreenIfNeeded(activity, allowDebounceOverride = true)
             }
 
@@ -258,27 +204,13 @@ class PlusAppLockCoordinator(
                 if (activity is PlusAppLockActivity) return
                 if (PlusAppLockPolicy.isExcludedActivity(activity.javaClass.name)) return
 
-                val nowElapsedMs = SystemClock.elapsedRealtime()
-                val timeout = appearanceStore.currentPrefs().appBiometricLockTimeout
-                synchronized(stateLock) {
-                    startedActivityCount = (startedActivityCount - 1).coerceAtLeast(0)
-                    if (startedActivityCount != 0) return
-
-                    if (activity.isChangingConfigurations) {
-                        rotatingConfigChangePending = true
-                        rotatingConfigChangeAtElapsedMs = nowElapsedMs
-                        lastBackgroundedElapsedMs = nowElapsedMs
-                        return
-                    }
-                    if (isLockScreenCurrentlyActiveLocked(hostTaskId = activity.taskId, nowElapsedMs = nowElapsedMs)) {
-                        return
-                    }
-
-                    lastBackgroundedElapsedMs = nowElapsedMs
-                    if (timeout == PlusAppLockTimeout.IMMEDIATE) {
-                        isSessionUnlocked = false
-                    }
-                }
+                stateMachine.onHostActivityStopped(
+                    hostTaskId = activity.taskId,
+                    lockState = resolveLockActivityState(activity.taskId),
+                    isChangingConfigurations = activity.isChangingConfigurations,
+                    timeout = appearanceStore.currentPrefs().appBiometricLockTimeout,
+                    nowElapsedMs = SystemClock.elapsedRealtime()
+                )
             }
 
             override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
@@ -319,47 +251,28 @@ class PlusAppLockCoordinator(
         }
     }
 
-    private fun isWithinRotationGraceLocked(nowElapsedMs: Long): Boolean {
-        if (!rotatingConfigChangePending) return false
-        return (nowElapsedMs - rotatingConfigChangeAtElapsedMs) in 0L..CONFIG_ROTATION_GRACE_MS
-    }
-
-    private fun isLockScreenCurrentlyActiveLocked(hostTaskId: Int, nowElapsedMs: Long): Boolean {
-        val activeLock = activeLockActivityRef?.get()
-        if (activeLock != null && !activeLock.isFinishing && !activeLock.isDestroyed) {
-            if (activeLock.taskId == hostTaskId) {
-                return true
-            }
+    private fun resolveLockActivityState(hostTaskId: Int): LockActivityState {
+        val activeLock = synchronized(activeLockRefLock) { activeLockActivityRef?.get() }
+            ?: return LockActivityState.NONE
+        if (activeLock.isFinishing || activeLock.isDestroyed) {
+            return LockActivityState.FINISHING_OR_DESTROYED
         }
-        val elapsedSinceLaunch = nowElapsedMs - lockLaunchRequestedAtElapsedMs
-        return isLockScreenActive &&
-            pendingLockTaskId == hostTaskId &&
-            elapsedSinceLaunch in 0L..LOCK_LAUNCH_DEBOUNCE_MS
+        return if (activeLock.taskId == hostTaskId) {
+            LockActivityState.ALIVE_SAME_TASK
+        } else {
+            LockActivityState.ALIVE_OTHER_TASK
+        }
     }
 
     private fun launchLockScreenIfNeeded(hostActivity: Activity, allowDebounceOverride: Boolean) {
         if (hostActivity.isFinishing || hostActivity.isDestroyed) return
         val hostTaskId = hostActivity.taskId
-        val nowElapsedMs = SystemClock.elapsedRealtime()
-        val shouldLaunch = synchronized(stateLock) {
-            if (isSessionUnlocked) return@synchronized false
-            if (!allowDebounceOverride && isLockScreenCurrentlyActiveLocked(hostTaskId, nowElapsedMs)) {
-                return@synchronized false
-            }
-            if (allowDebounceOverride) {
-                val activeLock = activeLockActivityRef?.get()
-                if (activeLock != null && !activeLock.isFinishing && !activeLock.isDestroyed &&
-                    activeLock.taskId == hostTaskId &&
-                    (nowElapsedMs - lockLaunchRequestedAtElapsedMs) in 0L..LOCK_RESUME_OVERRIDE_GRACE_MS
-                ) {
-                    return@synchronized false
-                }
-            }
-            isLockScreenActive = true
-            lockLaunchRequestedAtElapsedMs = nowElapsedMs
-            pendingLockTaskId = hostTaskId
-            true
-        }
+        val shouldLaunch = stateMachine.tryAcquireLockLaunch(
+            hostTaskId = hostTaskId,
+            lockState = resolveLockActivityState(hostTaskId),
+            allowDebounceOverride = allowDebounceOverride,
+            nowElapsedMs = SystemClock.elapsedRealtime()
+        )
         if (!shouldLaunch) return
 
         val lockIntent = Intent(hostActivity, PlusAppLockActivity::class.java).apply {
@@ -372,11 +285,7 @@ class PlusAppLockCoordinator(
                 hostActivity.overridePendingTransition(0, 0)
             }
         }.onFailure { throwable ->
-            synchronized(stateLock) {
-                isLockScreenActive = false
-                lockLaunchRequestedAtElapsedMs = 0L
-                pendingLockTaskId = null
-            }
+            stateMachine.onLockLaunchFailed()
             Timber.tag(TAG).e(throwable, "Failed launching PlusAppLockActivity; moving task to back")
             runCatching { hostActivity.moveTaskToBack(true) }
         }
@@ -384,8 +293,5 @@ class PlusAppLockCoordinator(
 
     companion object {
         private const val TAG = "Hisn_AppLock"
-        private const val LOCK_LAUNCH_DEBOUNCE_MS = 1_500L
-        private const val LOCK_RESUME_OVERRIDE_GRACE_MS = 400L
-        private const val CONFIG_ROTATION_GRACE_MS = 2_000L
     }
 }

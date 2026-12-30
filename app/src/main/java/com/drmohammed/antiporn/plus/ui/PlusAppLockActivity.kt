@@ -74,6 +74,14 @@ class PlusAppLockActivity : AppCompatActivity() {
         }
 
         bindBrandingCopy()
+        if (!isLockStillRequired()) {
+            finishWithoutUnlock()
+            return
+        }
+        if (appLockCoordinator.isSessionCurrentlyUnlocked()) {
+            finishWithoutTransition()
+            return
+        }
         appLockCoordinator.onLockScreenCreated(this)
     }
 
@@ -85,12 +93,15 @@ class PlusAppLockActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
-        appLockCoordinator.onLockScreenStarted(this)
-
         if (!isLockStillRequired()) {
             finishWithoutUnlock()
             return
         }
+        if (appLockCoordinator.isSessionCurrentlyUnlocked()) {
+            finishWithoutTransition()
+            return
+        }
+        appLockCoordinator.onLockScreenStarted(this)
 
         if (appLockCoordinator.shouldFailOpen(this)) {
             Timber.tag(TAG).w("Fail-open in PlusAppLockActivity: no biometric/device credential enrolled")
