@@ -688,7 +688,7 @@ class SelfControlLockSettingsActivity : AppCompatActivity() {
                 ?: WillpowerWindowConfig.ALL_DAYS
             val startMin = bundle.getInt(WillpowerWindowConfigDialog.RESULT_KEY_START_MIN, 12 * 60)
             val endMin = bundle.getInt(WillpowerWindowConfigDialog.RESULT_KEY_END_MIN, 13 * 60)
-            viewModel.saveWillpowerWindow(
+            val saved = viewModel.saveWillpowerWindow(
                 config = WillpowerWindowConfig(
                     allowedDays = days,
                     startMinuteOfDay = startMin,
@@ -696,6 +696,40 @@ class SelfControlLockSettingsActivity : AppCompatActivity() {
                 ),
                 enableGlobalLegacy = false
             )
+            if (!saved) {
+                HisnFeedback.show(
+                    binding.layoutRootLockSettings,
+                    R.string.toast_self_policy_save_failed,
+                    HisnFeedback.Severity.ERROR
+                )
+                return@setFragmentResultListener
+            }
+            if (viewModel.isKeyUsedAnywhere(SelfControlLockType.WILLPOWER_WINDOW)) {
+                HisnFeedback.show(
+                    binding.layoutRootLockSettings,
+                    R.string.lock_willpower_saved_updated,
+                    HisnFeedback.Severity.SUCCESS
+                )
+            } else {
+                HisnFeedback.show(
+                    anchorContainer = binding.layoutRootLockSettings,
+                    messageRes = R.string.lock_willpower_saved_unused,
+                    severity = HisnFeedback.Severity.SUCCESS,
+                    actionTextRes = R.string.lock_willpower_apply_now_action,
+                    onAction = {
+                        if (isFinishing || isDestroyed) return@show
+                        if (!com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.requireDeviceOwnerOrPrompt(this)) {
+                            return@show
+                        }
+                        if (supportFragmentManager.isStateSaved) return@show
+                        selectedTabIndex = TAB_ACTIVE
+                        applyTabVisibility(TAB_ACTIVE)
+                        supportFragmentManager.showSafely(LockTargetPickerBottomSheet.TAG) {
+                            LockTargetPickerBottomSheet.newInstance()
+                        }
+                    }
+                )
+            }
         }
     }
 

@@ -3125,6 +3125,9 @@
     <string name="lock_willpower_pick_start">اختر وقت البداية</string>
     <string name="lock_willpower_pick_end">اختر وقت النهاية</string>
     <string name="lock_willpower_edit_action">تعديل النافذة</string>
+    <string name="lock_willpower_saved_unused">تم حفظ نافذة الإرادة القوية. طبّقها على إعداد لتفعيلها</string>
+    <string name="lock_willpower_saved_updated">تم تحديث نافذة الإرادة القوية</string>
+    <string name="lock_willpower_apply_now_action">تطبيق الآن</string>
     <string name="lock_willpower_summary">%1$d أيام • %2$s – %3$s</string>
     <string name="lock_timelock_strict_warning">يمكنك تمديد خزنة الوقت فقط. لا إلغاء أو فتح طوارئ قبل انتهاء المدة.</string>
     <string name="lock_timelock_extend_warning">اختر مدة جديدة أطول من المتبقي لتمديد خزنة الوقت:</string>

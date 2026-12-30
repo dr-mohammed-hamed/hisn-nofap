@@ -2796,6 +2796,9 @@
     <string name="lock_willpower_pick_start">Pick start time</string>
     <string name="lock_willpower_pick_end">Pick end time</string>
     <string name="lock_willpower_edit_action">Edit Window</string>
+    <string name="lock_willpower_saved_unused">Willpower Window saved. Apply it to a setting to activate</string>
+    <string name="lock_willpower_saved_updated">Willpower Window updated</string>
+    <string name="lock_willpower_apply_now_action">Apply now</string>
     <string name="lock_willpower_summary">%1$d days • %2$s – %3$s</string>
     <string name="lock_timelock_strict_warning">Time Vault can only be extended. No cancellation or emergency unlock before expiry.</string>
     <string name="lock_timelock_extend_warning">Choose a longer duration to extend the active vault:</string>
