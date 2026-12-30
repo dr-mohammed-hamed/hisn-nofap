@@ -93,7 +93,7 @@ object PornKeywordMatcher {
     )
 
     // Explicit exclusions for known benign academic, municipal, or analytics words
-    private val SAFE_WORD_ALLOWLIST: Set<String> = setOf(
+    internal val SAFE_WORD_ALLOWLIST: Set<String> = setOf(
         "sussex",
         "essex",
         "middlesex",
@@ -114,70 +114,148 @@ object PornKeywordMatcher {
         "trabajable"
     )
 
+    private val rootTokenMatcher = AdultDomainAhoCorasickMatcher.compile(UNAMBIGUOUS_ROOT_TOKENS)
+    private val safeWordMatcher = AdultDomainAhoCorasickMatcher.compile(SAFE_WORD_ALLOWLIST)
+    private val safeWordExactSet = LengthBucketedWordSet(SAFE_WORD_ALLOWLIST)
+    private val shortTokenExactSet = LengthBucketedWordSet(BOUNDARY_STRICT_SHORT_TOKENS)
+
     /**
      * Inspects a domain to determine if it is an adult domain.
      * Guaranteed 0% false positives on legitimate sites like "sussex.ac.uk" or "analytics.google.com".
      */
     fun isAdultDomain(rawDomain: String): Boolean {
-        var domain = rawDomain.trim().lowercase().trimEnd('.')
-        if (domain.startsWith("www.")) {
-            domain = domain.substring(4)
+        val domain = if (isAlreadyNormalizedAscii(rawDomain)) {
+            rawDomain
+        } else {
+            rawDomain.trim().lowercase().trimEnd('.')
         }
-        if (domain.isBlank()) return false
+        val startOffset = if (domain.startsWith("www.")) 4 else 0
+        val length = domain.length
+        if (startOffset >= length || isBlankRange(domain, startOffset, length)) return false
 
         // 0. Check Exact Adult Domains (e.g. "erome.com", "cam4.com", "beeg.com", "jable.tv")
         for (exact in EXACT_ADULT_DOMAINS) {
-            if (domain == exact || domain.endsWith(".$exact")) {
+            if (equalsOrSubdomainSuffix(domain, startOffset, length, exact)) {
                 return true
             }
         }
 
-        val labels = domain.split('.')
-        if (labels.isEmpty()) return false
-
-        // 1. Check Unambiguous Root Tokens (match anywhere in labels, masking SAFE_WORD_ALLOWLIST occurrences)
-        for (label in labels) {
-            if (SAFE_WORD_ALLOWLIST.contains(label)) continue
-            var maskedLabel = label
-            for (safe in SAFE_WORD_ALLOWLIST) {
-                if (maskedLabel.contains(safe)) {
-                    maskedLabel = maskedLabel.replace(safe, " ")
-                }
-            }
-            for (token in UNAMBIGUOUS_ROOT_TOKENS) {
-                if (maskedLabel.contains(token)) {
+        // 1. Check Unambiguous Root Tokens via single-pass DFA Aho-Corasick,
+        // masking SAFE_WORD_ALLOWLIST occurrences only when both a root token and safe word appear.
+        var labelStart = startOffset
+        while (labelStart <= length) {
+            val dotIndex = domain.indexOf('.', labelStart)
+            val labelEnd = if (dotIndex == -1) length else dotIndex
+            if (labelEnd > labelStart && rootTokenMatcher.containsMatch(domain, labelStart, labelEnd)) {
+                if (!safeWordMatcher.containsMatch(domain, labelStart, labelEnd)) {
                     return true
                 }
+                if (!safeWordExactSet.containsRegion(domain, labelStart, labelEnd)) {
+                    val maskedLabel = maskSafeWordsSequentially(domain.substring(labelStart, labelEnd))
+                    if (rootTokenMatcher.containsMatch(maskedLabel, 0, maskedLabel.length)) {
+                        return true
+                    }
+                }
             }
+            if (dotIndex == -1) break
+            labelStart = dotIndex + 1
         }
 
-        // 2. Check Boundary-Strict Short Tokens
-        // Each label is segmented by non-alphanumeric delimiters ('-', '_')
-        for (label in labels) {
-            if (SAFE_WORD_ALLOWLIST.contains(label)) continue
-
-            val segments = label.split('-', '_')
-            for (segment in segments) {
-                if (SAFE_WORD_ALLOWLIST.contains(segment)) continue
-
-                // Check exact segment match (e.g. "sex" in "sex.com" or "porn" in "free-porn.net")
-                if (BOUNDARY_STRICT_SHORT_TOKENS.contains(segment)) {
+        // 2. Check Boundary-Strict Short Tokens using zero-allocation label & delimiter scanning
+        labelStart = startOffset
+        while (labelStart <= length) {
+            val dotIndex = domain.indexOf('.', labelStart)
+            val labelEnd = if (dotIndex == -1) length else dotIndex
+            if (labelEnd > labelStart && !safeWordExactSet.containsRegion(domain, labelStart, labelEnd)) {
+                if (hasBlockedShortTokenSegment(domain, labelStart, labelEnd)) {
                     return true
                 }
+            }
+            if (dotIndex == -1) break
+            labelStart = dotIndex + 1
+        }
 
-                // Check if segment has digits attached to token (e.g. "sex18", "xxx24", "123cam4")
-                val strippedBoth = segment.trim { it.isDigit() }
-                val strippedLeading = segment.trimStart { it.isDigit() }
-                val strippedTrailing = segment.trimEnd { it.isDigit() }
-                if (BOUNDARY_STRICT_SHORT_TOKENS.contains(strippedBoth) ||
-                    BOUNDARY_STRICT_SHORT_TOKENS.contains(strippedLeading) ||
-                    BOUNDARY_STRICT_SHORT_TOKENS.contains(strippedTrailing)
+        return false
+    }
+
+    private fun maskSafeWordsSequentially(label: String): String {
+        var maskedLabel = label
+        for (safe in SAFE_WORD_ALLOWLIST) {
+            if (maskedLabel.contains(safe)) {
+                maskedLabel = maskedLabel.replace(safe, " ")
+            }
+        }
+        return maskedLabel
+    }
+
+    private fun hasBlockedShortTokenSegment(domain: String, labelStart: Int, labelEnd: Int): Boolean {
+        var segStart = labelStart
+        while (segStart <= labelEnd) {
+            var segEnd = segStart
+            while (segEnd < labelEnd) {
+                val c = domain[segEnd]
+                if (c == '-' || c == '_') break
+                segEnd++
+            }
+            if (segEnd > segStart && !safeWordExactSet.containsRegion(domain, segStart, segEnd)) {
+                if (shortTokenExactSet.containsRegion(domain, segStart, segEnd)) {
+                    return true
+                }
+                var leadTrim = segStart
+                while (leadTrim < segEnd && domain[leadTrim].isDigit()) {
+                    leadTrim++
+                }
+                var trailTrim = segEnd
+                while (trailTrim > leadTrim && domain[trailTrim - 1].isDigit()) {
+                    trailTrim--
+                }
+                if (shortTokenExactSet.containsRegion(domain, leadTrim, trailTrim) ||
+                    shortTokenExactSet.containsRegion(domain, leadTrim, segEnd) ||
+                    shortTokenExactSet.containsRegion(domain, segStart, trailTrim)
                 ) {
                     return true
                 }
             }
+            if (segEnd == labelEnd) break
+            segStart = segEnd + 1
         }
+        return false
+    }
 
+    private fun isAlreadyNormalizedAscii(raw: String): Boolean {
+        val len = raw.length
+        if (len == 0) return true
+        if (raw[0] <= ' ' || raw[len - 1] <= ' ' || raw[len - 1] == '.') return false
+        for (i in 0 until len) {
+            val c = raw[i]
+            if (c.code >= 128 || c in 'A'..'Z') return false
+        }
+        return true
+    }
+
+    private fun isBlankRange(text: String, start: Int, end: Int): Boolean {
+        for (i in start until end) {
+            if (!text[i].isWhitespace()) return false
+        }
+        return true
+    }
+
+    private fun equalsOrSubdomainSuffix(
+        domain: String,
+        startOffset: Int,
+        length: Int,
+        exact: String
+    ): Boolean {
+        val exactLen = exact.length
+        val domainLen = length - startOffset
+        if (domainLen == exactLen) {
+            return domain.regionMatches(startOffset, exact, 0, exactLen)
+        }
+        if (domainLen > exactLen) {
+            val suffixStart = length - exactLen
+            return domain[suffixStart - 1] == '.' &&
+                domain.regionMatches(suffixStart, exact, 0, exactLen)
+        }
         return false
     }
 }
