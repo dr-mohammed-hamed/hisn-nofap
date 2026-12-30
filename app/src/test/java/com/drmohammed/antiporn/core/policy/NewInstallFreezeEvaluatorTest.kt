@@ -231,4 +231,65 @@ class NewInstallFreezeEvaluatorTest {
         assertFalse(policy.isCurfewEnabled)
         assertFalse(policy.hiddenBrowserShieldConfig.isEnabled)
     }
+
+    @Test
+    fun isPackageTargeted_customHonorsExcludedPackagesOverCategoriesAndSmartDetectors() {
+        val cfg = NewInstallFreezeConfig(
+            mode = NewInstallFreezeMode.CUSTOM,
+            frozenCategories = setOf(NewInstallFreezeCatalog.CAT_HIGH_RISK_PLATFORMS),
+            freezeVpnApps = true,
+            excludedPackages = setOf("com.dubox.drive", "com.custom.vpn")
+        )
+
+        assertFalse(NewInstallFreezeEvaluator.isPackageTargeted(null, "com.dubox.drive", cfg))
+        assertTrue(NewInstallFreezeEvaluator.isPackageTargeted(null, "com.terabox.android", cfg))
+        assertFalse(
+            NewInstallFreezeEvaluator.isPackageTargeted(
+                context = null,
+                packageName = "com.custom.vpn",
+                config = cfg,
+                isVpnAppOverride = { true }
+            )
+        )
+    }
+
+    @Test
+    fun isPackageTargeted_allModeIgnoresExcludedPackages() {
+        val cfg = NewInstallFreezeConfig(
+            mode = NewInstallFreezeMode.ALL,
+            excludedPackages = setOf("com.dubox.drive")
+        )
+        assertTrue(NewInstallFreezeEvaluator.isPackageTargeted(null, "com.dubox.drive", cfg))
+    }
+
+    @Test
+    fun isWeakening_returnsTrueWhenAddingExcludedPackageAndFalseWhenRemovingOne() {
+        val base = NewInstallFreezeConfig(
+            mode = NewInstallFreezeMode.CUSTOM,
+            frozenCategories = setOf(NewInstallFreezeCatalog.CAT_HIGH_RISK_PLATFORMS),
+            excludedPackages = setOf("com.dubox.drive")
+        )
+        val withNewExclusion = base.copy(excludedPackages = setOf("com.dubox.drive", "com.terabox.android"))
+        val withRemovedExclusion = base.copy(excludedPackages = emptySet())
+
+        assertTrue(NewInstallFreezeEvaluator.isWeakening(base, withNewExclusion))
+        assertFalse(NewInstallFreezeEvaluator.isWeakening(base, withRemovedExclusion))
+    }
+
+    @Test
+    fun tightenMerge_intersectsExcludedPackagesSoWardCannotAddExclusions() {
+        val current = NewInstallFreezeConfig(
+            mode = NewInstallFreezeMode.CUSTOM,
+            frozenCategories = setOf(NewInstallFreezeCatalog.CAT_HIGH_RISK_PLATFORMS),
+            excludedPackages = setOf("com.dubox.drive", "com.allowed.old")
+        )
+        val proposed = NewInstallFreezeConfig(
+            mode = NewInstallFreezeMode.CUSTOM,
+            frozenCategories = setOf(NewInstallFreezeCatalog.CAT_HIGH_RISK_PLATFORMS),
+            excludedPackages = setOf("com.dubox.drive", "com.new.bypass")
+        )
+
+        val merged = NewInstallFreezeEvaluator.tightenMerge(current, proposed)
+        assertEquals(setOf("com.dubox.drive"), merged.excludedPackages)
+    }
 }

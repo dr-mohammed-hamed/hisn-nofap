@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
 import com.drmohammed.antiporn.core.policy.NewInstallFreezeCatalog
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -131,13 +132,17 @@ object PlayStoreAppMetadataFetcher {
         if (isRecentlyFailed(normPkg)) return@withContext null
 
         val encodedPkg = URLEncoder.encode(normPkg, Charsets.UTF_8.name())
-        val html = runCatching {
+        val html = try {
             fetchBoundedBytes(
                 "https://play.google.com/store/apps/details?id=$encodedPkg&hl=en",
                 MAX_HTML_BYTES,
                 ::isAllowedHtmlUrl
             )?.toString(Charsets.UTF_8)
-        }.getOrNull()
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Exception) {
+            null
+        }
         if (html == null) {
             failedTimestamps[normPkg] = System.currentTimeMillis()
             return@withContext null
@@ -145,10 +150,14 @@ object PlayStoreAppMetadataFetcher {
 
         val parsed = parseOpenGraphMetadata(normPkg, html)
         val bitmap = parsed.iconUrl?.let { url ->
-            runCatching {
+            try {
                 val bytes = fetchBoundedBytes(url, MAX_ICON_BYTES, ::isAllowedIconUrl) ?: return@let null
                 decodeSampledBitmap(bytes)
-            }.getOrNull()
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Exception) {
+                null
+            }
         }
         val result = parsed.copy(iconBitmap = bitmap)
         if (result.appName != null || result.iconBitmap != null) {

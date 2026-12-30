@@ -3,8 +3,8 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:orientation="vertical"
-    android:background="?attr/colorSurface">
+    android:background="?attr/colorSurface"
+    android:orientation="vertical">
 
     <View
         style="@style/Widget.Hisn.BottomSheet.Handle"
@@ -35,329 +35,109 @@
                 android:textAppearance="@style/TextAppearance.Hisn.TitleLarge"
                 android:textColor="?attr/colorOnSurface" />
 
-            <TextView
-                android:id="@+id/tvFreezeSheetSubtitle"
+            <!-- Compact 3-Segment Mode Switcher -->
+            <com.google.android.material.button.MaterialButtonToggleGroup
+                android:id="@+id/toggleModeGroup"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:text="@string/freeze_config_sheet_subtitle"
+                android:layout_marginTop="12dp"
+                app:selectionRequired="true"
+                app:singleSelection="true">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnModeOff"
+                    style="@style/Widget.Hisn.Button.Segmented"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/freeze_segment_off" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnModeSmart"
+                    style="@style/Widget.Hisn.Button.Segmented"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/freeze_segment_smart" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnModeAll"
+                    style="@style/Widget.Hisn.Button.Segmented"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/freeze_segment_all" />
+            </com.google.android.material.button.MaterialButtonToggleGroup>
+
+            <TextView
+                android:id="@+id/tvModeDescription"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="@string/freeze_mode_hint_off"
                 android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
                 android:textColor="?attr/colorOnSurfaceVariant" />
-
-            <!-- Live Blocked Summary Banner -->
-            <com.google.android.material.card.MaterialCardView
-                android:id="@+id/cardLiveBlockedSummary"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:clickable="true"
-                android:focusable="true"
-                android:foreground="?attr/selectableItemBackground"
-                android:minHeight="@dimen/hisn_touch_min"
-                app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
-                app:cardCornerRadius="14dp"
-                app:cardElevation="0dp"
-                app:strokeColor="?attr/colorOutlineVariant"
-                app:strokeWidth="1dp">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:minHeight="@dimen/hisn_touch_min"
-                    android:orientation="horizontal"
-                    android:paddingHorizontal="14dp"
-                    android:paddingVertical="10dp">
-
-                    <ImageView
-                        android:id="@+id/ivLiveSummaryIcon"
-                        android:layout_width="22dp"
-                        android:layout_height="22dp"
-                        android:importantForAccessibility="no"
-                        android:src="@drawable/ic_shield_freeze"
-                        app:tint="?attr/colorPrimary" />
-
-                    <TextView
-                        android:id="@+id/tvLiveBlockedSummary"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="10dp"
-                        android:layout_marginEnd="8dp"
-                        android:layout_weight="1"
-                        android:ellipsize="end"
-                        android:maxLines="2"
-                        android:text="@string/freeze_live_summary_off"
-                        android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
-                        android:textColor="?attr/colorOnSurface" />
-
-                    <LinearLayout
-                        android:id="@+id/llSummaryViewAll"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal"
-                        android:visibility="gone">
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="@string/freeze_summary_view_all"
-                            android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
-                            android:textColor="?attr/colorPrimary" />
-
-                        <ImageView
-                            android:layout_width="18dp"
-                            android:layout_height="18dp"
-                            android:autoMirrored="true"
-                            android:importantForAccessibility="no"
-                            android:src="@drawable/ic_chevron_forward"
-                            app:tint="?attr/colorPrimary" />
-                    </LinearLayout>
-                </LinearLayout>
-            </com.google.android.material.card.MaterialCardView>
-
-            <!-- Mode Selector: 3 Selectable Cards -->
-            <com.google.android.material.card.MaterialCardView
-                android:id="@+id/cardModeOff"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:clickable="true"
-                android:focusable="true"
-                app:cardBackgroundColor="?attr/colorSurfaceContainerLow"
-                app:cardCornerRadius="16dp"
-                app:cardElevation="0dp"
-                app:strokeColor="?attr/colorOutlineVariant"
-                app:strokeWidth="1dp">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:padding="12dp">
-
-                    <FrameLayout
-                        android:layout_width="34dp"
-                        android:layout_height="34dp"
-                        android:background="@drawable/bg_hisn_icon_badge">
-
-                        <ImageView
-                            android:layout_width="18dp"
-                            android:layout_height="18dp"
-                            android:layout_gravity="center"
-                            android:importantForAccessibility="no"
-                            android:src="@drawable/ic_apps"
-                            app:tint="?attr/colorOnSurfaceVariant" />
-                    </FrameLayout>
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginHorizontal="12dp"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:text="@string/freeze_mode_off"
-                            android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
-                            android:textColor="?attr/colorOnSurface" />
-
-                        <TextView
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="2dp"
-                            android:text="@string/freeze_mode_off_desc"
-                            android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
-                            android:textColor="?attr/colorOnSurfaceVariant" />
-                    </LinearLayout>
-
-                    <ImageView
-                        android:id="@+id/ivCheckModeOff"
-                        android:layout_width="22dp"
-                        android:layout_height="22dp"
-                        android:importantForAccessibility="no"
-                        android:src="@drawable/ic_check_small"
-                        android:visibility="invisible"
-                        app:tint="?attr/colorPrimary" />
-                </LinearLayout>
-            </com.google.android.material.card.MaterialCardView>
-
-            <com.google.android.material.card.MaterialCardView
-                android:id="@+id/cardModeAll"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:clickable="true"
-                android:focusable="true"
-                app:cardBackgroundColor="?attr/colorSurfaceContainerLow"
-                app:cardCornerRadius="16dp"
-                app:cardElevation="0dp"
-                app:strokeColor="?attr/colorOutlineVariant"
-                app:strokeWidth="1dp">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:padding="12dp">
-
-                    <FrameLayout
-                        android:layout_width="34dp"
-                        android:layout_height="34dp"
-                        android:background="@drawable/bg_hisn_icon_badge">
-
-                        <ImageView
-                            android:layout_width="18dp"
-                            android:layout_height="18dp"
-                            android:layout_gravity="center"
-                            android:importantForAccessibility="no"
-                            android:src="@drawable/ic_shield_freeze"
-                            app:tint="?attr/colorPrimary" />
-                    </FrameLayout>
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginHorizontal="12dp"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:text="@string/freeze_mode_all_title_v2"
-                            android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
-                            android:textColor="?attr/colorOnSurface" />
-
-                        <TextView
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="2dp"
-                            android:text="@string/freeze_mode_all_desc"
-                            android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
-                            android:textColor="?attr/colorOnSurfaceVariant" />
-                    </LinearLayout>
-
-                    <ImageView
-                        android:id="@+id/ivCheckModeAll"
-                        android:layout_width="22dp"
-                        android:layout_height="22dp"
-                        android:importantForAccessibility="no"
-                        android:src="@drawable/ic_check_small"
-                        android:visibility="invisible"
-                        app:tint="?attr/colorPrimary" />
-                </LinearLayout>
-            </com.google.android.material.card.MaterialCardView>
-
-            <com.google.android.material.card.MaterialCardView
-                android:id="@+id/cardModeCustom"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:clickable="true"
-                android:focusable="true"
-                app:cardBackgroundColor="?attr/colorSurfaceContainerLow"
-                app:cardCornerRadius="16dp"
-                app:cardElevation="0dp"
-                app:strokeColor="?attr/colorOutlineVariant"
-                app:strokeWidth="1dp">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:padding="12dp">
-
-                    <FrameLayout
-                        android:layout_width="34dp"
-                        android:layout_height="34dp"
-                        android:background="@drawable/bg_hisn_icon_badge">
-
-                        <ImageView
-                            android:layout_width="18dp"
-                            android:layout_height="18dp"
-                            android:layout_gravity="center"
-                            android:importantForAccessibility="no"
-                            android:src="@drawable/ic_shield_incognito"
-                            app:tint="?attr/colorPrimary" />
-                    </FrameLayout>
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginHorizontal="12dp"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <LinearLayout
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:gravity="center_vertical"
-                            android:orientation="horizontal">
-
-                            <TextView
-                                android:layout_width="0dp"
-                                android:layout_height="wrap_content"
-                                android:layout_weight="1"
-                                android:text="@string/freeze_mode_custom"
-                                android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
-                                android:textColor="?attr/colorOnSurface" />
-
-                            <com.google.android.material.card.MaterialCardView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:layout_marginStart="8dp"
-                                app:cardBackgroundColor="?attr/colorSuccessContainer"
-                                app:cardCornerRadius="999dp"
-                                app:cardElevation="0dp"
-                                app:strokeWidth="0dp">
-
-                                <TextView
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:paddingHorizontal="8dp"
-                                    android:paddingVertical="2dp"
-                                    android:text="@string/freeze_mode_smart_recommended_badge"
-                                    android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
-                                    android:textColor="?attr/colorOnSuccessContainer" />
-                            </com.google.android.material.card.MaterialCardView>
-                        </LinearLayout>
-
-                        <TextView
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="2dp"
-                            android:text="@string/freeze_mode_custom_desc"
-                            android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
-                            android:textColor="?attr/colorOnSurfaceVariant" />
-                    </LinearLayout>
-
-                    <ImageView
-                        android:id="@+id/ivCheckModeCustom"
-                        android:layout_width="22dp"
-                        android:layout_height="22dp"
-                        android:importantForAccessibility="no"
-                        android:src="@drawable/ic_check_small"
-                        android:visibility="invisible"
-                        app:tint="?attr/colorPrimary" />
-                </LinearLayout>
-            </com.google.android.material.card.MaterialCardView>
 
             <!-- Custom Rules Container -->
             <LinearLayout
                 android:id="@+id/containerCustomRules"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="18dp"
+                android:layout_marginTop="14dp"
                 android:orientation="vertical"
                 android:visibility="gone">
 
-                <!-- Card A: Smart Auto-Detection -->
+                <!-- 1. One-Tap Recommended Protection Pack -->
+                <com.google.android.material.card.MaterialCardView
+                    android:id="@+id/cardRecommendedPack"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="14dp"
+                    app:cardBackgroundColor="?attr/colorPrimaryContainer"
+                    app:cardCornerRadius="16dp"
+                    app:cardElevation="0dp"
+                    app:strokeWidth="0dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:padding="14dp">
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="10dp"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="@string/freeze_recommended_pack_title"
+                                android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                                android:textColor="?attr/colorOnPrimaryContainer" />
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:text="@string/freeze_recommended_pack_desc"
+                                android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+                                android:textColor="?attr/colorOnPrimaryContainer" />
+                        </LinearLayout>
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnApplyRecommendedPack"
+                            style="@style/Widget.Hisn.Button.Primary"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/freeze_recommended_pack_btn" />
+                    </LinearLayout>
+                </com.google.android.material.card.MaterialCardView>
+
+                <!-- 2. Unified Search & Add Card -->
                 <com.google.android.material.card.MaterialCardView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -373,10 +153,138 @@
                         android:orientation="vertical"
                         android:padding="14dp">
 
+                        <com.google.android.material.textfield.TextInputLayout
+                            android:id="@+id/tilAddApp"
+                            style="@style/Widget.Hisn.SearchInput"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            app:endIconContentDescription="@string/freeze_clipboard_detected_add"
+                            app:endIconDrawable="@drawable/ic_add_circle"
+                            app:endIconMode="custom"
+                            app:startIconDrawable="@drawable/ic_search">
+
+                            <com.google.android.material.textfield.MaterialAutoCompleteTextView
+                                android:id="@+id/actvAddApp"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:completionThreshold="1"
+                                android:hint="@string/freeze_search_unified_hint"
+                                android:imeOptions="actionDone"
+                                android:inputType="textNoSuggestions"
+                                android:maxLines="1"
+                                android:paddingVertical="12dp"
+                                android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
+                                android:textColorHint="?attr/colorOnSurfaceVariant" />
+                        </com.google.android.material.textfield.TextInputLayout>
+
+                        <!-- Clipboard Suggestion Banner (after returning from Play Store) -->
+                        <com.google.android.material.card.MaterialCardView
+                            android:id="@+id/cardClipboardSuggestion"
+                            style="@style/Widget.Hisn.Card.StatusSuccess"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="10dp"
+                            android:visibility="gone">
+
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal"
+                                android:paddingStart="12dp"
+                                android:paddingTop="8dp"
+                                android:paddingEnd="4dp"
+                                android:paddingBottom="8dp">
+
+                                <LinearLayout
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginEnd="8dp"
+                                    android:layout_weight="1"
+                                    android:orientation="vertical">
+
+                                    <TextView
+                                        android:layout_width="match_parent"
+                                        android:layout_height="wrap_content"
+                                        android:text="@string/freeze_clipboard_detected_title"
+                                        android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
+                                        android:textColor="?attr/colorOnSuccessContainer" />
+
+                                    <TextView
+                                        android:id="@+id/tvClipboardAppLabel"
+                                        android:layout_width="match_parent"
+                                        android:layout_height="wrap_content"
+                                        android:ellipsize="end"
+                                        android:maxLines="1"
+                                        android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+                                        android:textColor="?attr/colorOnSuccessContainer" />
+                                </LinearLayout>
+
+                                <com.google.android.material.button.MaterialButton
+                                    android:id="@+id/btnClipboardAccept"
+                                    style="@style/Widget.Hisn.Button.Text"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:minWidth="@dimen/hisn_touch_min"
+                                    android:paddingHorizontal="12dp"
+                                    android:text="@string/freeze_clipboard_detected_add"
+                                    android:textColor="?attr/colorOnSuccessContainer" />
+
+                                <ImageButton
+                                    android:id="@+id/btnClipboardDismiss"
+                                    android:layout_width="48dp"
+                                    android:layout_height="48dp"
+                                    android:background="?attr/selectableItemBackgroundBorderless"
+                                    android:contentDescription="@string/btn_cancel"
+                                    android:src="@drawable/ic_close"
+                                    app:tint="?attr/colorOnSuccessContainer" />
+                            </LinearLayout>
+                        </com.google.android.material.card.MaterialCardView>
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnOpenPlayStore"
+                            style="@style/Widget.Hisn.Button.Text"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_gravity="start"
+                            android:layout_marginTop="2dp"
+                            android:minHeight="@dimen/hisn_touch_min"
+                            android:text="@string/freeze_search_fallback_play"
+                            app:icon="@drawable/ic_open_in_new"
+                            app:iconGravity="textStart"
+                            app:iconSize="16dp" />
+
+                        <!-- Added Apps Rows with Icons -->
+                        <LinearLayout
+                            android:id="@+id/layoutCustomPackagesList"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:orientation="vertical" />
+                    </LinearLayout>
+                </com.google.android.material.card.MaterialCardView>
+
+                <!-- 3. Essential Protection Card -->
+                <com.google.android.material.card.MaterialCardView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
+                    app:cardBackgroundColor="?attr/colorSurfaceContainerLow"
+                    app:cardCornerRadius="16dp"
+                    app:cardElevation="0dp"
+                    app:strokeColor="?attr/colorOutlineVariant"
+                    app:strokeWidth="1dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:padding="14dp">
+
                         <TextView
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="@string/freeze_section_smart_detection"
+                            android:text="@string/freeze_group_essential"
                             android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
                             android:textColor="?attr/colorOnSurface" />
 
@@ -476,10 +384,32 @@
                                 android:minWidth="@dimen/hisn_touch_min"
                                 android:minHeight="@dimen/hisn_touch_min" />
                         </LinearLayout>
+
+                        <View
+                            android:layout_width="match_parent"
+                            android:layout_height="1dp"
+                            android:layout_marginVertical="10dp"
+                            android:background="?attr/colorOutlineVariant" />
+
+                        <TextView
+                            android:id="@+id/tvVpnCoveredNotice"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:paddingBottom="6dp"
+                            android:text="@string/freeze_vpn_covered_notice"
+                            android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                            android:textColor="?attr/colorPrimary"
+                            android:visibility="gone" />
+
+                        <LinearLayout
+                            android:id="@+id/layoutEssentialCategoryList"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical" />
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
 
-                <!-- Card B: App Categories -->
+                <!-- 4. Social & Entertainment Card -->
                 <com.google.android.material.card.MaterialCardView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -499,23 +429,12 @@
                         <TextView
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="@string/freeze_section_categories"
+                            android:text="@string/freeze_group_social"
                             android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
                             android:textColor="?attr/colorOnSurface" />
 
-                        <TextView
-                            android:id="@+id/tvVpnCoveredNotice"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="4dp"
-                            android:paddingVertical="6dp"
-                            android:text="@string/freeze_vpn_covered_notice"
-                            android:textAppearance="@style/TextAppearance.Hisn.Caption"
-                            android:textColor="?attr/colorPrimary"
-                            android:visibility="gone" />
-
                         <LinearLayout
-                            android:id="@+id/layoutCategoryList"
+                            android:id="@+id/layoutSocialCategoryList"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="8dp"
@@ -523,8 +442,9 @@
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
 
-                <!-- Card C: Specific Apps (Installed or Google Play) -->
+                <!-- 5. Collapsible Advanced Technical Bypass Card -->
                 <com.google.android.material.card.MaterialCardView
+                    android:id="@+id/cardAdvancedSection"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="14dp"
@@ -537,150 +457,47 @@
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:orientation="vertical"
-                        android:padding="14dp">
+                        android:orientation="vertical">
 
-                        <TextView
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:text="@string/freeze_section_specific_apps"
-                            android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
-                            android:textColor="?attr/colorOnSurface" />
-
-                        <!-- Quick Play Store Actions -->
                         <LinearLayout
+                            android:id="@+id/rowAdvancedToggle"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="10dp"
-                            android:orientation="horizontal">
+                            android:background="?attr/selectableItemBackground"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center_vertical"
+                            android:minHeight="@dimen/hisn_touch_min"
+                            android:orientation="horizontal"
+                            android:paddingHorizontal="14dp"
+                            android:paddingVertical="10dp">
 
-                            <com.google.android.material.button.MaterialButton
-                                android:id="@+id/btnPastePlayLink"
-                                style="@style/Widget.Hisn.Button.Tonal"
+                            <TextView
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
+                                android:layout_marginEnd="8dp"
                                 android:layout_weight="1"
-                                android:text="@string/freeze_btn_paste_play_link"
-                                app:icon="@drawable/ic_copy"
-                                app:iconGravity="textStart" />
+                                android:text="@string/freeze_group_advanced_toggle"
+                                android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
+                                android:textColor="?attr/colorOnSurface" />
 
-                            <com.google.android.material.button.MaterialButton
-                                android:id="@+id/btnOpenPlayStore"
-                                style="@style/Widget.Hisn.Button.Outlined"
-                                android:layout_width="0dp"
-                                android:layout_height="wrap_content"
-                                android:layout_marginStart="8dp"
-                                android:layout_weight="1"
-                                android:text="@string/freeze_btn_open_play_store"
-                                app:icon="@drawable/ic_search"
-                                app:iconGravity="textStart" />
+                            <ImageView
+                                android:id="@+id/ivAdvancedChevron"
+                                android:layout_width="22dp"
+                                android:layout_height="22dp"
+                                android:importantForAccessibility="no"
+                                android:src="@drawable/ic_expand_more"
+                                app:tint="?attr/colorOnSurfaceVariant" />
                         </LinearLayout>
 
-                        <!-- Clipboard Suggestion Banner (after returning from Play Store) -->
-                        <com.google.android.material.card.MaterialCardView
-                            android:id="@+id/cardClipboardSuggestion"
-                            style="@style/Widget.Hisn.Card.StatusSuccess"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="10dp"
-                            android:visibility="gone">
-
-                            <LinearLayout
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:gravity="center_vertical"
-                                android:orientation="horizontal"
-                                android:paddingStart="12dp"
-                                android:paddingEnd="4dp"
-                                android:paddingVertical="8dp">
-
-                                <LinearLayout
-                                    android:layout_width="0dp"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginEnd="8dp"
-                                    android:layout_weight="1"
-                                    android:orientation="vertical">
-
-                                    <TextView
-                                        android:layout_width="match_parent"
-                                        android:layout_height="wrap_content"
-                                        android:text="@string/freeze_clipboard_detected_title"
-                                        android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
-                                        android:textColor="?attr/colorOnSuccessContainer" />
-
-                                    <TextView
-                                        android:id="@+id/tvClipboardAppLabel"
-                                        android:layout_width="match_parent"
-                                        android:layout_height="wrap_content"
-                                        android:ellipsize="end"
-                                        android:maxLines="1"
-                                        android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
-                                        android:textColor="?attr/colorOnSuccessContainer" />
-                                </LinearLayout>
-
-                                <com.google.android.material.button.MaterialButton
-                                    android:id="@+id/btnClipboardAccept"
-                                    style="@style/Widget.Hisn.Button.Text"
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:minWidth="0dp"
-                                    android:paddingHorizontal="10dp"
-                                    android:text="@string/freeze_clipboard_detected_add"
-                                    android:textColor="?attr/colorOnSuccessContainer" />
-
-                                <ImageButton
-                                    android:id="@+id/btnClipboardDismiss"
-                                    android:layout_width="48dp"
-                                    android:layout_height="48dp"
-                                    android:background="?attr/selectableItemBackgroundBorderless"
-                                    android:contentDescription="@string/btn_cancel"
-                                    android:src="@drawable/ic_close"
-                                    app:tint="?attr/colorOnSuccessContainer" />
-                            </LinearLayout>
-                        </com.google.android.material.card.MaterialCardView>
-
-                        <!-- Search / Manual Entry Row -->
                         <LinearLayout
+                            android:id="@+id/layoutAdvancedCategoryList"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="10dp"
-                            android:gravity="top"
-                            android:orientation="horizontal">
-
-                            <com.google.android.material.textfield.TextInputLayout
-                                android:id="@+id/tilAddApp"
-                                style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
-                                android:layout_width="0dp"
-                                android:layout_height="wrap_content"
-                                android:layout_weight="1"
-                                android:hint="@string/freeze_add_app_hint">
-
-                                <com.google.android.material.textfield.MaterialAutoCompleteTextView
-                                    android:id="@+id/actvAddApp"
-                                    android:layout_width="match_parent"
-                                    android:layout_height="wrap_content"
-                                    android:completionThreshold="1"
-                                    android:imeOptions="actionDone"
-                                    android:inputType="textNoSuggestions"
-                                    android:maxLines="1" />
-                            </com.google.android.material.textfield.TextInputLayout>
-
-                            <com.google.android.material.button.MaterialButton
-                                android:id="@+id/btnAddCustomApp"
-                                style="@style/Widget.Hisn.Button.Tonal"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:layout_marginStart="8dp"
-                                android:text="@string/btn_add" />
-                        </LinearLayout>
-
-                        <!-- Added Apps Rows with Icons -->
-                        <LinearLayout
-                            android:id="@+id/layoutCustomPackagesList"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="10dp"
-                            android:orientation="vertical" />
+                            android:orientation="vertical"
+                            android:paddingHorizontal="14dp"
+                            android:paddingBottom="12dp"
+                            android:visibility="gone" />
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
             </LinearLayout>
@@ -697,25 +514,63 @@
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:gravity="end|center_vertical"
-            android:orientation="horizontal"
+            android:orientation="vertical"
             android:paddingHorizontal="20dp"
-            android:paddingVertical="12dp">
+            android:paddingTop="8dp"
+            android:paddingBottom="12dp">
 
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnCancelFreezeConfig"
-                style="@style/Widget.Hisn.Button.Text"
-                android:layout_width="wrap_content"
+            <LinearLayout
+                android:id="@+id/layoutFooterSummary"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="@string/btn_cancel" />
+                android:layout_marginBottom="6dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:visibility="gone">
 
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnApplyFreezeConfig"
-                style="@style/Widget.Hisn.Button.Primary"
-                android:layout_width="wrap_content"
+                <TextView
+                    android:id="@+id/tvLiveBlockedSummary"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="8dp"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:maxLines="2"
+                    android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                    android:textColor="?attr/colorOnSurfaceVariant" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnOpenActiveList"
+                    style="@style/Widget.Hisn.Button.Text"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minWidth="@dimen/hisn_touch_min"
+                    android:minHeight="@dimen/hisn_touch_min"
+                    android:paddingHorizontal="10dp"
+                    android:text="@string/freeze_footer_edit_list_smart" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="10dp"
-                android:text="@string/btn_apply" />
+                android:gravity="end|center_vertical"
+                android:orientation="horizontal">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnCancelFreezeConfig"
+                    style="@style/Widget.Hisn.Button.Text"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/btn_cancel" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnApplyFreezeConfig"
+                    style="@style/Widget.Hisn.Button.Primary"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="10dp"
+                    android:text="@string/btn_apply" />
+            </LinearLayout>
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
 </LinearLayout>

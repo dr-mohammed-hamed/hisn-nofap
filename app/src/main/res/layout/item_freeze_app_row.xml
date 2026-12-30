@@ -47,6 +47,7 @@
                 android:layout_marginStart="6dp"
                 android:background="@drawable/bg_shield_status_badge_neutral"
                 android:ellipsize="end"
+                android:maxWidth="120dp"
                 android:maxLines="1"
                 android:paddingHorizontal="8dp"
                 android:paddingVertical="2dp"
@@ -62,10 +63,20 @@
             android:ellipsize="end"
             android:maxLines="1"
             android:textAlignment="viewStart"
-            android:textAppearance="@style/TextAppearance.Hisn.Monospace"
-            android:textColor="?attr/colorOnSurfaceVariant"
-            android:textDirection="ltr" />
+            android:textAppearance="@style/TextAppearance.Hisn.Caption"
+            android:textColor="?attr/colorOnSurfaceVariant" />
     </LinearLayout>
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnRestoreApp"
+        style="@style/Widget.Hisn.Button.Text"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:contentDescription="@string/freeze_restore_app_cd"
+        android:minWidth="@dimen/hisn_touch_min"
+        android:paddingHorizontal="12dp"
+        android:text="@string/freeze_restore_app_btn"
+        android:visibility="gone" />
 
     <ImageButton
         android:id="@+id/btnRemoveApp"

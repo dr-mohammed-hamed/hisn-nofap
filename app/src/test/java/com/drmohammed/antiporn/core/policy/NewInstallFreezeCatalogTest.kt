@@ -1,5 +1,6 @@
 package com.drmohammed.antiporn.core.policy
 
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -7,6 +8,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NewInstallFreezeCatalogTest {
+
+    @After
+    fun tearDown() {
+        FreezeCatalogStore.resetForTesting()
+    }
 
     @Test
     fun parsePackageInput_acceptsValidPackageNameAndNormalizesCase() {
@@ -135,5 +141,51 @@ class NewInstallFreezeCatalogTest {
         val packages = NewInstallFreezeCatalog.POPULAR_EXTRA_APPS.map { it.packageName }.toSet()
         assertTrue(packages.contains("com.kik.android"))
         assertFalse(packages.contains("kik.android"))
+    }
+
+    @Test
+    fun resolveUnifiedBlockedApps_separatesExcludedAppsAndPreservesSmartExclusions() {
+        val result = NewInstallFreezeCatalog.resolveUnifiedBlockedApps(
+            frozenCategories = setOf(NewInstallFreezeCatalog.CAT_HIGH_RISK_PLATFORMS),
+            customPackages = emptySet(),
+            freezeVpnApps = true,
+            freezeUnmanagedBrowsers = false,
+            excludedPackages = setOf("com.dubox.drive", "com.custom.vpn")
+        )
+
+        assertFalse(result.apps.any { it.packageName == "com.dubox.drive" })
+        val excludedDubox = result.excludedApps.firstOrNull { it.packageName == "com.dubox.drive" }
+        assertTrue(excludedDubox != null && excludedDubox.isExcluded)
+        val excludedVpn = result.excludedApps.firstOrNull { it.packageName == "com.custom.vpn" }
+        assertTrue(excludedVpn != null && excludedVpn.isExcluded && excludedVpn.source == BlockedAppSource.CATEGORY)
+    }
+
+    @Test
+    fun searchCatalog_matchesArabicNameAndAliasesAfterStoreUpdate() {
+        val compiled = CompiledFreezeCatalog(
+            catalogVersion = 2,
+            minAppVersionCode = 1,
+            sourceTier = FreezeCatalogSourceTier.REMOTE_CACHED,
+            entries = listOf(
+                CatalogAppEntry(
+                    packageName = "com.dubox.drive",
+                    displayName = "TeraBox",
+                    categoryId = NewInstallFreezeCatalog.CAT_HIGH_RISK_PLATFORMS,
+                    nameAr = "تيرابوكس",
+                    aliases = listOf("terabox", "تيرا بوكس", "سحابة"),
+                    reasonShort = "مشاركة ملفات"
+                )
+            ),
+            packagesByCategory = mapOf(
+                NewInstallFreezeCatalog.CAT_HIGH_RISK_PLATFORMS to setOf("com.dubox.drive")
+            )
+        )
+        FreezeCatalogStore.setActiveCatalogForTesting(compiled)
+
+        val byArabicName = NewInstallFreezeCatalog.searchCatalog("تيرابوكس")
+        assertTrue(byArabicName.any { it.packageName == "com.dubox.drive" })
+
+        val bySpacedAlias = NewInstallFreezeCatalog.searchCatalog("تيرا بوكس")
+        assertTrue(bySpacedAlias.any { it.packageName == "com.dubox.drive" })
     }
 }

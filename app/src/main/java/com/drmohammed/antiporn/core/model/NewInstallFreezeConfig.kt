@@ -2,6 +2,7 @@ package com.drmohammed.antiporn.core.model
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Locale
 
 enum class NewInstallFreezeMode {
     OFF,
@@ -26,7 +27,8 @@ data class NewInstallFreezeConfig(
     val frozenCategories: Set<String> = emptySet(),
     val freezeUnmanagedBrowsers: Boolean = false,
     val freezeVpnApps: Boolean = false,
-    val customPackages: Set<String> = emptySet()
+    val customPackages: Set<String> = emptySet(),
+    val excludedPackages: Set<String> = emptySet()
 ) {
     fun isActive(): Boolean = when (mode) {
         NewInstallFreezeMode.OFF -> false
@@ -43,13 +45,18 @@ data class NewInstallFreezeConfig(
     fun normalized(): NewInstallFreezeConfig {
         val cleanCategories = frozenCategories
             .asSequence()
-            .map { it.trim().lowercase() }
+            .map { it.trim().lowercase(Locale.ROOT) }
             .filter { it.isNotEmpty() }
             .toSet()
         val cleanPackages = customPackages
             .asSequence()
-            .map { it.trim().lowercase() }
+            .map { it.trim().lowercase(Locale.ROOT) }
             .filter { it.isNotEmpty() }
+            .toSet()
+        val cleanExcluded = excludedPackages
+            .asSequence()
+            .map { it.trim().lowercase(Locale.ROOT) }
+            .filter { it.isNotEmpty() && it !in cleanPackages }
             .toSet()
         val effectiveMode = if (
             mode == NewInstallFreezeMode.CUSTOM &&
@@ -65,7 +72,8 @@ data class NewInstallFreezeConfig(
         return copy(
             mode = effectiveMode,
             frozenCategories = cleanCategories,
-            customPackages = cleanPackages
+            customPackages = cleanPackages,
+            excludedPackages = cleanExcluded
         )
     }
 
@@ -76,7 +84,8 @@ data class NewInstallFreezeConfig(
             "frozenCategories" to norm.frozenCategories.sorted(),
             "freezeUnmanagedBrowsers" to norm.freezeUnmanagedBrowsers,
             "freezeVpnApps" to norm.freezeVpnApps,
-            "customPackages" to norm.customPackages.sorted()
+            "customPackages" to norm.customPackages.sorted(),
+            "excludedPackages" to norm.excludedPackages.sorted()
         )
     }
 
@@ -88,6 +97,7 @@ data class NewInstallFreezeConfig(
             put("freezeUnmanagedBrowsers", norm.freezeUnmanagedBrowsers)
             put("freezeVpnApps", norm.freezeVpnApps)
             put("customPackages", JSONArray(norm.customPackages.sorted()))
+            put("excludedPackages", JSONArray(norm.excludedPackages.sorted()))
         }
     }
 
@@ -113,12 +123,17 @@ data class NewInstallFreezeConfig(
                 ?.mapNotNull { it as? String }
                 ?.toSet()
                 ?: emptySet()
+            val excluded = (map["excludedPackages"] as? Iterable<*>)
+                ?.mapNotNull { it as? String }
+                ?.toSet()
+                ?: emptySet()
             return NewInstallFreezeConfig(
                 mode = mode,
                 frozenCategories = categories,
                 freezeUnmanagedBrowsers = unmanagedBrowsers,
                 freezeVpnApps = vpnApps,
-                customPackages = packages
+                customPackages = packages,
+                excludedPackages = excluded
             ).normalized()
         }
 
@@ -137,12 +152,14 @@ data class NewInstallFreezeConfig(
             val unmanagedBrowsers = json.optBoolean("freezeUnmanagedBrowsers", false)
             val vpnApps = json.optBoolean("freezeVpnApps", false)
             val packages = readStringSet(json.optJSONArray("customPackages"))
+            val excluded = readStringSet(json.optJSONArray("excludedPackages"))
             return NewInstallFreezeConfig(
                 mode = mode,
                 frozenCategories = categories,
                 freezeUnmanagedBrowsers = unmanagedBrowsers,
                 freezeVpnApps = vpnApps,
-                customPackages = packages
+                customPackages = packages,
+                excludedPackages = excluded
             ).normalized()
         }
 

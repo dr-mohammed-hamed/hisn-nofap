@@ -183,6 +183,7 @@ class AppModuleTest : KoinTest {
             com.drmohammed.antiporn.plus.ui.PlusCustomizationViewModel::class,
             com.drmohammed.antiporn.work.PlusEntitlementSyncWorker::class,
             com.drmohammed.antiporn.work.PageShieldRulesSyncWorker::class,
+            com.drmohammed.antiporn.work.FreezeCatalogSyncWorker::class,
             com.drmohammed.antiporn.ui.control.gate.engine.DelayedUnlockReadyWorker::class,
             com.drmohammed.antiporn.ui.control.gate.engine.EmergencyRecoveryReadyWorker::class
         )
@@ -193,7 +194,7 @@ class AppModuleTest : KoinTest {
                 registeredTypes.contains(expected)
             )
         }
-        assertEquals(105, registeredTypes.size)
+        assertEquals(106, registeredTypes.size)
     }
 
     @Test

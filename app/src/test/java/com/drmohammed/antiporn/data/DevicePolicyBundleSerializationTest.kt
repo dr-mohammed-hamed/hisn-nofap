@@ -618,4 +618,32 @@ class DevicePolicyBundleSerializationTest {
         assertEquals(setOf("vpn"), restored.newInstallFreezeConfig.frozenCategories)
         assertEquals(setOf("com.discord"), restored.newInstallFreezeConfig.customPackages)
     }
+
+    @Test
+    fun newInstallFreezeConfig_roundTripsExcludedPackagesAndDefaultsWhenAbsent() {
+        val cfg = com.drmohammed.antiporn.core.model.NewInstallFreezeConfig(
+            mode = com.drmohammed.antiporn.core.model.NewInstallFreezeMode.CUSTOM,
+            frozenCategories = setOf("high_risk_platforms"),
+            excludedPackages = setOf("  Com.Dubox.Drive  ")
+        )
+        val fromJson = com.drmohammed.antiporn.core.model.NewInstallFreezeConfig.fromJson(cfg.toJson())
+        assertEquals(setOf("com.dubox.drive"), fromJson.excludedPackages)
+
+        val fromMap = com.drmohammed.antiporn.core.model.NewInstallFreezeConfig.fromMap(cfg.toMap())
+        assertEquals(setOf("com.dubox.drive"), fromMap.excludedPackages)
+
+        val legacyJson = org.json.JSONObject("""{"mode": "CUSTOM", "frozenCategories": ["vpn"]}""")
+        assertTrue(com.drmohammed.antiporn.core.model.NewInstallFreezeConfig.fromJson(legacyJson).excludedPackages.isEmpty())
+
+        val legacyMap = mapOf<String, Any?>("mode" to "CUSTOM", "frozenCategories" to listOf("vpn"))
+        assertTrue(com.drmohammed.antiporn.core.model.NewInstallFreezeConfig.fromMap(legacyMap).excludedPackages.isEmpty())
+
+        val conflicting = com.drmohammed.antiporn.core.model.NewInstallFreezeConfig(
+            mode = com.drmohammed.antiporn.core.model.NewInstallFreezeMode.CUSTOM,
+            customPackages = setOf("com.dubox.drive"),
+            excludedPackages = setOf("com.dubox.drive", "com.bigo.live")
+        ).normalized()
+        assertEquals(setOf("com.dubox.drive"), conflicting.customPackages)
+        assertEquals(setOf("com.bigo.live"), conflicting.excludedPackages)
+    }
 }

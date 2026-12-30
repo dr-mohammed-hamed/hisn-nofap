@@ -311,6 +311,9 @@ val appModule = module {
         com.drmohammed.antiporn.work.PageShieldRulesSyncWorker(androidContext(), workerParams)
     }
     worker { (workerParams: WorkerParameters) ->
+        com.drmohammed.antiporn.work.FreezeCatalogSyncWorker(androidContext(), workerParams)
+    }
+    worker { (workerParams: WorkerParameters) ->
         com.drmohammed.antiporn.ui.control.gate.engine.DelayedUnlockReadyWorker(
             androidContext(),
             workerParams,

@@ -3625,16 +3625,9 @@
     <string name="crash_recovery_share_failed_toast">تعذّر فتح نافذة المشاركة، تم نسخ التقرير للحافظة بدلاً من ذلك</string>
     <!-- Selective & Category-Based Auto-Freeze for New Installs -->
     <string name="freeze_config_sheet_title">تجميد التطبيقات الجديدة تلقائياً</string>
-    <string name="freeze_config_sheet_subtitle">اختر التطبيقات التي يتم تجميدها تلقائياً وإرسالها لقائمة الانتظار فور تثبيتها.</string>
-    <string name="freeze_mode_off">إيقاف</string>
     <string name="freeze_mode_all">جميع التطبيقات الجديدة (حماية شاملة)</string>
-    <string name="freeze_mode_custom">تجميد تلقائي ذكي</string>
-    <string name="freeze_section_categories">فئات التطبيقات</string>
-    <string name="freeze_section_smart_detection">الكشف الذكي التلقائي</string>
-    <string name="freeze_section_specific_apps">تطبيقات محددة (حتى لو غير مثبّتة)</string>
     <string name="freeze_smart_unmanaged_browsers">أي متصفح غير مُدار</string>
     <string name="freeze_smart_vpn_apps">أي تطبيق VPN</string>
-    <string name="freeze_add_app_hint">ابحث باسم التطبيق أو الصق رابطه</string>
     <string name="freeze_invalid_package_error">أدخل اسم حزمة صحيحاً أو رابط Google Play</string>
     <string name="freeze_custom_empty_warning">اختر فئة أو خيار كشف أو تطبيقاً واحداً على الأقل</string>
     <string name="freeze_summary_off">متوقف</string>
@@ -3642,13 +3635,9 @@
     <string name="shield_active_freeze_custom_desc">تجميد وحظر فوري لتطبيقات فئات أو قواعد محددة فور تثبيتها حتى مراجعتها والموافقة عليها.</string>
     <string name="freeze_summary_custom">مخصص (%1$s، %2$s)</string>
     <!-- Auto-Freeze New Installs v2 Redesign -->
-    <string name="freeze_mode_off_desc">السماح بتثبيت التطبيقات الجديدة بدون تجميد تلقائي</string>
-    <string name="freeze_mode_all_desc">تجميد أي تطبيق جديد فوراً حتى تعتمده</string>
-    <string name="freeze_mode_custom_desc">تجميد الفئات والتطبيقات المختارة فقط عند تثبيتها</string>
     <string name="freeze_live_summary_off">الحماية التلقائية للتطبيقات الجديدة متوقفة</string>
     <string name="freeze_live_summary_all">سيتم تجميد جميع التطبيقات الجديدة تلقائياً</string>
     <string name="freeze_live_summary_custom_empty">اختر فئة أو تطبيقاً واحداً على الأقل</string>
-    <string name="freeze_live_summary_custom_prefix">سيتجمّد عند التثبيت: %1$s</string>
     <string name="freeze_summary_part_categories">%1$d فئة (%2$d تطبيق)</string>
     <string name="freeze_summary_part_smart_vpn">أي VPN</string>
     <string name="freeze_summary_part_smart_browsers">أي متصفح غير مُدار</string>
@@ -3658,12 +3647,7 @@
     <string name="freeze_category_preview_btn">معاينة (%1$d)</string>
     <string name="freeze_category_preview_title">التطبيقات المشمولة في %1$s</string>
     <string name="freeze_category_covered_by_smart_vpn">مشمولة تلقائياً عبر كشف أي VPN</string>
-    <string name="freeze_btn_paste_play_link">لصق رابط</string>
-    <string name="freeze_btn_open_play_store">متجر Play</string>
     <string name="freeze_play_store_tip">في متجر Play اضغط مشاركة ← نسخ الرابط، ثم عد إلى حصن لإضافته فوراً</string>
-    <string name="freeze_summary_view_all">عرض الكل</string>
-    <string name="freeze_unified_sheet_title">القائمة الموحدة للتجميد التلقائي</string>
-    <string name="freeze_unified_sheet_subtitle">كل القواعد والتطبيقات التي ستتجمّد فور تثبيتها على الجهاز</string>
     <string name="freeze_unified_section_smart">الكشف الذكي التلقائي</string>
     <string name="freeze_unified_section_apps">التطبيقات المدرجة (%1$d)</string>
     <string name="freeze_preview_search_hint">ابحث في القائمة…</string>
@@ -3674,7 +3658,6 @@
     <string name="freeze_clipboard_detected_title">تم اكتشاف رابط من متجر Play</string>
     <string name="freeze_clipboard_detected_add">إضافة</string>
     <string name="freeze_vpn_covered_notice">فئة تطبيقات VPN مشمولة تلقائياً لأن «كشف أي VPN» مفعّل بالأعلى.</string>
-    <string name="freeze_clipboard_no_play_link">لا يوجد رابط تطبيق Google Play في الحافظة</string>
     <string name="freeze_added_app_toast">تمت إضافة %1$s لقائمة التجميد التلقائي</string>
     <plurals name="freeze_rules_count">
         <item quantity="zero">بدون قواعد</item>
@@ -3716,8 +3699,40 @@
     <string name="freeze_cat_random_chat_desc">تطبيقات المحادثة العشوائية ومجهولي الهوية</string>
     <string name="freeze_cat_local_adb_title">أدوات ADB والطرفية</string>
     <string name="freeze_cat_local_adb_desc">أدوات الطرفية وإدارة الجهاز المحلية</string>
-    <string name="freeze_cat_high_risk_platforms_title">منصات وتطبيقات عالية الخطورة</string>
-    <string name="freeze_cat_high_risk_platforms_desc">تطبيقات ومنصات مشاركة يُشتكى من استغلالها لمحتوى غير لائق (مثل TeraBox)</string>
+    <string name="freeze_cat_high_risk_platforms_title">منصات يُساء استخدامها</string>
+    <string name="freeze_cat_high_risk_platforms_desc">منصات مشاركة وبث شائعة الانتكاس (مثل TeraBox وBigo)</string>
+
+    <!-- New Install Freeze V2.0 Simple UX -->
+    <string name="freeze_segment_off">إيقاف</string>
+    <string name="freeze_segment_smart">ذكي</string>
+    <string name="freeze_segment_all">شامل</string>
+    <string name="freeze_mode_hint_off">لن يتم تجميد أي تطبيق جديد تلقائياً.</string>
+    <string name="freeze_mode_hint_smart">يجمّد الفئات والتطبيقات التي تختارها فقط، مع إمكانية استثناء أي تطبيق.</string>
+    <string name="freeze_mode_hint_all">يجمّد كل تطبيق جديد تثبّته فوراً حتى توافق عليه بنفسك.</string>
+    <string name="freeze_recommended_pack_title">باقة الحماية الموصى بها</string>
+    <string name="freeze_recommended_pack_desc">تفعيل حماية VPN ومتصفحات التخفي والمواعدة والمحادثات العشوائية والمنصات عالية الخطورة بضغطة واحدة</string>
+    <string name="freeze_recommended_pack_btn">تفعيل الباقة</string>
+    <string name="freeze_recommended_pack_applied_toast">تم تفعيل باقة الحماية الموصى بها</string>
+    <string name="freeze_search_unified_hint">ابحث عن تطبيق لتجميده أو الصق رابط Play…</string>
+    <string name="freeze_search_fallback_play">لم تجده؟ ابحث في متجر Play</string>
+    <string name="freeze_group_essential">حماية أساسية موصى بها</string>
+    <string name="freeze_group_social">التواصل والترفيه</string>
+    <string name="freeze_group_advanced_toggle">خيارات متقدمة (منع التحايل التقني)</string>
+    <string name="freeze_footer_edit_list">تعديل القائمة (%1$d)</string>
+    <string name="freeze_footer_edit_list_smart">عرض القواعد</string>
+    <string name="freeze_cat_preview_with_excluded">معاينة (%1$d) • %2$d مستثنى</string>
+    <string name="freeze_filter_all">الكل (%1$d)</string>
+    <string name="freeze_filter_installed">مثبّت الآن (%1$d)</string>
+    <string name="freeze_filter_excluded">مستثنى (%1$d)</string>
+    <string name="freeze_exclude_app_cd">استثناء التطبيق من التجميد</string>
+    <string name="freeze_restore_app_btn">إعادة</string>
+    <string name="freeze_restore_app_cd">إعادة التطبيق لقائمة التجميد</string>
+    <string name="freeze_excluded_app_toast">تم استثناء %1$s من التجميد التلقائي</string>
+    <string name="freeze_restored_app_toast">تمت إعادة %1$s لقائمة التجميد التلقائي</string>
+    <string name="freeze_removed_custom_toast">تمت إزالة %1$s من القائمة</string>
+    <string name="freeze_badge_excluded">مستثنى</string>
+    <string name="freeze_active_list_title">التطبيقات المشمولة بالتجميد</string>
+    <string name="freeze_active_list_subtitle">يمكنك استثناء أو إزالة أي تطبيق بضغطة واحدة</string>
     <string name="dialog_freeze_matched_installed_title">تطبيقات مطابقة مثبّتة حالياً</string>
     <string name="btn_freeze_selected_now">تجميد الآن</string>
     <string name="btn_skip_new_installs_only">التثبيتات الجديدة فقط</string>
@@ -4163,8 +4178,6 @@
     <string name="app_control_cooldown_dialog_title">مدة التهدئة بعد الجلسة</string>
     <string name="app_control_cooldown_dialog_hint">المدة بالدقائق (1 - 120)</string>
     <string name="app_control_cooldown_invalid_range">أدخل رقماً صحيحاً بين 1 و 120 دقيقة</string>
-    <string name="freeze_mode_smart_recommended_badge">موصى به</string>
-    <string name="freeze_mode_all_title_v2">تجميد شامل (يجمّد كل تطبيق تثبّته)</string>
     <string name="restriction_mode_allow_selected_only">سماح المحددة فقط</string>
     <string name="restriction_mode_block_selected_only">حظر المحددة فقط</string>
     <string name="fortress_picker_title_allowlist">التطبيقات المسموحة في الحصن</string>

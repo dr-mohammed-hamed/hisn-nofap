@@ -44,7 +44,10 @@
             style="@style/Widget.Hisn.Button.Text"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:minWidth="0dp"
+            android:ellipsize="end"
+            android:maxWidth="136dp"
+            android:maxLines="1"
+            android:minWidth="@dimen/hisn_touch_min"
             android:paddingHorizontal="8dp"
             android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
             android:textColor="?attr/colorPrimary" />

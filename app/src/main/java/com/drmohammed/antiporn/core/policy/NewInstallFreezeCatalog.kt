@@ -2,6 +2,7 @@ package com.drmohammed.antiporn.core.policy
 
 import androidx.annotation.StringRes
 import com.drmohammed.antiporn.R
+import java.util.Locale
 
 data class FreezeCategorySpec(
     val id: String,
@@ -13,7 +14,11 @@ data class FreezeCategorySpec(
 data class CatalogAppEntry(
     val packageName: String,
     val displayName: String,
-    val categoryId: String? = null
+    val categoryId: String? = null,
+    val nameAr: String? = null,
+    val aliases: List<String> = emptyList(),
+    val reasonShort: String? = null,
+    val reasonShortEn: String? = null
 )
 
 enum class BlockedAppSource {
@@ -25,13 +30,18 @@ data class UnifiedBlockedAppItem(
     val packageName: String,
     val displayName: String,
     val source: BlockedAppSource,
-    val categoryIds: Set<String> = emptySet()
+    val categoryIds: Set<String> = emptySet(),
+    val isExcluded: Boolean = false,
+    val reasonShort: String? = null,
+    val reasonShortEn: String? = null,
+    val isAlsoCustom: Boolean = false
 )
 
 data class UnifiedFreezeResolution(
     val freezeVpnApps: Boolean,
     val freezeUnmanagedBrowsers: Boolean,
-    val apps: List<UnifiedBlockedAppItem>
+    val apps: List<UnifiedBlockedAppItem>,
+    val excludedApps: List<UnifiedBlockedAppItem> = emptyList()
 )
 
 object NewInstallFreezeCatalog {
@@ -57,7 +67,7 @@ object NewInstallFreezeCatalog {
         AppPolicyRegistry.RULES
             .asSequence()
             .filter { !it.isWildcard && it.highRiskCategory == category }
-            .map { it.pattern.lowercase() }
+            .map { it.pattern.lowercase(Locale.ROOT) }
             .toSet()
 
     val DATING_AND_18_PLUS_PACKAGES: Set<String> = setOf(
@@ -184,30 +194,29 @@ object NewInstallFreezeCatalog {
         CatalogAppEntry("com.mobile.legends", "Mobile Legends")
     )
 
-    val SEARCHABLE_CATALOG: List<CatalogAppEntry> by lazy {
-        val seen = LinkedHashMap<String, CatalogAppEntry>()
-        for (rule in AppPolicyRegistry.RULES) {
-            if (!rule.isWildcard && rule.highRiskCategory != null) {
-                val pkg = rule.pattern.lowercase()
-                seen[pkg] = CatalogAppEntry(pkg, rule.description, mapRegistryCategoryToId(rule.highRiskCategory))
-            }
-        }
-        for (entry in POPULAR_EXTRA_APPS) {
-            seen.putIfAbsent(entry.packageName.lowercase(), entry)
-        }
-        seen.values.sortedBy { it.displayName.lowercase() }
+    val SEARCHABLE_CATALOG: List<CatalogAppEntry>
+        get() = effectiveSearchableCatalog()
+
+    fun effectiveSearchableCatalog(): List<CatalogAppEntry> =
+        FreezeCatalogSearchHelper.effectiveSearchableCatalog(POPULAR_EXTRA_APPS)
+
+    fun effectiveCategoryPackages(categoryId: String): Set<String> {
+        val normalizedCat = categoryId.trim().lowercase(Locale.ROOT)
+        val staticSet = CATEGORY_BY_ID[normalizedCat]?.packages.orEmpty()
+        val remoteSet = FreezeCatalogStore.activeCatalog()?.packagesByCategory?.get(normalizedCat).orEmpty()
+        return if (remoteSet.isEmpty()) staticSet else staticSet + remoteSet
     }
 
     fun matchesCategory(packageName: String, categoryId: String): Boolean {
-        val normalizedPkg = packageName.trim().lowercase()
-        val normalizedCat = categoryId.trim().lowercase()
-        if (CATEGORY_BY_ID[normalizedCat]?.packages?.contains(normalizedPkg) == true) {
+        val normalizedPkg = packageName.trim().lowercase(Locale.ROOT)
+        val normalizedCat = categoryId.trim().lowercase(Locale.ROOT)
+        if (effectiveCategoryPackages(normalizedCat).contains(normalizedPkg)) {
             return true
         }
         return AppPolicyRegistry.RULES.any { rule ->
             rule.isWildcard &&
                 rule.highRiskCategory != null &&
-                mapRegistryCategoryToId(rule.highRiskCategory) == normalizedCat &&
+                FreezeCatalogSearchHelper.mapRegistryCategoryToId(rule.highRiskCategory) == normalizedCat &&
                 rule.matches(normalizedPkg)
         }
     }
@@ -227,7 +236,7 @@ object NewInstallFreezeCatalog {
         if (trimmed.isEmpty()) return null
         val extracted = PLAY_STORE_ID_REGEX.find(trimmed)?.groupValues?.getOrNull(1) ?: trimmed
         val candidate = extracted.trim()
-        return if (PACKAGE_NAME_REGEX.matches(candidate)) candidate.lowercase() else null
+        return if (PACKAGE_NAME_REGEX.matches(candidate)) candidate.lowercase(Locale.ROOT) else null
     }
 
     /**
@@ -238,22 +247,34 @@ object NewInstallFreezeCatalog {
     fun parsePlayStoreUrl(sharedText: String): String? {
         val match = PLAY_STORE_URL_ID_REGEX.find(sharedText) ?: return null
         val candidate = match.groupValues.getOrNull(1)?.trim().orEmpty()
-        return if (PACKAGE_NAME_REGEX.matches(candidate)) candidate.lowercase() else null
+        return if (PACKAGE_NAME_REGEX.matches(candidate)) candidate.lowercase(Locale.ROOT) else null
     }
 
     fun getCategoryPreviewApps(categoryId: String): List<CatalogAppEntry> {
-        val spec = CATEGORY_BY_ID[categoryId.trim().lowercase()] ?: return emptyList()
-        val nameByPkg = SEARCHABLE_CATALOG.associate { it.packageName.lowercase() to it.displayName }
-        return spec.packages
+        val entryByPkg = effectiveSearchableCatalog().associateBy { it.packageName.lowercase(Locale.ROOT) }
+        return getCategoryPreviewAppsInternal(categoryId, entryByPkg)
+    }
+
+    private fun getCategoryPreviewAppsInternal(
+        categoryId: String,
+        entryByPkg: Map<String, CatalogAppEntry>
+    ): List<CatalogAppEntry> {
+        val spec = CATEGORY_BY_ID[categoryId.trim().lowercase(Locale.ROOT)] ?: return emptyList()
+        return effectiveCategoryPackages(spec.id)
             .map { pkg ->
-                val norm = pkg.lowercase()
+                val norm = pkg.lowercase(Locale.ROOT)
+                val catalogEntry = entryByPkg[norm]
                 CatalogAppEntry(
                     packageName = norm,
-                    displayName = nameByPkg[norm] ?: norm,
-                    categoryId = spec.id
+                    displayName = catalogEntry?.displayName ?: norm,
+                    categoryId = spec.id,
+                    nameAr = catalogEntry?.nameAr,
+                    aliases = catalogEntry?.aliases.orEmpty(),
+                    reasonShort = catalogEntry?.reasonShort,
+                    reasonShortEn = catalogEntry?.reasonShortEn
                 )
             }
-            .sortedBy { it.displayName.lowercase() }
+            .sortedBy { it.displayName.lowercase(Locale.ROOT) }
     }
 
     fun resolveUnifiedBlockedApps(
@@ -261,87 +282,114 @@ object NewInstallFreezeCatalog {
         customPackages: Set<String>,
         freezeVpnApps: Boolean,
         freezeUnmanagedBrowsers: Boolean,
-        displayNameOverrides: Map<String, String> = emptyMap()
+        displayNameOverrides: Map<String, String> = emptyMap(),
+        excludedPackages: Set<String> = emptySet()
     ): UnifiedFreezeResolution {
-        val normalizedCategories = frozenCategories.map { it.trim().lowercase() }.toSet()
+        val normalizedCategories = frozenCategories.map { it.trim().lowercase(Locale.ROOT) }.toSet()
+        val normalizedExcluded = excludedPackages
+            .asSequence()
+            .map { it.trim().lowercase(Locale.ROOT) }
+            .filter { it.isNotEmpty() }
+            .toSet()
         val normalizedOverrides = displayNameOverrides.entries.associate { (pkg, name) ->
-            pkg.trim().lowercase() to name
+            pkg.trim().lowercase(Locale.ROOT) to name
         }
-        val nameByPkg = SEARCHABLE_CATALOG.associate { it.packageName.lowercase() to it.displayName }
+        val entryByPkg = effectiveSearchableCatalog().associateBy { it.packageName.lowercase(Locale.ROOT) }
         val resolved = LinkedHashMap<String, UnifiedBlockedAppItem>()
 
         for (spec in CATEGORIES) {
             if (spec.id !in normalizedCategories) continue
-            for (entry in getCategoryPreviewApps(spec.id)) {
-                val pkg = entry.packageName.lowercase()
+            for (entry in getCategoryPreviewAppsInternal(spec.id, entryByPkg)) {
+                val pkg = entry.packageName.lowercase(Locale.ROOT)
                 val overrideName = normalizedOverrides[pkg]?.takeIf { it.isNotBlank() }
                 val existing = resolved[pkg]
                 if (existing != null) {
                     resolved[pkg] = existing.copy(
                         displayName = overrideName ?: existing.displayName,
-                        categoryIds = existing.categoryIds + spec.id
+                        categoryIds = existing.categoryIds + spec.id,
+                        reasonShort = existing.reasonShort ?: entry.reasonShort,
+                        reasonShortEn = existing.reasonShortEn ?: entry.reasonShortEn
                     )
                 } else {
                     resolved[pkg] = UnifiedBlockedAppItem(
                         packageName = pkg,
                         displayName = overrideName ?: entry.displayName,
                         source = BlockedAppSource.CATEGORY,
-                        categoryIds = setOf(spec.id)
+                        categoryIds = setOf(spec.id),
+                        isExcluded = pkg in normalizedExcluded,
+                        reasonShort = entry.reasonShort,
+                        reasonShortEn = entry.reasonShortEn
                     )
                 }
             }
         }
 
         val sortedCustom = customPackages
-            .map { it.trim().lowercase() }
+            .map { it.trim().lowercase(Locale.ROOT) }
             .filter { it.isNotEmpty() }
             .distinct()
             .sorted()
 
         for (pkg in sortedCustom) {
             val overrideName = normalizedOverrides[pkg]?.takeIf { it.isNotBlank() }
+            val catalogEntry = entryByPkg[pkg]
             val existing = resolved[pkg]
             if (existing != null) {
                 resolved[pkg] = existing.copy(
-                    displayName = overrideName ?: existing.displayName
+                    displayName = overrideName ?: existing.displayName,
+                    isExcluded = false,
+                    isAlsoCustom = true,
+                    reasonShort = existing.reasonShort ?: catalogEntry?.reasonShort,
+                    reasonShortEn = existing.reasonShortEn ?: catalogEntry?.reasonShortEn
                 )
             } else {
                 resolved[pkg] = UnifiedBlockedAppItem(
                     packageName = pkg,
-                    displayName = overrideName ?: nameByPkg[pkg] ?: pkg,
+                    displayName = overrideName ?: catalogEntry?.displayName ?: pkg,
                     source = BlockedAppSource.CUSTOM,
-                    categoryIds = emptySet()
+                    categoryIds = emptySet(),
+                    isExcluded = false,
+                    isAlsoCustom = true,
+                    reasonShort = catalogEntry?.reasonShort,
+                    reasonShortEn = catalogEntry?.reasonShortEn
                 )
             }
         }
 
-        val sortedApps = resolved.values.sortedWith(
-            compareBy<UnifiedBlockedAppItem> { if (it.source == BlockedAppSource.CUSTOM) 0 else 1 }
-                .thenBy { it.displayName.lowercase() }
-        )
+        val customSet = sortedCustom.toSet()
+        for (pkg in normalizedExcluded.sorted()) {
+            if (pkg in resolved || pkg in customSet) continue
+            val overrideName = normalizedOverrides[pkg]?.takeIf { it.isNotBlank() }
+            val catalogEntry = entryByPkg[pkg]
+            resolved[pkg] = UnifiedBlockedAppItem(
+                packageName = pkg,
+                displayName = overrideName ?: catalogEntry?.displayName ?: pkg,
+                source = BlockedAppSource.CATEGORY,
+                categoryIds = emptySet(),
+                isExcluded = true,
+                reasonShort = catalogEntry?.reasonShort,
+                reasonShortEn = catalogEntry?.reasonShortEn
+            )
+        }
+
+        val activeApps = resolved.values
+            .filter { !it.isExcluded }
+            .sortedWith(
+                compareBy<UnifiedBlockedAppItem> { if (it.source == BlockedAppSource.CUSTOM) 0 else 1 }
+                    .thenBy { it.displayName.lowercase(Locale.ROOT) }
+            )
+        val excludedApps = resolved.values
+            .filter { it.isExcluded }
+            .sortedBy { it.displayName.lowercase(Locale.ROOT) }
 
         return UnifiedFreezeResolution(
             freezeVpnApps = freezeVpnApps,
             freezeUnmanagedBrowsers = freezeUnmanagedBrowsers,
-            apps = sortedApps
+            apps = activeApps,
+            excludedApps = excludedApps
         )
     }
 
-    fun searchCatalog(query: String, limit: Int = 12): List<CatalogAppEntry> {
-        val q = query.trim().lowercase()
-        if (q.isEmpty()) return SEARCHABLE_CATALOG.take(limit)
-        return SEARCHABLE_CATALOG
-            .filter { it.displayName.lowercase().contains(q) || it.packageName.contains(q) }
-            .take(limit)
-    }
-
-    private fun mapRegistryCategoryToId(registryCategory: String): String? = when (registryCategory) {
-        AppPolicyRegistry.CATEGORY_PROXY_BROWSER -> CAT_PROXY_BROWSERS
-        AppPolicyRegistry.CATEGORY_TELEGRAM -> CAT_TELEGRAM
-        AppPolicyRegistry.CATEGORY_TIKTOK -> CAT_TIKTOK
-        AppPolicyRegistry.CATEGORY_OPEN_SOCIAL -> CAT_OPEN_SOCIAL
-        AppPolicyRegistry.CATEGORY_RANDOM_CHAT -> CAT_RANDOM_CHAT
-        AppPolicyRegistry.CATEGORY_LOCAL_ADB -> CAT_LOCAL_ADB
-        else -> null
-    }
+    fun searchCatalog(query: String, limit: Int = 12): List<CatalogAppEntry> =
+        FreezeCatalogSearchHelper.search(effectiveSearchableCatalog(), query, limit)
 }

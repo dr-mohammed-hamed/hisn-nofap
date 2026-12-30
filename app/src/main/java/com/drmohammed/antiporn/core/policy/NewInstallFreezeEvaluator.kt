@@ -55,6 +55,7 @@ object NewInstallFreezeEvaluator {
             NewInstallFreezeMode.OFF -> false
             NewInstallFreezeMode.ALL -> true
             NewInstallFreezeMode.CUSTOM -> {
+                if (normalizedPkg in norm.excludedPackages) return false
                 if (normalizedPkg in norm.customPackages) return true
                 if (NewInstallFreezeCatalog.matchesAnyCategory(normalizedPkg, norm.frozenCategories)) return true
                 if (norm.freezeUnmanagedBrowsers) {
@@ -91,7 +92,8 @@ object NewInstallFreezeEvaluator {
                     (initNorm.frozenCategories - draftNorm.frozenCategories).isNotEmpty() ||
                         (initNorm.freezeUnmanagedBrowsers && !draftNorm.freezeUnmanagedBrowsers) ||
                         (initNorm.freezeVpnApps && !draftNorm.freezeVpnApps) ||
-                        (initNorm.customPackages - draftNorm.customPackages).isNotEmpty()
+                        (initNorm.customPackages - draftNorm.customPackages).isNotEmpty() ||
+                        (draftNorm.excludedPackages - initNorm.excludedPackages).isNotEmpty()
                 }
             }
         }
@@ -118,7 +120,8 @@ object NewInstallFreezeEvaluator {
             frozenCategories = cur.frozenCategories + prop.frozenCategories,
             freezeUnmanagedBrowsers = cur.freezeUnmanagedBrowsers || prop.freezeUnmanagedBrowsers,
             freezeVpnApps = cur.freezeVpnApps || prop.freezeVpnApps,
-            customPackages = cur.customPackages + prop.customPackages
+            customPackages = cur.customPackages + prop.customPackages,
+            excludedPackages = cur.excludedPackages intersect prop.excludedPackages
         ).normalized()
     }
 

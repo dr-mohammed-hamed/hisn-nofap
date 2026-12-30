@@ -9,18 +9,22 @@ import androidx.core.view.isVisible
 import androidx.fragment.app.setFragmentResult
 import androidx.lifecycle.lifecycleScope
 import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.model.NewInstallFreezeConfig
 import com.drmohammed.antiporn.core.model.NewInstallFreezeMode
+import com.drmohammed.antiporn.core.policy.NewInstallFreezeCatalog
 import com.drmohammed.antiporn.databinding.BottomSheetNewInstallFreezeBinding
 import com.drmohammed.antiporn.ui.common.HisnFeedback
 import com.drmohammed.antiporn.ui.common.HisnSheetDismissGuard
 import com.drmohammed.antiporn.ui.common.HisnSheetDismissPolicy
 import com.drmohammed.antiporn.ui.common.applyBottomSheetInsets
 import com.drmohammed.antiporn.ui.common.configureLandscapeFriendlySheet
+import com.drmohammed.antiporn.ui.common.showSafely
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import timber.log.Timber
+import java.util.Locale
 
 class NewInstallFreezeConfigBottomSheet : BottomSheetDialogFragment() {
 
@@ -30,8 +34,11 @@ class NewInstallFreezeConfigBottomSheet : BottomSheetDialogFragment() {
     private lateinit var baselineConfig: NewInstallFreezeConfig
     private var selectedMode: NewInstallFreezeMode = NewInstallFreezeMode.OFF
     private var isRemoteMode: Boolean = false
+    private var isAdvancedExpanded: Boolean = false
+    private var suppressModeListener: Boolean = false
     private val selectedCategories = LinkedHashSet<String>()
     private val customPackages = LinkedHashSet<String>()
+    private val excludedPackages = LinkedHashSet<String>()
     private val displayNameByPackage = HashMap<String, String>()
     private val installedPackageSet = HashSet<String>()
     private val fetchingMetadataPackages = HashSet<String>()
@@ -76,12 +83,19 @@ class NewInstallFreezeConfigBottomSheet : BottomSheetDialogFragment() {
         selectedCategories.addAll(initialConfig.frozenCategories)
         customPackages.clear()
         customPackages.addAll(initialConfig.customPackages)
+        excludedPackages.clear()
+        excludedPackages.addAll(initialConfig.excludedPackages)
+        isAdvancedExpanded = NewInstallFreezeCatalog.CAT_LOCAL_ADB in selectedCategories
 
         playInputHelper.setupSpecificAppsInput(arguments?.getStringArrayList(ARG_INSTALLED_APPS).orEmpty())
         setupSmartSwitches(initialConfig)
-        setupModeCards()
+        setupModeToggle()
+        setupRecommendedPack()
+        setupAdvancedToggle()
         setupCategoryRows()
         playInputHelper.setupPlayStoreActions()
+        setupPreviewMutationListener()
+
         dismissGuard = HisnSheetDismissGuard(
             fragment = this,
             policy = HisnSheetDismissPolicy.GUARDED_DRAFT,
@@ -91,12 +105,14 @@ class NewInstallFreezeConfigBottomSheet : BottomSheetDialogFragment() {
         applyPrefillIfNeeded(savedInstanceState)
 
         renderModeSelection()
+        renderAdvancedState()
         renderCustomPackagesList()
         updateLiveBlockedSummary()
         updateDirtyState()
 
-        binding.btnCancelFreezeConfig.setOnClickListener { requestDismiss() }
+        binding.btnCancelFreezeConfig.setOnClickListener { dismissGuard?.requestClose() }
         binding.btnApplyFreezeConfig.setOnClickListener { applySelection() }
+        binding.btnOpenActiveList.setOnClickListener { openUnifiedPreviewSheet() }
     }
 
     override fun onResume() {
@@ -123,6 +139,20 @@ class NewInstallFreezeConfigBottomSheet : BottomSheetDialogFragment() {
         _binding = null
     }
 
+    private fun setupPreviewMutationListener() {
+        childFragmentManager.setFragmentResultListener(FreezeAppsPreviewBottomSheet.REQUEST_KEY_MUTATIONS, viewLifecycleOwner) { _, bundle ->
+            bundle.getStringArrayList(FreezeAppsPreviewBottomSheet.RESULT_CUSTOM_PACKAGES)?.let { list ->
+                customPackages.clear()
+                customPackages.addAll(list.map { it.trim().lowercase(Locale.ROOT) }.filter { it.isNotEmpty() })
+            }
+            bundle.getStringArrayList(FreezeAppsPreviewBottomSheet.RESULT_EXCLUDED_PACKAGES)?.let { list ->
+                excludedPackages.clear()
+                excludedPackages.addAll(list.map { it.trim().lowercase(Locale.ROOT) }.filter { it.isNotEmpty() })
+            }
+            setupCategoryRows(); renderCustomPackagesList(); updateLiveBlockedSummary(); updateDirtyState()
+        }
+    }
+
     private fun parseInitialConfig(savedInstanceState: Bundle?): NewInstallFreezeConfig {
         val raw = savedInstanceState?.getString(STATE_DRAFT_CONFIG_JSON)
             ?: arguments?.getString(ARG_CONFIG_JSON)
@@ -137,19 +167,15 @@ class NewInstallFreezeConfigBottomSheet : BottomSheetDialogFragment() {
         frozenCategories = selectedCategories.toSet(),
         freezeUnmanagedBrowsers = binding.switchUnmanagedBrowsers.isChecked,
         freezeVpnApps = binding.switchVpnApps.isChecked,
-        customPackages = customPackages.toSet()
+        customPackages = customPackages.toSet(),
+        excludedPackages = excludedPackages.toSet()
     )
 
     private fun hasDraftChanges(): Boolean = currentDraftConfig().normalized() != baselineConfig
 
     private fun updateDirtyState() {
-        val dirty = hasDraftChanges()
-        binding.btnApplyFreezeConfig.isEnabled = dirty
+        binding.btnApplyFreezeConfig.isEnabled = hasDraftChanges()
         dismissGuard?.syncState()
-    }
-
-    private fun requestDismiss() {
-        dismissGuard?.requestClose()
     }
 
     private fun applyPrefillIfNeeded(savedInstanceState: Bundle?) {
@@ -157,6 +183,7 @@ class NewInstallFreezeConfigBottomSheet : BottomSheetDialogFragment() {
         val prefillPkg = arguments?.getString(ARG_PREFILL_PACKAGE)
             ?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return
         if (selectedMode == NewInstallFreezeMode.OFF) selectedMode = NewInstallFreezeMode.CUSTOM
+        excludedPackages.remove(prefillPkg)
         customPackages.add(prefillPkg)
         val label = resolveDisplayName(prefillPkg)
         binding.root.post {
@@ -172,10 +199,16 @@ class NewInstallFreezeConfigBottomSheet : BottomSheetDialogFragment() {
         fetchAndApplyPlayMetadata(prefillPkg)
     }
 
-    private fun setupModeCards() {
-        binding.cardModeOff.setOnClickListener { selectMode(NewInstallFreezeMode.OFF) }
-        binding.cardModeAll.setOnClickListener { selectMode(NewInstallFreezeMode.ALL) }
-        binding.cardModeCustom.setOnClickListener { selectMode(NewInstallFreezeMode.CUSTOM) }
+    private fun setupModeToggle() {
+        binding.toggleModeGroup.addOnButtonCheckedListener { _, checkedId, isChecked ->
+            if (!isChecked || suppressModeListener) return@addOnButtonCheckedListener
+            val mode = when (checkedId) {
+                R.id.btnModeSmart -> NewInstallFreezeMode.CUSTOM
+                R.id.btnModeAll -> NewInstallFreezeMode.ALL
+                else -> NewInstallFreezeMode.OFF
+            }
+            selectMode(mode)
+        }
     }
 
     private fun selectMode(mode: NewInstallFreezeMode) {
@@ -186,11 +219,47 @@ class NewInstallFreezeConfigBottomSheet : BottomSheetDialogFragment() {
     }
 
     private fun renderModeSelection() {
-        val ctx = requireContext()
-        NewInstallFreezeRulesRenderer.applyModeCardStyle(ctx, binding.cardModeOff, binding.ivCheckModeOff, selectedMode == NewInstallFreezeMode.OFF)
-        NewInstallFreezeRulesRenderer.applyModeCardStyle(ctx, binding.cardModeAll, binding.ivCheckModeAll, selectedMode == NewInstallFreezeMode.ALL)
-        NewInstallFreezeRulesRenderer.applyModeCardStyle(ctx, binding.cardModeCustom, binding.ivCheckModeCustom, selectedMode == NewInstallFreezeMode.CUSTOM)
+        val targetId = when (selectedMode) {
+            NewInstallFreezeMode.OFF -> R.id.btnModeOff
+            NewInstallFreezeMode.CUSTOM -> R.id.btnModeSmart
+            NewInstallFreezeMode.ALL -> R.id.btnModeAll
+        }
+        if (binding.toggleModeGroup.checkedButtonId != targetId) {
+            suppressModeListener = true
+            binding.toggleModeGroup.check(targetId)
+            suppressModeListener = false
+        }
+        binding.tvModeDescription.setText(
+            when (selectedMode) {
+                NewInstallFreezeMode.OFF -> R.string.freeze_mode_hint_off
+                NewInstallFreezeMode.CUSTOM -> R.string.freeze_mode_hint_smart
+                NewInstallFreezeMode.ALL -> R.string.freeze_mode_hint_all
+            }
+        )
         binding.containerCustomRules.isVisible = (selectedMode == NewInstallFreezeMode.CUSTOM)
+    }
+
+    private fun setupRecommendedPack() {
+        binding.btnApplyRecommendedPack.setOnClickListener {
+            selectedCategories.addAll(DevicePolicyBundle.DEFAULT_AUTO_FREEZE_CATEGORIES)
+            val vpnChanged = !binding.switchVpnApps.isChecked
+            binding.switchVpnApps.isChecked = true
+            binding.switchUnmanagedBrowsers.isChecked = true
+            if (!vpnChanged) { setupCategoryRows(); updateLiveBlockedSummary(); updateDirtyState() }
+            HisnFeedback.show(binding.root, R.string.freeze_recommended_pack_applied_toast, HisnFeedback.Severity.SUCCESS, anchorView = binding.cardFreezeFooter)
+        }
+    }
+
+    private fun setupAdvancedToggle() {
+        binding.rowAdvancedToggle.setOnClickListener {
+            isAdvancedExpanded = !isAdvancedExpanded
+            renderAdvancedState()
+        }
+    }
+
+    private fun renderAdvancedState() {
+        binding.layoutAdvancedCategoryList.isVisible = isAdvancedExpanded
+        binding.ivAdvancedChevron.rotation = if (isAdvancedExpanded) 180f else 0f
     }
 
     private fun setupSmartSwitches(initialConfig: NewInstallFreezeConfig) {
@@ -207,40 +276,26 @@ class NewInstallFreezeConfigBottomSheet : BottomSheetDialogFragment() {
     private fun setupCategoryRows() {
         val smartVpnEnabled = binding.switchVpnApps.isChecked
         binding.tvVpnCoveredNotice.isVisible = smartVpnEnabled
-        NewInstallFreezeRulesRenderer.renderCategories(
-            inflater = layoutInflater,
-            container = binding.layoutCategoryList,
-            smartVpnEnabled = smartVpnEnabled,
-            selectedCategories = selectedCategories,
+        NewInstallFreezeRulesRenderer.renderGroupedCategories(
+            layoutInflater, binding.layoutEssentialCategoryList, binding.layoutSocialCategoryList,
+            binding.layoutAdvancedCategoryList, smartVpnEnabled, selectedCategories, excludedPackages,
             onPreviewClick = { categoryId ->
-                FreezeAppsPreviewBottomSheet.newCategoryInstance(
-                    categoryId = categoryId,
-                    installedPackages = ArrayList(installedPackageSet),
-                    isRemote = isRemoteMode
-                ).show(childFragmentManager, FreezeAppsPreviewBottomSheet.TAG)
+                childFragmentManager.showSafely(FreezeAppsPreviewBottomSheet.TAG) {
+                    FreezeAppsPreviewBottomSheet.newCategoryInstance(categoryId, ArrayList(installedPackageSet), isRemoteMode, ArrayList(excludedPackages), ArrayList(customPackages))
+                }
             },
-            onSelectionChanged = {
-                updateLiveBlockedSummary()
-                updateDirtyState()
-            }
+            onSelectionChanged = { updateLiveBlockedSummary(); updateDirtyState() }
         )
     }
 
     private fun addCustomPackage(pkg: String, showToast: Boolean = false) {
         val normalized = pkg.trim().lowercase().takeIf { it.isNotEmpty() } ?: return
+        excludedPackages.remove(normalized)
         customPackages.add(normalized)
         if (showToast) {
-            HisnFeedback.show(
-                binding.root,
-                getString(R.string.freeze_added_app_toast, resolveDisplayName(normalized)),
-                HisnFeedback.Severity.SUCCESS,
-                anchorView = binding.cardFreezeFooter
-            )
+            HisnFeedback.show(binding.root, getString(R.string.freeze_added_app_toast, resolveDisplayName(normalized)), HisnFeedback.Severity.SUCCESS, anchorView = binding.cardFreezeFooter)
         }
-        fetchAndApplyPlayMetadata(normalized)
-        renderCustomPackagesList()
-        updateLiveBlockedSummary()
-        updateDirtyState()
+        fetchAndApplyPlayMetadata(normalized); setupCategoryRows(); renderCustomPackagesList(); updateLiveBlockedSummary(); updateDirtyState()
     }
 
     private fun resolveDisplayName(pkg: String): String =
@@ -248,20 +303,11 @@ class NewInstallFreezeConfigBottomSheet : BottomSheetDialogFragment() {
 
     private fun renderCustomPackagesList() {
         NewInstallFreezeRulesRenderer.renderCustomPackages(
-            inflater = layoutInflater,
-            container = binding.layoutCustomPackagesList,
-            customPackages = customPackages,
-            installedPackageSet = installedPackageSet,
-            isRemoteMode = isRemoteMode,
-            resolveDisplayName = ::resolveDisplayName,
-            onRequestMetadata = ::fetchAndApplyPlayMetadata,
-            onRemoveClick = { pkg ->
-                customPackages.remove(pkg)
-                renderCustomPackagesList()
-                updateLiveBlockedSummary()
-                updateDirtyState()
-            }
-        )
+            layoutInflater, binding.layoutCustomPackagesList, customPackages, installedPackageSet, isRemoteMode,
+            ::resolveDisplayName, ::fetchAndApplyPlayMetadata
+        ) { pkg ->
+            customPackages.remove(pkg); renderCustomPackagesList(); updateLiveBlockedSummary(); updateDirtyState()
+        }
     }
 
     private fun fetchAndApplyPlayMetadata(pkg: String) {
@@ -285,48 +331,43 @@ class NewInstallFreezeConfigBottomSheet : BottomSheetDialogFragment() {
     }
 
     private fun updateLiveBlockedSummary() {
-        val hasCustomRules = selectedCategories.isNotEmpty() || customPackages.isNotEmpty() ||
-            binding.switchVpnApps.isChecked || binding.switchUnmanagedBrowsers.isChecked
+        val vpnOn = binding.switchVpnApps.isChecked
+        val browsersOn = binding.switchUnmanagedBrowsers.isChecked
+        binding.cardRecommendedPack.isVisible = !NewInstallFreezeRulesRenderer.isRecommendedPackFullyApplied(
+            vpnOn, browsersOn, selectedCategories
+        )
+        val hasRules = selectedCategories.isNotEmpty() || customPackages.isNotEmpty() || vpnOn || browsersOn
         binding.tvLiveBlockedSummary.text = NewInstallFreezeRulesRenderer.buildLiveSummaryText(
-            context = requireContext(),
-            mode = selectedMode,
-            selectedCategories = selectedCategories,
-            vpnSmartEnabled = binding.switchVpnApps.isChecked,
-            browsersSmartEnabled = binding.switchUnmanagedBrowsers.isChecked,
-            customPackagesCount = customPackages.size
+            requireContext(), selectedMode, selectedCategories, vpnOn, browsersOn, customPackages.size
         )
-        val canOpenUnified = selectedMode == NewInstallFreezeMode.CUSTOM && hasCustomRules
-        binding.llSummaryViewAll.isVisible = canOpenUnified
-        binding.cardLiveBlockedSummary.isClickable = canOpenUnified
-        binding.cardLiveBlockedSummary.isFocusable = canOpenUnified
-        binding.cardLiveBlockedSummary.setOnClickListener(
-            if (canOpenUnified) View.OnClickListener { openUnifiedPreviewSheet() } else null
-        )
+        val showFooterSummary = selectedMode == NewInstallFreezeMode.CUSTOM && hasRules
+        binding.layoutFooterSummary.isVisible = showFooterSummary
+        if (showFooterSummary) {
+            binding.tvLiveBlockedSummary.text = NewInstallFreezeRulesRenderer.buildLiveSummaryText(
+                requireContext(), selectedMode, selectedCategories, vpnOn, browsersOn, customPackages.size, excludedPackages
+            )
+            val activeCount = NewInstallFreezeRulesRenderer.countActiveBlockedApps(
+                selectedCategories, customPackages, vpnOn, browsersOn, excludedPackages
+            )
+            binding.btnOpenActiveList.text = if (activeCount > 0) {
+                getString(R.string.freeze_footer_edit_list, activeCount)
+            } else {
+                getString(R.string.freeze_footer_edit_list_smart)
+            }
+        }
     }
 
     private fun openUnifiedPreviewSheet() {
-        val namePairs = ArrayList<String>(customPackages.size)
-        for (pkg in customPackages) {
-            val label = displayNameByPackage[pkg]
-            if (!label.isNullOrBlank() && label != pkg) namePairs.add("$label|$pkg")
+        val namePairs = ArrayList(customPackages.mapNotNull { pkg -> displayNameByPackage[pkg]?.takeIf { it.isNotBlank() && it != pkg }?.let { "$it|$pkg" } })
+        childFragmentManager.showSafely(FreezeAppsPreviewBottomSheet.TAG) {
+            FreezeAppsPreviewBottomSheet.newUnifiedInstance(currentDraftConfig(), ArrayList(installedPackageSet), namePairs, isRemoteMode, ArrayList(excludedPackages))
         }
-        FreezeAppsPreviewBottomSheet.newUnifiedInstance(
-            config = currentDraftConfig(),
-            installedPackages = ArrayList(installedPackageSet),
-            displayNamePairs = namePairs,
-            isRemote = isRemoteMode
-        ).show(childFragmentManager, FreezeAppsPreviewBottomSheet.TAG)
     }
 
     private fun applySelection() {
         val draft = currentDraftConfig().normalized()
         if (selectedMode == NewInstallFreezeMode.CUSTOM && !draft.hasAnyCustomRule()) {
-            HisnFeedback.show(
-                binding.root,
-                R.string.freeze_custom_empty_warning,
-                HisnFeedback.Severity.WARNING,
-                anchorView = binding.cardFreezeFooter
-            )
+            HisnFeedback.show(binding.root, R.string.freeze_custom_empty_warning, HisnFeedback.Severity.WARNING, anchorView = binding.cardFreezeFooter)
             return
         }
         setFragmentResult(REQUEST_KEY, Bundle().apply { putString(RESULT_CONFIG_JSON, draft.toJson().toString()) })
@@ -343,18 +384,14 @@ class NewInstallFreezeConfigBottomSheet : BottomSheetDialogFragment() {
         private const val ARG_IS_REMOTE = "arg_is_remote"
         private const val STATE_DRAFT_CONFIG_JSON = "state_draft_config_json"
 
-        fun newInstance(
-            initialConfig: NewInstallFreezeConfig,
-            installedApps: ArrayList<String> = arrayListOf(),
-            prefillPackage: String? = null,
-            isRemote: Boolean = false
-        ): NewInstallFreezeConfigBottomSheet = NewInstallFreezeConfigBottomSheet().apply {
-            arguments = Bundle().apply {
-                putString(ARG_CONFIG_JSON, initialConfig.normalized().toJson().toString())
-                putStringArrayList(ARG_INSTALLED_APPS, installedApps)
-                putBoolean(ARG_IS_REMOTE, isRemote)
-                if (!prefillPackage.isNullOrBlank()) putString(ARG_PREFILL_PACKAGE, prefillPackage.trim().lowercase())
+        fun newInstance(initialConfig: NewInstallFreezeConfig, installedApps: ArrayList<String> = arrayListOf(), prefillPackage: String? = null, isRemote: Boolean = false): NewInstallFreezeConfigBottomSheet =
+            NewInstallFreezeConfigBottomSheet().apply {
+                arguments = Bundle().apply {
+                    putString(ARG_CONFIG_JSON, initialConfig.normalized().toJson().toString())
+                    putStringArrayList(ARG_INSTALLED_APPS, installedApps)
+                    putBoolean(ARG_IS_REMOTE, isRemote)
+                    if (!prefillPackage.isNullOrBlank()) putString(ARG_PREFILL_PACKAGE, prefillPackage.trim().lowercase(Locale.ROOT))
+                }
             }
-        }
     }
 }

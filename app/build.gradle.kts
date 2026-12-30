@@ -82,6 +82,9 @@ val plusPublicKeyB64 = localProps.getProperty("plus.public.key.b64")
 val pageShieldRulesPublicKeyB64: String = localProps.getProperty("page.shield.rules.public.key.b64")
     ?: providers.environmentVariable("PAGE_SHIELD_RULES_PUBLIC_KEY_B64").orNull
     ?: plusPublicKeyB64
+val freezeCatalogPublicKeyB64: String = localProps.getProperty("freeze.catalog.public.key.b64")
+    ?: providers.environmentVariable("FREEZE_CATALOG_PUBLIC_KEY_B64").orNull
+    ?: ""
 
 if (!googleServicesFile.exists()) {
     googleServicesFile.writeText("""
@@ -145,6 +148,11 @@ android {
             "String",
             "PAGE_SHIELD_RULES_PUBLIC_KEY_B64",
             "\"${escapeBuildConfigString(pageShieldRulesPublicKeyB64)}\""
+        )
+        buildConfigField(
+            "String",
+            "FREEZE_CATALOG_PUBLIC_KEY_B64",
+            "\"${escapeBuildConfigString(freezeCatalogPublicKeyB64)}\""
         )
         ndk {
             abiFilters.clear()
