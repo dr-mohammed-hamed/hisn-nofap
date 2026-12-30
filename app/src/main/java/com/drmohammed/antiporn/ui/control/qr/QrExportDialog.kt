@@ -22,6 +22,8 @@ import com.drmohammed.antiporn.core.locale.withAppLocale
 import com.drmohammed.antiporn.databinding.DialogQrExportBinding
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
 import com.drmohammed.antiporn.ui.common.HisnFeedback
+import com.drmohammed.antiporn.ui.common.HisnSheetDismissGuard
+import com.drmohammed.antiporn.ui.common.HisnSheetDismissPolicy
 import com.drmohammed.antiporn.ui.common.applyBottomSheetInsets
 import com.drmohammed.antiporn.ui.common.configureLandscapeFriendlySheet
 import com.drmohammed.antiporn.ui.common.showSafely
@@ -49,6 +51,10 @@ class QrExportDialog : BottomSheetDialogFragment() {
     private var resolvedBitmap: Bitmap? = null
     private var setupCompleted = false
     private var isEnablingQr = false
+    private var dismissGuard: HisnSheetDismissGuard? = null
+
+    private val isViewOnly: Boolean
+        get() = arguments?.getBoolean(ARG_VIEW_ONLY, false) == true
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -64,6 +70,13 @@ class QrExportDialog : BottomSheetDialogFragment() {
 
         configureLandscapeFriendlySheet(enableImeResize = false)
         applyBottomSheetInsets(view, includeIme = false)
+
+        dismissGuard = HisnSheetDismissGuard(
+            fragment = this,
+            policy = HisnSheetDismissPolicy.ACTIVE_FLOW,
+            isDirty = { !isViewOnly && !setupCompleted && resolvedBitmap != null },
+            isBusy = { isEnablingQr }
+        ).also { it.attach() }
 
         binding.btnShareQr.isEnabled = false
         binding.btnPrintQr.isEnabled = false
@@ -87,7 +100,7 @@ class QrExportDialog : BottomSheetDialogFragment() {
                     appCtx.withAppLocale().getString(R.string.qr_token_decrypt_failed),
                     HisnFeedback.Severity.ERROR
                 )
-                dismissAllowingStateLoss()
+                dismissGuard?.markCompletedAndDismiss()
                 return@launch
             }
             resolvedBitmap = bitmap
@@ -95,6 +108,7 @@ class QrExportDialog : BottomSheetDialogFragment() {
             binding.btnShareQr.isEnabled = true
             binding.btnPrintQr.isEnabled = true
             binding.btnSaveQrImage.isEnabled = true
+            dismissGuard?.syncState()
         }
 
         binding.btnShareQr.setOnClickListener {
@@ -117,6 +131,7 @@ class QrExportDialog : BottomSheetDialogFragment() {
             if (isEnablingQr || setupCompleted) return@setOnClickListener
             val appCtx = context?.applicationContext ?: return@setOnClickListener
             isEnablingQr = true
+            dismissGuard?.syncState()
             binding.btnProceedTestScan.isEnabled = false
             viewLifecycleOwner.lifecycleScope.launch {
                 try {
@@ -164,10 +179,11 @@ class QrExportDialog : BottomSheetDialogFragment() {
                         appCtx.withAppLocale().getString(R.string.qr_wizard_test_success_toast),
                         HisnFeedback.Severity.SUCCESS
                     )
-                    dismissAllowingStateLoss()
+                    dismissGuard?.markCompletedAndDismiss()
                 } finally {
                     if (!setupCompleted) {
                         isEnablingQr = false
+                        dismissGuard?.syncState()
                         if (isAdded && _binding != null) {
                             binding.btnProceedTestScan.isEnabled = binding.cbAcknowledgePossession.isChecked
                         }
@@ -177,7 +193,7 @@ class QrExportDialog : BottomSheetDialogFragment() {
         }
 
         binding.btnCloseExportDialog.setOnClickListener {
-            dismiss()
+            dismissGuard?.requestClose()
         }
     }
 
@@ -362,7 +378,14 @@ class QrExportDialog : BottomSheetDialogFragment() {
         HisnFeedback.show(anchor, message, severity)
     }
 
+    override fun onCancel(dialog: DialogInterface) {
+        if (dismissGuard?.handleOnCancel() == true) return
+        super.onCancel(dialog)
+    }
+
     override fun onDestroyView() {
+        dismissGuard?.detach()
+        dismissGuard = null
         super.onDestroyView()
         _binding = null
     }
@@ -372,7 +395,7 @@ class QrExportDialog : BottomSheetDialogFragment() {
         if (!isAdded) return
         if (activity?.isChangingConfigurations == true) return
         val ctx = context?.applicationContext
-        if (ctx != null && !setupCompleted) {
+        if (ctx != null && !isViewOnly && !setupCompleted) {
             val qrManager = SelfControlQrManager.getInstance(ctx)
             if (qrManager.hasActiveToken()) {
                 qrManager.discardPendingToken()
@@ -390,12 +413,17 @@ class QrExportDialog : BottomSheetDialogFragment() {
         const val TAG = "QrExportDialog"
         const val REQUEST_KEY_SETUP_COMPLETED = "qr_setup_completed"
         const val RESULT_KEY_ENABLED = "result_key_enabled"
+        private const val ARG_VIEW_ONLY = "arg_view_only"
         private const val REQ_GALLERY_WARNING = "req_qr_export_gallery_warning"
         private const val TAG_GALLERY_WARNING = "tag_qr_export_gallery_warning"
         private const val QR_EXPORT_AUTO_DELETE_DELAY_MS = 10L * 60_000L
 
-        fun newInstance(): QrExportDialog {
-            return QrExportDialog()
+        fun newInstance(viewOnly: Boolean = false): QrExportDialog {
+            return QrExportDialog().apply {
+                arguments = Bundle().apply {
+                    putBoolean(ARG_VIEW_ONLY, viewOnly)
+                }
+            }
         }
     }
 }

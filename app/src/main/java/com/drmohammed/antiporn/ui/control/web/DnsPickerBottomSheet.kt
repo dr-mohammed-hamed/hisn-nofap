@@ -1,6 +1,7 @@
 package com.drmohammed.antiporn.ui.control.web
 
 import android.content.Context
+import android.content.DialogInterface
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -18,6 +19,8 @@ import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.network.DnsFilteringValidator
 import com.drmohammed.antiporn.databinding.BottomSheetDnsPickerBinding
+import com.drmohammed.antiporn.ui.common.HisnSheetDismissGuard
+import com.drmohammed.antiporn.ui.common.HisnSheetDismissPolicy
 import com.drmohammed.antiporn.ui.common.applyBottomSheetInsets
 import com.drmohammed.antiporn.ui.common.configureLandscapeFriendlySheet
 import com.drmohammed.antiporn.ui.common.isCompactViewportForIme
@@ -46,7 +49,10 @@ class DnsPickerBottomSheet : BottomSheetDialogFragment() {
     private val validationViewModel: DnsPickerValidationViewModel by viewModel()
     private var selectedOption: DnsOption = DnsOption.CLOUDFLARE
     private var customHostInput: String = ""
+    private var initialOption: DnsOption = DnsOption.CLOUDFLARE
+    private var initialCustomHost: String = ""
     private var isValidating: Boolean = false
+    private var dismissGuard: HisnSheetDismissGuard? = null
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -69,19 +75,33 @@ class DnsPickerBottomSheet : BottomSheetDialogFragment() {
             }
         }
 
+        val initialHost = arguments?.getString(ARG_CURRENT_DNS_HOST)?.trim().orEmpty()
+        initialOption = resolveOptionForHost(initialHost)
+        initialCustomHost = if (initialOption == DnsOption.CUSTOM) initialHost else ""
+
         if (savedInstanceState != null) {
             val savedOrdinal = savedInstanceState.getInt(STATE_SELECTED_OPTION, DnsOption.CLOUDFLARE.ordinal)
             selectedOption = DnsOption.entries.getOrElse(savedOrdinal) { DnsOption.CLOUDFLARE }
             customHostInput = savedInstanceState.getString(STATE_CUSTOM_HOST).orEmpty()
             binding.etCustomDnsHost.setText(customHostInput)
         } else {
-            val initialHost = arguments?.getString(ARG_CURRENT_DNS_HOST)?.trim().orEmpty()
-            selectedOption = resolveOptionForHost(initialHost)
+            selectedOption = initialOption
             if (selectedOption == DnsOption.CUSTOM) {
-                customHostInput = initialHost
-                binding.etCustomDnsHost.setText(initialHost)
+                customHostInput = initialCustomHost
+                binding.etCustomDnsHost.setText(initialCustomHost)
             }
         }
+
+        dismissGuard = HisnSheetDismissGuard(
+            fragment = this,
+            policy = HisnSheetDismissPolicy.GUARDED_DRAFT,
+            isDirty = {
+                selectedOption != initialOption ||
+                    (selectedOption == DnsOption.CUSTOM && customHostInput.trim() != initialCustomHost.trim())
+            },
+            isBusy = { isValidating },
+            disableSwipeToDismiss = true
+        ).also { it.attach() }
 
         setupListeners()
         observeValidationViewModel()
@@ -184,6 +204,7 @@ class DnsPickerBottomSheet : BottomSheetDialogFragment() {
         binding.etCustomDnsHost.doAfterTextChanged { text ->
             customHostInput = text?.toString().orEmpty()
             binding.tilCustomDnsHost.error = null
+            dismissGuard?.syncState()
         }
 
         binding.etCustomDnsHost.setOnFocusChangeListener { _, hasFocus ->
@@ -216,6 +237,7 @@ class DnsPickerBottomSheet : BottomSheetDialogFragment() {
             hideKeyboard(binding.etCustomDnsHost)
         }
         renderSelectionState()
+        dismissGuard?.syncState()
         if (option == DnsOption.CUSTOM) {
             scrollCustomDnsIntoView()
         }
@@ -305,7 +327,7 @@ class DnsPickerBottomSheet : BottomSheetDialogFragment() {
         binding.cardDnsControlD.isEnabled = !validating
         binding.cardDnsCleanBrowsing.isEnabled = !validating
         binding.cardDnsCustom.isEnabled = !validating
-        isCancelable = !validating
+        dismissGuard?.syncState()
     }
 
     private fun deliverResultAndDismiss(host: String) {
@@ -316,10 +338,17 @@ class DnsPickerBottomSheet : BottomSheetDialogFragment() {
                 RESULT_VALIDATED to true
             )
         )
-        if (isStateSaved) dismissAllowingStateLoss() else dismiss()
+        dismissGuard?.markCompletedAndDismiss()
+    }
+
+    override fun onCancel(dialog: DialogInterface) {
+        if (dismissGuard?.handleOnCancel() == true) return
+        super.onCancel(dialog)
     }
 
     override fun onDestroyView() {
+        dismissGuard?.detach()
+        dismissGuard = null
         super.onDestroyView()
         _binding = null
     }

@@ -19,6 +19,8 @@ import androidx.lifecycle.lifecycleScope
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.databinding.BottomSheetSecretCodeSetupBinding
 import com.drmohammed.antiporn.ui.common.HisnFeedback
+import com.drmohammed.antiporn.ui.common.HisnSheetDismissGuard
+import com.drmohammed.antiporn.ui.common.HisnSheetDismissPolicy
 import com.drmohammed.antiporn.ui.common.applyBottomSheetInsets
 import com.drmohammed.antiporn.ui.common.configureLandscapeFriendlySheet
 import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore
@@ -50,6 +52,7 @@ class SecretCodeSetupDialog : BottomSheetDialogFragment() {
     private var completed: Boolean = false
     private var isSubmitting: Boolean = false
     private var confirmWatcher: android.text.TextWatcher? = null
+    private var dismissGuard: HisnSheetDismissGuard? = null
 
     private val requestKey: String by lazy {
         arguments?.getString(EXTRA_REQUEST_KEY) ?: DEFAULT_REQUEST_KEY
@@ -75,6 +78,23 @@ class SecretCodeSetupDialog : BottomSheetDialogFragment() {
         dialog?.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         configureLandscapeFriendlySheet(enableImeResize = true)
         applyBottomSheetInsets(view, includeIme = true)
+
+        dismissGuard = HisnSheetDismissGuard(
+            fragment = this,
+            policy = HisnSheetDismissPolicy.ACTIVE_FLOW,
+            isDirty = {
+                !completed && (
+                    isConfirmStep ||
+                        _binding?.etSecretConfirm?.text?.isNotBlank() == true
+                    )
+            },
+            isBusy = { isSubmitting },
+            onConfirmDiscard = {
+                _binding?.etSecretConfirm?.text?.clear()
+                emitCancelled()
+                dismissAllowingStateLoss()
+            }
+        ).also { it.attach() }
 
         // Never persist plaintext secret code into savedInstanceState Bundle; keep in ViewModel memory across rotation
         generatedCode = settingsViewModel.getOrCreatePendingSecretCode { RandomSecretCodeGenerator.generate() }
@@ -113,6 +133,7 @@ class SecretCodeSetupDialog : BottomSheetDialogFragment() {
             if (cleanLength > 0) {
                 _binding?.tilSecretConfirm?.error = null
             }
+            dismissGuard?.syncState()
         }
 
         renderStep()
@@ -154,9 +175,7 @@ class SecretCodeSetupDialog : BottomSheetDialogFragment() {
 
         binding.btnSecretSetupCancel.setOnClickListener {
             if (isSubmitting) return@setOnClickListener
-            binding.etSecretConfirm.text?.clear()
-            emitCancelled()
-            dismissAllowingStateLoss()
+            dismissGuard?.requestClose()
         }
     }
 
@@ -179,6 +198,7 @@ class SecretCodeSetupDialog : BottomSheetDialogFragment() {
             b.btnSecretSetupPrimary.isEnabled = b.cbSecretSetupAck.isChecked && !isSubmitting
         }
         b.btnSecretSetupCancel.isEnabled = !isSubmitting
+        dismissGuard?.syncState()
     }
 
     private fun saveConfirmedSecretCode() {
@@ -226,7 +246,7 @@ class SecretCodeSetupDialog : BottomSheetDialogFragment() {
                         requestKey,
                         bundleOf(RESULT_KEY_CONFIGURED to true)
                     )
-                    dismissAllowingStateLoss()
+                    dismissGuard?.markCompletedAndDismiss()
                     onConfigured?.invoke()
                 } else {
                     binding.tilSecretConfirm.error = getString(R.string.gate_secret_save_failed)
@@ -249,6 +269,8 @@ class SecretCodeSetupDialog : BottomSheetDialogFragment() {
     }
 
     override fun onDestroyView() {
+        dismissGuard?.detach()
+        dismissGuard = null
         confirmWatcher?.let { _binding?.etSecretConfirm?.removeTextChangedListener(it) }
         confirmWatcher = null
         _binding?.etSecretConfirm?.text?.clear()
@@ -262,6 +284,7 @@ class SecretCodeSetupDialog : BottomSheetDialogFragment() {
     }
 
     override fun onCancel(dialog: DialogInterface) {
+        if (dismissGuard?.handleOnCancel() == true) return
         super.onCancel(dialog)
         _binding?.etSecretConfirm?.text?.clear()
         emitCancelled()

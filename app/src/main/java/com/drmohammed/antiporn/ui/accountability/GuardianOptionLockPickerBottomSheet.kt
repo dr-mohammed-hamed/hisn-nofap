@@ -1,5 +1,6 @@
 package com.drmohammed.antiporn.ui.accountability
 
+import android.content.DialogInterface
 import android.content.res.ColorStateList
 import android.os.Bundle
 import android.view.LayoutInflater
@@ -13,6 +14,8 @@ import androidx.fragment.app.setFragmentResult
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.databinding.BottomSheetGuardianOptionLockPickerBinding
 import com.drmohammed.antiporn.databinding.ItemGuardianLockModeOptionBinding
+import com.drmohammed.antiporn.ui.common.HisnSheetDismissGuard
+import com.drmohammed.antiporn.ui.common.HisnSheetDismissPolicy
 import com.drmohammed.antiporn.ui.common.applyBottomSheetInsets
 import com.drmohammed.antiporn.ui.common.configureLandscapeFriendlySheet
 import com.drmohammed.antiporn.ui.control.gate.model.GuardianTargetLockMode
@@ -32,15 +35,18 @@ class GuardianOptionLockPickerBottomSheet : BottomSheetDialogFragment() {
     private val binding get() = _binding ?: throw IllegalStateException("Binding is only valid between onCreateView and onDestroyView")
 
     private var selectedMode: GuardianTargetLockMode? = null
+    private var initialMode: GuardianTargetLockMode? = null
+    private var dismissGuard: HisnSheetDismissGuard? = null
     private val optionBindings = mutableListOf<Pair<GuardianTargetLockMode?, ItemGuardianLockModeOptionBinding>>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        initialMode = GuardianTargetLockMode.fromWireValue(arguments?.getString(ARG_CURRENT_MODE_WIRE))
         val restoredWire = savedInstanceState?.getString(STATE_SELECTED_MODE_WIRE)
         selectedMode = if (savedInstanceState != null) {
             GuardianTargetLockMode.fromWireValue(restoredWire)
         } else {
-            GuardianTargetLockMode.fromWireValue(arguments?.getString(ARG_CURRENT_MODE_WIRE))
+            initialMode
         }
     }
 
@@ -118,7 +124,7 @@ class GuardianOptionLockPickerBottomSheet : BottomSheetDialogFragment() {
                     }
                 )
             }
-            dismissAllowingStateLoss()
+            dismissGuard?.markCompletedAndDismiss()
         }
 
         return binding.root
@@ -128,9 +134,21 @@ class GuardianOptionLockPickerBottomSheet : BottomSheetDialogFragment() {
         super.onViewCreated(view, savedInstanceState)
         configureLandscapeFriendlySheet(enableImeResize = false)
         applyBottomSheetInsets(view, includeIme = false)
+        dismissGuard = HisnSheetDismissGuard(
+            fragment = this,
+            policy = HisnSheetDismissPolicy.GUARDED_DRAFT,
+            isDirty = { selectedMode != initialMode }
+        ).also { it.attach() }
+    }
+
+    override fun onCancel(dialog: DialogInterface) {
+        if (dismissGuard?.handleOnCancel() == true) return
+        super.onCancel(dialog)
     }
 
     override fun onDestroyView() {
+        dismissGuard?.detach()
+        dismissGuard = null
         optionBindings.clear()
         _binding = null
         super.onDestroyView()
@@ -157,6 +175,7 @@ class GuardianOptionLockPickerBottomSheet : BottomSheetDialogFragment() {
         itemBinding.cardLockOption.setOnClickListener {
             selectedMode = spec.mode
             updateOptionSelectionVisuals()
+            dismissGuard?.syncState()
         }
         return itemBinding
     }

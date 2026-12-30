@@ -1,5 +1,6 @@
 package com.drmohammed.antiporn.plus.ui
 
+import android.content.DialogInterface
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -9,6 +10,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.core.view.isVisible
 import androidx.core.widget.TextViewCompat
+import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -20,6 +22,8 @@ import com.drmohammed.antiporn.plus.model.PlusPaymentChannel
 import com.drmohammed.antiporn.plus.model.PlusPaymentChannelRegion
 import com.drmohammed.antiporn.plus.model.PlusPlan
 import com.drmohammed.antiporn.ui.common.HisnFeedback
+import com.drmohammed.antiporn.ui.common.HisnSheetDismissGuard
+import com.drmohammed.antiporn.ui.common.HisnSheetDismissPolicy
 import com.drmohammed.antiporn.ui.common.applyBottomSheetInsets
 import com.drmohammed.antiporn.ui.common.configureLandscapeFriendlySheet
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
@@ -39,6 +43,7 @@ class PlusPaymentConfirmBottomSheet : BottomSheetDialogFragment() {
     private var selectedChannelId: String? = null
     private var encodedReceipt: EncodedReceiptImage? = null
     private var renderedChannelSignature: List<Triple<String, String, PlusChannelType>> = emptyList()
+    private var dismissGuard: HisnSheetDismissGuard? = null
 
     private val pickMediaLauncher = registerForActivityResult(
         ActivityResultContracts.PickVisualMedia()
@@ -62,6 +67,7 @@ class PlusPaymentConfirmBottomSheet : BottomSheetDialogFragment() {
             binding.layoutReceiptPreview.isVisible = true
             binding.tvReceiptPrivacyHint.isVisible = false
             binding.btnAttachReceipt.setText(R.string.plus_sheet_receipt_change)
+            dismissGuard?.syncState()
         }
     }
 
@@ -78,6 +84,14 @@ class PlusPaymentConfirmBottomSheet : BottomSheetDialogFragment() {
         super.onViewCreated(view, savedInstanceState)
         configureLandscapeFriendlySheet(enableImeResize = true)
         applyBottomSheetInsets(view, includeIme = true)
+
+        dismissGuard = HisnSheetDismissGuard(
+            fragment = this,
+            policy = HisnSheetDismissPolicy.GUARDED_DRAFT,
+            isDirty = { hasPaymentDraft() },
+            isBusy = { viewModel.uiState.value.isSubmitting },
+            disableSwipeToDismiss = true
+        ).also { it.attach() }
 
         if (savedInstanceState != null) {
             selectedChannelId = savedInstanceState.getString(KEY_SELECTED_CHANNEL_ID)
@@ -203,6 +217,9 @@ class PlusPaymentConfirmBottomSheet : BottomSheetDialogFragment() {
     }
 
     private fun setupListeners() {
+        binding.etSenderRef.doAfterTextChanged { dismissGuard?.syncState() }
+        binding.etNote.doAfterTextChanged { dismissGuard?.syncState() }
+
         binding.btnAttachReceipt.setOnClickListener {
             pickMediaLauncher.launch(
                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
@@ -264,10 +281,22 @@ class PlusPaymentConfirmBottomSheet : BottomSheetDialogFragment() {
                         binding.btnSubmitConfirm.isEnabled = interactive
                         binding.btnAttachReceipt.isEnabled = interactive
                         binding.btnRemoveReceipt.isEnabled = interactive
+                        dismissGuard?.syncState()
                     }
                 }
             }
         }
+    }
+
+    private fun hasPaymentDraft(): Boolean {
+        val b = _binding ?: return false
+        return b.etSenderRef.text?.isNotBlank() == true ||
+            b.etNote.text?.isNotBlank() == true ||
+            encodedReceipt != null
+    }
+
+    internal fun dismissAfterSuccess() {
+        dismissGuard?.markCompletedAndDismiss() ?: dismissAllowingStateLoss()
     }
 
     private fun clearReceipt(updateUi: Boolean) {
@@ -282,9 +311,19 @@ class PlusPaymentConfirmBottomSheet : BottomSheetDialogFragment() {
             }
         }
         old?.previewBitmap?.takeIf { !it.isRecycled }?.recycle()
+        if (updateUi) {
+            dismissGuard?.syncState()
+        }
+    }
+
+    override fun onCancel(dialog: DialogInterface) {
+        if (dismissGuard?.handleOnCancel() == true) return
+        super.onCancel(dialog)
     }
 
     override fun onDestroyView() {
+        dismissGuard?.detach()
+        dismissGuard = null
         clearReceipt(updateUi = false)
         renderedChannelSignature = emptyList()
         super.onDestroyView()

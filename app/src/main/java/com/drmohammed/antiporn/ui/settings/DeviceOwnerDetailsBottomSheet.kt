@@ -1,5 +1,6 @@
 package com.drmohammed.antiporn.ui.settings
 
+import android.content.DialogInterface
 import android.os.Build
 import android.os.Bundle
 import android.view.LayoutInflater
@@ -22,6 +23,8 @@ import com.drmohammed.antiporn.provisioning.ui.SilentActivationUpgradeActivity
 import com.drmohammed.antiporn.telemetry.SafeDpmGateway
 import com.drmohammed.antiporn.ui.common.CommunityLinkOpener
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
+import com.drmohammed.antiporn.ui.common.HisnSheetDismissGuard
+import com.drmohammed.antiporn.ui.common.HisnSheetDismissPolicy
 import com.drmohammed.antiporn.ui.common.applyBottomSheetInsets
 import com.drmohammed.antiporn.ui.common.configureLandscapeFriendlySheet
 import com.drmohammed.antiporn.ui.common.showSafely
@@ -46,6 +49,7 @@ class DeviceOwnerDetailsBottomSheet : BottomSheetDialogFragment() {
 
     private val viewModel: SettingsViewModel by viewModel(ownerProducer = { requireParentFragment() })
     private var silentCardJob: Job? = null
+    private var dismissGuard: HisnSheetDismissGuard? = null
 
     private val silentUpgradeLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -68,6 +72,12 @@ class DeviceOwnerDetailsBottomSheet : BottomSheetDialogFragment() {
         super.onViewCreated(view, savedInstanceState)
         configureLandscapeFriendlySheet(enableImeResize = false)
         applyBottomSheetInsets(view, includeIme = false)
+
+        dismissGuard = HisnSheetDismissGuard(
+            fragment = this,
+            policy = HisnSheetDismissPolicy.FREE_DISMISS,
+            disableSwipeToDismiss = true
+        ).also { it.attach() }
 
         setupConfirmListeners()
         renderDeactivationState(viewModel.uiState.value)
@@ -329,7 +339,14 @@ class DeviceOwnerDetailsBottomSheet : BottomSheetDialogFragment() {
         }
     }
 
+    override fun onCancel(dialog: DialogInterface) {
+        if (dismissGuard?.handleOnCancel() == true) return
+        super.onCancel(dialog)
+    }
+
     override fun onDestroyView() {
+        dismissGuard?.detach()
+        dismissGuard = null
         silentCardJob?.cancel()
         silentCardJob = null
         super.onDestroyView()

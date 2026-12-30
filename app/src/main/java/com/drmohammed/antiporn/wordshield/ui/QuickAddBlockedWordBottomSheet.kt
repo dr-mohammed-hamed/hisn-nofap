@@ -1,16 +1,20 @@
 package com.drmohammed.antiporn.wordshield.ui
 
+import android.content.DialogInterface
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
+import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.databinding.BottomSheetQuickAddBlockedWordBinding
 import com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate
 import com.drmohammed.antiporn.ui.common.HisnFeedback
+import com.drmohammed.antiporn.ui.common.HisnSheetDismissGuard
+import com.drmohammed.antiporn.ui.common.HisnSheetDismissPolicy
 import com.drmohammed.antiporn.ui.common.configureLandscapeFriendlySheet
 import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
 import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
@@ -32,6 +36,7 @@ class QuickAddBlockedWordBottomSheet : BottomSheetDialogFragment() {
 
     private val policyRepository: PolicyRepository by inject()
     private var isSaving = false
+    private var dismissGuard: HisnSheetDismissGuard? = null
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -45,6 +50,16 @@ class QuickAddBlockedWordBottomSheet : BottomSheetDialogFragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         configureLandscapeFriendlySheet(enableImeResize = true)
+        dismissGuard = HisnSheetDismissGuard(
+            fragment = this,
+            policy = HisnSheetDismissPolicy.GUARDED_DRAFT,
+            isDirty = { _binding?.etQuickBlockedWord?.text?.isNotBlank() == true },
+            isBusy = { isSaving }
+        ).also { it.attach() }
+
+        binding.etQuickBlockedWord.doAfterTextChanged {
+            dismissGuard?.syncState()
+        }
         binding.etQuickBlockedWord.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_DONE) {
                 submitWord()
@@ -75,6 +90,7 @@ class QuickAddBlockedWordBottomSheet : BottomSheetDialogFragment() {
 
         binding.tilQuickBlockedWord.error = null
         isSaving = true
+        dismissGuard?.syncState()
         binding.btnQuickBlockWordSave.isEnabled = false
         viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
             var addResult = WordShieldSettingsViewModel.AddWordsResult(0, 0, 0)
@@ -104,6 +120,7 @@ class QuickAddBlockedWordBottomSheet : BottomSheetDialogFragment() {
             } finally {
                 withContext(Dispatchers.Main + NonCancellable) {
                     isSaving = false
+                    dismissGuard?.syncState()
                     _binding?.btnQuickBlockWordSave?.isEnabled = true
                 }
             }
@@ -116,7 +133,7 @@ class QuickAddBlockedWordBottomSheet : BottomSheetDialogFragment() {
                             REQUEST_KEY,
                             Bundle().apply { putString(RESULT_ADDED_WORD, raw) }
                         )
-                        dismissAllowingStateLoss()
+                        dismissGuard?.markCompletedAndDismiss()
                     }
                     addResult.duplicateCount > 0 ->
                         b.tilQuickBlockedWord.error = getString(R.string.quick_block_word_error_duplicate)
@@ -127,7 +144,14 @@ class QuickAddBlockedWordBottomSheet : BottomSheetDialogFragment() {
         }
     }
 
+    override fun onCancel(dialog: DialogInterface) {
+        if (dismissGuard?.handleOnCancel() == true) return
+        super.onCancel(dialog)
+    }
+
     override fun onDestroyView() {
+        dismissGuard?.detach()
+        dismissGuard = null
         _binding = null
         super.onDestroyView()
     }

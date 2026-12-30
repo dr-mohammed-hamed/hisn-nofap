@@ -8,6 +8,7 @@ import androidx.core.widget.doAfterTextChanged
 import androidx.fragment.app.DialogFragment
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.databinding.DialogCreateWebsiteGroupBinding
+import com.drmohammed.antiporn.ui.common.HisnEditableDialogGuard
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 
 /**
@@ -18,10 +19,16 @@ class CreateWebsiteGroupDialogFragment : DialogFragment() {
     private var _binding: DialogCreateWebsiteGroupBinding? = null
     private val binding get() = _binding ?: throw IllegalStateException("Binding accessed outside view lifecycle")
     private var isSubmitted = false
+    private var editableGuard: HisnEditableDialogGuard? = null
 
     override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
         _binding = DialogCreateWebsiteGroupBinding.inflate(layoutInflater)
         val isAllowed = arguments?.getBoolean(ARG_IS_ALLOWED, false) ?: false
+
+        if (savedInstanceState != null) {
+            binding.etGroupName.setText(savedInstanceState.getString(STATE_GROUP_NAME).orEmpty())
+            binding.etGroupDomains.setText(savedInstanceState.getString(STATE_GROUP_DOMAINS).orEmpty())
+        }
 
         binding.etGroupName.doAfterTextChanged { binding.tilGroupName.error = null }
         binding.etGroupDomains.doAfterTextChanged { binding.tilGroupDomains.error = null }
@@ -33,12 +40,35 @@ class CreateWebsiteGroupDialogFragment : DialogFragment() {
             .setNegativeButton(android.R.string.cancel, null)
             .create()
 
+        editableGuard = HisnEditableDialogGuard(
+            context = requireContext(),
+            dialog = dialog,
+            isDirty = {
+                !isSubmitted && (
+                    _binding?.etGroupName?.text?.isNotBlank() == true ||
+                        _binding?.etGroupDomains?.text?.isNotBlank() == true
+                    )
+            },
+            onConfirmDiscard = { /* no-op */ }
+        ).also { it.attach() }
+
         dialog.setOnShowListener {
             dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener {
                 submitGroup(isAllowed)
             }
+            dialog.getButton(DialogInterface.BUTTON_NEGATIVE).setOnClickListener {
+                editableGuard?.requestCancel()
+            }
         }
         return dialog
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        _binding?.let { b ->
+            outState.putString(STATE_GROUP_NAME, b.etGroupName.text?.toString().orEmpty())
+            outState.putString(STATE_GROUP_DOMAINS, b.etGroupDomains.text?.toString().orEmpty())
+        }
     }
 
     private fun submitGroup(isAllowed: Boolean) {
@@ -59,6 +89,7 @@ class CreateWebsiteGroupDialogFragment : DialogFragment() {
         }
 
         isSubmitted = true
+        editableGuard?.allowImmediateDismiss()
         parentFragmentManager.setFragmentResult(
             REQUEST_KEY,
             bundleOf(
@@ -71,6 +102,8 @@ class CreateWebsiteGroupDialogFragment : DialogFragment() {
     }
 
     override fun onDestroyView() {
+        editableGuard?.detach()
+        editableGuard = null
         super.onDestroyView()
         _binding = null
     }
@@ -82,6 +115,8 @@ class CreateWebsiteGroupDialogFragment : DialogFragment() {
         const val RESULT_DOMAINS = "result_domains"
         const val RESULT_IS_ALLOWED = "result_is_allowed"
         private const val ARG_IS_ALLOWED = "arg_is_allowed"
+        private const val STATE_GROUP_NAME = "state_group_name"
+        private const val STATE_GROUP_DOMAINS = "state_group_domains"
 
         fun newInstance(isAllowed: Boolean): CreateWebsiteGroupDialogFragment {
             return CreateWebsiteGroupDialogFragment().apply {

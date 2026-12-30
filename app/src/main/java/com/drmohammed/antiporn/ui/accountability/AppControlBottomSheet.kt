@@ -18,6 +18,8 @@ import com.drmohammed.antiporn.databinding.BottomSheetAppControlBinding
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
 import com.drmohammed.antiporn.ui.common.HisnFeedback
 import com.drmohammed.antiporn.ui.common.HisnHaptics
+import com.drmohammed.antiporn.ui.common.HisnSheetDismissGuard
+import com.drmohammed.antiporn.ui.common.HisnSheetDismissPolicy
 import com.drmohammed.antiporn.ui.common.TextInputDialogFragment
 import com.drmohammed.antiporn.ui.common.applyBottomSheetInsets
 import com.drmohammed.antiporn.ui.common.configureLandscapeFriendlySheet
@@ -47,7 +49,7 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
     private lateinit var guardianOptionLockHelper: GuardianOptionLockHelper
     private lateinit var lockCoordinator: AppControlSheetLockCoordinator
     private lateinit var dailyTimerBinder: AppControlSheetDailyTimerBinder
-    private lateinit var remoteDismissGuard: AppControlSheetRemoteDismissGuard
+    private var dismissGuard: HisnSheetDismissGuard? = null
 
     private var _binding: BottomSheetAppControlBinding? = null
     private val binding: BottomSheetAppControlBinding
@@ -104,7 +106,22 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
                 viewModel.setGuardianTargetLockMode(targetId, mode)
             }
         )
-        remoteDismissGuard = AppControlSheetRemoteDismissGuard(this, viewModel, targetPackageName)
+        dismissGuard = HisnSheetDismissGuard(
+            fragment = this,
+            policy = HisnSheetDismissPolicy.GUARDED_DRAFT,
+            isDirty = {
+                !viewModel.uiState.value.isLocalMode &&
+                    viewModel.hasRemoteSheetDraftChanges(targetPackageName)
+            },
+            disableSwipeToDismiss = true,
+            onConfirmDiscard = {
+                viewModel.discardRemoteSheetSession(targetPackageName)
+                if (isAdded) {
+                    dismissAllowingStateLoss()
+                }
+            }
+        ).also { it.attach() }
+
         lockCoordinator = AppControlSheetLockCoordinator(
             viewModel = viewModel,
             lockStore = lockStore,
@@ -134,7 +151,6 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
 
         if (!viewModel.uiState.value.isLocalMode) {
             viewModel.beginRemoteSheetSession(targetPackageName)
-            remoteDismissGuard.setupKeyGuard()
         } else {
             lockCoordinator.registerAndReattach(savedInstanceState)
         }
@@ -172,8 +188,7 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
             if (!viewModel.uiState.value.isLocalMode) {
                 viewModel.commitRemoteSheetSession(targetPackageName)
             }
-            remoteDismissGuard.allowImmediateDismiss = true
-            dismiss()
+            dismissGuard?.markCompletedAndDismiss()
         },
         onQuickUnsuspendIntercept = ::interceptQuickUnsuspend,
         onRuleWeakeningIntercept = lockCoordinator::interceptPerAppWeakening,
@@ -229,15 +244,8 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
         }
     }
 
-    override fun onStart() {
-        super.onStart()
-        if (::remoteDismissGuard.isInitialized) {
-            remoteDismissGuard.attachTouchAndDragGuards()
-        }
-    }
-
     override fun onCancel(dialog: DialogInterface) {
-        if (::remoteDismissGuard.isInitialized && remoteDismissGuard.handleCancel()) return
+        if (dismissGuard?.handleOnCancel() == true) return
         super.onCancel(dialog)
     }
 
@@ -251,7 +259,8 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
     }
 
     override fun onDestroyView() {
-        if (::remoteDismissGuard.isInitialized) remoteDismissGuard.destroy(dialog)
+        dismissGuard?.detach()
+        dismissGuard = null
         AppIconResolver.cancelLoad(binding.ivSheetAppIcon)
         _binding = null
         super.onDestroyView()
@@ -319,8 +328,7 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
             if (!viewModel.uiState.value.isLocalMode) {
                 viewModel.commitRemoteSheetSession(targetPackageName)
             }
-            remoteDismissGuard.allowImmediateDismiss = true
-            dismiss()
+            dismissGuard?.markCompletedAndDismiss()
         }
         binding.rowExpandDailyTimer.setOnClickListener {
             HisnHaptics.toggle(it)
@@ -358,12 +366,11 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
         b.tvSheetHighRiskBadge.visibility = if (overview.isHighRisk) View.VISIBLE else View.GONE
         if (state.isLocalMode) {
             b.btnSheetDone.setText(R.string.app_control_btn_close)
-            isCancelable = true
         } else {
             val sheetDirty = viewModel.hasRemoteSheetDraftChanges(overview.packageName)
             b.btnSheetDone.setText(if (sheetDirty) R.string.app_control_btn_apply_draft else R.string.app_control_btn_close)
-            isCancelable = !sheetDirty
         }
+        dismissGuard?.syncState()
         AppIconResolver.loadIcon(b.ivSheetAppIcon, overview.packageName, overview.appName, state.isLocalMode)
         if (!hasInitializedExpansion) {
             hasInitializedExpansion = true

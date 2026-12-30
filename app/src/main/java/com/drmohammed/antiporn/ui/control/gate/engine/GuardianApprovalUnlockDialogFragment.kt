@@ -21,6 +21,8 @@ import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.data.repository.UnlockRequestRepository
 import com.drmohammed.antiporn.databinding.BottomSheetGuardianApprovalUnlockBinding
 import com.drmohammed.antiporn.ui.common.HisnFeedback
+import com.drmohammed.antiporn.ui.common.HisnSheetDismissGuard
+import com.drmohammed.antiporn.ui.common.HisnSheetDismissPolicy
 import com.drmohammed.antiporn.ui.common.applyBottomSheetInsets
 import com.drmohammed.antiporn.ui.common.configureLandscapeFriendlySheet
 import com.drmohammed.antiporn.ui.control.gate.engine.GuardianApprovalEvaluator.GuardianApprovalStatus
@@ -52,6 +54,7 @@ class GuardianApprovalUnlockDialogFragment : BottomSheetDialogFragment() {
     private var isSubmitting = false
     private var dismissOnStart = false
     private var lastRenderedStatus: GuardianApprovalStatus? = null
+    private var dismissGuard: HisnSheetDismissGuard? = null
 
     private fun resolveLockStore(): SelfControlLockStore? =
         GlobalContext.getOrNull()?.getOrNull<SelfControlLockStore>()
@@ -82,6 +85,12 @@ class GuardianApprovalUnlockDialogFragment : BottomSheetDialogFragment() {
         super.onViewCreated(view, savedInstanceState)
         configureLandscapeFriendlySheet(enableImeResize = false)
         applyBottomSheetInsets(view, includeIme = false)
+
+        dismissGuard = HisnSheetDismissGuard(
+            fragment = this,
+            policy = HisnSheetDismissPolicy.ACTIVE_FLOW,
+            isBusy = { isSubmitting }
+        ).also { it.attach() }
 
         val ctx = requireContext()
         val requestKey = arguments?.getString(EXTRA_REQUEST_KEY) ?: DEFAULT_REQUEST_KEY
@@ -275,7 +284,7 @@ class GuardianApprovalUnlockDialogFragment : BottomSheetDialogFragment() {
             }
             GuardianApprovalStatus.Disabled -> {
                 emitResult(requestKey, readyToContinue = true, cancelled = false)
-                if (dialog == null) dismissOnStart = true else dismissAllowingStateLoss()
+                if (dialog == null) dismissOnStart = true else dismissGuard?.markCompletedAndDismiss()
             }
         }
     }
@@ -322,6 +331,7 @@ class GuardianApprovalUnlockDialogFragment : BottomSheetDialogFragment() {
     private fun revokeReadyGrant(targetId: String, requestKey: String) {
         if (isSubmitting || !isAdded || _binding == null) return
         isSubmitting = true
+        dismissGuard?.syncState()
         binding.btnGuardianUnlockPrimary.isEnabled = false
         binding.btnGuardianUnlockSecondary.isEnabled = false
         binding.rowGuardianUnlockProgress.isVisible = true
@@ -378,6 +388,7 @@ class GuardianApprovalUnlockDialogFragment : BottomSheetDialogFragment() {
                 }
             } finally {
                 isSubmitting = false
+                dismissGuard?.syncState()
                 if (isAdded && _binding != null && !resultEmitted) {
                     binding.rowGuardianUnlockProgress.isVisible = false
                     binding.btnGuardianUnlockPrimary.isEnabled = true
@@ -406,6 +417,7 @@ class GuardianApprovalUnlockDialogFragment : BottomSheetDialogFragment() {
             return
         }
         isSubmitting = true
+        dismissGuard?.syncState()
         binding.btnGuardianUnlockPrimary.isEnabled = false
         binding.btnGuardianUnlockSecondary.isEnabled = false
         binding.rowGuardianUnlockProgress.isVisible = true
@@ -439,6 +451,7 @@ class GuardianApprovalUnlockDialogFragment : BottomSheetDialogFragment() {
                 }
             } finally {
                 isSubmitting = false
+                dismissGuard?.syncState()
                 if (isAdded && _binding != null && !resultEmitted) {
                     context?.let {
                         val policy = resolvePolicy(it)
@@ -476,15 +489,18 @@ class GuardianApprovalUnlockDialogFragment : BottomSheetDialogFragment() {
         exitDiscard: Boolean = false
     ) {
         emitResult(requestKey, readyToContinue = readyToContinue, cancelled = !readyToContinue, exitDiscard = exitDiscard)
-        dismissAllowingStateLoss()
+        dismissGuard?.markCompletedAndDismiss()
     }
 
     override fun onDestroyView() {
+        dismissGuard?.detach()
+        dismissGuard = null
         _binding = null
         super.onDestroyView()
     }
 
     override fun onCancel(dialog: DialogInterface) {
+        if (dismissGuard?.handleOnCancel() == true) return
         super.onCancel(dialog)
         emitResult(arguments?.getString(EXTRA_REQUEST_KEY) ?: DEFAULT_REQUEST_KEY, false, true, false)
     }

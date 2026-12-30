@@ -1,5 +1,6 @@
 package com.drmohammed.antiporn.ui.settings
 
+import android.content.DialogInterface
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -12,6 +13,8 @@ import com.drmohammed.antiporn.databinding.BottomSheetOtaUpdatesBinding
 import com.drmohammed.antiporn.ota.model.OtaUpdateState
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
 import com.drmohammed.antiporn.ui.common.HisnFeedback
+import com.drmohammed.antiporn.ui.common.HisnSheetDismissGuard
+import com.drmohammed.antiporn.ui.common.HisnSheetDismissPolicy
 import com.drmohammed.antiporn.ui.common.applyBottomSheetInsets
 import com.drmohammed.antiporn.ui.common.configureLandscapeFriendlySheet
 import com.drmohammed.antiporn.ui.common.showSafely
@@ -29,6 +32,7 @@ class OtaUpdatesBottomSheet : BottomSheetDialogFragment() {
         get() = _binding ?: throw IllegalStateException("Binding is only valid between onCreateView and onDestroyView")
 
     private val viewModel: SettingsViewModel by viewModel(ownerProducer = { requireParentFragment() })
+    private var dismissGuard: HisnSheetDismissGuard? = null
 
     private data class OtaDisplaySpec(
         val statusText: String,
@@ -64,6 +68,13 @@ class OtaUpdatesBottomSheet : BottomSheetDialogFragment() {
         super.onViewCreated(view, savedInstanceState)
         configureLandscapeFriendlySheet(enableImeResize = false)
         applyBottomSheetInsets(view, includeIme = false)
+
+        dismissGuard = HisnSheetDismissGuard(
+            fragment = this,
+            policy = HisnSheetDismissPolicy.FREE_DISMISS,
+            isBusy = { isOperationInProgress() },
+            disableSwipeToDismiss = true
+        ).also { it.attach() }
 
         setupBetaConsentListener()
         renderState(viewModel.uiState.value)
@@ -208,9 +219,25 @@ class OtaUpdatesBottomSheet : BottomSheetDialogFragment() {
             if (state.isBetaChannelEnabled) R.string.ota_beta_channel_subtitle_on
             else R.string.ota_beta_channel_subtitle_off
         )
+        dismissGuard?.syncState()
+    }
+
+    private fun isOperationInProgress(): Boolean = when (viewModel.uiState.value.otaState) {
+        is OtaUpdateState.Checking,
+        is OtaUpdateState.Downloading,
+        is OtaUpdateState.Verifying,
+        is OtaUpdateState.Installing -> true
+        else -> false
+    }
+
+    override fun onCancel(dialog: DialogInterface) {
+        if (dismissGuard?.handleOnCancel() == true) return
+        super.onCancel(dialog)
     }
 
     override fun onDestroyView() {
+        dismissGuard?.detach()
+        dismissGuard = null
         super.onDestroyView()
         _binding = null
     }

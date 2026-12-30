@@ -3,13 +3,9 @@ package com.drmohammed.antiporn.ui.settings
 import android.content.Context
 import android.content.DialogInterface
 import android.os.Bundle
-import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import androidx.activity.ComponentDialog
-import androidx.activity.OnBackPressedCallback
-import androidx.appcompat.app.AlertDialog
 import androidx.core.content.ContextCompat
 import androidx.core.view.isVisible
 import androidx.lifecycle.Lifecycle
@@ -21,13 +17,12 @@ import com.drmohammed.antiporn.ai.core.policy.AiProtectionLevel
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.databinding.BottomSheetAiShieldSettingsBinding
 import com.drmohammed.antiporn.ui.common.HisnFeedback
+import com.drmohammed.antiporn.ui.common.HisnSheetDismissGuard
+import com.drmohammed.antiporn.ui.common.HisnSheetDismissPolicy
 import com.drmohammed.antiporn.ui.common.applyBottomSheetInsets
 import com.drmohammed.antiporn.ui.common.configureLandscapeFriendlySheet
-import com.google.android.material.bottomsheet.BottomSheetBehavior
-import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import com.google.android.material.color.MaterialColors
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
 import org.koin.androidx.viewmodel.ext.android.viewModel
@@ -60,13 +55,10 @@ class AiShieldSettingsBottomSheet : BottomSheetDialogFragment() {
     private var hasModifiedEnabled = false
     private var hasModifiedSensitivity = false
     private var hasModifiedProtectionLevel = false
-    private var discardDialog: AlertDialog? = null
-    private var allowImmediateDismiss = false
+    private var dismissGuard: HisnSheetDismissGuard? = null
     private var wasReprobingGpu = false
     private var lastRuntimeAlertKey: String = ""
     private var hasBoundRuntimeAlert = false
-    private var remoteSheetBehaviorCallback: BottomSheetBehavior.BottomSheetCallback? = null
-    private var remoteBackPressedCallback: OnBackPressedCallback? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -142,7 +134,12 @@ class AiShieldSettingsBottomSheet : BottomSheetDialogFragment() {
         applyBottomSheetInsets(view, includeIme = false)
 
         setupDiagnosticsToggle()
-        setupRemoteBackAndCancelGuard()
+        dismissGuard = HisnSheetDismissGuard(
+            fragment = this,
+            policy = HisnSheetDismissPolicy.GUARDED_DRAFT,
+            isDirty = { hasRemoteDraftChanges() },
+            disableSwipeToDismiss = true
+        ).also { it.attach() }
 
         if (isRemote) {
             binding.cardAiDiagnostics.isVisible = false
@@ -321,7 +318,7 @@ class AiShieldSettingsBottomSheet : BottomSheetDialogFragment() {
                 REQUEST_KEY,
                 Bundle().apply { putString(RESULT_ACTION, ACTION_MANAGE_TARGET_APPS) }
             )
-            dismissAllowingStateLoss()
+            dismissGuard?.markCompletedAndDismiss()
         }
 
         binding.btnReprobeGpu.setOnClickListener {
@@ -338,8 +335,6 @@ class AiShieldSettingsBottomSheet : BottomSheetDialogFragment() {
 
         binding.btnSaveRemoteAiShield.setOnClickListener {
             if (!isRemote) return@setOnClickListener
-            allowImmediateDismiss = true
-            remoteBackPressedCallback?.isEnabled = false
             parentFragmentManager.setFragmentResult(
                 RESULT_KEY_REMOTE_AI_SAVED,
                 Bundle().apply {
@@ -358,7 +353,7 @@ class AiShieldSettingsBottomSheet : BottomSheetDialogFragment() {
                     }
                 }
             )
-            dismissAllowingStateLoss()
+            dismissGuard?.markCompletedAndDismiss()
         }
 
         if (!isRemote) {
@@ -407,80 +402,8 @@ class AiShieldSettingsBottomSheet : BottomSheetDialogFragment() {
         }
     }
 
-    override fun onStart() {
-        super.onStart()
-        attachRemoteTouchAndDragGuards()
-    }
-
-    private fun setupRemoteBackAndCancelGuard() {
-        val currentDialog = dialog ?: return
-        if (isRemote) {
-            remoteBackPressedCallback?.remove()
-            val callback = object : OnBackPressedCallback(hasRemoteDraftChanges()) {
-                override fun handleOnBackPressed() {
-                    if (isRemote && !allowImmediateDismiss && hasRemoteDraftChanges()) {
-                        showDiscardRemoteDraftDialog()
-                    } else {
-                        isEnabled = false
-                        (currentDialog as? ComponentDialog)?.onBackPressedDispatcher?.onBackPressed()
-                    }
-                }
-            }
-            (currentDialog as? ComponentDialog)?.onBackPressedDispatcher?.addCallback(
-                viewLifecycleOwner,
-                callback
-            )
-            remoteBackPressedCallback = callback
-        }
-        currentDialog.setOnKeyListener { _, keyCode, event ->
-            if (isRemote &&
-                keyCode == KeyEvent.KEYCODE_BACK &&
-                event.action == KeyEvent.ACTION_UP &&
-                hasRemoteDraftChanges()
-            ) {
-                showDiscardRemoteDraftDialog()
-                true
-            } else {
-                false
-            }
-        }
-    }
-
-    private fun attachRemoteTouchAndDragGuards() {
-        val currentDialog = dialog ?: return
-        currentDialog.findViewById<View>(com.google.android.material.R.id.touch_outside)
-            ?.setOnClickListener {
-                if (isRemote && !allowImmediateDismiss && hasRemoteDraftChanges()) {
-                    showDiscardRemoteDraftDialog()
-                } else if (isCancelable) {
-                    currentDialog.cancel()
-                }
-            }
-        val behavior = (currentDialog as? BottomSheetDialog)?.behavior ?: return
-        remoteSheetBehaviorCallback?.let { behavior.removeBottomSheetCallback(it) }
-        val callback = object : BottomSheetBehavior.BottomSheetCallback() {
-            override fun onStateChanged(bottomSheet: View, newState: Int) {
-                if (isRemote &&
-                    !allowImmediateDismiss &&
-                    hasRemoteDraftChanges() &&
-                    newState == BottomSheetBehavior.STATE_HIDDEN
-                ) {
-                    behavior.state = BottomSheetBehavior.STATE_EXPANDED
-                    showDiscardRemoteDraftDialog()
-                }
-            }
-
-            override fun onSlide(bottomSheet: View, slideOffset: Float) = Unit
-        }
-        remoteSheetBehaviorCallback = callback
-        behavior.addBottomSheetCallback(callback)
-    }
-
     override fun onCancel(dialog: DialogInterface) {
-        if (isRemote && !allowImmediateDismiss && hasRemoteDraftChanges()) {
-            showDiscardRemoteDraftDialog()
-            return
-        }
+        if (dismissGuard?.handleOnCancel() == true) return
         super.onCancel(dialog)
     }
 
@@ -490,23 +413,6 @@ class AiShieldSettingsBottomSheet : BottomSheetDialogFragment() {
                 draftSensitivity != initialRemoteSensitivity ||
                 draftProtectionLevel != initialRemoteProtectionLevel
             )
-
-    private fun showDiscardRemoteDraftDialog() {
-        val ctx = context ?: return
-        if (discardDialog?.isShowing == true) return
-        discardDialog = MaterialAlertDialogBuilder(ctx)
-            .setTitle(R.string.dialog_unsaved_changes_title)
-            .setMessage(R.string.dialog_unsaved_changes_msg)
-            .setPositiveButton(R.string.btn_discard_changes) { d, _ ->
-                d.dismiss()
-                allowImmediateDismiss = true
-                remoteBackPressedCallback?.isEnabled = false
-                dismissAllowingStateLoss()
-            }
-            .setNegativeButton(R.string.btn_keep_editing, null)
-            .setOnDismissListener { discardDialog = null }
-            .show()
-    }
 
     private fun renderRemoteDraftState(ctx: Context) {
         isRenderingState = true
@@ -577,8 +483,7 @@ class AiShieldSettingsBottomSheet : BottomSheetDialogFragment() {
             binding.cardAiRuntimeAlert.isVisible = false
 
             binding.btnSaveRemoteAiShield.isVisible = dirty
-            isCancelable = !dirty
-            remoteBackPressedCallback?.isEnabled = dirty
+            dismissGuard?.syncState()
         } finally {
             isRenderingState = false
         }
@@ -909,14 +814,8 @@ class AiShieldSettingsBottomSheet : BottomSheetDialogFragment() {
     }
 
     override fun onDestroyView() {
-        remoteBackPressedCallback?.remove()
-        remoteBackPressedCallback = null
-        remoteSheetBehaviorCallback?.let { cb ->
-            (dialog as? BottomSheetDialog)?.behavior?.removeBottomSheetCallback(cb)
-        }
-        remoteSheetBehaviorCallback = null
-        discardDialog?.dismiss()
-        discardDialog = null
+        dismissGuard?.detach()
+        dismissGuard = null
         _binding?.ivToggleAiDiagnosticsChevron?.animate()?.cancel()
         hasBoundRuntimeAlert = false
         super.onDestroyView()

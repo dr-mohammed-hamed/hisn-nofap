@@ -315,7 +315,9 @@ class SelfControlLockSettingsActivity : AppCompatActivity() {
     private fun setupListeners() {
         binding.btnViewQr.setOnClickListener {
             runWithKeyProtection(SelfControlLockType.QR_CODE, ACTION_VIEW_QR) {
-                supportFragmentManager.showSafely(QrExportDialog.TAG) { QrExportDialog.newInstance() }
+                supportFragmentManager.showSafely(QrExportDialog.TAG) {
+                    QrExportDialog.newInstance(viewOnly = true)
+                }
             }
         }
         binding.btnConfigureQr.setOnClickListener {

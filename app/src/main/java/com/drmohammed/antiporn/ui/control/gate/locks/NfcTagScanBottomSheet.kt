@@ -13,11 +13,14 @@ import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import androidx.core.os.bundleOf
 import androidx.core.view.isVisible
+import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.databinding.BottomSheetNfcTagScanBinding
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
 import com.drmohammed.antiporn.ui.common.HisnFeedback
+import com.drmohammed.antiporn.ui.common.HisnSheetDismissGuard
+import com.drmohammed.antiporn.ui.common.HisnSheetDismissPolicy
 import com.drmohammed.antiporn.ui.common.applyBottomSheetInsets
 import com.drmohammed.antiporn.ui.common.configureLandscapeFriendlySheet
 import com.drmohammed.antiporn.ui.common.showSafely
@@ -50,9 +53,11 @@ class NfcTagScanBottomSheet : BottomSheetDialogFragment() {
     private var completed = false
     private var cancelEmitted = false
     private val isTagProcessing = AtomicBoolean(false)
+    private var isTagIoInFlight = false
     private var isEmergencyActionInFlight = false
     private val scanGeneration = AtomicInteger(0)
     private var countdownJob: Job? = null
+    private var dismissGuard: HisnSheetDismissGuard? = null
 
     private val mode: String by lazy {
         arguments?.getString(EXTRA_MODE) ?: MODE_VERIFY
@@ -77,6 +82,20 @@ class NfcTagScanBottomSheet : BottomSheetDialogFragment() {
         super.onViewCreated(view, savedInstanceState)
         configureLandscapeFriendlySheet(enableImeResize = true)
         applyBottomSheetInsets(view, includeIme = true)
+
+        dismissGuard = HisnSheetDismissGuard(
+            fragment = this,
+            policy = HisnSheetDismissPolicy.ACTIVE_FLOW,
+            isDirty = { !completed && mode == MODE_REGISTER && _binding?.etNfcLabel?.text?.isNotBlank() == true },
+            isBusy = { isEmergencyActionInFlight || isTagIoInFlight },
+            onConfirmDiscard = {
+                emitCancelled()
+                if (isAdded) {
+                    dismissAllowingStateLoss()
+                }
+            }
+        ).also { it.attach() }
+
         nfcAdapter = NfcAdapter.getDefaultAdapter(requireContext().applicationContext)
 
         val stepBadge = arguments?.getString(EXTRA_STEP_BADGE_TEXT)?.takeIf { it.isNotBlank() }
@@ -91,6 +110,9 @@ class NfcTagScanBottomSheet : BottomSheetDialogFragment() {
         binding.tvNfcSubtitle.setText(
             if (isRegister) R.string.gate_nfc_register_subtitle else R.string.gate_nfc_scan_subtitle
         )
+        binding.etNfcLabel.doAfterTextChanged {
+            dismissGuard?.syncState()
+        }
         binding.etNfcLabel.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_DONE) {
                 binding.etNfcLabel.clearFocus()
@@ -109,8 +131,7 @@ class NfcTagScanBottomSheet : BottomSheetDialogFragment() {
             childFragmentManager.setFragmentResultListener(REQ_CONFIRM_EMERGENCY, viewLifecycleOwner) { _, bundle ->
                 if (bundle.getString(ConfirmActionDialogFragment.RESULT_BUTTON) == ConfirmActionDialogFragment.BUTTON_POSITIVE) {
                     if (isEmergencyActionInFlight) return@setFragmentResultListener
-                    isEmergencyActionInFlight = true
-                    binding.btnNfcEmergency.isEnabled = false
+                    setEmergencyActionInFlight(true)
                     viewLifecycleOwner.lifecycleScope.launch {
                         try {
                             val started = withContext(Dispatchers.IO + NonCancellable) {
@@ -130,9 +151,8 @@ class NfcTagScanBottomSheet : BottomSheetDialogFragment() {
                                 if (started) HisnFeedback.Severity.INFO else HisnFeedback.Severity.WARNING
                             )
                         } finally {
-                            isEmergencyActionInFlight = false
-                            if (isAdded && _binding != null && !completed) {
-                                binding.btnNfcEmergency.isEnabled = true
+                            if (!completed) {
+                                setEmergencyActionInFlight(false)
                             }
                         }
                     }
@@ -142,9 +162,7 @@ class NfcTagScanBottomSheet : BottomSheetDialogFragment() {
             binding.btnNfcEmergency.setOnClickListener { handleEmergencyClick() }
             binding.btnNfcCancelEmergency.setOnClickListener {
                 if (isEmergencyActionInFlight) return@setOnClickListener
-                isEmergencyActionInFlight = true
-                binding.btnNfcCancelEmergency.isEnabled = false
-                binding.btnNfcEmergency.isEnabled = false
+                setEmergencyActionInFlight(true)
                 viewLifecycleOwner.lifecycleScope.launch {
                     try {
                         withContext(Dispatchers.IO + NonCancellable) {
@@ -153,10 +171,8 @@ class NfcTagScanBottomSheet : BottomSheetDialogFragment() {
                         if (!isAdded || _binding == null) return@launch
                         refreshEmergencyUi()
                     } finally {
-                        isEmergencyActionInFlight = false
-                        if (isAdded && _binding != null && !completed) {
-                            binding.btnNfcCancelEmergency.isEnabled = true
-                            binding.btnNfcEmergency.isEnabled = true
+                        if (!completed) {
+                            setEmergencyActionInFlight(false)
                         }
                     }
                 }
@@ -211,6 +227,8 @@ class NfcTagScanBottomSheet : BottomSheetDialogFragment() {
     }
 
     override fun onDestroyView() {
+        dismissGuard?.detach()
+        dismissGuard = null
         countdownJob?.cancel()
         countdownJob = null
         scanGeneration.incrementAndGet()
@@ -220,6 +238,7 @@ class NfcTagScanBottomSheet : BottomSheetDialogFragment() {
     }
 
     override fun onCancel(dialog: DialogInterface) {
+        if (dismissGuard?.handleOnCancel() == true) return
         super.onCancel(dialog)
         emitCancelled()
     }
@@ -252,6 +271,8 @@ class NfcTagScanBottomSheet : BottomSheetDialogFragment() {
 
         viewOwner.lifecycleScope.launch(Dispatchers.Main) {
             var shouldDelayRelease = false
+            isTagIoInFlight = true
+            dismissGuard?.syncState()
             try {
                 if (!isAdded || _binding == null || completed || scanGeneration.get() != gen) return@launch
                 if (!NfcHardwareHelper.isValidUidHex(uidHex)) {
@@ -288,7 +309,7 @@ class NfcTagScanBottomSheet : BottomSheetDialogFragment() {
                         requestKey,
                         bundleOf(RESULT_KEY_REGISTERED to true)
                     )
-                    dismissAllowingStateLoss()
+                    dismissGuard?.markCompletedAndDismiss()
                 } else {
                     val cooldown = lockStore.getNfcTagCooldownSeconds()
                     if (cooldown > 0) {
@@ -311,7 +332,7 @@ class NfcTagScanBottomSheet : BottomSheetDialogFragment() {
                             requestKey,
                             bundleOf(RESULT_KEY_VERIFIED to true)
                         )
-                        dismissAllowingStateLoss()
+                        dismissGuard?.markCompletedAndDismiss()
                     } else {
                         val afterCooldown = lockStore.getNfcTagCooldownSeconds()
                         binding.tvNfcStatus.text = if (afterCooldown > 0) {
@@ -331,6 +352,10 @@ class NfcTagScanBottomSheet : BottomSheetDialogFragment() {
                 }
                 shouldDelayRelease = true
             } finally {
+                if (scanGeneration.get() == gen) {
+                    isTagIoInFlight = false
+                    dismissGuard?.syncState()
+                }
                 if (shouldDelayRelease && isAdded && scanGeneration.get() == gen) {
                     delay(WRONG_TAG_BACKOFF_MS)
                 }
@@ -344,8 +369,7 @@ class NfcTagScanBottomSheet : BottomSheetDialogFragment() {
     private fun handleEmergencyClick() {
         if (!isAdded || _binding == null || completed || isEmergencyActionInFlight) return
         val type = SelfControlLockType.NFC_TAG
-        isEmergencyActionInFlight = true
-        binding.btnNfcEmergency.isEnabled = false
+        setEmergencyActionInFlight(true)
         viewLifecycleOwner.lifecycleScope.launch {
             var completedAndDismissed = false
             try {
@@ -366,7 +390,7 @@ class NfcTagScanBottomSheet : BottomSheetDialogFragment() {
                             RESULT_KEY_EMERGENCY_BYPASS to true
                         )
                     )
-                    dismissAllowingStateLoss()
+                    dismissGuard?.markCompletedAndDismiss()
                     return@launch
                 }
                 val isRequested = withContext(Dispatchers.IO) { lockStore.isEmergencyRecoveryRequested(type) }
@@ -389,12 +413,23 @@ class NfcTagScanBottomSheet : BottomSheetDialogFragment() {
                     refreshEmergencyUi()
                 }
             } finally {
-                isEmergencyActionInFlight = false
-                if (!completedAndDismissed && isAdded && _binding != null && !completed) {
-                    binding.btnNfcEmergency.isEnabled = true
+                if (!completedAndDismissed && !completed) {
+                    setEmergencyActionInFlight(false)
+                } else {
+                    isEmergencyActionInFlight = false
+                    dismissGuard?.syncState()
                 }
             }
         }
+    }
+
+    private fun setEmergencyActionInFlight(inFlight: Boolean) {
+        isEmergencyActionInFlight = inFlight
+        if (isAdded && _binding != null && !completed) {
+            binding.btnNfcEmergency.isEnabled = !inFlight
+            binding.btnNfcCancelEmergency.isEnabled = !inFlight
+        }
+        dismissGuard?.syncState()
     }
 
     private fun refreshEmergencyUi() {

@@ -616,11 +616,11 @@ class HisnPlusActivity : AppCompatActivity() {
 
         when (event) {
             HisnPlusFeedbackEvent.RequestSubmitted -> {
-                paymentSheet?.dismissAllowingStateLoss()
+                paymentSheet?.dismissAfterSuccess()
                 HisnFeedback.show(binding.root, R.string.plus_sheet_submit_ok, HisnFeedback.Severity.SUCCESS)
             }
             HisnPlusFeedbackEvent.GiftRedeemed -> {
-                redeemSheet?.dismissAllowingStateLoss()
+                redeemSheet?.dismissAfterSuccess()
                 HisnFeedback.show(binding.root, R.string.plus_redeem_ok, HisnFeedback.Severity.SUCCESS)
             }
             HisnPlusFeedbackEvent.VaultClaimed -> {

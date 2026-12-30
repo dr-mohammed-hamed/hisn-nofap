@@ -1,6 +1,7 @@
 package com.drmohammed.antiporn.hiddenbrowser.ui
 
 import android.content.Context
+import android.content.DialogInterface
 import android.content.Intent
 import android.os.Bundle
 import android.view.LayoutInflater
@@ -18,6 +19,8 @@ import com.drmohammed.antiporn.databinding.ItemHiddenBrowserPickerHeaderBinding
 import com.drmohammed.antiporn.databinding.ItemWaqfaAppPickerBinding
 import com.drmohammed.antiporn.hiddenbrowser.registry.HiddenBrowserAppCatalog
 import com.drmohammed.antiporn.ui.accountability.AppIconResolver
+import com.drmohammed.antiporn.ui.common.HisnSheetDismissGuard
+import com.drmohammed.antiporn.ui.common.HisnSheetDismissPolicy
 import com.drmohammed.antiporn.ui.common.applyBottomSheetInsets
 import com.drmohammed.antiporn.ui.common.configureLandscapeFriendlySheet
 import com.drmohammed.antiporn.ui.common.isCompactViewportForIme
@@ -63,12 +66,17 @@ class HiddenBrowserAppPickerBottomSheet : BottomSheetDialogFragment() {
     private val visibleRows = mutableListOf<PickerRow>()
     private lateinit var adapter: PickerAdapter
     private var currentSavedSelections: Set<String>? = null
+    private var initialSelectedPackages: Set<String>? = null
     private var isAppsLoaded = false
+    private var dismissGuard: HisnSheetDismissGuard? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         savedInstanceState?.getStringArrayList(KEY_CURRENT_SELECTIONS)?.let {
             currentSavedSelections = it.toSet()
+        }
+        savedInstanceState?.getStringArrayList(KEY_BASELINE_SELECTIONS)?.let {
+            initialSelectedPackages = it.toSet()
         }
     }
 
@@ -81,6 +89,9 @@ class HiddenBrowserAppPickerBottomSheet : BottomSheetDialogFragment() {
             currentSavedSelections?.let {
                 outState.putStringArrayList(KEY_CURRENT_SELECTIONS, ArrayList(it))
             }
+        }
+        initialSelectedPackages?.let {
+            outState.putStringArrayList(KEY_BASELINE_SELECTIONS, ArrayList(it))
         }
     }
 
@@ -103,6 +114,13 @@ class HiddenBrowserAppPickerBottomSheet : BottomSheetDialogFragment() {
                 binding.btnSelectRecommended.isVisible = !imeVisible && hasUnselectedRecommended()
             }
         }
+
+        dismissGuard = HisnSheetDismissGuard(
+            fragment = this,
+            policy = HisnSheetDismissPolicy.GUARDED_DRAFT,
+            isDirty = { hasSelectionChanges() },
+            disableSwipeToDismiss = true
+        ).also { it.attach() }
 
         val isRemote = arguments?.getBoolean(ARG_IS_REMOTE) ?: false
         adapter = PickerAdapter(visibleRows, isLocalMode = !isRemote) { item ->
@@ -130,6 +148,7 @@ class HiddenBrowserAppPickerBottomSheet : BottomSheetDialogFragment() {
                 }
                 updateConfirmButton()
                 updateRecommendedButton()
+                dismissGuard?.syncState()
             }
         }
         binding.btnConfirmSelection.isEnabled = false
@@ -142,7 +161,7 @@ class HiddenBrowserAppPickerBottomSheet : BottomSheetDialogFragment() {
                     putStringArrayList(RESULT_SELECTED_PACKAGES, ArrayList(selected))
                 }
             )
-            dismiss()
+            dismissGuard?.markCompletedAndDismiss()
         }
 
         loadApps()
@@ -171,6 +190,7 @@ class HiddenBrowserAppPickerBottomSheet : BottomSheetDialogFragment() {
         if (rowIndex != -1) adapter.notifyItemChanged(rowIndex, PAYLOAD_CHECKBOX)
         updateConfirmButton()
         updateRecommendedButton()
+        dismissGuard?.syncState()
     }
 
     private fun loadApps() {
@@ -210,10 +230,14 @@ class HiddenBrowserAppPickerBottomSheet : BottomSheetDialogFragment() {
                         isAppsLoaded = true
                         allApps.clear()
                         allApps.addAll(loaded)
+                        if (initialSelectedPackages == null) {
+                            initialSelectedPackages = allApps.filter { it.isSelected }.map { it.packageName }.toSet()
+                        }
                         filterApps(binding.etSearchApp.text?.toString().orEmpty())
                         binding.btnConfirmSelection.isEnabled = true
                         updateConfirmButton()
                         updateRecommendedButton()
+                        dismissGuard?.syncState()
                     }
                 }
             } catch (e: Exception) {
@@ -353,7 +377,20 @@ class HiddenBrowserAppPickerBottomSheet : BottomSheetDialogFragment() {
         }
     }
 
+    private fun hasSelectionChanges(): Boolean {
+        if (!isAppsLoaded) return false
+        val baseline = initialSelectedPackages ?: return false
+        return allApps.filter { it.isSelected }.map { it.packageName }.toSet() != baseline
+    }
+
+    override fun onCancel(dialog: DialogInterface) {
+        if (dismissGuard?.handleOnCancel() == true) return
+        super.onCancel(dialog)
+    }
+
     override fun onDestroyView() {
+        dismissGuard?.detach()
+        dismissGuard = null
         warningDialog?.dismiss()
         warningDialog = null
         super.onDestroyView()
@@ -427,6 +464,7 @@ class HiddenBrowserAppPickerBottomSheet : BottomSheetDialogFragment() {
         private const val ARG_WARD_ID = "arg_ward_id"
         private const val ARG_INITIAL_SELECTED = "arg_initial_selected"
         private const val KEY_CURRENT_SELECTIONS = "key_current_selections"
+        private const val KEY_BASELINE_SELECTIONS = "key_baseline_selections"
         private const val PAYLOAD_CHECKBOX = "payload_checkbox"
         private const val VIEW_TYPE_HEADER = 0
         private const val VIEW_TYPE_APP = 1

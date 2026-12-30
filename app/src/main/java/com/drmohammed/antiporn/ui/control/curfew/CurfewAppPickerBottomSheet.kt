@@ -1,5 +1,6 @@
 package com.drmohammed.antiporn.ui.control.curfew
 
+import android.content.DialogInterface
 import android.content.res.Configuration
 import android.os.Bundle
 import android.view.LayoutInflater
@@ -13,6 +14,8 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.databinding.BottomSheetCurfewAppPickerBinding
 import com.drmohammed.antiporn.fortress.model.FortressAppMode
+import com.drmohammed.antiporn.ui.common.HisnSheetDismissGuard
+import com.drmohammed.antiporn.ui.common.HisnSheetDismissPolicy
 import com.drmohammed.antiporn.ui.common.applyBottomSheetInsets
 import com.drmohammed.antiporn.ui.common.isCompactViewportForIme
 import com.drmohammed.antiporn.ui.common.configureLandscapeFriendlySheet
@@ -45,9 +48,12 @@ class CurfewAppPickerBottomSheet : BottomSheetDialogFragment() {
     private var isAppsLoaded = false
     private var savedRunPackages: Set<String>? = null
     private var savedNetPackages: Set<String>? = null
+    private var initialRunPackages: Set<String>? = null
+    private var initialNetPackages: Set<String>? = null
     private var hiddenInitialRunPackages: Set<String> = emptySet()
     private var hiddenInitialVpnBypass: Set<String> = emptySet()
     private var savedSearchQuery: String = ""
+    private var dismissGuard: HisnSheetDismissGuard? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -55,6 +61,8 @@ class CurfewAppPickerBottomSheet : BottomSheetDialogFragment() {
             if (savedInstanceState.getBoolean(KEY_STATE_LOADED, false)) {
                 savedRunPackages = savedInstanceState.getStringArrayList(KEY_SAVED_RUN)?.toSet() ?: emptySet()
                 savedNetPackages = savedInstanceState.getStringArrayList(KEY_SAVED_NET)?.toSet() ?: emptySet()
+                initialRunPackages = savedInstanceState.getStringArrayList(KEY_BASELINE_RUN)?.toSet()
+                initialNetPackages = savedInstanceState.getStringArrayList(KEY_BASELINE_NET)?.toSet()
             }
             savedSearchQuery = savedInstanceState.getString(KEY_SEARCH_QUERY, "")
         }
@@ -80,6 +88,13 @@ class CurfewAppPickerBottomSheet : BottomSheetDialogFragment() {
             }
         }
 
+        dismissGuard = HisnSheetDismissGuard(
+            fragment = this,
+            policy = HisnSheetDismissPolicy.GUARDED_DRAFT,
+            isDirty = { hasSelectionChanges() },
+            disableSwipeToDismiss = true
+        ).also { it.attach() }
+
         val isRemote = arguments?.getBoolean(ARG_IS_REMOTE) ?: false
         val pickerMode = FortressAppMode.fromWire(arguments?.getString(ARG_PICKER_MODE))
         val isBlockMode = pickerMode == FortressAppMode.BLOCK_LIST
@@ -102,6 +117,7 @@ class CurfewAppPickerBottomSheet : BottomSheetDialogFragment() {
                 item.isRunAllowed = runAllowed
                 item.isNetAllowed = netAllowed
                 updateConfirmButton()
+                dismissGuard?.syncState()
             }
         )
         adapter.submitItems(filteredApps)
@@ -182,11 +198,18 @@ class CurfewAppPickerBottomSheet : BottomSheetDialogFragment() {
                         allApps.addAll(result.visibleItems)
                         hiddenInitialRunPackages = result.hiddenRunPackages
                         hiddenInitialVpnBypass = result.hiddenNetPackages
+                        if (initialRunPackages == null) {
+                            initialRunPackages = currentRunSelection()
+                        }
+                        if (initialNetPackages == null) {
+                            initialNetPackages = currentNetSelection()
+                        }
                         isAppsLoaded = true
                         binding.btnConfirmSelection.isEnabled = true
                         binding.btnConfirmSelection.alpha = 1.0f
                         filterApps(binding.etSearchApp.text?.toString().orEmpty())
                         updateConfirmButton()
+                        dismissGuard?.syncState()
                     }
                 }
             } catch (e: Exception) {
@@ -281,31 +304,56 @@ class CurfewAppPickerBottomSheet : BottomSheetDialogFragment() {
             }
         }
         parentFragmentManager.setFragmentResult(REQUEST_KEY, resultBundle)
-        dismiss()
+        dismissGuard?.markCompletedAndDismiss()
+    }
+
+    private fun currentRunSelection(): Set<String> =
+        allApps.filter { it.isRunAllowed }.map { it.packageName }.toSet() + hiddenInitialRunPackages
+
+    private fun currentNetSelection(): Set<String> {
+        val isBlockMode = FortressAppMode.fromWire(arguments?.getString(ARG_PICKER_MODE)) == FortressAppMode.BLOCK_LIST
+        val allowNetSelection = !isBlockMode && (arguments?.getBoolean(ARG_ALLOW_NET_SELECTION, true) ?: true)
+        return if (allowNetSelection) {
+            allApps.filter { it.isRunAllowed && it.isNetAllowed }.map { it.packageName }.toSet() + hiddenInitialVpnBypass
+        } else {
+            emptySet()
+        }
+    }
+
+    private fun hasSelectionChanges(): Boolean {
+        if (!isAppsLoaded) return false
+        val baseRun = initialRunPackages ?: return false
+        val baseNet = initialNetPackages ?: return false
+        return currentRunSelection() != baseRun || currentNetSelection() != baseNet
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         if (isAppsLoaded) {
             outState.putBoolean(KEY_STATE_LOADED, true)
-            outState.putStringArrayList(
-                KEY_SAVED_RUN,
-                ArrayList(allApps.filter { it.isRunAllowed }.map { it.packageName } + hiddenInitialRunPackages)
-            )
-            outState.putStringArrayList(
-                KEY_SAVED_NET,
-                ArrayList(allApps.filter { it.isRunAllowed && it.isNetAllowed }.map { it.packageName } + hiddenInitialVpnBypass)
-            )
+            outState.putStringArrayList(KEY_SAVED_RUN, ArrayList(currentRunSelection()))
+            outState.putStringArrayList(KEY_SAVED_NET, ArrayList(currentNetSelection()))
+            initialRunPackages?.let { outState.putStringArrayList(KEY_BASELINE_RUN, ArrayList(it)) }
+            initialNetPackages?.let { outState.putStringArrayList(KEY_BASELINE_NET, ArrayList(it)) }
         } else if (savedRunPackages != null) {
             outState.putBoolean(KEY_STATE_LOADED, true)
             outState.putStringArrayList(KEY_SAVED_RUN, ArrayList(savedRunPackages.orEmpty()))
             outState.putStringArrayList(KEY_SAVED_NET, ArrayList(savedNetPackages.orEmpty()))
+            initialRunPackages?.let { outState.putStringArrayList(KEY_BASELINE_RUN, ArrayList(it)) }
+            initialNetPackages?.let { outState.putStringArrayList(KEY_BASELINE_NET, ArrayList(it)) }
         }
         val query = _binding?.etSearchApp?.text?.toString() ?: savedSearchQuery
         outState.putString(KEY_SEARCH_QUERY, query)
     }
 
+    override fun onCancel(dialog: DialogInterface) {
+        if (dismissGuard?.handleOnCancel() == true) return
+        super.onCancel(dialog)
+    }
+
     override fun onDestroyView() {
+        dismissGuard?.detach()
+        dismissGuard = null
         super.onDestroyView()
         _binding = null
     }
@@ -374,6 +422,8 @@ class CurfewAppPickerBottomSheet : BottomSheetDialogFragment() {
         private const val KEY_STATE_LOADED = "state_apps_loaded"
         private const val KEY_SAVED_RUN = "state_saved_run_packages"
         private const val KEY_SAVED_NET = "state_saved_net_packages"
+        private const val KEY_BASELINE_RUN = "state_baseline_run_packages"
+        private const val KEY_BASELINE_NET = "state_baseline_net_packages"
 
         fun newInstance(
             isRemote: Boolean,

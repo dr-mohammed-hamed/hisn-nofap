@@ -31,6 +31,7 @@ class TextInputDialogFragment : DialogFragment() {
     private var activeInputLayout: TextInputLayout? = null
     private var activeEditText: EditText? = null
     private var resultDelivered = false
+    private var editableGuard: HisnEditableDialogGuard? = null
 
     @SuppressLint("InflateParams")
     override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
@@ -46,10 +47,13 @@ class TextInputDialogFragment : DialogFragment() {
             ?: ctx.getString(R.string.dialog_btn_cancel)
 
         val customLayoutMode = args.getInt(ARG_CUSTOM_LAYOUT_MODE, CUSTOM_LAYOUT_NONE)
+        val baselineText = args.getString(ARG_INITIAL_TEXT).orEmpty()
         val initialText = savedInstanceState?.getString(STATE_CURRENT_TEXT)
-            ?: args.getString(ARG_INITIAL_TEXT).orEmpty()
+            ?: baselineText
         val restoredError = savedInstanceState?.getString(STATE_ERROR_TEXT)
             ?: args.getString(ARG_INITIAL_ERROR_TEXT)
+        val cancelableOnTouchOutside = args.getBoolean(ARG_CANCELABLE_ON_TOUCH_OUTSIDE, false)
+        val confirmDiscardWhenDirty = args.getBoolean(ARG_CONFIRM_DISCARD_WHEN_DIRTY, true)
 
         val contentView: View
         if (customLayoutMode == CUSTOM_LAYOUT_PARTNER_CODE) {
@@ -117,9 +121,7 @@ class TextInputDialogFragment : DialogFragment() {
         val builder = MaterialAlertDialogBuilder(ctx)
             .setView(contentView)
             .setPositiveButton(positiveText, null)
-            .setNegativeButton(negativeText) { _, _ ->
-                deliverCancelled()
-            }
+            .setNegativeButton(negativeText, null)
         if (!titleText.isNullOrBlank()) {
             builder.setTitle(titleText)
         }
@@ -128,10 +130,37 @@ class TextInputDialogFragment : DialogFragment() {
         }
 
         val dialog = builder.create()
+        editableGuard?.detach()
+        editableGuard = if (!cancelableOnTouchOutside || confirmDiscardWhenDirty) {
+            HisnEditableDialogGuard(
+                context = ctx,
+                dialog = dialog,
+                isDirty = {
+                    confirmDiscardWhenDirty &&
+                        !resultDelivered &&
+                        activeEditText?.text?.toString().orEmpty().trim() != baselineText.trim()
+                },
+                onConfirmDiscard = { deliverCancelled() }
+            ).also { it.attach() }
+        } else {
+            null
+        }
+        if (cancelableOnTouchOutside) {
+            dialog.setCanceledOnTouchOutside(true)
+        }
         dialog.setOnShowListener {
             val positiveBtn = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
             positiveBtn?.setOnClickListener {
                 onConfirmClicked(dialog, hintText)
+            }
+            dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.setOnClickListener {
+                val guard = editableGuard
+                if (guard != null) {
+                    guard.requestCancel()
+                } else {
+                    deliverCancelled()
+                    dialog.dismiss()
+                }
             }
             activeEditText?.setOnEditorActionListener { _, actionId, _ ->
                 if (actionId == EditorInfo.IME_ACTION_DONE) {
@@ -203,6 +232,7 @@ class TextInputDialogFragment : DialogFragment() {
         }
 
         activeInputLayout?.error = null
+        editableGuard?.allowImmediateDismiss()
         deliverConfirmed(trimmed)
         dialog.dismiss()
     }
@@ -250,7 +280,17 @@ class TextInputDialogFragment : DialogFragment() {
         outState.putString(STATE_ERROR_TEXT, activeInputLayout?.error?.toString())
     }
 
+    override fun onDestroyView() {
+        editableGuard?.detach()
+        editableGuard = null
+        activeEditText = null
+        activeInputLayout = null
+        super.onDestroyView()
+    }
+
     override fun onDestroy() {
+        editableGuard?.detach()
+        editableGuard = null
         activeEditText = null
         activeInputLayout = null
         super.onDestroy()
@@ -303,6 +343,8 @@ class TextInputDialogFragment : DialogFragment() {
         private const val ARG_CUSTOM_LAYOUT_MODE = "arg_custom_layout_mode"
         private const val ARG_VALIDATION_MODE = "arg_validation_mode"
         private const val ARG_PAYLOAD = "arg_payload"
+        private const val ARG_CANCELABLE_ON_TOUCH_OUTSIDE = "arg_cancelable_on_touch_outside"
+        private const val ARG_CONFIRM_DISCARD_WHEN_DIRTY = "arg_confirm_discard_when_dirty"
 
         private const val STATE_CURRENT_TEXT = "state_current_text"
         private const val STATE_ERROR_TEXT = "state_error_text"
@@ -328,7 +370,9 @@ class TextInputDialogFragment : DialogFragment() {
             ltrTextDirection: Boolean = false,
             customLayoutMode: Int = CUSTOM_LAYOUT_NONE,
             validationMode: Int = VALIDATION_NONE,
-            payload: Bundle? = null
+            payload: Bundle? = null,
+            cancelableOnTouchOutside: Boolean = false,
+            confirmDiscardWhenDirty: Boolean = true
         ): TextInputDialogFragment {
             return TextInputDialogFragment().apply {
                 arguments = Bundle().apply {
@@ -352,6 +396,8 @@ class TextInputDialogFragment : DialogFragment() {
                     putInt(ARG_CUSTOM_LAYOUT_MODE, customLayoutMode)
                     putInt(ARG_VALIDATION_MODE, validationMode)
                     if (payload != null) putBundle(ARG_PAYLOAD, payload)
+                    putBoolean(ARG_CANCELABLE_ON_TOUCH_OUTSIDE, cancelableOnTouchOutside)
+                    putBoolean(ARG_CONFIRM_DISCARD_WHEN_DIRTY, confirmDiscardWhenDirty)
                 }
             }
         }

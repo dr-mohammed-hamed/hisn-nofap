@@ -1,5 +1,6 @@
 package com.drmohammed.antiporn.waqfa.ui.settings
 
+import android.content.DialogInterface
 import android.content.Intent
 import android.content.res.Configuration
 import android.os.Bundle
@@ -19,6 +20,8 @@ import com.drmohammed.antiporn.data.model.InstalledAppDto
 import com.drmohammed.antiporn.databinding.BottomSheetWaqfaAppPickerBinding
 import com.drmohammed.antiporn.databinding.ItemWaqfaAppPickerBinding
 import com.drmohammed.antiporn.ui.accountability.AppIconResolver
+import com.drmohammed.antiporn.ui.common.HisnSheetDismissGuard
+import com.drmohammed.antiporn.ui.common.HisnSheetDismissPolicy
 import com.drmohammed.antiporn.ui.common.applyBottomSheetInsets
 import com.drmohammed.antiporn.ui.common.isCompactViewportForIme
 import com.drmohammed.antiporn.ui.common.configureLandscapeFriendlySheet
@@ -52,13 +55,18 @@ class WaqfaAppPickerBottomSheet : BottomSheetDialogFragment() {
     private val filteredApps = mutableListOf<AppItem>()
     private lateinit var adapter: AppPickerAdapter
     private var currentSavedSelections: Set<String>? = null
+    private var initialSelectedPackages: Set<String>? = null
     private var hiddenInitialTargets: Set<String> = emptySet()
     private var isAppsLoaded = false
+    private var dismissGuard: HisnSheetDismissGuard? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         savedInstanceState?.getStringArrayList(KEY_CURRENT_SELECTIONS)?.let {
             currentSavedSelections = it.toSet()
+        }
+        savedInstanceState?.getStringArrayList(KEY_BASELINE_SELECTIONS)?.let {
+            initialSelectedPackages = it.toSet()
         }
     }
 
@@ -71,6 +79,9 @@ class WaqfaAppPickerBottomSheet : BottomSheetDialogFragment() {
             currentSavedSelections?.let {
                 outState.putStringArrayList(KEY_CURRENT_SELECTIONS, ArrayList(it))
             }
+        }
+        initialSelectedPackages?.let {
+            outState.putStringArrayList(KEY_BASELINE_SELECTIONS, ArrayList(it))
         }
     }
 
@@ -94,6 +105,13 @@ class WaqfaAppPickerBottomSheet : BottomSheetDialogFragment() {
             }
         }
 
+        dismissGuard = HisnSheetDismissGuard(
+            fragment = this,
+            policy = HisnSheetDismissPolicy.GUARDED_DRAFT,
+            isDirty = { hasSelectionChanges() },
+            disableSwipeToDismiss = true
+        ).also { it.attach() }
+
         val isRemote = arguments?.getBoolean(ARG_IS_REMOTE) ?: false
 
         adapter = AppPickerAdapter(filteredApps, isLocalMode = !isRemote) { item ->
@@ -103,6 +121,7 @@ class WaqfaAppPickerBottomSheet : BottomSheetDialogFragment() {
                 adapter.notifyItemChanged(index, PAYLOAD_CHECKBOX)
             }
             updateConfirmButton()
+            dismissGuard?.syncState()
         }
 
         binding.rvApps.layoutManager = LinearLayoutManager(requireContext())
@@ -122,7 +141,7 @@ class WaqfaAppPickerBottomSheet : BottomSheetDialogFragment() {
                     putStringArrayList(RESULT_TARGETS, ArrayList(selected))
                 }
             )
-            dismiss()
+            dismissGuard?.markCompletedAndDismiss()
         }
 
         loadInstalledApps()
@@ -220,9 +239,14 @@ class WaqfaAppPickerBottomSheet : BottomSheetDialogFragment() {
                         isAppsLoaded = true
                         allApps.clear()
                         allApps.addAll(list)
+                        if (initialSelectedPackages == null) {
+                            initialSelectedPackages =
+                                allApps.filter { it.isSelected }.map { it.packageName }.toSet() + hiddenInitialTargets
+                        }
                         filterApps(binding.etSearchApp.text?.toString().orEmpty())
                         binding.btnConfirmSelection.isEnabled = true
                         updateConfirmButton()
+                        dismissGuard?.syncState()
                     }
                 }
             } catch (e: Exception) {
@@ -268,7 +292,21 @@ class WaqfaAppPickerBottomSheet : BottomSheetDialogFragment() {
         }
     }
 
+    private fun hasSelectionChanges(): Boolean {
+        if (!isAppsLoaded) return false
+        val baseline = initialSelectedPackages ?: return false
+        val current = allApps.filter { it.isSelected }.map { it.packageName }.toSet() + hiddenInitialTargets
+        return current != baseline
+    }
+
+    override fun onCancel(dialog: DialogInterface) {
+        if (dismissGuard?.handleOnCancel() == true) return
+        super.onCancel(dialog)
+    }
+
     override fun onDestroyView() {
+        dismissGuard?.detach()
+        dismissGuard = null
         super.onDestroyView()
         _binding = null
     }
@@ -355,6 +393,7 @@ class WaqfaAppPickerBottomSheet : BottomSheetDialogFragment() {
         private const val ARG_WARD_ID = "arg_ward_id"
         private const val ARG_INITIAL_TARGETS = "arg_initial_targets"
         private const val KEY_CURRENT_SELECTIONS = "key_current_selections"
+        private const val KEY_BASELINE_SELECTIONS = "key_baseline_selections"
         private const val PAYLOAD_CHECKBOX = "payload_checkbox"
 
         fun newInstance(

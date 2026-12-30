@@ -1,15 +1,19 @@
 package com.drmohammed.antiporn.plus.ui
 
+import android.content.DialogInterface
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.databinding.BottomSheetPlusRedeemGiftBinding
 import com.drmohammed.antiporn.ui.common.HisnFeedback
+import com.drmohammed.antiporn.ui.common.HisnSheetDismissGuard
+import com.drmohammed.antiporn.ui.common.HisnSheetDismissPolicy
 import com.drmohammed.antiporn.ui.common.applyBottomSheetInsets
 import com.drmohammed.antiporn.ui.common.configureLandscapeFriendlySheet
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
@@ -22,6 +26,7 @@ class PlusRedeemGiftBottomSheet : BottomSheetDialogFragment() {
     private val binding get() = _binding ?: throw IllegalStateException("Binding only valid between onCreateView and onDestroyView")
 
     private val viewModel: HisnPlusViewModel by activityViewModel()
+    private var dismissGuard: HisnSheetDismissGuard? = null
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -36,6 +41,17 @@ class PlusRedeemGiftBottomSheet : BottomSheetDialogFragment() {
         super.onViewCreated(view, savedInstanceState)
         configureLandscapeFriendlySheet(enableImeResize = true)
         applyBottomSheetInsets(view, includeIme = true)
+
+        dismissGuard = HisnSheetDismissGuard(
+            fragment = this,
+            policy = HisnSheetDismissPolicy.GUARDED_DRAFT,
+            isDirty = { _binding?.etGiftCode?.text?.isNotBlank() == true },
+            isBusy = { viewModel.uiState.value.isSubmitting }
+        ).also { it.attach() }
+
+        binding.etGiftCode.doAfterTextChanged {
+            dismissGuard?.syncState()
+        }
 
         binding.btnRedeemSubmit.setOnClickListener {
             val code = binding.etGiftCode.text?.toString()?.trim()?.uppercase().orEmpty()
@@ -53,13 +69,25 @@ class PlusRedeemGiftBottomSheet : BottomSheetDialogFragment() {
                     viewModel.uiState.collect { state ->
                         if (_binding == null) return@collect
                         binding.btnRedeemSubmit.isEnabled = !state.isSubmitting
+                        dismissGuard?.syncState()
                     }
                 }
             }
         }
     }
 
+    internal fun dismissAfterSuccess() {
+        dismissGuard?.markCompletedAndDismiss() ?: dismissAllowingStateLoss()
+    }
+
+    override fun onCancel(dialog: DialogInterface) {
+        if (dismissGuard?.handleOnCancel() == true) return
+        super.onCancel(dialog)
+    }
+
     override fun onDestroyView() {
+        dismissGuard?.detach()
+        dismissGuard = null
         super.onDestroyView()
         _binding = null
     }

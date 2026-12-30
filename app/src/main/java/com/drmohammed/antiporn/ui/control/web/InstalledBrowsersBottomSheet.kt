@@ -1,5 +1,6 @@
 package com.drmohammed.antiporn.ui.control.web
 
+import android.content.DialogInterface
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -13,6 +14,10 @@ import com.drmohammed.antiporn.browserguard.model.UnmanagedBrowserGuardConfig
 import com.drmohammed.antiporn.browserguard.model.UnmanagedBrowserReaction
 import com.drmohammed.antiporn.core.policy.BrowserComplianceClassifier
 import com.drmohammed.antiporn.databinding.BottomSheetInstalledBrowsersBinding
+import com.drmohammed.antiporn.ui.common.HisnSheetDismissGuard
+import com.drmohammed.antiporn.ui.common.HisnSheetDismissPolicy
+import com.drmohammed.antiporn.ui.common.applyBottomSheetInsets
+import com.drmohammed.antiporn.ui.common.configureLandscapeFriendlySheet
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -26,9 +31,12 @@ class InstalledBrowsersBottomSheet : BottomSheetDialogFragment() {
     private val binding get() = _binding ?: throw IllegalStateException("Binding accessed outside view lifecycle")
 
     private var currentConfig: UnmanagedBrowserGuardConfig = UnmanagedBrowserGuardConfig()
+    private var initialDefaultReaction: UnmanagedBrowserReaction = UnmanagedBrowserReaction.EXIT_HOME
+    private var initialPerBrowserReactions: Map<String, UnmanagedBrowserReaction> = emptyMap()
     private var draftDefaultReaction: UnmanagedBrowserReaction = UnmanagedBrowserReaction.EXIT_HOME
     private val perBrowserDraft = LinkedHashMap<String, UnmanagedBrowserReaction>()
     private var isApplying = false
+    private var dismissGuard: HisnSheetDismissGuard? = null
     private lateinit var adapter: InstalledBrowsersAdapter
 
     override fun onCreateView(
@@ -43,27 +51,53 @@ class InstalledBrowsersBottomSheet : BottomSheetDialogFragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        configureLandscapeFriendlySheet(enableImeResize = false)
+        applyBottomSheetInsets(binding.root, includeIme = false)
         val isRemote = arguments?.getBoolean(ARG_IS_REMOTE, false) ?: false
-        val rawConfigJson = savedInstanceState?.getString(STATE_DRAFT_CONFIG_JSON)
-            ?: arguments?.getString(ARG_CONFIG_JSON)
-        currentConfig = runCatching {
-            if (!rawConfigJson.isNullOrBlank()) {
-                UnmanagedBrowserGuardConfig.fromJson(JSONObject(rawConfigJson))
+        val initialRawJson = arguments?.getString(ARG_CONFIG_JSON)
+        val initialConfig = runCatching {
+            if (!initialRawJson.isNullOrBlank()) {
+                UnmanagedBrowserGuardConfig.fromJson(JSONObject(initialRawJson))
             } else {
                 UnmanagedBrowserGuardConfig()
             }
         }.onFailure {
-            Timber.tag(TAG).w(it, "Failed parsing UnmanagedBrowserGuardConfig in bottom sheet")
+            Timber.tag(TAG).w(it, "Failed parsing initial UnmanagedBrowserGuardConfig in bottom sheet")
         }.getOrDefault(UnmanagedBrowserGuardConfig())
+        initialDefaultReaction = initialConfig.defaultReaction
+        initialPerBrowserReactions = initialConfig.perBrowserReactions.toMap()
+
+        val rawConfigJson = savedInstanceState?.getString(STATE_DRAFT_CONFIG_JSON)
+            ?: initialRawJson
+        currentConfig = runCatching {
+            if (!rawConfigJson.isNullOrBlank()) {
+                UnmanagedBrowserGuardConfig.fromJson(JSONObject(rawConfigJson))
+            } else {
+                initialConfig
+            }
+        }.onFailure {
+            Timber.tag(TAG).w(it, "Failed parsing UnmanagedBrowserGuardConfig in bottom sheet")
+        }.getOrDefault(initialConfig)
         draftDefaultReaction = currentConfig.defaultReaction
         perBrowserDraft.clear()
         perBrowserDraft.putAll(currentConfig.perBrowserReactions)
+
+        dismissGuard = HisnSheetDismissGuard(
+            fragment = this,
+            policy = HisnSheetDismissPolicy.GUARDED_DRAFT,
+            isDirty = { hasDraftChanges() },
+            isBusy = { isApplying },
+            disableSwipeToDismiss = true
+        ).also { it.attach() }
 
         bindDefaultReactionGroup()
 
         adapter = InstalledBrowsersAdapter(
             reactionProvider = { pkg, fallback -> perBrowserDraft[pkg] ?: fallback },
-            onReactionSelected = { pkg, reaction -> perBrowserDraft[pkg] = reaction }
+            onReactionSelected = { pkg, reaction ->
+                perBrowserDraft[pkg] = reaction
+                dismissGuard?.syncState()
+            }
         )
         binding.rvInstalledBrowsers.layoutManager = LinearLayoutManager(requireContext())
         binding.rvInstalledBrowsers.adapter = adapter
@@ -79,6 +113,7 @@ class InstalledBrowsersBottomSheet : BottomSheetDialogFragment() {
         binding.btnApplyInstalledBrowsers.setOnClickListener {
             if (isApplying || !isAdded || isStateSaved) return@setOnClickListener
             isApplying = true
+            dismissGuard?.syncState()
             binding.btnApplyInstalledBrowsers.isEnabled = false
             val updated = currentConfig.copy(
                 defaultReaction = draftDefaultReaction,
@@ -88,7 +123,7 @@ class InstalledBrowsersBottomSheet : BottomSheetDialogFragment() {
                 REQUEST_KEY,
                 Bundle().apply { putString(RESULT_CONFIG_JSON, updated.toJson().toString()) }
             )
-            dismissAllowingStateLoss()
+            dismissGuard?.markCompletedAndDismiss()
         }
     }
 
@@ -121,8 +156,13 @@ class InstalledBrowsersBottomSheet : BottomSheetDialogFragment() {
                 R.id.rbDefaultExitHome -> UnmanagedBrowserReaction.EXIT_HOME
                 else -> return@setOnCheckedChangeListener
             }
+            dismissGuard?.syncState()
         }
     }
+
+    private fun hasDraftChanges(): Boolean =
+        draftDefaultReaction != initialDefaultReaction ||
+            perBrowserDraft != initialPerBrowserReactions
 
     private fun loadLocalBrowsers() {
         binding.pbLoadingBrowsers.isVisible = true
@@ -162,7 +202,14 @@ class InstalledBrowsersBottomSheet : BottomSheetDialogFragment() {
         }
     }
 
+    override fun onCancel(dialog: DialogInterface) {
+        if (dismissGuard?.handleOnCancel() == true) return
+        super.onCancel(dialog)
+    }
+
     override fun onDestroyView() {
+        dismissGuard?.detach()
+        dismissGuard = null
         super.onDestroyView()
         _binding = null
     }

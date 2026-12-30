@@ -36,7 +36,7 @@
         android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
         android:textColor="?attr/colorOnSurfaceVariant" />
 
-    <ScrollView
+    <androidx.core.widget.NestedScrollView
         android:id="@+id/scrollDnsOptions"
         android:layout_width="match_parent"
         android:layout_height="0dp"
@@ -442,7 +442,7 @@
             </com.google.android.material.card.MaterialCardView>
 
         </LinearLayout>
-    </ScrollView>
+    </androidx.core.widget.NestedScrollView>
 
     <!-- Validation Progress -->
     <LinearLayout

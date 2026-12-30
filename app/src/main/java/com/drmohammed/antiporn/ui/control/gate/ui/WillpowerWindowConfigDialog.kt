@@ -9,6 +9,8 @@ import androidx.core.os.bundleOf
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.databinding.BottomSheetWillpowerConfigBinding
 import com.drmohammed.antiporn.ui.common.HisnFeedback
+import com.drmohammed.antiporn.ui.common.HisnSheetDismissGuard
+import com.drmohammed.antiporn.ui.common.HisnSheetDismissPolicy
 import com.drmohammed.antiporn.ui.common.applyBottomSheetInsets
 import com.drmohammed.antiporn.ui.common.configureLandscapeFriendlySheet
 import com.drmohammed.antiporn.ui.common.showSafely
@@ -31,8 +33,12 @@ class WillpowerWindowConfigDialog : BottomSheetDialogFragment() {
     private var startMinute = 12 * 60
     private var endMinute = 13 * 60
     private val selectedDays = mutableSetOf<Int>()
+    private var initialStartMinute = 12 * 60
+    private var initialEndMinute = 13 * 60
+    private var initialDays: Set<Int> = emptySet()
     private var completed = false
     private var cancelEmitted = false
+    private var dismissGuard: HisnSheetDismissGuard? = null
 
     private val requestKey: String by lazy {
         arguments?.getString(EXTRA_REQUEST_KEY) ?: DEFAULT_REQUEST_KEY
@@ -52,20 +58,33 @@ class WillpowerWindowConfigDialog : BottomSheetDialogFragment() {
         configureLandscapeFriendlySheet(enableImeResize = false)
         applyBottomSheetInsets(view, includeIme = false)
 
+        initialStartMinute = arguments?.getInt(EXTRA_START_MIN, initialConfig.startMinuteOfDay)
+            ?: initialConfig.startMinuteOfDay
+        initialEndMinute = arguments?.getInt(EXTRA_END_MIN, initialConfig.endMinuteOfDay)
+            ?: initialConfig.endMinuteOfDay
+        initialDays = arguments?.getIntArray(EXTRA_DAYS)?.toSet() ?: initialConfig.allowedDays
+
         if (savedInstanceState != null) {
-            startMinute = savedInstanceState.getInt(KEY_START_MIN, initialConfig.startMinuteOfDay)
-            endMinute = savedInstanceState.getInt(KEY_END_MIN, initialConfig.endMinuteOfDay)
+            startMinute = savedInstanceState.getInt(KEY_START_MIN, initialStartMinute)
+            endMinute = savedInstanceState.getInt(KEY_END_MIN, initialEndMinute)
             selectedDays.clear()
-            selectedDays.addAll(savedInstanceState.getIntArray(KEY_DAYS)?.toList() ?: initialConfig.allowedDays)
+            selectedDays.addAll(savedInstanceState.getIntArray(KEY_DAYS)?.toList() ?: initialDays)
         } else {
-            startMinute = arguments?.getInt(EXTRA_START_MIN, initialConfig.startMinuteOfDay)
-                ?: initialConfig.startMinuteOfDay
-            endMinute = arguments?.getInt(EXTRA_END_MIN, initialConfig.endMinuteOfDay)
-                ?: initialConfig.endMinuteOfDay
+            startMinute = initialStartMinute
+            endMinute = initialEndMinute
             selectedDays.clear()
-            val argDays = arguments?.getIntArray(EXTRA_DAYS)?.toSet()
-            selectedDays.addAll(argDays ?: initialConfig.allowedDays)
+            selectedDays.addAll(initialDays)
         }
+
+        dismissGuard = HisnSheetDismissGuard(
+            fragment = this,
+            policy = HisnSheetDismissPolicy.GUARDED_DRAFT,
+            isDirty = { !completed && hasWindowChanges() },
+            onConfirmDiscard = {
+                emitCancelled()
+                dismissAllowingStateLoss()
+            }
+        ).also { it.attach() }
 
         val ctx = requireContext()
         val dayPairs = listOf(
@@ -87,6 +106,7 @@ class WillpowerWindowConfigDialog : BottomSheetDialogFragment() {
                 minHeight = resources.getDimensionPixelSize(R.dimen.hisn_touch_min)
                 setOnCheckedChangeListener { _, checked ->
                     if (checked) selectedDays.add(dayConst) else selectedDays.remove(dayConst)
+                    dismissGuard?.syncState()
                 }
             }
             binding.chipGroupWillpowerDays.addView(chip)
@@ -152,15 +172,19 @@ class WillpowerWindowConfigDialog : BottomSheetDialogFragment() {
                     )
                 )
             }
-            dismissAllowingStateLoss()
+            dismissGuard?.markCompletedAndDismiss()
             onSaved?.invoke(config)
         }
 
         binding.btnWillpowerCancel.setOnClickListener {
-            emitCancelled()
-            dismissAllowingStateLoss()
+            dismissGuard?.requestClose()
         }
     }
+
+    private fun hasWindowChanges(): Boolean =
+        startMinute != initialStartMinute ||
+            endMinute != initialEndMinute ||
+            selectedDays != initialDays
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
@@ -170,11 +194,14 @@ class WillpowerWindowConfigDialog : BottomSheetDialogFragment() {
     }
 
     override fun onDestroyView() {
+        dismissGuard?.detach()
+        dismissGuard = null
         _binding = null
         super.onDestroyView()
     }
 
     override fun onCancel(dialog: DialogInterface) {
+        if (dismissGuard?.handleOnCancel() == true) return
         super.onCancel(dialog)
         emitCancelled()
     }
@@ -203,6 +230,7 @@ class WillpowerWindowConfigDialog : BottomSheetDialogFragment() {
             startMinute = picker.hour * 60 + picker.minute
             _binding?.btnWillpowerStartTime?.text =
                 getString(R.string.lock_willpower_start_time, formatMinutes(startMinute))
+            dismissGuard?.syncState()
         }
     }
 
@@ -212,6 +240,7 @@ class WillpowerWindowConfigDialog : BottomSheetDialogFragment() {
             endMinute = picker.hour * 60 + picker.minute
             _binding?.btnWillpowerEndTime?.text =
                 getString(R.string.lock_willpower_end_time, formatMinutes(endMinute))
+            dismissGuard?.syncState()
         }
     }
 

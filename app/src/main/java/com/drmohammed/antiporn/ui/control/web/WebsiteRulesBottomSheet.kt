@@ -2,6 +2,7 @@ package com.drmohammed.antiporn.ui.control.web
 
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.DialogInterface
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -17,6 +18,8 @@ import com.drmohammed.antiporn.databinding.BottomSheetWebsiteRulesBinding
 import com.drmohammed.antiporn.ui.common.HisnFeedback
 import com.drmohammed.antiporn.ui.common.HisnFeedback.Severity
 import com.drmohammed.antiporn.ui.common.HisnHaptics
+import com.drmohammed.antiporn.ui.common.HisnSheetDismissGuard
+import com.drmohammed.antiporn.ui.common.HisnSheetDismissPolicy
 import com.drmohammed.antiporn.ui.common.applyBottomSheetInsets
 import com.drmohammed.antiporn.ui.common.configureLandscapeFriendlySheet
 import com.drmohammed.antiporn.ui.common.isCompactViewportForIme
@@ -52,6 +55,10 @@ class WebsiteRulesBottomSheet : BottomSheetDialogFragment() {
     private val allowedUrls = linkedSetOf<String>()
     private val customGroups = mutableListOf<CustomWebsiteGroup>()
     private val expandedGroupIds = linkedSetOf<String>()
+    private var initialBlockedUrls: Set<String> = emptySet()
+    private var initialAllowedUrls: Set<String> = emptySet()
+    private var initialCustomGroups: Set<CustomWebsiteGroup> = emptySet()
+    private var dismissGuard: HisnSheetDismissGuard? = null
 
     private var isWhitelistMode: Boolean = false
     private var isViewingExceptions: Boolean = false
@@ -79,6 +86,13 @@ class WebsiteRulesBottomSheet : BottomSheetDialogFragment() {
         }
 
         restoreState(savedInstanceState)
+
+        dismissGuard = HisnSheetDismissGuard(
+            fragment = this,
+            policy = HisnSheetDismissPolicy.GUARDED_DRAFT,
+            isDirty = { hasUnsavedChanges() },
+            disableSwipeToDismiss = true
+        ).also { it.attach() }
 
         optionLockHelper = SelfControlOptionLockHelper(
             activity = requireActivity(),
@@ -112,6 +126,7 @@ class WebsiteRulesBottomSheet : BottomSheetDialogFragment() {
             val pruned = WebsiteGroupMetadataStore.pruneAgainstActiveDomains(loaded, blockedUrls, allowedUrls)
             val inFlight = customGroups.toList()
             val loadedIds = pruned.map { it.id }.toSet()
+            initialCustomGroups = pruned.toSet()
             customGroups.clear()
             customGroups.addAll(pruned)
             customGroups.addAll(inFlight.filter { it.id !in loadedIds })
@@ -129,6 +144,8 @@ class WebsiteRulesBottomSheet : BottomSheetDialogFragment() {
 
     private fun restoreState(savedInstanceState: Bundle?) {
         val src = savedInstanceState ?: arguments
+        initialBlockedUrls = arguments?.getStringArrayList(KEY_BLOCKED_URLS).orEmpty().toSet()
+        initialAllowedUrls = arguments?.getStringArrayList(KEY_ALLOWED_URLS).orEmpty().toSet()
         blockedUrls.clear()
         allowedUrls.clear()
         expandedGroupIds.clear()
@@ -142,6 +159,12 @@ class WebsiteRulesBottomSheet : BottomSheetDialogFragment() {
         isRemote = src?.getBoolean(KEY_IS_REMOTE, false) ?: false
         sessionWeakeningAuthorized = savedInstanceState?.getBoolean(KEY_SESSION_WEAKENING_AUTHORIZED, false) ?: false
         searchQuery = savedInstanceState?.getString(KEY_SEARCH_QUERY).orEmpty()
+    }
+
+    private fun hasUnsavedChanges(): Boolean {
+        return blockedUrls != initialBlockedUrls ||
+            allowedUrls != initialAllowedUrls ||
+            customGroups.toSet() != initialCustomGroups
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -171,6 +194,7 @@ class WebsiteRulesBottomSheet : BottomSheetDialogFragment() {
             binding.tilWebsiteOmnibar.error = null
             updateOmnibarActionButton()
             refreshList()
+            dismissGuard?.syncState()
         }
 
         binding.etWebsiteOmnibar.setOnEditorActionListener { _, actionId, _ ->
@@ -205,7 +229,7 @@ class WebsiteRulesBottomSheet : BottomSheetDialogFragment() {
                 putBoolean(RESULT_WEAKENING_AUTHORIZED, sessionWeakeningAuthorized)
             }
             parentFragmentManager.setFragmentResult(REQUEST_KEY, result)
-            dismiss()
+            dismissGuard?.markCompletedAndDismiss()
         }
     }
 
@@ -520,6 +544,7 @@ class WebsiteRulesBottomSheet : BottomSheetDialogFragment() {
         isProgrammaticChipUpdate = false
 
         refreshList()
+        dismissGuard?.syncState()
     }
 
     private fun refreshList() {
@@ -545,7 +570,17 @@ class WebsiteRulesBottomSheet : BottomSheetDialogFragment() {
         }
     }
 
-    override fun onDestroyView() { super.onDestroyView(); _binding = null }
+    override fun onCancel(dialog: DialogInterface) {
+        if (dismissGuard?.handleOnCancel() == true) return
+        super.onCancel(dialog)
+    }
+
+    override fun onDestroyView() {
+        dismissGuard?.detach()
+        dismissGuard = null
+        super.onDestroyView()
+        _binding = null
+    }
 
     companion object {
         const val TAG = "WebsiteRulesBottomSheet"

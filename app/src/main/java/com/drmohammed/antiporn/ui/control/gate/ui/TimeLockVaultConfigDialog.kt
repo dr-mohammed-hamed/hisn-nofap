@@ -8,6 +8,8 @@ import android.view.ViewGroup
 import androidx.core.os.bundleOf
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.databinding.BottomSheetTimelockConfigBinding
+import com.drmohammed.antiporn.ui.common.HisnSheetDismissGuard
+import com.drmohammed.antiporn.ui.common.HisnSheetDismissPolicy
 import com.drmohammed.antiporn.ui.common.applyBottomSheetInsets
 import com.drmohammed.antiporn.ui.common.configureLandscapeFriendlySheet
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
@@ -25,10 +27,12 @@ class TimeLockVaultConfigDialog : BottomSheetDialogFragment() {
     var onCancelled: (() -> Unit)? = null
 
     private var selectedHours: Int = 24
+    private var initialSelectedHours: Int = 24
     private var selectedPresetLabel: String = ""
     private var effectiveExtending: Boolean = false
     private var completed = false
     private var cancelEmitted = false
+    private var dismissGuard: HisnSheetDismissGuard? = null
 
     private val requestKey: String by lazy {
         arguments?.getString(EXTRA_REQUEST_KEY) ?: DEFAULT_REQUEST_KEY
@@ -78,8 +82,20 @@ class TimeLockVaultConfigDialog : BottomSheetDialogFragment() {
             listOf((minHoursRequired + 24) to R.string.lock_preset_custom_plus_24h)
         }
         val restoredHours = savedInstanceState?.getInt(KEY_SELECTED_HOURS)
+        initialSelectedHours = effectivePresets.first().first
         selectedHours = restoredHours?.takeIf { h -> effectivePresets.any { it.first == h } }
-            ?: effectivePresets.first().first
+            ?: initialSelectedHours
+
+        dismissGuard = HisnSheetDismissGuard(
+            fragment = this,
+            policy = HisnSheetDismissPolicy.GUARDED_DRAFT,
+            isDirty = { !completed && selectedHours != initialSelectedHours },
+            disableSwipeToDismiss = false,
+            onConfirmDiscard = {
+                emitCancelled()
+                dismissAllowingStateLoss()
+            }
+        ).also { it.attach() }
 
         val ctx = requireContext()
         val initialPreset = effectivePresets.first { it.first == selectedHours }
@@ -97,6 +113,7 @@ class TimeLockVaultConfigDialog : BottomSheetDialogFragment() {
                     selectedHours = hours
                     selectedPresetLabel = labelText
                     updateEtaPreview()
+                    dismissGuard?.syncState()
                 }
             }
             binding.chipGroupTimeLockPresets.addView(chip)
@@ -114,13 +131,12 @@ class TimeLockVaultConfigDialog : BottomSheetDialogFragment() {
                         bundleOf(RESULT_KEY_DURATION_MS to durationMs)
                     )
                 }
-                dismissAllowingStateLoss()
+                dismissGuard?.markCompletedAndDismiss()
                 onDurationSelected?.invoke(durationMs)
             }
         }
         binding.btnTimeLockCancel.setOnClickListener {
-            emitCancelled()
-            dismissAllowingStateLoss()
+            dismissGuard?.requestClose()
         }
     }
 
@@ -143,6 +159,8 @@ class TimeLockVaultConfigDialog : BottomSheetDialogFragment() {
     }
 
     override fun onDestroyView() {
+        dismissGuard?.detach()
+        dismissGuard = null
         _binding?.btnTimeLockActivate?.cancelActiveHold()
         _binding?.btnTimeLockActivate?.onConfirmed = null
         _binding = null
@@ -150,6 +168,7 @@ class TimeLockVaultConfigDialog : BottomSheetDialogFragment() {
     }
 
     override fun onCancel(dialog: DialogInterface) {
+        if (dismissGuard?.handleOnCancel() == true) return
         super.onCancel(dialog)
         emitCancelled()
     }

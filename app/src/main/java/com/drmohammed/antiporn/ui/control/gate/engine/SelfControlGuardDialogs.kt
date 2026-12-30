@@ -27,6 +27,8 @@ import com.drmohammed.antiporn.databinding.BottomSheetDelayedUnlockBinding
 import com.drmohammed.antiporn.databinding.BottomSheetGateBlockedBinding
 import com.drmohammed.antiporn.databinding.BottomSheetGateChooseLockBinding
 import com.drmohammed.antiporn.ui.common.HisnFeedback
+import com.drmohammed.antiporn.ui.common.HisnSheetDismissGuard
+import com.drmohammed.antiporn.ui.common.HisnSheetDismissPolicy
 import com.drmohammed.antiporn.ui.common.applyBottomSheetInsets
 import com.drmohammed.antiporn.ui.common.configureLandscapeFriendlySheet
 import com.drmohammed.antiporn.ui.control.gate.ui.LockTargetLabelResolver
@@ -95,6 +97,7 @@ class GateChooseLockDialogFragment : BottomSheetDialogFragment() {
     private var selected = false
     private var cancelEmitted = false
     private var chargerReceiver: BroadcastReceiver? = null
+    private var dismissGuard: HisnSheetDismissGuard? = null
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -109,6 +112,16 @@ class GateChooseLockDialogFragment : BottomSheetDialogFragment() {
         super.onViewCreated(view, savedInstanceState)
         configureLandscapeFriendlySheet(enableImeResize = false)
         applyBottomSheetInsets(view, includeIme = false)
+
+        dismissGuard = HisnSheetDismissGuard(
+            fragment = this,
+            policy = HisnSheetDismissPolicy.ACTIVE_FLOW
+        ).also { it.attach() }
+
+        dismissGuard = HisnSheetDismissGuard(
+            fragment = this,
+            policy = HisnSheetDismissPolicy.ACTIVE_FLOW
+        ).also { it.attach() }
 
         val ctx = requireContext()
         val requestKey = arguments?.getString(EXTRA_REQUEST_KEY) ?: DEFAULT_REQUEST_KEY
@@ -151,7 +164,7 @@ class GateChooseLockDialogFragment : BottomSheetDialogFragment() {
                             requestKey,
                             bundleOf(RESULT_KEY_SELECTED_INDEX to which)
                         )
-                        dismissAllowingStateLoss()
+                        dismissGuard?.markCompletedAndDismiss()
                     }
                 }
             }
@@ -166,12 +179,12 @@ class GateChooseLockDialogFragment : BottomSheetDialogFragment() {
                     requestKey,
                     bundleOf(RESULT_KEY_OPEN_DELAYED to true)
                 )
-                dismissAllowingStateLoss()
+                dismissGuard?.markCompletedAndDismiss()
             }
         }
         binding.btnChooseCancel.setOnClickListener {
             emitCancelled(requestKey)
-            dismissAllowingStateLoss()
+            dismissGuard?.markCompletedAndDismiss()
         }
     }
 
@@ -194,7 +207,7 @@ class GateChooseLockDialogFragment : BottomSheetDialogFragment() {
                             requestKey,
                             bundleOf(RESULT_KEY_CONDITION_SATISFIED to true)
                         )
-                        dismissAllowingStateLoss()
+                        dismissGuard?.markCompletedAndDismiss()
                     }
                 }
             }
@@ -216,11 +229,14 @@ class GateChooseLockDialogFragment : BottomSheetDialogFragment() {
     }
 
     override fun onDestroyView() {
+        dismissGuard?.detach()
+        dismissGuard = null
         _binding = null
         super.onDestroyView()
     }
 
     override fun onCancel(dialog: DialogInterface) {
+        if (dismissGuard?.handleOnCancel() == true) return
         super.onCancel(dialog)
         emitCancelled(arguments?.getString(EXTRA_REQUEST_KEY) ?: DEFAULT_REQUEST_KEY)
     }
@@ -281,6 +297,7 @@ class GateBlockedConditionsDialogFragment : BottomSheetDialogFragment() {
     private val binding get() = requireNotNull(_binding)
 
     private var actionEmitted = false
+    private var dismissGuard: HisnSheetDismissGuard? = null
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -295,6 +312,11 @@ class GateBlockedConditionsDialogFragment : BottomSheetDialogFragment() {
         super.onViewCreated(view, savedInstanceState)
         configureLandscapeFriendlySheet(enableImeResize = false)
         applyBottomSheetInsets(view, includeIme = false)
+
+        dismissGuard = HisnSheetDismissGuard(
+            fragment = this,
+            policy = HisnSheetDismissPolicy.ACTIVE_FLOW
+        ).also { it.attach() }
 
         val ctx = requireContext()
         val message = arguments?.getString(EXTRA_MESSAGE).orEmpty()
@@ -319,7 +341,7 @@ class GateBlockedConditionsDialogFragment : BottomSheetDialogFragment() {
         )
         binding.btnBlockedPrimary.setOnClickListener {
             emitDismissed(requestKey, openDelayed = false, exitDiscard = allowExitDiscard)
-            dismissAllowingStateLoss()
+            dismissGuard?.markCompletedAndDismiss()
         }
 
         if (delayedTargetId.isNotBlank() && requestKey.isNotBlank()) {
@@ -327,7 +349,7 @@ class GateBlockedConditionsDialogFragment : BottomSheetDialogFragment() {
             binding.btnBlockedSecondary.setText(R.string.gate_delayed_unlock_title)
             binding.btnBlockedSecondary.setOnClickListener {
                 emitDismissed(requestKey, openDelayed = true, exitDiscard = false)
-                dismissAllowingStateLoss()
+                dismissGuard?.markCompletedAndDismiss()
             }
         } else if (showSyncTime) {
             binding.btnBlockedSecondary.isVisible = true
@@ -357,7 +379,7 @@ class GateBlockedConditionsDialogFragment : BottomSheetDialogFragment() {
                     }
                 }
                 emitDismissed(requestKey, openDelayed = false, exitDiscard = false)
-                dismissAllowingStateLoss()
+                dismissGuard?.markCompletedAndDismiss()
             }
         } else {
             binding.btnBlockedSecondary.isVisible = false
@@ -365,11 +387,14 @@ class GateBlockedConditionsDialogFragment : BottomSheetDialogFragment() {
     }
 
     override fun onDestroyView() {
+        dismissGuard?.detach()
+        dismissGuard = null
         _binding = null
         super.onDestroyView()
     }
 
     override fun onCancel(dialog: DialogInterface) {
+        if (dismissGuard?.handleOnCancel() == true) return
         super.onCancel(dialog)
         emitDismissed(arguments?.getString(EXTRA_REQUEST_KEY).orEmpty(), openDelayed = false, exitDiscard = false)
     }
@@ -435,6 +460,7 @@ class DelayedUnlockDialogFragment : BottomSheetDialogFragment() {
     private var resultEmitted = false
     private var isSubmitting = false
     private var wasInitiallyReady = false
+    private var dismissGuard: HisnSheetDismissGuard? = null
 
     private fun resolveStore(): SelfControlLockStore? =
         GlobalContext.getOrNull()?.getOrNull<SelfControlLockStore>()
@@ -452,6 +478,17 @@ class DelayedUnlockDialogFragment : BottomSheetDialogFragment() {
         super.onViewCreated(view, savedInstanceState)
         configureLandscapeFriendlySheet(enableImeResize = false)
         applyBottomSheetInsets(view, includeIme = false)
+
+        dismissGuard = HisnSheetDismissGuard(
+            fragment = this,
+            policy = HisnSheetDismissPolicy.ACTIVE_FLOW
+        ).also { it.attach() }
+
+        dismissGuard = HisnSheetDismissGuard(
+            fragment = this,
+            policy = HisnSheetDismissPolicy.ACTIVE_FLOW,
+            isBusy = { isSubmitting }
+        ).also { it.attach() }
 
         val ctx = requireContext()
         val requestKey = arguments?.getString(EXTRA_REQUEST_KEY) ?: DEFAULT_REQUEST_KEY
@@ -485,6 +522,7 @@ class DelayedUnlockDialogFragment : BottomSheetDialogFragment() {
                 binding.btnDelayedPositive.setOnClickListener {
                     if (isSubmitting) return@setOnClickListener
                     isSubmitting = true
+                    dismissGuard?.syncState()
                     binding.btnDelayedPositive.isEnabled = false
                     binding.btnDelayedNegative.isEnabled = false
                     viewLifecycleOwner.lifecycleScope.launch {
@@ -512,10 +550,11 @@ class DelayedUnlockDialogFragment : BottomSheetDialogFragment() {
                                 }
                             } else {
                                 emitResult(requestKey, started = false, readyToContinue = false, cancelled = true)
-                                dismissAllowingStateLoss()
+                                dismissGuard?.markCompletedAndDismiss()
                             }
                         } finally {
                             isSubmitting = false
+                            dismissGuard?.syncState()
                             if (isAdded && _binding != null) {
                                 binding.btnDelayedPositive.isEnabled = true
                                 binding.btnDelayedNegative.isEnabled = true
@@ -528,7 +567,7 @@ class DelayedUnlockDialogFragment : BottomSheetDialogFragment() {
                 binding.btnDelayedNegative.setOnClickListener {
                     if (isSubmitting) return@setOnClickListener
                     emitResult(requestKey, started = false, readyToContinue = false, cancelled = true)
-                    dismissAllowingStateLoss()
+                    dismissGuard?.markCompletedAndDismiss()
                 }
             }
             is DelayedUnlockEvaluator.DelayedUnlockStatus.Pending -> {
@@ -536,13 +575,14 @@ class DelayedUnlockDialogFragment : BottomSheetDialogFragment() {
                 binding.btnDelayedPositive.setOnClickListener {
                     if (isSubmitting) return@setOnClickListener
                     emitResult(requestKey, started = false, readyToContinue = false, cancelled = true, exitDiscard = true)
-                    dismissAllowingStateLoss()
+                    dismissGuard?.markCompletedAndDismiss()
                 }
                 binding.btnDelayedNegative.isVisible = true
                 binding.btnDelayedNegative.setText(R.string.gate_delayed_unlock_cancel_action)
                 binding.btnDelayedNegative.setOnClickListener {
                     if (isSubmitting) return@setOnClickListener
                     isSubmitting = true
+                    dismissGuard?.syncState()
                     binding.btnDelayedPositive.isEnabled = false
                     binding.btnDelayedNegative.isEnabled = false
                     viewLifecycleOwner.lifecycleScope.launch {
@@ -551,9 +591,10 @@ class DelayedUnlockDialogFragment : BottomSheetDialogFragment() {
                                 store?.cancelDelayedUnlock(targetId)
                             }
                             emitResult(requestKey, started = false, readyToContinue = false, cancelled = true, exitDiscard = false)
-                            if (isAdded) dismissAllowingStateLoss()
+                            if (isAdded) dismissGuard?.markCompletedAndDismiss()
                         } finally {
                             isSubmitting = false
+                            dismissGuard?.syncState()
                             if (isAdded && _binding != null) {
                                 binding.btnDelayedPositive.isEnabled = true
                                 binding.btnDelayedNegative.isEnabled = true
@@ -567,13 +608,14 @@ class DelayedUnlockDialogFragment : BottomSheetDialogFragment() {
                 binding.btnDelayedPositive.setOnClickListener {
                     if (isSubmitting) return@setOnClickListener
                     emitResult(requestKey, started = false, readyToContinue = true, cancelled = false)
-                    dismissAllowingStateLoss()
+                    dismissGuard?.markCompletedAndDismiss()
                 }
                 binding.btnDelayedNegative.isVisible = true
                 binding.btnDelayedNegative.setText(R.string.gate_delayed_unlock_cancel_action)
                 binding.btnDelayedNegative.setOnClickListener {
                     if (isSubmitting) return@setOnClickListener
                     isSubmitting = true
+                    dismissGuard?.syncState()
                     binding.btnDelayedPositive.isEnabled = false
                     binding.btnDelayedNegative.isEnabled = false
                     viewLifecycleOwner.lifecycleScope.launch {
@@ -582,9 +624,10 @@ class DelayedUnlockDialogFragment : BottomSheetDialogFragment() {
                                 store?.cancelDelayedUnlock(targetId)
                             }
                             emitResult(requestKey, started = false, readyToContinue = false, cancelled = true)
-                            if (isAdded) dismissAllowingStateLoss()
+                            if (isAdded) dismissGuard?.markCompletedAndDismiss()
                         } finally {
                             isSubmitting = false
+                            dismissGuard?.syncState()
                             if (isAdded && _binding != null) {
                                 binding.btnDelayedPositive.isEnabled = true
                                 binding.btnDelayedNegative.isEnabled = true
@@ -597,7 +640,7 @@ class DelayedUnlockDialogFragment : BottomSheetDialogFragment() {
                 binding.btnDelayedPositive.setText(android.R.string.ok)
                 binding.btnDelayedPositive.setOnClickListener {
                     emitResult(requestKey, started = false, readyToContinue = false, cancelled = true)
-                    dismissAllowingStateLoss()
+                    dismissGuard?.markCompletedAndDismiss()
                 }
                 binding.btnDelayedNegative.isVisible = false
             }
@@ -617,7 +660,7 @@ class DelayedUnlockDialogFragment : BottomSheetDialogFragment() {
                     handler.postDelayed(this, 1_000L)
                 } else if (status is DelayedUnlockEvaluator.DelayedUnlockStatus.Ready) {
                     emitResult(requestKey, started = false, readyToContinue = true, cancelled = false)
-                    dismissAllowingStateLoss()
+                    dismissGuard?.markCompletedAndDismiss()
                 }
             }
         }
@@ -639,7 +682,7 @@ class DelayedUnlockDialogFragment : BottomSheetDialogFragment() {
             is DelayedUnlockEvaluator.DelayedUnlockStatus.Ready -> {
                 if (!wasInitiallyReady) {
                     emitResult(requestKey, started = false, readyToContinue = true, cancelled = false)
-                    dismissAllowingStateLoss()
+                    dismissGuard?.markCompletedAndDismiss()
                 }
             }
             else -> Unit
@@ -670,11 +713,14 @@ class DelayedUnlockDialogFragment : BottomSheetDialogFragment() {
     }
 
     override fun onDestroyView() {
+        dismissGuard?.detach()
+        dismissGuard = null
         _binding = null
         super.onDestroyView()
     }
 
     override fun onCancel(dialog: DialogInterface) {
+        if (dismissGuard?.handleOnCancel() == true) return
         super.onCancel(dialog)
         emitResult(
             arguments?.getString(EXTRA_REQUEST_KEY) ?: DEFAULT_REQUEST_KEY,

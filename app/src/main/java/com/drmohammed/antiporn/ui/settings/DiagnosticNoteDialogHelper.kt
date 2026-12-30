@@ -1,12 +1,14 @@
 package com.drmohammed.antiporn.ui.settings
 
 import android.content.Context
+import android.content.DialogInterface
 import android.text.InputFilter
 import android.view.LayoutInflater
 import androidx.appcompat.app.AlertDialog
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.databinding.DialogDiagnosticNoteBinding
 import com.drmohammed.antiporn.telemetry.TelemetryUserNoteFormatter
+import com.drmohammed.antiporn.ui.common.HisnEditableDialogGuard
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 
 /**
@@ -30,18 +32,8 @@ object DiagnosticNoteDialogHelper {
         val dialog = MaterialAlertDialogBuilder(context)
             .setTitle(R.string.diag_note_dialog_title)
             .setView(binding.root)
-            .setPositiveButton(R.string.diag_note_dialog_send) { _, _ ->
-                if (!handled) {
-                    handled = true
-                    onSend(binding.etDiagnosticNote.text?.toString())
-                }
-            }
-            .setNegativeButton(android.R.string.cancel) { _, _ ->
-                if (!handled) {
-                    handled = true
-                    onCancel?.invoke()
-                }
-            }
+            .setPositiveButton(R.string.diag_note_dialog_send, null)
+            .setNegativeButton(android.R.string.cancel, null)
             .setOnCancelListener {
                 if (!handled) {
                     handled = true
@@ -49,6 +41,34 @@ object DiagnosticNoteDialogHelper {
                 }
             }
             .create()
+
+        val guard = HisnEditableDialogGuard(
+            context = context,
+            dialog = dialog,
+            isDirty = { !handled && binding.etDiagnosticNote.text?.isNotBlank() == true },
+            onConfirmDiscard = {
+                if (!handled) {
+                    handled = true
+                    onCancel?.invoke()
+                }
+            }
+        ).also { it.attach() }
+
+        dialog.setOnDismissListener { guard.detach() }
+        dialog.setOnShowListener {
+            dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener {
+                if (!handled) {
+                    handled = true
+                    val note = binding.etDiagnosticNote.text?.toString()
+                    guard.allowImmediateDismiss()
+                    dialog.dismiss()
+                    onSend(note)
+                }
+            }
+            dialog.getButton(DialogInterface.BUTTON_NEGATIVE).setOnClickListener {
+                guard.requestCancel()
+            }
+        }
         dialog.show()
         return dialog
     }

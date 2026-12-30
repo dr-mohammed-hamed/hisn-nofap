@@ -1,5 +1,6 @@
 package com.drmohammed.antiporn.assistant.ui
 
+import android.content.DialogInterface
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -21,6 +22,7 @@ import com.drmohammed.antiporn.assistant.domain.AssistantTone
 import com.drmohammed.antiporn.assistant.domain.AssistantVerbosity
 import com.drmohammed.antiporn.databinding.BottomSheetAssistantMemoryBinding
 import com.drmohammed.antiporn.databinding.ItemAssistantMemoryNoteBinding
+import com.drmohammed.antiporn.ui.common.HisnEditableDialogGuard
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipGroup
@@ -184,20 +186,47 @@ class AssistantMemoryBottomSheet : BottomSheetDialogFragment() {
         }
 
         activeDialog?.dismiss()
-        activeDialog = MaterialAlertDialogBuilder(context)
+        val initialText = prefill.orEmpty()
+        val dialog = MaterialAlertDialogBuilder(context)
             .setTitle(R.string.assistant_memory_add)
             .setView(container)
-            .setPositiveButton(android.R.string.ok) { _, _ ->
+            .setPositiveButton(android.R.string.ok, null)
+            .setNegativeButton(android.R.string.cancel, null)
+            .create()
+        val initialCategory = categories.first().first
+        val guard = HisnEditableDialogGuard(
+            context = context,
+            dialog = dialog,
+            isDirty = {
+                val cur = input.text?.toString().orEmpty()
+                val checkedChip = chipGroup.findViewById<Chip>(chipGroup.checkedChipId)
+                val currentCategory = (checkedChip?.tag as? String) ?: initialCategory
+                (cur.isNotBlank() && cur != initialText) || currentCategory != initialCategory
+            },
+            onConfirmDiscard = { /* no-op */ }
+        ).also { it.attach() }
+        dialog.setOnDismissListener {
+            guard.detach()
+            if (activeDialog === dialog) activeDialog = null
+        }
+        dialog.setOnShowListener {
+            dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener {
                 val text = input.text?.toString().orEmpty().trim()
                 val checkedChip = chipGroup.findViewById<Chip>(chipGroup.checkedChipId)
                 val category = (checkedChip?.tag as? String)
                     ?: AssistantMemoryNoteEntity.CATEGORY_PREFERENCE
+                guard.allowImmediateDismiss()
                 if (text.isNotEmpty()) {
                     viewModel.saveMemoryNote(category = category, content = text)
                 }
+                dialog.dismiss()
             }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
+            dialog.getButton(DialogInterface.BUTTON_NEGATIVE).setOnClickListener {
+                guard.requestCancel()
+            }
+        }
+        activeDialog = dialog
+        dialog.show()
     }
 
     override fun onDestroyView() {

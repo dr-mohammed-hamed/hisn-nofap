@@ -13,11 +13,14 @@ import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import androidx.core.os.bundleOf
 import androidx.core.view.isVisible
+import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.databinding.BottomSheetSecretCodeUnlockBinding
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
 import com.drmohammed.antiporn.ui.common.HisnFeedback
+import com.drmohammed.antiporn.ui.common.HisnSheetDismissGuard
+import com.drmohammed.antiporn.ui.common.HisnSheetDismissPolicy
 import com.drmohammed.antiporn.ui.common.applyBottomSheetInsets
 import com.drmohammed.antiporn.ui.common.configureLandscapeFriendlySheet
 import com.drmohammed.antiporn.ui.common.showSafely
@@ -55,6 +58,7 @@ class SecretCodeUnlockDialog : BottomSheetDialogFragment() {
     private var isCaseInsensitiveMode: Boolean = false
     private var unlockWatcher: android.text.TextWatcher? = null
     private var countdownJob: Job? = null
+    private var dismissGuard: HisnSheetDismissGuard? = null
 
     private val requestKey: String by lazy {
         arguments?.getString(EXTRA_REQUEST_KEY) ?: DEFAULT_REQUEST_KEY
@@ -84,6 +88,18 @@ class SecretCodeUnlockDialog : BottomSheetDialogFragment() {
         dialog?.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         configureLandscapeFriendlySheet(enableImeResize = true)
         applyBottomSheetInsets(view, includeIme = true)
+
+        dismissGuard = HisnSheetDismissGuard(
+            fragment = this,
+            policy = HisnSheetDismissPolicy.ACTIVE_FLOW,
+            isDirty = { !completed && _binding?.etSecretCode?.text?.isNotBlank() == true },
+            isBusy = { isSubmitting },
+            onConfirmDiscard = {
+                _binding?.etSecretCode?.text?.clear()
+                emitCancelled()
+                dismissAllowingStateLoss()
+            }
+        ).also { it.attach() }
 
         val ctx = requireContext()
         val isLegacyPin = lockStore.isLegacyPinMode()
@@ -152,6 +168,11 @@ class SecretCodeUnlockDialog : BottomSheetDialogFragment() {
                 if (cleanLength > 0) {
                     _binding?.tilSecretCode?.error = null
                 }
+                dismissGuard?.syncState()
+            }
+        } else {
+            binding.etSecretCode.doAfterTextChanged {
+                dismissGuard?.syncState()
             }
         }
 
@@ -216,9 +237,7 @@ class SecretCodeUnlockDialog : BottomSheetDialogFragment() {
         binding.btnSecretEmergency.setOnClickListener { handleEmergencyClicked() }
         binding.btnSecretCancel.setOnClickListener {
             if (isSubmitting) return@setOnClickListener
-            binding.etSecretCode.text?.clear()
-            emitCancelled()
-            dismissAllowingStateLoss()
+            dismissGuard?.requestClose()
         }
     }
 
@@ -281,7 +300,7 @@ class SecretCodeUnlockDialog : BottomSheetDialogFragment() {
                             RESULT_KEY_EMERGENCY_BYPASS to false
                         )
                     )
-                    dismissAllowingStateLoss()
+                    dismissGuard?.markCompletedAndDismiss()
                     onVerified?.invoke(false)
                 } else if (verifyError) {
                     binding.tilSecretCode.error = getString(R.string.gate_secret_verify_failed)
@@ -335,7 +354,7 @@ class SecretCodeUnlockDialog : BottomSheetDialogFragment() {
                             RESULT_KEY_EMERGENCY_BYPASS to true
                         )
                     )
-                    dismissAllowingStateLoss()
+                    dismissGuard?.markCompletedAndDismiss()
                     onVerified?.invoke(true)
                 } finally {
                     isSubmitting = false
@@ -409,9 +428,12 @@ class SecretCodeUnlockDialog : BottomSheetDialogFragment() {
         b.btnSecretEmergency.isEnabled = enabled
         b.btnSecretCancelEmergency.isEnabled = enabled
         b.btnSecretCancel.isEnabled = enabled
+        dismissGuard?.syncState()
     }
 
     override fun onDestroyView() {
+        dismissGuard?.detach()
+        dismissGuard = null
         countdownJob?.cancel()
         countdownJob = null
         unlockWatcher?.let { _binding?.etSecretCode?.removeTextChangedListener(it) }
@@ -422,6 +444,7 @@ class SecretCodeUnlockDialog : BottomSheetDialogFragment() {
     }
 
     override fun onCancel(dialog: DialogInterface) {
+        if (dismissGuard?.handleOnCancel() == true) return
         super.onCancel(dialog)
         _binding?.etSecretCode?.text?.clear()
         emitCancelled()

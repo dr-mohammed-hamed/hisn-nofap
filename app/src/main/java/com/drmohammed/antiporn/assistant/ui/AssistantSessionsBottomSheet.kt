@@ -1,5 +1,6 @@
 package com.drmohammed.antiporn.assistant.ui
 
+import android.content.DialogInterface
 import android.os.Bundle
 import android.text.format.DateUtils
 import android.view.LayoutInflater
@@ -19,6 +20,7 @@ import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.assistant.data.local.AssistantSessionEntity
 import com.drmohammed.antiporn.databinding.BottomSheetAssistantSessionsBinding
 import com.drmohammed.antiporn.databinding.ItemAssistantSessionBinding
+import com.drmohammed.antiporn.ui.common.HisnEditableDialogGuard
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import com.google.android.material.color.MaterialColors
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -91,17 +93,38 @@ class AssistantSessionsBottomSheet : BottomSheetDialogFragment() {
             addView(input)
         }
         activeDialog?.dismiss()
-        activeDialog = MaterialAlertDialogBuilder(context)
+        val originalTitle = session.title
+        val dialog = MaterialAlertDialogBuilder(context)
             .setTitle(R.string.assistant_session_rename)
             .setView(container)
-            .setPositiveButton(android.R.string.ok) { _, _ ->
+            .setPositiveButton(android.R.string.ok, null)
+            .setNegativeButton(android.R.string.cancel, null)
+            .create()
+        val guard = HisnEditableDialogGuard(
+            context = context,
+            dialog = dialog,
+            isDirty = { input.text?.toString()?.trim() != originalTitle.trim() },
+            onConfirmDiscard = { /* no-op */ }
+        ).also { it.attach() }
+        dialog.setOnDismissListener {
+            guard.detach()
+            if (activeDialog === dialog) activeDialog = null
+        }
+        dialog.setOnShowListener {
+            dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener {
                 val newTitle = input.text?.toString().orEmpty().trim()
+                guard.allowImmediateDismiss()
                 if (newTitle.isNotEmpty()) {
                     viewModel.renameSession(session.id, newTitle)
                 }
+                dialog.dismiss()
             }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
+            dialog.getButton(DialogInterface.BUTTON_NEGATIVE).setOnClickListener {
+                guard.requestCancel()
+            }
+        }
+        activeDialog = dialog
+        dialog.show()
     }
 
     override fun onDestroyView() {

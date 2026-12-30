@@ -68,7 +68,7 @@
     </LinearLayout>
 
     <!-- Scrollable reply text -->
-    <ScrollView
+    <androidx.core.widget.NestedScrollView
         android:id="@+id/scrollSheetCoachReply"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -84,7 +84,7 @@
             android:lineSpacingExtra="3dp"
             android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
             android:textColor="?attr/colorOnSurface" />
-    </ScrollView>
+    </androidx.core.widget.NestedScrollView>
 
     <!-- Subtle web-search badge -->
     <TextView

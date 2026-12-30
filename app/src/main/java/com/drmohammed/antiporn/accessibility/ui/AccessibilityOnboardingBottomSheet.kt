@@ -25,6 +25,8 @@ import com.drmohammed.antiporn.accessibility.control.AccessibilitySelfActivator
 import com.drmohammed.antiporn.accessibility.control.SilentActivationEligibility
 import com.drmohammed.antiporn.databinding.BottomSheetAccessibilityOnboardingBinding
 import com.drmohammed.antiporn.provisioning.ui.SilentActivationUpgradeActivity
+import com.drmohammed.antiporn.ui.common.HisnSheetDismissGuard
+import com.drmohammed.antiporn.ui.common.HisnSheetDismissPolicy
 import com.drmohammed.antiporn.ui.common.applyBottomSheetInsets
 import com.drmohammed.antiporn.ui.common.configureLandscapeFriendlySheet
 import com.drmohammed.antiporn.ui.common.showSafely
@@ -49,11 +51,13 @@ class AccessibilityOnboardingBottomSheet : BottomSheetDialogFragment() {
     private val binding get() = _binding ?: throw IllegalStateException("Binding is only valid between onCreateView and onDestroyView")
     private var resumeCheckJob: Job? = null
     private var activationJob: Job? = null
+    private var isActivationBusy: Boolean = false
     private var eligibilityCheckJob: Job? = null
     private var lastGuideClickTime: Long = 0L
     private var allowDirectEnable: Boolean = false
     private var requestKey: String? = null
     private var hasDeliveredActionResult: Boolean = false
+    private var dismissGuard: HisnSheetDismissGuard? = null
 
     private val silentUpgradeLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -86,7 +90,7 @@ class AccessibilityOnboardingBottomSheet : BottomSheetDialogFragment() {
                         R.string.a11y_onboarding_enabled_success_toast,
                         Toast.LENGTH_SHORT
                     ).show()
-                    dismissAllowingStateLoss()
+                    dismissGuard?.markCompletedAndDismiss() ?: dismissAllowingStateLoss()
                 } else {
                     // W06: Do NOT deliver RESULT_UPGRADED or dismiss blindly when manual activation is still required.
                     Timber.tag(TAG).i("Silent upgrade returned OK but manual A11y activation still required (outcome=%s)", postOutcome)
@@ -135,6 +139,12 @@ class AccessibilityOnboardingBottomSheet : BottomSheetDialogFragment() {
         configureLandscapeFriendlySheet(enableImeResize = false)
         applyBottomSheetInsets(view, includeIme = false)
 
+        dismissGuard = HisnSheetDismissGuard(
+            fragment = this,
+            policy = HisnSheetDismissPolicy.ACTIVE_FLOW,
+            isBusy = { isActivationBusy || activationJob?.isActive == true }
+        ).also { it.attach() }
+
         val reason = arguments?.getString(ARG_REASON).orEmpty()
         val isFromGuardian = arguments?.getBoolean(ARG_IS_FROM_GUARDIAN, false) ?: false
         allowDirectEnable = arguments?.getBoolean(ARG_ALLOW_DIRECT_ENABLE, false) ?: false
@@ -166,7 +176,7 @@ class AccessibilityOnboardingBottomSheet : BottomSheetDialogFragment() {
             if (offerMediaProjectionFallback) View.VISIBLE else View.GONE
         binding.btnUseScreenCaptureFallback.setOnClickListener {
             deliverResult(RESULT_MEDIA_PROJECTION_FALLBACK)
-            dismissAllowingStateLoss()
+            dismissGuard?.markCompletedAndDismiss()
         }
 
         val ctx = context
@@ -223,7 +233,7 @@ class AccessibilityOnboardingBottomSheet : BottomSheetDialogFragment() {
         }
 
         binding.btnOnboardingLater.setOnClickListener {
-            dismissAllowingStateLoss()
+            dismissGuard?.markCompletedAndDismiss()
         }
     }
 
@@ -249,7 +259,7 @@ class AccessibilityOnboardingBottomSheet : BottomSheetDialogFragment() {
                 viewLifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
             ) {
                 deliverResult(RESULT_UPGRADED)
-                dismissAllowingStateLoss()
+                dismissGuard?.markCompletedAndDismiss()
             }
         }
     }
@@ -273,11 +283,13 @@ class AccessibilityOnboardingBottomSheet : BottomSheetDialogFragment() {
     }
 
     private fun handleOpenAccessibilitySettingsClick() {
-        if (activationJob?.isActive == true) return
+        if (isActivationBusy || activationJob?.isActive == true) return
         val ctx = context ?: return
         val appCtx = ctx.applicationContext ?: ctx
         resumeCheckJob?.cancel()
         binding.btnOpenAccessibilitySettings.isEnabled = false
+        isActivationBusy = true
+        dismissGuard?.syncState()
         activationJob = viewLifecycleOwner.lifecycleScope.launch {
             try {
                 val outcome = withContext(Dispatchers.IO) {
@@ -296,22 +308,24 @@ class AccessibilityOnboardingBottomSheet : BottomSheetDialogFragment() {
                             R.string.a11y_onboarding_enabled_success_toast,
                             Toast.LENGTH_SHORT
                         ).show()
-                        dismissAllowingStateLoss()
+                        dismissGuard?.markCompletedAndDismiss()
                     }
                     AccessibilityActivationOutcome.ALREADY_PROTECTED -> {
                         deliverResult(RESULT_UPGRADED)
-                        dismissAllowingStateLoss()
+                        dismissGuard?.markCompletedAndDismiss()
                     }
                     AccessibilityActivationOutcome.NOT_REQUIRED,
                     AccessibilityActivationOutcome.CLOAKED -> {
-                        dismissAllowingStateLoss()
+                        dismissGuard?.markCompletedAndDismiss()
                     }
                     AccessibilityActivationOutcome.REQUIRES_MANUAL_ACTIVATION -> {
                         openAccessibilitySettings()
                     }
                 }
             } finally {
+                isActivationBusy = false
                 activationJob = null
+                dismissGuard?.syncState()
                 if (isAdded && _binding != null) {
                     binding.btnOpenAccessibilitySettings.isEnabled = true
                 }
@@ -364,6 +378,11 @@ class AccessibilityOnboardingBottomSheet : BottomSheetDialogFragment() {
         parentFragmentManager.setFragmentResult(key, bundleOf(RESULT_ACTION to action))
     }
 
+    override fun onCancel(dialog: DialogInterface) {
+        if (dismissGuard?.handleOnCancel() == true) return
+        super.onCancel(dialog)
+    }
+
     override fun onDismiss(dialog: DialogInterface) {
         if (!hasDeliveredActionResult && activity?.isChangingConfigurations != true) {
             deliverResult(RESULT_DISMISSED)
@@ -372,6 +391,8 @@ class AccessibilityOnboardingBottomSheet : BottomSheetDialogFragment() {
     }
 
     override fun onDestroyView() {
+        dismissGuard?.detach()
+        dismissGuard = null
         resumeCheckJob?.cancel()
         resumeCheckJob = null
         activationJob?.cancel()

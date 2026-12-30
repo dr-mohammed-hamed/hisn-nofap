@@ -1,5 +1,6 @@
 package com.drmohammed.antiporn.ui.control.gate.ui
 
+import android.content.DialogInterface
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -10,6 +11,9 @@ import androidx.core.view.isVisible
 import androidx.core.widget.TextViewCompat
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.databinding.BottomSheetCoreWallPromptBinding
+import com.drmohammed.antiporn.ui.common.HisnSheetDismissGuard
+import com.drmohammed.antiporn.ui.common.HisnSheetDismissPolicy
+import com.drmohammed.antiporn.ui.common.applyBottomSheetInsets
 import com.drmohammed.antiporn.ui.common.configureLandscapeFriendlySheet
 import com.drmohammed.antiporn.ui.control.gate.engine.CoreProtectionWallSpec.CoreWallConflictPolicy
 import com.drmohammed.antiporn.ui.control.gate.model.SelfControlLockType
@@ -54,8 +58,10 @@ class CoreWallPromptBottomSheet : BottomSheetDialogFragment() {
         }
 
     private var selectedLockTypeKey: String = ""
+    private var initialLockTypeKey: String = ""
     private var selectedConflictPolicy: CoreWallConflictPolicy = CoreWallConflictPolicy.SKIP_ALREADY_LOCKED
     private val keyRadioIds = linkedMapOf<Int, String>()
+    private var dismissGuard: HisnSheetDismissGuard? = null
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -69,16 +75,27 @@ class CoreWallPromptBottomSheet : BottomSheetDialogFragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         configureLandscapeFriendlySheet(enableImeResize = false)
+        applyBottomSheetInsets(binding.root, includeIme = false)
 
         val keys = availableKeys
         val defaultKey = arguments?.getString(ARG_LOCK_TYPE_KEY).orEmpty()
             .ifBlank { keys.firstOrNull()?.storageKey.orEmpty() }
+        initialLockTypeKey = defaultKey
         selectedLockTypeKey = savedInstanceState?.getString(STATE_SELECTED_LOCK_TYPE_KEY)
             ?.takeIf { key -> keys.any { it.storageKey == key } }
             ?: defaultKey
         selectedConflictPolicy = CoreWallConflictPolicy.fromKey(
             savedInstanceState?.getString(STATE_SELECTED_CONFLICT_POLICY_KEY)
         )
+
+        dismissGuard = HisnSheetDismissGuard(
+            fragment = this,
+            policy = HisnSheetDismissPolicy.GUARDED_DRAFT,
+            isDirty = {
+                selectedLockTypeKey != initialLockTypeKey ||
+                    selectedConflictPolicy != CoreWallConflictPolicy.SKIP_ALREADY_LOCKED
+            }
+        ).also { it.attach() }
 
         val titleRes = if (isFromSetup) {
             R.string.vault_core_wall_prompt_title
@@ -102,10 +119,10 @@ class CoreWallPromptBottomSheet : BottomSheetDialogFragment() {
                     putString(RESULT_CONFLICT_POLICY, selectedConflictPolicy.storageKey)
                 }
             )
-            dismissAllowingStateLoss()
+            dismissGuard?.markCompletedAndDismiss()
         }
         binding.btnCoreWallPromptLater.setOnClickListener {
-            dismissAllowingStateLoss()
+            dismissGuard?.requestClose()
         }
     }
 
@@ -177,6 +194,7 @@ class CoreWallPromptBottomSheet : BottomSheetDialogFragment() {
                 keyRadioIds[checkedId]?.let { key ->
                     selectedLockTypeKey = key
                     updateEscalationNoteVisibility()
+                    dismissGuard?.syncState()
                 }
             }
             return
@@ -216,6 +234,7 @@ class CoreWallPromptBottomSheet : BottomSheetDialogFragment() {
                 CoreWallConflictPolicy.SKIP_ALREADY_LOCKED
             }
             updateEscalationNoteVisibility()
+            dismissGuard?.syncState()
         }
     }
 
@@ -231,7 +250,14 @@ class CoreWallPromptBottomSheet : BottomSheetDialogFragment() {
         return if (idx >= 0) anyOneEscalationCounts.getOrNull(idx) ?: 0 else 0
     }
 
+    override fun onCancel(dialog: DialogInterface) {
+        if (dismissGuard?.handleOnCancel() == true) return
+        super.onCancel(dialog)
+    }
+
     override fun onDestroyView() {
+        dismissGuard?.detach()
+        dismissGuard = null
         keyRadioIds.clear()
         _binding = null
         super.onDestroyView()

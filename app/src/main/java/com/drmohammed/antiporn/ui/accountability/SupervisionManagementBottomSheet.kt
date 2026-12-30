@@ -8,6 +8,8 @@ import androidx.core.os.bundleOf
 import androidx.core.view.isVisible
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.databinding.BottomSheetSupervisionManagementBinding
+import com.drmohammed.antiporn.ui.common.applyBottomSheetInsets
+import com.drmohammed.antiporn.ui.common.configureLandscapeFriendlySheet
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 
 /**
@@ -31,6 +33,8 @@ class SupervisionManagementBottomSheet : BottomSheetDialogFragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        configureLandscapeFriendlySheet(enableImeResize = false)
+        applyBottomSheetInsets(binding.root, includeIme = false)
         val args = arguments ?: Bundle.EMPTY
         val wardId = args.getString(ARG_WARD_ID).orEmpty()
         val wardName = args.getString(ARG_WARD_NAME).orEmpty()

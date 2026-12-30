@@ -29,6 +29,8 @@ import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.databinding.BottomSheetQrScannerBinding
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
 import com.drmohammed.antiporn.ui.common.HisnFeedback
+import com.drmohammed.antiporn.ui.common.HisnSheetDismissGuard
+import com.drmohammed.antiporn.ui.common.HisnSheetDismissPolicy
 import com.drmohammed.antiporn.ui.common.applyBottomSheetInsets
 import com.drmohammed.antiporn.ui.common.configureLandscapeFriendlySheet
 import com.drmohammed.antiporn.ui.common.showSafely
@@ -68,12 +70,14 @@ class QrScannerBottomSheet : BottomSheetDialogFragment() {
 
     private val isCodeProcessing = AtomicBoolean(false)
     private var scanCompleted = false
+    private var isScanFinalizing = false
     private var emergencyCompleted = false
     private var isEmergencyActionInFlight = false
     private var cancelEmitted = false
     private var isTorchOn = false
     private var countdownJob: Job? = null
     private var defaultStatusColor: Int = Color.GRAY
+    private var dismissGuard: HisnSheetDismissGuard? = null
 
     private val lockStore: com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore by inject()
 
@@ -108,6 +112,12 @@ class QrScannerBottomSheet : BottomSheetDialogFragment() {
 
         configureLandscapeFriendlySheet(enableImeResize = false)
         applyBottomSheetInsets(view, includeIme = false)
+
+        dismissGuard = HisnSheetDismissGuard(
+            fragment = this,
+            policy = HisnSheetDismissPolicy.ACTIVE_FLOW,
+            isBusy = { isEmergencyActionInFlight || isScanFinalizing }
+        ).also { it.attach() }
         isTorchOn = savedInstanceState?.getBoolean(KEY_IS_TORCH_ON, false) ?: false
 
         val stepBadge = arguments?.getString(EXTRA_STEP_BADGE_TEXT)?.takeIf { it.isNotBlank() }
@@ -130,8 +140,9 @@ class QrScannerBottomSheet : BottomSheetDialogFragment() {
         }
 
         binding.btnCloseScanner.setOnClickListener {
+            if (isEmergencyActionInFlight || isScanFinalizing || isCodeProcessing.get()) return@setOnClickListener
             emitCancelled()
-            dismiss()
+            dismissGuard?.markCompletedAndDismiss()
         }
 
         binding.btnToggleTorch.setOnClickListener {
@@ -144,17 +155,15 @@ class QrScannerBottomSheet : BottomSheetDialogFragment() {
 
         childFragmentManager.setFragmentResultListener(REQ_EMERGENCY_CONFIRM, viewLifecycleOwner) { _, bundle ->
             if (bundle.getString(ConfirmActionDialogFragment.RESULT_BUTTON) == ConfirmActionDialogFragment.BUTTON_POSITIVE) {
-                if (isEmergencyActionInFlight) return@setFragmentResultListener
-                isEmergencyActionInFlight = true
-                binding.btnEmergencyBypass.isEnabled = false
+                if (isEmergencyActionInFlight || isScanFinalizing) return@setFragmentResultListener
+                setEmergencyActionInFlight(true)
                 viewLifecycleOwner.lifecycleScope.launch {
                     try {
                         val started = withContext(Dispatchers.IO + NonCancellable) {
                             lockStore.requestEmergencyRecovery(SelfControlLockType.QR_CODE)
                         }
                         if (!isAdded || _binding == null) return@launch
-                        isEmergencyActionInFlight = false
-                        binding.btnEmergencyBypass.isEnabled = true
+                        setEmergencyActionInFlight(false)
                         refreshEmergencyDelayState()
                         if (!started) {
                             binding.tvEmergencyBypassInfo.text = getString(R.string.qr_emergency_trusted_time_required)
@@ -165,9 +174,8 @@ class QrScannerBottomSheet : BottomSheetDialogFragment() {
                             )
                         }
                     } finally {
-                        isEmergencyActionInFlight = false
-                        if (isAdded && _binding != null && !emergencyCompleted) {
-                            binding.btnEmergencyBypass.isEnabled = true
+                        if (!emergencyCompleted) {
+                            setEmergencyActionInFlight(false)
                         }
                     }
                 }
@@ -311,6 +319,10 @@ class QrScannerBottomSheet : BottomSheetDialogFragment() {
             }
 
             if (isValid) {
+                isScanFinalizing = true
+                binding.btnCloseScanner.isEnabled = false
+                binding.btnEmergencyBypass.isEnabled = false
+                dismissGuard?.syncState()
                 triggerHapticFeedback()
                 try {
                     cameraProvider?.unbindAll()
@@ -336,7 +348,7 @@ class QrScannerBottomSheet : BottomSheetDialogFragment() {
                             }
                         )
                     }
-                    dismissAllowingStateLoss()
+                    dismissGuard?.markCompletedAndDismiss()
                 }
             } else {
                 binding.tvScanStatus.text = getString(R.string.qr_scan_invalid)
@@ -426,6 +438,16 @@ class QrScannerBottomSheet : BottomSheetDialogFragment() {
         }
     }
 
+    private fun setEmergencyActionInFlight(inFlight: Boolean) {
+        isEmergencyActionInFlight = inFlight
+        val enabled = !inFlight && !isScanFinalizing && !emergencyCompleted
+        if (isAdded && _binding != null) {
+            binding.btnEmergencyBypass.isEnabled = enabled
+            binding.btnCloseScanner.isEnabled = enabled
+        }
+        dismissGuard?.syncState()
+    }
+
     private fun refreshEmergencyDelayState() {
         if (_binding == null) return
         val isRequested = qrManager.isEmergencyDelayRequested()
@@ -443,11 +465,10 @@ class QrScannerBottomSheet : BottomSheetDialogFragment() {
                 binding.tvEmergencyBypassInfo.text = getString(R.string.qr_emergency_bypass_ready)
                 binding.btnEmergencyBypass.text = getString(R.string.qr_emergency_bypass_ready)
                 binding.btnEmergencyBypass.setOnClickListener {
-                    if (!isAdded || isRemoving || emergencyCompleted || isEmergencyActionInFlight) return@setOnClickListener
+                    if (!isAdded || isRemoving || emergencyCompleted || isEmergencyActionInFlight || isScanFinalizing) return@setOnClickListener
                     val appCtx = context?.applicationContext ?: return@setOnClickListener
                     emergencyCompleted = true
-                    isEmergencyActionInFlight = true
-                    binding.btnEmergencyBypass.isEnabled = false
+                    setEmergencyActionInFlight(true)
                     val deferCompletion = arguments?.getBoolean(EXTRA_DEFER_EMERGENCY_COMPLETION, false) == true
                     val reqKey = arguments?.getString(EXTRA_REQUEST_KEY)
                     val payload = arguments?.getString(EXTRA_PAYLOAD)
@@ -466,8 +487,7 @@ class QrScannerBottomSheet : BottomSheetDialogFragment() {
                             if (!completed) {
                                 if (!isAdded || _binding == null) return@launch
                                 emergencyCompleted = false
-                                isEmergencyActionInFlight = false
-                                binding.btnEmergencyBypass.isEnabled = true
+                                setEmergencyActionInFlight(false)
                                 refreshEmergencyDelayState()
                                 return@launch
                             }
@@ -489,14 +509,11 @@ class QrScannerBottomSheet : BottomSheetDialogFragment() {
                                     HisnFeedback.Severity.SUCCESS
                                 )
                             }
-                            dismissAllowingStateLoss()
+                            dismissGuard?.markCompletedAndDismiss()
                         } finally {
                             if (!completedAndDismissed) {
                                 emergencyCompleted = false
-                                isEmergencyActionInFlight = false
-                                if (isAdded && _binding != null) {
-                                    binding.btnEmergencyBypass.isEnabled = true
-                                }
+                                setEmergencyActionInFlight(false)
                             }
                         }
                     }
@@ -513,22 +530,19 @@ class QrScannerBottomSheet : BottomSheetDialogFragment() {
                 )
                 binding.btnEmergencyBypass.text = getString(R.string.qr_emergency_cancel)
                 binding.btnEmergencyBypass.setOnClickListener {
-                    if (isEmergencyActionInFlight) return@setOnClickListener
-                    isEmergencyActionInFlight = true
-                    binding.btnEmergencyBypass.isEnabled = false
+                    if (isEmergencyActionInFlight || isScanFinalizing) return@setOnClickListener
+                    setEmergencyActionInFlight(true)
                     viewLifecycleOwner.lifecycleScope.launch {
                         try {
                             withContext(Dispatchers.IO + NonCancellable) {
                                 lockStore.cancelEmergencyRecovery(SelfControlLockType.QR_CODE)
                             }
                             if (!isAdded || _binding == null) return@launch
-                            isEmergencyActionInFlight = false
-                            binding.btnEmergencyBypass.isEnabled = true
+                            setEmergencyActionInFlight(false)
                             refreshEmergencyDelayState()
                         } finally {
-                            isEmergencyActionInFlight = false
-                            if (isAdded && _binding != null && !emergencyCompleted) {
-                                binding.btnEmergencyBypass.isEnabled = true
+                            if (!emergencyCompleted) {
+                                setEmergencyActionInFlight(false)
                             }
                         }
                     }
@@ -550,6 +564,7 @@ class QrScannerBottomSheet : BottomSheetDialogFragment() {
     }
 
     override fun onCancel(dialog: DialogInterface) {
+        if (dismissGuard?.handleOnCancel() == true) return
         super.onCancel(dialog)
         emitCancelled()
     }
@@ -574,9 +589,12 @@ class QrScannerBottomSheet : BottomSheetDialogFragment() {
     }
 
     override fun onDestroyView() {
+        dismissGuard?.detach()
+        dismissGuard = null
         super.onDestroyView()
         countdownJob?.cancel()
         countdownJob = null
+        isScanFinalizing = false
         isCodeProcessing.set(false)
 
         try {

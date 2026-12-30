@@ -1,5 +1,6 @@
 package com.drmohammed.antiporn.ui.control.gate.ui
 
+import android.content.DialogInterface
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.LayoutInflater
@@ -19,6 +20,8 @@ import com.drmohammed.antiporn.databinding.BottomSheetOptionLockConfigBinding
 import com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate
 import com.drmohammed.antiporn.ui.common.HisnFeedback
 import com.drmohammed.antiporn.ui.common.HisnHaptics
+import com.drmohammed.antiporn.ui.common.HisnSheetDismissGuard
+import com.drmohammed.antiporn.ui.common.HisnSheetDismissPolicy
 import com.drmohammed.antiporn.ui.common.applyBottomSheetInsets
 import com.drmohammed.antiporn.ui.common.configureLandscapeFriendlySheet
 import com.drmohammed.antiporn.ui.common.showSafely
@@ -85,6 +88,12 @@ class OptionLockConfigBottomSheet : BottomSheetDialogFragment() {
     private var wasLockedInInspect: Boolean = false
     private var lastDelayActionElapsedMs: Long = 0L
     private var inspectPendingEmergencyType: SelfControlLockType? = null
+    private var initialSelectedLocks: Set<SelfControlLockType> = emptySet()
+    private var initialCombinationMode: LockCombinationMode = LockCombinationMode.ALL_REQUIRED
+    private var initialTimeLockHours: Int = 24
+    private var initialDelayHours: Int = DelayedUnlockBounds.DEFAULT_HOURS
+    private var initialCustomWillpowerConfig: WillpowerWindowConfig? = null
+    private var dismissGuard: HisnSheetDismissGuard? = null
 
     private val configureCallbacks = object : OptionLockConfigureViewBinder.Callbacks {
         override fun onToggleLockType(type: SelfControlLockType, isCredentialReady: Boolean) {
@@ -94,11 +103,13 @@ class OptionLockConfigBottomSheet : BottomSheetDialogFragment() {
         override fun onTimeLockHoursSelected(hours: Int) {
             selectedTimeLockHours = hours
             refreshHoldButtonLabel()
+            dismissGuard?.syncState()
         }
 
         override fun onDelayHoursSelected(hours: Int) {
             selectedDelayHours = hours
             refreshHoldButtonLabel()
+            dismissGuard?.syncState()
         }
 
         override fun onCustomizeWillpowerClicked() {
@@ -139,6 +150,14 @@ class OptionLockConfigBottomSheet : BottomSheetDialogFragment() {
         lockStore.clearExpiredTimeLockIfElapsed()
         restoreOrInitDraft(savedInstanceState)
 
+        dismissGuard = HisnSheetDismissGuard(
+            fragment = this,
+            policy = HisnSheetDismissPolicy.GUARDED_DRAFT,
+            isDirty = { hasDraftChanges() },
+            isBusy = { isSubmitting },
+            disableSwipeToDismiss = true
+        ).also { it.attach() }
+
         binding.tvSheetTargetTitle.text = displayTitle
         registerChildResultListeners(savedInstanceState)
         setupStaticListeners()
@@ -154,7 +173,7 @@ class OptionLockConfigBottomSheet : BottomSheetDialogFragment() {
             val latestRule = lockStore.getRuleFor(targetId)
             if (!isEditUnlocked && wasLockedInInspect && !latestRule.isLocked) {
                 emitChanged()
-                dismissAllowingStateLoss()
+                dismissGuard?.markCompletedAndDismiss()
                 return
             }
             renderCurrentMode()
@@ -186,6 +205,7 @@ class OptionLockConfigBottomSheet : BottomSheetDialogFragment() {
 
     private fun restoreOrInitDraft(savedInstanceState: Bundle?) {
         val existingRule = lockStore.getRuleFor(targetId)
+        snapshotInitialRule(existingRule)
         if (savedInstanceState != null) {
             isEditUnlocked = savedInstanceState.getBoolean(STATE_EDIT_UNLOCKED, false)
             savedInstanceState.getStringArrayList(STATE_SELECTED_LOCKS)?.forEach { key ->
@@ -218,6 +238,30 @@ class OptionLockConfigBottomSheet : BottomSheetDialogFragment() {
             }
             customWillpowerConfig = existingRule.customWillpowerConfig
         }
+    }
+
+    private fun snapshotInitialRule(rule: TargetLockRule) {
+        initialSelectedLocks = rule.activeLocks.toSet()
+        initialCombinationMode = rule.combinationMode
+        initialTimeLockHours = rule.timeLockConfig
+            ?.let { TimeUnit.MILLISECONDS.toHours(it.durationMs).toInt() }
+            ?.takeIf { it > 0 }
+            ?: 24
+        initialDelayHours = rule.delayedUnlockConfig?.delayHours
+            ?.coerceIn(DelayedUnlockBounds.MIN_HOURS, DelayedUnlockBounds.MAX_HOURS)
+            ?: DelayedUnlockBounds.DEFAULT_HOURS
+        initialCustomWillpowerConfig = rule.customWillpowerConfig
+    }
+
+    private fun hasDraftChanges(): Boolean {
+        if (!isEditUnlocked) return false
+        if (selectedLocks != initialSelectedLocks) return true
+        if (selectedLocks.size >= 2 && combinationMode != initialCombinationMode) return true
+        if (SelfControlLockType.TIME_LOCK_VAULT in selectedLocks && selectedTimeLockHours != initialTimeLockHours) return true
+        if (SelfControlLockType.DELAYED_UNLOCK in selectedLocks && selectedDelayHours != initialDelayHours) return true
+        if (SelfControlLockType.WILLPOWER_WINDOW in selectedLocks && customWillpowerConfig != initialCustomWillpowerConfig) return true
+        if (applyToAdvisoryToo) return true
+        return false
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -257,6 +301,7 @@ class OptionLockConfigBottomSheet : BottomSheetDialogFragment() {
                 LockCombinationMode.ALL_REQUIRED
             }
             updateCombinationUi()
+            dismissGuard?.syncState()
         }
 
         binding.btnSheetSave.onConfirmed = {
@@ -267,6 +312,7 @@ class OptionLockConfigBottomSheet : BottomSheetDialogFragment() {
             if (isSyncingAdvisoryToggle) return@setOnCheckedChangeListener
             HisnHaptics.toggle(buttonView)
             applyToAdvisoryToo = isChecked
+            dismissGuard?.syncState()
         }
         binding.btnInspectCancelEmergency.setOnClickListener {
             val emergencyType = inspectPendingEmergencyType ?: return@setOnClickListener
@@ -512,17 +558,16 @@ class OptionLockConfigBottomSheet : BottomSheetDialogFragment() {
 
     private fun enterEditModeFromCurrentRule() {
         val rule = lockStore.getRuleFor(targetId)
+        snapshotInitialRule(rule)
         isEditUnlocked = true
         selectedLocks.clear()
         selectedLocks.addAll(rule.activeLocks)
         combinationMode = rule.combinationMode
-        rule.delayedUnlockConfig?.let { selectedDelayHours = it.delayHours }
-        rule.timeLockConfig?.let {
-            val h = TimeUnit.MILLISECONDS.toHours(it.durationMs).toInt()
-            if (h > 0) selectedTimeLockHours = h
-        }
+        selectedDelayHours = initialDelayHours
+        selectedTimeLockHours = initialTimeLockHours
         customWillpowerConfig = rule.customWillpowerConfig
         renderCurrentMode()
+        dismissGuard?.syncState()
     }
 
     private fun currentPolicy(): DevicePolicyBundle? = context?.let { ctx ->
@@ -609,6 +654,7 @@ class OptionLockConfigBottomSheet : BottomSheetDialogFragment() {
         binding.cbSmartAdvisoryApply.isChecked = applyToAdvisoryToo
         isSyncingAdvisoryToggle = false
         updateCombinationUi()
+        dismissGuard?.syncState()
     }
 
     private fun refreshHoldButtonLabel() {
@@ -792,7 +838,7 @@ class OptionLockConfigBottomSheet : BottomSheetDialogFragment() {
                     showHostFeedback(R.string.lock_sheet_saved_toast, HisnFeedback.Severity.SUCCESS)
                 }
                 _binding?.let { HisnHaptics.confirm(it.root) }
-                dismissAllowingStateLoss()
+                dismissGuard?.markCompletedAndDismiss()
             } finally {
                 if (!completedAndDismissed) {
                     isSubmitting = false
@@ -838,7 +884,7 @@ class OptionLockConfigBottomSheet : BottomSheetDialogFragment() {
                     emitChanged()
                     _binding?.let { HisnHaptics.confirm(it.root) }
                     showHostFeedback(R.string.lock_sheet_removed_toast, HisnFeedback.Severity.INFO)
-                    dismissAllowingStateLoss()
+                    dismissGuard?.markCompletedAndDismiss()
                 } else {
                     if (_binding == null) return@launch
                     val host = activity
@@ -880,6 +926,7 @@ class OptionLockConfigBottomSheet : BottomSheetDialogFragment() {
         b.btnInspectCancelEmergency.isEnabled = enabled
         b.btnInspectRevokeGuardianGrant.isEnabled = enabled
         b.btnInspectExtendTimeLock.isEnabled = enabled
+        dismissGuard?.syncState()
     }
 
     private fun buildRuleFromDraft(): TargetLockRule {
@@ -984,7 +1031,14 @@ class OptionLockConfigBottomSheet : BottomSheetDialogFragment() {
 
     private fun reqUnlockToManageKey(): String = "req_unlock_manage_$targetId"
 
+    override fun onCancel(dialog: DialogInterface) {
+        if (dismissGuard?.handleOnCancel() == true) return
+        super.onCancel(dialog)
+    }
+
     override fun onDestroyView() {
+        dismissGuard?.detach()
+        dismissGuard = null
         _binding?.btnSheetSave?.cancelActiveHold()
         _binding?.btnSheetSave?.onConfirmed = null
         _binding = null

@@ -2,6 +2,7 @@ package com.drmohammed.antiporn.provisioning.coach.ui
 
 import android.view.LayoutInflater
 import android.view.View
+import android.view.ViewGroup
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -12,6 +13,7 @@ import com.drmohammed.antiporn.provisioning.coach.data.ActivationCoachStateStore
 import com.drmohammed.antiporn.provisioning.coach.model.CoachAiState
 import com.drmohammed.antiporn.provisioning.coach.model.CoachPanelMode
 import com.drmohammed.antiporn.provisioning.coach.overlay.CoachActionExecutor
+import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.button.MaterialButton
 import kotlinx.coroutines.Job
@@ -43,7 +45,14 @@ internal class CoachReplySheetController(
         val webBadge = v.findViewById<View>(R.id.tvSheetCoachWebBadge)
         val btnAction = v.findViewById<MaterialButton>(R.id.btnSheetCoachAction)
 
-        val sheet = BottomSheetDialog(activity).apply { setContentView(v) }
+        val sheet = BottomSheetDialog(activity).apply {
+            setContentView(v)
+            setCanceledOnTouchOutside(false)
+            behavior.isDraggable = false
+            behavior.isHideable = false
+            behavior.skipCollapsed = true
+            behavior.state = BottomSheetBehavior.STATE_EXPANDED
+        }
         sheet.setOnDismissListener {
             observerJob?.cancel()
             observerJob = null
@@ -103,6 +112,7 @@ internal class CoachReplySheetController(
                 progress?.visibility = View.GONE
                 scrollReply?.visibility = View.VISIBLE
                 replyTv?.text = ai.reply.cleanText
+                constrainScrollHeight(scrollReply, replyTv)
                 webBadge?.visibility = if (ai.reply.usedWebSearch) View.VISIBLE else View.GONE
                 val action = ai.reply.action
                 btnAction?.visibility = if (action != null) View.VISIBLE else View.GONE
@@ -123,9 +133,33 @@ internal class CoachReplySheetController(
                 progress?.visibility = View.GONE
                 scrollReply?.visibility = View.VISIBLE
                 replyTv?.setText(ai.messageRes)
+                constrainScrollHeight(scrollReply, replyTv)
                 webBadge?.visibility = View.GONE
                 btnAction?.visibility = View.GONE
                 btnAction?.setOnClickListener(null)
+            }
+        }
+    }
+
+    private fun constrainScrollHeight(scrollReply: View?, replyTv: TextView?) {
+        val scroll = scrollReply ?: return
+        val tv = replyTv ?: return
+        val lp = scroll.layoutParams ?: return
+        lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
+        scroll.layoutParams = lp
+        scroll.post {
+            if (!scroll.isAttachedToWindow) return@post
+            val maxHeight = (activity.resources.displayMetrics.heightPixels * 0.45f).toInt()
+            val desired = tv.measuredHeight + scroll.paddingTop + scroll.paddingBottom
+            val currentLp = scroll.layoutParams ?: return@post
+            val targetHeight = if (desired > maxHeight && maxHeight > 0) {
+                maxHeight
+            } else {
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            }
+            if (currentLp.height != targetHeight) {
+                currentLp.height = targetHeight
+                scroll.layoutParams = currentLp
             }
         }
     }

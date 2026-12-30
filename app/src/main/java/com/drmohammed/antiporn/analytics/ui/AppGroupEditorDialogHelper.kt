@@ -13,6 +13,7 @@ import androidx.appcompat.app.AlertDialog
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.core.model.AppTimerConfig
 import com.drmohammed.antiporn.core.model.AppTimerGroup
+import com.drmohammed.antiporn.ui.common.HisnEditableDialogGuard
 import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipGroup
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -128,6 +129,10 @@ internal object AppGroupEditorDialogHelper {
             override fun afterTextChanged(s: Editable?) {}
         })
 
+        val initialName = existing?.name.orEmpty()
+        val initialMins = (existing?.dailyLimitMinutes ?: 60).toString()
+        val initialPkgs = existing?.packages.orEmpty()
+
         val dialog = MaterialAlertDialogBuilder(activity)
             .setTitle(if (existing == null) R.string.app_groups_new_btn else R.string.app_groups_edit_desc)
             .setView(root)
@@ -135,7 +140,23 @@ internal object AppGroupEditorDialogHelper {
             .setPositiveButton(R.string.btn_save, null)
             .create()
 
+        val guard = HisnEditableDialogGuard(
+            context = activity,
+            dialog = dialog,
+            isDirty = {
+                nameInput.text?.toString().orEmpty() != initialName ||
+                    limitInput.text?.toString().orEmpty() != initialMins ||
+                    selectedPkgs != initialPkgs
+            },
+            onConfirmDiscard = { /* no-op */ }
+        ).also { it.attach() }
+
+        dialog.setOnDismissListener { guard.detach() }
+
         dialog.setOnShowListener {
+            dialog.getButton(DialogInterface.BUTTON_NEGATIVE).setOnClickListener {
+                guard.requestCancel()
+            }
             dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener {
                 nameLayout.error = null
                 limitLayout.error = null
@@ -163,6 +184,7 @@ internal object AppGroupEditorDialogHelper {
                         isEnabled = existing?.isEnabled ?: true
                     )
                 )
+                guard.allowImmediateDismiss()
                 dialog.dismiss()
             }
         }

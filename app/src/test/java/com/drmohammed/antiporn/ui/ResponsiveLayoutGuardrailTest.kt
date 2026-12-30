@@ -280,4 +280,24 @@ class ResponsiveLayoutGuardrailTest {
             assertTrue("Extra translatable <$tag> keys in values-en: $extraInEn", extraInEn.isEmpty())
         }
     }
+
+    @Test
+    fun noBottomSheetLayoutsUsePlainScrollView() {
+        val violations = mutableListOf<String>()
+        for (file in allLayoutFiles()) {
+            if (!file.name.startsWith("bottom_sheet_") && !file.name.startsWith("sheet_")) continue
+            val doc = parseXml(file)
+            val elements = doc.getElementsByTagName("*")
+            for (i in 0 until elements.length) {
+                val el = elements.item(i) as? Element ?: continue
+                if (el.tagName != "ScrollView" && el.tagName != "android.widget.ScrollView") continue
+                val id = el.getAttributeNS(androidNs, "id").ifBlank { "(no-id)" }
+                violations += "${file.parentFile?.name}/${file.name} [${el.tagName} $id]"
+            }
+        }
+        assertTrue(
+            "Bottom sheet layouts must use androidx.core.widget.NestedScrollView instead of ScrollView:\n${violations.joinToString("\n")}",
+            violations.isEmpty()
+        )
+    }
 }

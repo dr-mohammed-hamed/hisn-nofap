@@ -1,5 +1,6 @@
 package com.drmohammed.antiporn.ui.settings
 
+import android.content.DialogInterface
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.LayoutInflater
@@ -23,6 +24,8 @@ import com.drmohammed.antiporn.banking.DeveloperOptionsDisabler
 import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.databinding.BottomSheetBankingAppsBinding
 import com.drmohammed.antiporn.provisioning.ui.SilentActivationUpgradeActivity
+import com.drmohammed.antiporn.ui.common.HisnSheetDismissGuard
+import com.drmohammed.antiporn.ui.common.HisnSheetDismissPolicy
 import com.drmohammed.antiporn.ui.common.applyBottomSheetInsets
 import com.drmohammed.antiporn.ui.common.configureLandscapeFriendlySheet
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
@@ -30,6 +33,7 @@ import com.google.android.material.color.MaterialColors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
@@ -47,8 +51,10 @@ class BankingAppsBottomSheet : BottomSheetDialogFragment() {
     private var lastBankingLaunchClickTime = 0L
     private var lastPinShortcutClickTime = 0L
     private var actionJob: Job? = null
+    private var isActionBusy: Boolean = false
     private var appsLoadJob: Job? = null
     private var bannerRefreshJob: Job? = null
+    private var dismissGuard: HisnSheetDismissGuard? = null
 
     private val silentUpgradeLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -73,16 +79,25 @@ class BankingAppsBottomSheet : BottomSheetDialogFragment() {
         configureLandscapeFriendlySheet(enableImeResize = false)
         applyBottomSheetInsets(view, includeIme = false)
 
+        dismissGuard = HisnSheetDismissGuard(
+            fragment = this,
+            policy = HisnSheetDismissPolicy.FREE_DISMISS,
+            isBusy = { isActionBusy || actionJob?.isActive == true },
+            disableSwipeToDismiss = true
+        ).also { it.attach() }
+
         val ctx = requireContext()
         val appCtx = ctx.applicationContext
 
         val adapter = BankingAppsAdapter(
             onLaunchClick = { app ->
                 val currentTime = SystemClock.elapsedRealtime()
-                if (currentTime - lastBankingLaunchClickTime < 1000L || actionJob?.isActive == true) {
+                if (currentTime - lastBankingLaunchClickTime < 1000L || isActionBusy || actionJob?.isActive == true) {
                     return@BankingAppsAdapter
                 }
                 lastBankingLaunchClickTime = currentTime
+                isActionBusy = true
+                dismissGuard?.syncState()
                 actionJob = viewLifecycleOwner.lifecycleScope.launch {
                     val launchOutcome = try {
                         withContext(Dispatchers.IO) {
@@ -101,11 +116,16 @@ class BankingAppsBottomSheet : BottomSheetDialogFragment() {
                     } catch (e: Exception) {
                         Timber.tag(TAG).e(e, "Failed launching banking app %s", app.packageName)
                         false to true
+                    } finally {
+                        withContext(Dispatchers.Main + NonCancellable) {
+                            isActionBusy = false
+                            dismissGuard?.syncState()
+                        }
                     }
                     if (!isAdded || _binding == null) return@launch
                     val (launched, wasInstalled) = launchOutcome
                     if (launched) {
-                        dismissAllowingStateLoss()
+                        dismissGuard?.markCompletedAndDismiss()
                     } else if (wasInstalled) {
                         Toast.makeText(appCtx, R.string.toast_open_app_failed, Toast.LENGTH_SHORT).show()
                     }
@@ -113,10 +133,12 @@ class BankingAppsBottomSheet : BottomSheetDialogFragment() {
             },
             onPinShortcutClick = { app ->
                 val currentTime = SystemClock.elapsedRealtime()
-                if (currentTime - lastPinShortcutClickTime < 1000L || actionJob?.isActive == true) {
+                if (currentTime - lastPinShortcutClickTime < 1000L || isActionBusy || actionJob?.isActive == true) {
                     return@BankingAppsAdapter
                 }
                 lastPinShortcutClickTime = currentTime
+                isActionBusy = true
+                dismissGuard?.syncState()
                 actionJob = viewLifecycleOwner.lifecycleScope.launch {
                     try {
                         withContext(Dispatchers.IO) {
@@ -126,6 +148,11 @@ class BankingAppsBottomSheet : BottomSheetDialogFragment() {
                         throw e
                     } catch (e: Exception) {
                         Timber.tag(TAG).e(e, "Failed pinning banking shortcut %s", app.packageName)
+                    } finally {
+                        withContext(Dispatchers.Main + NonCancellable) {
+                            isActionBusy = false
+                            dismissGuard?.syncState()
+                        }
                     }
                 }
             }
@@ -346,7 +373,14 @@ class BankingAppsBottomSheet : BottomSheetDialogFragment() {
         }
     }
 
+    override fun onCancel(dialog: DialogInterface) {
+        if (dismissGuard?.handleOnCancel() == true) return
+        super.onCancel(dialog)
+    }
+
     override fun onDestroyView() {
+        dismissGuard?.detach()
+        dismissGuard = null
         super.onDestroyView()
         _binding = null
     }

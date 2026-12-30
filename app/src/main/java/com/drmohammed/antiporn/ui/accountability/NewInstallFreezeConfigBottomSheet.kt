@@ -13,6 +13,8 @@ import com.drmohammed.antiporn.core.model.NewInstallFreezeConfig
 import com.drmohammed.antiporn.core.model.NewInstallFreezeMode
 import com.drmohammed.antiporn.databinding.BottomSheetNewInstallFreezeBinding
 import com.drmohammed.antiporn.ui.common.HisnFeedback
+import com.drmohammed.antiporn.ui.common.HisnSheetDismissGuard
+import com.drmohammed.antiporn.ui.common.HisnSheetDismissPolicy
 import com.drmohammed.antiporn.ui.common.applyBottomSheetInsets
 import com.drmohammed.antiporn.ui.common.configureLandscapeFriendlySheet
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
@@ -34,11 +36,7 @@ class NewInstallFreezeConfigBottomSheet : BottomSheetDialogFragment() {
     private val installedPackageSet = HashSet<String>()
     private val fetchingMetadataPackages = HashSet<String>()
 
-    private val discardGuard = NewInstallFreezeDiscardGuard(
-        hasDraftChanges = { _binding != null && hasDraftChanges() },
-        isCancelableProvider = { isCancelable },
-        onConfirmDiscard = { dismissAllowingStateLoss() }
-    )
+    private var dismissGuard: HisnSheetDismissGuard? = null
 
     private val playInputHelper = NewInstallFreezePlayInputHelper(
         contextProvider = { context },
@@ -84,7 +82,12 @@ class NewInstallFreezeConfigBottomSheet : BottomSheetDialogFragment() {
         setupModeCards()
         setupCategoryRows()
         playInputHelper.setupPlayStoreActions()
-        discardGuard.attachKeyListener(dialog)
+        dismissGuard = HisnSheetDismissGuard(
+            fragment = this,
+            policy = HisnSheetDismissPolicy.GUARDED_DRAFT,
+            isDirty = { _binding != null && hasDraftChanges() },
+            disableSwipeToDismiss = true
+        ).also { it.attach() }
         applyPrefillIfNeeded(savedInstanceState)
 
         renderModeSelection()
@@ -94,11 +97,6 @@ class NewInstallFreezeConfigBottomSheet : BottomSheetDialogFragment() {
 
         binding.btnCancelFreezeConfig.setOnClickListener { requestDismiss() }
         binding.btnApplyFreezeConfig.setOnClickListener { applySelection() }
-    }
-
-    override fun onStart() {
-        super.onStart()
-        discardGuard.attachTouchAndDragGuards(dialog)
     }
 
     override fun onResume() {
@@ -114,16 +112,14 @@ class NewInstallFreezeConfigBottomSheet : BottomSheetDialogFragment() {
     }
 
     override fun onCancel(dialog: DialogInterface) {
-        if (discardGuard.shouldInterceptDismiss()) {
-            discardGuard.showDiscardDialog(context)
-            return
-        }
+        if (dismissGuard?.handleOnCancel() == true) return
         super.onCancel(dialog)
     }
 
     override fun onDestroyView() {
+        dismissGuard?.detach()
+        dismissGuard = null
         super.onDestroyView()
-        discardGuard.release()
         _binding = null
     }
 
@@ -148,16 +144,12 @@ class NewInstallFreezeConfigBottomSheet : BottomSheetDialogFragment() {
 
     private fun updateDirtyState() {
         val dirty = hasDraftChanges()
-        isCancelable = !dirty
         binding.btnApplyFreezeConfig.isEnabled = dirty
+        dismissGuard?.syncState()
     }
 
     private fun requestDismiss() {
-        if (discardGuard.shouldInterceptDismiss()) {
-            discardGuard.showDiscardDialog(context)
-        } else {
-            dismiss()
-        }
+        dismissGuard?.requestClose()
     }
 
     private fun applyPrefillIfNeeded(savedInstanceState: Bundle?) {
@@ -338,8 +330,7 @@ class NewInstallFreezeConfigBottomSheet : BottomSheetDialogFragment() {
             return
         }
         setFragmentResult(REQUEST_KEY, Bundle().apply { putString(RESULT_CONFIG_JSON, draft.toJson().toString()) })
-        discardGuard.markImmediateDismissAllowed()
-        dismiss()
+        dismissGuard?.markCompletedAndDismiss()
     }
 
     companion object {

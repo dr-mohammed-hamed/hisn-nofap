@@ -21,6 +21,8 @@ import androidx.lifecycle.lifecycleScope
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.databinding.BottomSheetMotivationalParagraphBinding
 import com.drmohammed.antiporn.ui.common.HisnFeedback
+import com.drmohammed.antiporn.ui.common.HisnSheetDismissGuard
+import com.drmohammed.antiporn.ui.common.HisnSheetDismissPolicy
 import com.drmohammed.antiporn.ui.common.applyBottomSheetInsets
 import com.drmohammed.antiporn.ui.common.configureLandscapeFriendlySheet
 import com.drmohammed.antiporn.ui.control.gate.engine.createGateStepBadgeView
@@ -45,6 +47,7 @@ class MotivationalParagraphDialog : BottomSheetDialogFragment() {
     private var isRevertingPaste = false
     private var completed = false
     private var cancelEmitted = false
+    private var dismissGuard: HisnSheetDismissGuard? = null
 
     private val requestKey: String by lazy {
         arguments?.getString(EXTRA_REQUEST_KEY) ?: DEFAULT_REQUEST_KEY
@@ -63,6 +66,16 @@ class MotivationalParagraphDialog : BottomSheetDialogFragment() {
         super.onViewCreated(view, savedInstanceState)
         configureLandscapeFriendlySheet(enableImeResize = true)
         applyBottomSheetInsets(view, includeIme = true)
+
+        dismissGuard = HisnSheetDismissGuard(
+            fragment = this,
+            policy = HisnSheetDismissPolicy.ACTIVE_FLOW,
+            isDirty = { !completed && _binding?.etParagraphInput?.text?.isNotBlank() == true },
+            onConfirmDiscard = {
+                emitCancelled()
+                dismissAllowingStateLoss()
+            }
+        ).also { it.attach() }
 
         val ctx = requireContext()
         val restoredId = savedInstanceState?.getString(KEY_PARAGRAPH_ID)
@@ -87,6 +100,12 @@ class MotivationalParagraphDialog : BottomSheetDialogFragment() {
             customSelectionActionModeCallback = NoOpActionModeCallback
             customInsertionActionModeCallback = NoOpActionModeCallback
             setOnDragListener { _, _ -> true }
+        }
+
+        val restoredTypedText = savedInstanceState?.getString(KEY_TYPED_TEXT)
+        if (!restoredTypedText.isNullOrEmpty()) {
+            binding.etParagraphInput.setText(restoredTypedText)
+            binding.etParagraphInput.setSelection(restoredTypedText.length)
         }
 
         binding.etParagraphInput.addTextChangedListener(object : TextWatcher {
@@ -120,6 +139,7 @@ class MotivationalParagraphDialog : BottomSheetDialogFragment() {
                 }
                 binding.tilParagraphInput.error = null
                 updateProgress(current)
+                dismissGuard?.syncState()
             }
         })
 
@@ -136,7 +156,7 @@ class MotivationalParagraphDialog : BottomSheetDialogFragment() {
                     requestKey,
                     bundleOf(RESULT_KEY_VERIFIED to true)
                 )
-                dismissAllowingStateLoss()
+                dismissGuard?.markCompletedAndDismiss()
                 onVerified?.invoke()
             } else {
                 binding.tilParagraphInput.error = getString(R.string.gate_paragraph_mismatch)
@@ -144,8 +164,7 @@ class MotivationalParagraphDialog : BottomSheetDialogFragment() {
         }
 
         binding.btnParagraphCancel.setOnClickListener {
-            emitCancelled()
-            dismissAllowingStateLoss()
+            dismissGuard?.requestClose()
         }
 
         val lang = resources.configuration.locales.get(0)?.language
@@ -172,6 +191,9 @@ class MotivationalParagraphDialog : BottomSheetDialogFragment() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
+        _binding?.etParagraphInput?.text?.toString()?.let {
+            outState.putString(KEY_TYPED_TEXT, it)
+        }
         targetParagraph?.let { item ->
             outState.putString(KEY_PARAGRAPH_ID, item.id)
             outState.putString(KEY_PARAGRAPH_AR, item.arabic)
@@ -180,11 +202,14 @@ class MotivationalParagraphDialog : BottomSheetDialogFragment() {
     }
 
     override fun onDestroyView() {
+        dismissGuard?.detach()
+        dismissGuard = null
         _binding = null
         super.onDestroyView()
     }
 
     override fun onCancel(dialog: DialogInterface) {
+        if (dismissGuard?.handleOnCancel() == true) return
         super.onCancel(dialog)
         emitCancelled()
     }
@@ -269,6 +294,7 @@ class MotivationalParagraphDialog : BottomSheetDialogFragment() {
         private const val KEY_PARAGRAPH_ID = "state_paragraph_id"
         private const val KEY_PARAGRAPH_AR = "state_paragraph_ar"
         private const val KEY_PARAGRAPH_EN = "state_paragraph_en"
+        private const val KEY_TYPED_TEXT = "state_typed_text"
         private const val MAX_NET_INSERT_CHARS = 6
 
         fun newInstance(
