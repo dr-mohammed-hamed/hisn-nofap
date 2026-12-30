@@ -42,7 +42,8 @@ internal class CleanBitmapInferenceHandler(
     private val onInferenceAttemptSucceeded: () -> Unit = {},
     private val onInferenceAttemptError: (String, Throwable) -> Unit = { _, _ -> },
     private val cropDHashCache: CropDHashCache = CropDHashCache(),
-    private val onStaticScreenCallback: () -> Unit = {}
+    private val onStaticScreenCallback: () -> Unit = {},
+    private val onCleanSceneCut: (Long) -> Long? = { it }
 ) {
     enum class EvaluationOutcome {
         CONFIRMED_CLEAN_NEGATIVE,
@@ -286,8 +287,8 @@ internal class CleanBitmapInferenceHandler(
 
         val hasPendingCandidates = kltTracker?.hasPendingCandidates() == true
         val hasDyingTracks = kltTracker?.hasUnmatchedCleanTracks() == true
-        val bypassStaticAndCacheForConfirm = hasPendingCandidates
-        val activityResult = if (forceScan || hasDyingTracks || bypassStaticAndCacheForConfirm) {
+        val bypassStaticAndCacheForConfirm = hasPendingCandidates || hasDyingTracks
+        val activityResult = if (forceScan || bypassStaticAndCacheForConfirm) {
             activityDetector.forceNextFrame()
             evaluateActivity(false)
         } else {
@@ -306,6 +307,14 @@ internal class CleanBitmapInferenceHandler(
             return
         }
 
+        val hardCut = activityDetector.lastHardCutDetected && !disableCropCacheForLegacyMode
+        val frameGeneration = if (hardCut) {
+            val next = onCleanSceneCut(captureGen) ?: return
+            cropDHashCache.clear()
+            roiPreFilter.reset()
+            forceNextFrameScan()
+            next
+        } else captureGen
         val isHeartbeatTrigger = activityResult == ActivityCheckResult.CHANGED_HEARTBEAT
         val verificationDueByTime = pendingTextSkipVerification &&
             firstTextSkipElapsedMs > 0L &&
@@ -314,7 +323,10 @@ internal class CleanBitmapInferenceHandler(
             !forceScan && pendingTextSkipVerification && (isHeartbeatTrigger || verificationDueByTime)
         val hasActiveTracks = kltTracker?.hasActiveTracks() == true
 
-        val crops: List<RoiCropRect> = if (isShortVerificationTrigger) {
+        val crops: List<RoiCropRect> = if (hardCut) {
+            // Get one immediate whole-person prediction, then check detail even if the page settles.
+            listOf(RoiCropRect(0, 0, cleanWidth, cleanHeight))
+        } else if (isShortVerificationTrigger) {
             pendingTextSkipVerification = false
             firstTextSkipElapsedMs = 0L
             roiPreFilter.reset()
@@ -326,7 +338,7 @@ internal class CleanBitmapInferenceHandler(
             metricsTracker.recordPreFilterDurationMicros(preFilterMicros)
 
             if (roiResult.isTextOrBlankOnly) {
-                if (!isActive() || !isCurrentGen(captureGen)) return
+                if (!isActive() || !isCurrentGen(frameGeneration)) return
                 if (hasActiveTracks || hasPendingCandidates || forceScan) {
                     // Never drop an active verified blur, starve a pending candidate confirmation, or skip a forced scan solely from heuristic pre-filter.
                     pendingTextSkipVerification = false
@@ -373,18 +385,20 @@ internal class CleanBitmapInferenceHandler(
 
         val startInf = nowElapsedMsProvider()
         for (crop in crops) {
-            if (!isActive() || !isCurrentGen(captureGen)) return
+            if (!isActive() || !isCurrentGen(frameGeneration)) return
             val sliceKey = "${crop.left},${crop.top},${crop.right},${crop.bottom}"
             val contextKey = CropDHashCache.CacheContextKey(
-                sceneGenerationId = captureGen,
+                sceneGenerationId = frameGeneration,
                 boundsKey = boundsKey,
                 sensitivity = currentSensitivityKey,
                 captureSource = currentCaptureSourceKey,
                 modelVersion = currentModelVersionKey
             )
             val dHash = computeCropDHash?.invoke(crop) ?: 0L
-            val cachedResult = if (!disableCropCacheForLegacyMode && !forceScan && !bypassStaticAndCacheForConfirm && dHash != 0L) {
+            val cachedResult = if (!disableCropCacheForLegacyMode && !forceScan && !hardCut &&
+                !isHeartbeatTrigger && !bypassStaticAndCacheForConfirm && dHash != 0L) {
                 cropDHashCache.lookupWithOrigin(dHash, crop.width, crop.height, captureTimestamp, contextKey)
+                    ?.takeIf { it.sliceKey.isBlank() || it.sliceKey == sliceKey }
             } else {
                 null
             }
@@ -462,7 +476,7 @@ internal class CleanBitmapInferenceHandler(
         }
 
         synchronized(sceneCommitLock) {
-            if (!isActive() || !isCurrentGen(captureGen)) return
+            if (!isActive() || !isCurrentGen(frameGeneration)) return
 
             metricsTracker.recordInferenceCompleted(totalInfMs, nowElapsedMsProvider())
             metricsTracker.setAdaptiveIntervalMs(adaptiveIntervalMs)

@@ -213,6 +213,10 @@ class AiSceneSession(
         sceneGenerationId
     }
 
+    fun updateWindowBounds(generation: Long, bounds: SceneWindowBounds) = synchronized(lock) {
+        if (isActive && generation == sceneGenerationId && bounds.isValid) windowBounds = bounds
+    }
+
     fun bumpGeneration(reason: TransitionReason = TransitionReason.HARD_CUT): Long = synchronized(lock) {
         sceneGenerationId++
         if (reason == TransitionReason.HARD_CUT) {

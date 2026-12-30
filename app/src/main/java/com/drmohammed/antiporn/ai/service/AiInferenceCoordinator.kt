@@ -17,6 +17,7 @@ import com.drmohammed.antiporn.ai.core.model.HalalifyDetection
 import com.drmohammed.antiporn.ai.core.pipeline.ContextualGatingWatcher
 import com.drmohammed.antiporn.ai.core.pipeline.FrameDifferencer
 import com.drmohammed.antiporn.ai.core.policy.AiProtectionFallbackReason
+import com.drmohammed.antiporn.ai.core.policy.AiProtectionLevel
 import com.drmohammed.antiporn.ai.core.telemetry.VisionAiMetricsSnapshot
 import com.drmohammed.antiporn.ai.core.telemetry.VisionAiMetricsTracker
 import com.drmohammed.antiporn.ai.core.tracking.KltOpticalFlowTracker
@@ -353,7 +354,8 @@ class AiInferenceCoordinator(
             onInferenceAttemptFinished = { hangWatcher.onInferenceAttemptFinished() },
             onInferenceAttemptSucceeded = { acceleratorHandler.onLiveInferenceSucceeded() },
             onInferenceAttemptError = { d, e -> acceleratorHandler.onLiveGpuInferenceError(d, e) },
-            onStaticScreenCallback = ::onStaticScreen
+            onStaticScreenCallback = ::onStaticScreen,
+            onCleanSceneCut = ::beginCleanScene
         )
     }
 
@@ -384,34 +386,33 @@ class AiInferenceCoordinator(
             hasSuspicionOrActiveTracks = {
                 ::kltTracker.isInitialized && (kltTracker.hasRenderableBoxes() || kltTracker.hasPendingCandidates())
             },
-            onCleanWindowVerifiedChanged = { verified ->
-                val prev = coverDelegate.isCleanWindowCaptureVerified()
-                coverDelegate.markCleanWindowCaptureVerified(verified)
-                if (prev != verified) {
-                    coverDelegate.syncCoverCapabilities()
-                }
-            },
-            onCleanWindowBoundsObserved = { boundsRect ->
-                val identity = sceneSession.currentIdentity()
-                if (sceneSession.isSceneActive() && identity.targetPackage.isNotBlank()) {
-                    val observed = AiSceneSession.SceneWindowBounds(
-                        left = boundsRect.left,
-                        top = boundsRect.top,
-                        right = boundsRect.right,
-                        bottom = boundsRect.bottom
-                    )
-                    if (observed.isValid) {
-                        sceneSession.onTargetEnteredOrChanged(
-                            targetPackage = identity.targetPackage,
-                            windowId = identity.windowId,
-                            displayId = identity.displayId,
-                            rotation = identity.rotation,
-                            windowBounds = observed
-                        )
-                    }
-                }
-            }
+            onCleanWindowResult = ::observeCleanWindow
         )
+    }
+
+    private fun observeCleanWindow(generation: Long, bounds: Rect?) = synchronized(sceneCommitLock) {
+        if (!isRunning || generation != sceneGenerationId.get() || !sceneSession.isSceneActive()) return@synchronized
+        val observed = bounds?.let { AiSceneSession.SceneWindowBounds(it.left, it.top, it.right, it.bottom) }
+        val verified = observed?.isValid == true
+        if (observed != null && verified) sceneSession.updateWindowBounds(generation, observed)
+        if (coverDelegate.isCleanWindowCaptureVerified() == verified) return@synchronized
+        coverDelegate.markCleanWindowCaptureVerified(verified)
+        if (verified && coverDelegate.resolveEffectiveConfiguredLevel() == AiProtectionLevel.MAXIMUM) {
+            triggerCoverSceneTransition(generation)
+        } else {
+            syncCoverCapabilities()
+        }
+    }
+
+    private fun beginCleanScene(generation: Long): Long? = synchronized(sceneCommitLock) {
+        if (!isRunning || generation != sceneGenerationId.get() || !sceneSession.isSceneActive()) return@synchronized null
+        if (!coverDelegate.isCleanWindowCaptureVerified()) return@synchronized generation
+        // The snapshot that exposed the cut already belongs to the new scene.
+        resetSceneLocked(resetAnchorTimer = true)
+        coverDelegate.markCleanWindowCaptureVerified(true)
+        val next = sceneGenerationId.get()
+        triggerCoverSceneTransition(next)
+        next
     }
 
     private val mediaProjectionAnchorHandler: MediaProjectionAnchorHandler by lazy {

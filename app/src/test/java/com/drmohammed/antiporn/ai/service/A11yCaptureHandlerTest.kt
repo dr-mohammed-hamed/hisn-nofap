@@ -81,7 +81,9 @@ class A11yCaptureHandlerTest {
         foregroundProvider: () -> Boolean = { true },
         kltTracker: KltOpticalFlowTracker? = null,
         onRetain: () -> Unit = {},
-        onFallback: () -> Unit = {}
+        onFallback: () -> Unit = {},
+        generation: () -> Long = { 1L },
+        onVerified: (Boolean) -> Unit = {}
     ): A11yCaptureHandler {
         val cleanHandler = CleanBitmapInferenceHandler(
             context = stubContext,
@@ -101,7 +103,8 @@ class A11yCaptureHandlerTest {
             isCoordinatorRunning = runningProvider,
             isTargetForeground = foregroundProvider,
             getInferenceHandler = { null },
-            getSceneGenerationId = { 1L },
+            getSceneGenerationId = generation,
+            onCleanWindowResult = { _, bounds -> onVerified(bounds != null) },
             getScrollDelta = { 0f to 0f },
             getFrameDimensions = { 416 to 924 },
             getDetector = { null },
@@ -115,6 +118,21 @@ class A11yCaptureHandlerTest {
             removeFromWorker = queue::remove,
             recordCriticalRateLimitEvent = {}
         )
+    }
+
+    @Test
+    fun previousSceneFailureDoesNotInvalidateNewCaptureOrBackOff() {
+        val gateway = FakeCaptureGateway()
+        var generation = 1L
+        val changes = mutableListOf<Boolean>()
+        val handler = createHandler(gateway, ManualWorkerQueue(), nowProvider = { 1000L },
+            generation = { generation }, onVerified = { changes.add(it) })
+        handler.triggerAdaptiveA11yCapture()
+        generation++
+        gateway.completeOldestWithError(3)
+        assertTrue(changes.isEmpty())
+        assertEquals(AiInferenceCoordinator.BASE_ADAPTIVE_INTERVAL_MS, handler.adaptiveIntervalMs)
+        assertFalse(handler.isCaptureInFlight.get())
     }
 
     @Test

@@ -291,7 +291,10 @@ class KltOpticalFlowTracker(
      */
     @Synchronized
     fun hasUnmatchedCleanTracks(): Boolean =
-        activeTracks.any { it.confidence > 0.01f && !it.wasMatchedInCurrentAnchor && it.ageFrames > 0 }
+        activeTracks.any {
+            it.confidence > 0.01f && !it.wasMatchedInCurrentAnchor &&
+                (it.cleanAbsenceSnapshotIds.isNotEmpty() || it.ageFrames > 0)
+        }
 
     /**
      * تهيئة أو إرساء صناديق التتبع من مخرجات كاشف Halalify.
@@ -534,15 +537,7 @@ class KltOpticalFlowTracker(
             val masks = activeMasks
             for (track in activeTracks) {
                 if (!track.wasMatchedInCurrentAnchor) {
-                    val trackArea = KltMathHelper.calculateArea(track.boundingBox)
-                    var bestCoverage = 0f
-                    if (trackArea > 0f) {
-                        for (r in effectiveInspectedRects.indices) {
-                            val interArea = KltMathHelper.calculateIntersectionArea(track.boundingBox, effectiveInspectedRects[r])
-                            val cov = interArea / trackArea
-                            if (cov > bestCoverage) bestCoverage = cov
-                        }
-                    }
+                    val coverage = inspectedCoverage(track.boundingBox, effectiveInspectedRects, isCleanSource)
 
                     val ringChange = if (track.lastOuterRingChangeRatio < 0f && track.maxRingChangeSinceLastAnchor <= 0f) {
                         -1f
@@ -559,7 +554,7 @@ class KltOpticalFlowTracker(
 
                     entryHysteresisHandler.retentionPolicy.evaluateMissedCoverage(
                         track = track,
-                        coverage = bestCoverage,
+                        coverage = coverage,
                         isCleanSource = isCleanSource,
                         timestampMs = timestampMs,
                         snapshotId = snapshotId,

@@ -315,6 +315,13 @@ class PrecautionaryCoverController(
             pendingSnapshotTargetBounds = validBounds
             return TransitionResult(buildCommandLocked(sceneId, emptyList(), lastKnownBoxes, false, lastKnownBoxes.isEmpty(), now), null)
         }
+        if (!isMaximumSourceHealthyLocked()) {
+            degradeMaximumToStrictLocked()
+            return TransitionResult(
+                buildCommandLocked(sceneId, emptyList(), lastKnownBoxes, false, lastKnownBoxes.isEmpty(), now),
+                null
+            )
+        }
         val remaining = startOrCheckBudgetLocked(sceneId, now)
         if (remaining <= 0L) {
             cycleUsedForScene = sceneId
@@ -322,16 +329,8 @@ class PrecautionaryCoverController(
             degradeMaximumToStrictLocked()
             return TransitionResult(buildCommandLocked(sceneId, emptyList(), lastKnownBoxes, true, lastKnownBoxes.isEmpty(), now), null)
         }
-        if (captureMode == CaptureMode.CLEAN_WINDOW && isCleanWindowVerified) {
-            effectiveLevel = AiProtectionLevel.MAXIMUM
-            fallbackReason = AiProtectionFallbackReason.NONE
-        } else {
-            degradeMaximumToStrictLocked()
-            return TransitionResult(
-                buildCommandLocked(sceneId, emptyList(), lastKnownBoxes, false, lastKnownBoxes.isEmpty(), now),
-                null
-            )
-        }
+        effectiveLevel = AiProtectionLevel.MAXIMUM
+        fallbackReason = AiProtectionFallbackReason.NONE
         val token = raiseCurtainLocked(sceneId, validBounds, now)
         return TransitionResult(buildCommandLocked(sceneId, activeCurtainRects, lastKnownBoxes, false, false, now), remaining to token)
     }

@@ -100,8 +100,7 @@ internal class A11yCaptureHandler(
     private val mediaPreGate: AccessibilityMediaPreGate = AccessibilityMediaPreGate(),
     private val accessibilityServiceProvider: () -> AccessibilityService? = { HisnAccessibilityService.instance },
     private val hasSuspicionOrActiveTracks: () -> Boolean = { false },
-    private val onCleanWindowVerifiedChanged: (Boolean) -> Unit = {},
-    private val onCleanWindowBoundsObserved: (Rect) -> Unit = {}
+    private val onCleanWindowResult: (Long, Rect?) -> Unit = { _, _ -> }
 ) {
     companion object {
         private const val TAG = "A11yCaptureHandler"
@@ -466,19 +465,26 @@ internal class A11yCaptureHandler(
     ) {
         try {
             val captureDoneMs = nowElapsedMsProvider()
+            if (activeCaptureToken.get() != token) {
+                cleanBitmap?.let(::releaseCleanBitmap)
+                return
+            }
+            if (!canScheduleCapture() || captureGen != getSceneGenerationId()) {
+                cleanBitmap?.let(::releaseCleanBitmap)
+                releaseCaptureSlot(token, captureDoneMs)
+                if (canScheduleCapture()) scheduleNextCaptureOrPendingSweep()
+                return
+            }
             metricsTracker.recordCaptureDuration(captureDoneMs - captureTimestamp)
 
             if (cleanBitmap == null) {
-                onCleanWindowVerifiedChanged(false)
+                onCleanWindowResult(captureGen, null)
                 handleCaptureFailureErrorCode(errorCode, captureDoneMs)
                 releaseCaptureSlot(token, captureDoneMs)
                 scheduleNextCaptureOrPendingSweep()
                 return
             }
-            onCleanWindowVerifiedChanged(true)
-            if (windowBounds.right > windowBounds.left && windowBounds.bottom > windowBounds.top) {
-                onCleanWindowBoundsObserved(windowBounds)
-            }
+            onCleanWindowResult(captureGen, windowBounds)
 
             adaptiveIntervalMs = AiInferenceCoordinator.computeNextAdaptiveIntervalMs(
                 adaptiveIntervalMs,
@@ -496,7 +502,7 @@ internal class A11yCaptureHandler(
 
             val posted = postRunnable(Runnable {
                 try {
-                    if (isCoordinatorRunning() && captureGen == getSceneGenerationId()) {
+                    if (activeCaptureToken.get() == token && canScheduleCapture() && captureGen == getSceneGenerationId()) {
                         val (frameW, frameH) = getFrameDimensions()
                         val (curScrollX, curScrollY) = getScrollDelta()
                         val dtXPx = com.drmohammed.antiporn.ai.core.tracking.MotionResolver.toPixelDelta(

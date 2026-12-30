@@ -47,6 +47,10 @@ internal class BitmapFrameActivityDetector(
     private var rowScratch = IntArray(0)
 
     private var hasBaseline = false
+    private var cutArmed = true
+    @Volatile
+    var lastHardCutDetected = false
+        private set
     private var forceNext = false
     private var lastWidth = 0
     private var lastHeight = 0
@@ -164,6 +168,8 @@ internal class BitmapFrameActivityDetector(
     @Synchronized
     fun reset() {
         hasBaseline = false
+        cutArmed = true
+        lastHardCutDetected = false
         forceNext = false
         lastWidth = 0
         lastHeight = 0
@@ -180,7 +186,9 @@ internal class BitmapFrameActivityDetector(
         nowElapsedMs: Long,
         shortHeartbeatActive: Boolean
     ): ActivityCheckResult {
+        lastHardCutDetected = false
         if (!hasBaseline || width != lastWidth || height != lastHeight || forceNext) {
+            if (!hasBaseline || width != lastWidth || height != lastHeight) cutArmed = true
             System.arraycopy(currentRgbScratch, 0, previousRgb, 0, totalSamples)
             hasBaseline = true
             forceNext = false
@@ -207,6 +215,10 @@ internal class BitmapFrameActivityDetector(
 
         val ratio = changedCount.toFloat() / totalSamples.toFloat()
         lastChangeRatio = ratio
+        // Continuous video motion must not repeatedly clear tracks or restart the curtain.
+        lastHardCutDetected = cutArmed && ratio >= FrameDifferencer.HARD_CUT_THRESHOLD
+        if (lastHardCutDetected) cutArmed = false
+        if (ratio < CUT_REARM_RATIO) cutArmed = true
 
         val activeHeartbeatMs = if (shortHeartbeatActive) {
             shortVerificationHeartbeatMs
@@ -235,6 +247,7 @@ internal class BitmapFrameActivityDetector(
     }
 
     private fun failClosed(): ActivityCheckResult {
+        lastHardCutDetected = false
         lastChangeRatio = 1f
         consecutiveStaticSkips = 0
         lastTriggerWasHeartbeat = false
@@ -243,6 +256,7 @@ internal class BitmapFrameActivityDetector(
 
     companion object {
         private const val MAX_TOTAL_SAMPLES = 4096
+        private const val CUT_REARM_RATIO = 0.20f
         const val DEFAULT_GRID_COLS = 20
         const val DEFAULT_GRID_ROWS = 24
         const val DEFAULT_LUMA_DIFF_THRESHOLD = 24
