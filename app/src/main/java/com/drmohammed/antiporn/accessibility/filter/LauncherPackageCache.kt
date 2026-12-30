@@ -68,6 +68,19 @@ object LauncherPackageCache {
         return launcher == packageName
     }
 
+    /**
+     * Zero-IPC read-only cache peek safe for the Accessibility main thread.
+     * Returns `true` only when a fresh cached default launcher matches [packageName].
+     */
+    fun peekIsDefaultLauncher(packageName: String?): Boolean {
+        if (packageName.isNullOrBlank()) return false
+        val entry = cacheEntry ?: return false
+        val ttl = if (entry.packageName != null) CACHE_TTL_MS else NEGATIVE_CACHE_TTL_MS
+        val age = nowMs() - entry.cachedAtMs
+        if (age !in 0L..ttl) return false
+        return entry.packageName == packageName
+    }
+
     fun invalidate() {
         cacheEntry = null
     }

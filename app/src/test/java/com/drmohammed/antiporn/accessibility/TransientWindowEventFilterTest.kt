@@ -188,4 +188,91 @@ class TransientWindowEventFilterTest {
         assertEquals("com.google.android.youtube", youtubeFocusedWindow.resolveRootPackageName())
         assertEquals(1, providerCalls)
     }
+
+    @Test
+    fun shouldSkipWindowsInspection_skipsOnlySafeThirdPartyWindowsWhenGuardInactive() {
+        val ownPkg = "com.drmohammed.antiporn"
+        val filter = TransientWindowEventFilter(createDummyContext(ownPkg))
+
+        assertTrue(
+            filter.shouldSkipWindowsInspection(
+                packageName = "com.google.android.youtube",
+                ownPackage = ownPkg,
+                className = "com.google.android.youtube.HomeActivity",
+                isRecentsGuardActive = false
+            )
+        )
+        assertFalse(
+            filter.shouldSkipWindowsInspection(
+                packageName = "com.google.android.youtube",
+                ownPackage = ownPkg,
+                className = "com.google.android.youtube.HomeActivity",
+                isRecentsGuardActive = true
+            )
+        )
+        assertFalse(
+            filter.shouldSkipWindowsInspection(
+                packageName = ownPkg,
+                ownPackage = ownPkg,
+                className = "com.drmohammed.antiporn.MainActivity",
+                isRecentsGuardActive = false
+            )
+        )
+        assertFalse(
+            filter.shouldSkipWindowsInspection(
+                packageName = "com.android.systemui",
+                ownPackage = ownPkg,
+                className = "com.android.systemui.statusbar.NotificationShade",
+                isRecentsGuardActive = false
+            )
+        )
+        assertFalse(
+            filter.shouldSkipWindowsInspection(
+                packageName = "com.example.app",
+                ownPackage = ownPkg,
+                className = "com.example.app.FloatingOverlayView",
+                isRecentsGuardActive = false
+            )
+        )
+        assertFalse(
+            filter.shouldSkipWindowsInspection(
+                packageName = "com.example.app",
+                ownPackage = ownPkg,
+                className = "android.app.Dialog",
+                isRecentsGuardActive = false
+            )
+        )
+        assertFalse(
+            filter.shouldSkipWindowsInspection(
+                packageName = "com.example.app",
+                ownPackage = ownPkg,
+                className = "android.widget.FrameLayout",
+                isRecentsGuardActive = false
+            )
+        )
+        assertFalse(
+            filter.shouldSkipWindowsInspection(
+                packageName = "com.example.app",
+                ownPackage = ownPkg,
+                className = "androidx.compose.ui.platform.ComposeView",
+                isRecentsGuardActive = false
+            )
+        )
+        assertFalse(
+            filter.shouldSkipWindowsInspection(
+                packageName = "com.example.app",
+                ownPackage = ownPkg,
+                className = null,
+                isRecentsGuardActive = false
+            )
+        )
+        assertFalse(
+            filter.shouldSkipWindowsInspection(
+                packageName = "com.example.app",
+                ownPackage = ownPkg,
+                className = "com.example.app.ChatHead",
+                isRecentsGuardActive = false
+            )
+        )
+    }
 }

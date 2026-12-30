@@ -179,7 +179,11 @@ class HisnAccessibilityService : AccessibilityService() {
                 if (!shouldAbort()) runnable.run()
             }
         }
+        val epochBgScheduler: (Long, Long, (() -> Boolean) -> Unit) -> Boolean = { delayMs, expectedEpoch, task ->
+            backgroundDispatcher.scheduleEpochTask(delayMs, expectedEpoch, task)
+        }
         WordShieldAccessibilityModule.getInstance().setBackgroundTaskScheduler(bgScheduler)
+        WordShieldAccessibilityModule.getInstance().setEpochBackgroundTaskScheduler(epochBgScheduler)
         HiddenBrowserShieldAccessibilityModule.getInstance().setBackgroundDelayedScheduler(bgScheduler)
         com.drmohammed.antiporn.browserguard.engine.UnmanagedBrowserUrlGuardModule.getInstance()
             .setBackgroundDelayedScheduler(bgScheduler)
@@ -288,6 +292,12 @@ class HisnAccessibilityService : AccessibilityService() {
             true
         }
         if (eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED && eventIsPassword) return
+        if ((eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED ||
+                eventType == AccessibilityEvent.TYPE_VIEW_CLICKED) &&
+            eventIsPassword
+        ) {
+            return
+        }
         if (eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             if (!eventPkg.isNullOrBlank()) {
                 val isNonAppOrOverlay = if (eventPkg == RecentsLockGuardPackages.SYSTEM_UI_PACKAGE) {
@@ -343,7 +353,11 @@ class HisnAccessibilityService : AccessibilityService() {
                     return
                 }
             }
-            if (eventType != AccessibilityEvent.TYPE_VIEW_SCROLLED && A11yWindowStateHandler.isSensitiveEvent(evt)) {
+            if (eventType != AccessibilityEvent.TYPE_VIEW_SCROLLED &&
+                eventType != AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED &&
+                eventType != AccessibilityEvent.TYPE_VIEW_CLICKED &&
+                A11yWindowStateHandler.isSensitiveEvent(evt)
+            ) {
                 return
             }
         }
@@ -368,9 +382,35 @@ class HisnAccessibilityService : AccessibilityService() {
                     AccessibilityModuleRegistry.dispatchEvent(this, evt, PAGE_SHIELD_EXCLUDED_IDS)
                     schedulePageShieldEventIfTargeted(evt, eventPkg)
                 }
+                AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED -> {
+                    WordShieldAccessibilityModule.getInstance().captureAndEnqueueFastEvent(
+                        service = this,
+                        event = evt,
+                        epoch = backgroundDispatcher.currentEpoch()
+                    )
+                    // WordShield remains excluded even when enqueue returns false (cooldown, untargeted,
+                    // disconnect, or password) so heavy synchronous scans never fall back to the main thread.
+                    // Check explicit subscriber presence first to avoid per-keystroke evt.source Binder IPC.
+                    if (AccessibilityModuleRegistry.hasExplicitSubscriberForEvent(
+                            eventType = eventType,
+                            packageName = eventPkg,
+                            ownPackage = applicationContext?.packageName,
+                            excludedModuleIds = WORD_SHIELD_EXCLUDED_IDS
+                        ) && !A11yWindowStateHandler.isSensitiveEvent(evt)
+                    ) {
+                        AccessibilityModuleRegistry.dispatchEvent(this, evt, WORD_SHIELD_EXCLUDED_IDS)
+                    }
+                }
                 else -> {
                     if (eventType == AccessibilityEvent.TYPE_VIEW_CLICKED) {
-                        AccessibilityModuleRegistry.dispatchEvent(this, evt, PAGE_SHIELD_EXCLUDED_IDS)
+                        WordShieldAccessibilityModule.getInstance().captureAndEnqueueFastEvent(
+                            service = this,
+                            event = evt,
+                            epoch = backgroundDispatcher.currentEpoch()
+                        )
+                        // Keep WordShield excluded so skipped/throttled clicks never fall back to
+                        // synchronous main-thread traversal.
+                        AccessibilityModuleRegistry.dispatchEvent(this, evt, WORD_SHIELD_AND_PAGE_SHIELD_EXCLUDED_IDS)
                         schedulePageShieldEventIfTargeted(evt, eventPkg)
                     } else {
                         AccessibilityModuleRegistry.dispatchEvent(this, evt)
@@ -743,8 +783,11 @@ class HisnAccessibilityService : AccessibilityService() {
             }
         }
 
-        // 6. عدم فحص أحداث حقول كلمات المرور عبر الوحدات المسجلة
-        if (isPassword) return
+        // 6. عدم فحص أحداث حقول كلمات المرور عبر الوحدات المسجلة وإلغاء أي دفعات معلقة فوراً
+        if (isPassword) {
+            WordShieldAccessibilityModule.getInstance().cancelPendingTextChange()
+            return
+        }
 
         // 7. توزيع الوحدات السريعة فوراً وترحيل الفحص الشجري الثقيل إلى الخلفية
         dispatchForegroundFastAndScheduleBackground(packageName, className, event, epoch)
@@ -930,6 +973,7 @@ class HisnAccessibilityService : AccessibilityService() {
         visionAiDelegate.stopStandaloneAiEngine()
         if (instance === this) {
             WordShieldAccessibilityModule.getInstance().setBackgroundTaskScheduler(null)
+            WordShieldAccessibilityModule.getInstance().setEpochBackgroundTaskScheduler(null)
             HiddenBrowserShieldAccessibilityModule.getInstance().setBackgroundDelayedScheduler(null)
             com.drmohammed.antiporn.browserguard.engine.UnmanagedBrowserUrlGuardModule.getInstance()
                 .setBackgroundDelayedScheduler(null)
@@ -961,6 +1005,7 @@ class HisnAccessibilityService : AccessibilityService() {
         visionAiDelegate.destroy()
         if (instance === this) {
             WordShieldAccessibilityModule.getInstance().setBackgroundTaskScheduler(null)
+            WordShieldAccessibilityModule.getInstance().setEpochBackgroundTaskScheduler(null)
             HiddenBrowserShieldAccessibilityModule.getInstance().setBackgroundDelayedScheduler(null)
             com.drmohammed.antiporn.browserguard.engine.UnmanagedBrowserUrlGuardModule.getInstance()
                 .setBackgroundDelayedScheduler(null)
@@ -1043,6 +1088,11 @@ class HisnAccessibilityService : AccessibilityService() {
         private const val WINDOWS_CHANGED_DEBOUNCE_MS = 200L
         private const val PAGE_SHIELD_EVENT_THROTTLE_MS = 280L
         private val PAGE_SHIELD_EXCLUDED_IDS = setOf(PageShieldAccessibilityHook.MODULE_ID)
+        private val WORD_SHIELD_EXCLUDED_IDS = setOf(WordShieldAccessibilityModule.MODULE_ID)
+        private val WORD_SHIELD_AND_PAGE_SHIELD_EXCLUDED_IDS = setOf(
+            WordShieldAccessibilityModule.MODULE_ID,
+            PageShieldAccessibilityHook.MODULE_ID
+        )
 
         @Volatile
         var instance: HisnAccessibilityService? = null

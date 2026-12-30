@@ -8,6 +8,7 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityWindowInfo
 import android.view.inputmethod.InputMethodManager
 import androidx.annotation.VisibleForTesting
+import com.drmohammed.antiporn.accessibility.guard.RecentsLockGuardModule
 import com.drmohammed.antiporn.accessibility.util.AccessibilityTreeWalker
 import timber.log.Timber
 
@@ -64,17 +65,36 @@ class TransientWindowEventFilter(private val context: Context) {
         packageName: String,
         className: String?
     ): Boolean {
-        val windowId = try {
-            event.windowId
-        } catch (e: Exception) {
-            Timber.tag(TAG).d(e, "Failed reading event.windowId")
-            -1
-        }
+        if (isTransientOrIgnored(packageName, className)) return true
         val eventText = try {
             event.text
         } catch (e: Exception) {
             Timber.tag(TAG).d(e, "Failed reading event.text")
             null
+        }
+        if (isSelfBlurOverlay(className, eventText)) return true
+
+        val ownPkg = try {
+            appContext.packageName
+        } catch (e: Exception) {
+            Timber.tag(TAG).d(e, "Failed resolving appContext.packageName")
+            ""
+        }
+        val guardActive = try {
+            RecentsLockGuardModule.getInstance().isGuardActive()
+        } catch (e: Exception) {
+            Timber.tag(TAG).d(e, "Failed checking RecentsLockGuard active state")
+            true
+        }
+        if (shouldSkipWindowsInspection(packageName, ownPkg, className, guardActive)) {
+            return false
+        }
+
+        val windowId = try {
+            event.windowId
+        } catch (e: Exception) {
+            Timber.tag(TAG).d(e, "Failed reading event.windowId")
+            -1
         }
         return isNonApplicationOrSelfOverlayEventInternal(
             windowsProvider = {
@@ -123,6 +143,25 @@ class TransientWindowEventFilter(private val context: Context) {
             packageName = packageName,
             className = className
         )
+    }
+
+    @VisibleForTesting
+    internal fun shouldSkipWindowsInspection(
+        packageName: String,
+        ownPackage: String,
+        className: String?,
+        isRecentsGuardActive: Boolean
+    ): Boolean {
+        if (isRecentsGuardActive) return false
+        if (ownPackage.isBlank() || packageName == ownPackage) return false
+        if (packageName == SYSTEM_UI_PACKAGE || packageName == ANDROID_FRAMEWORK_PACKAGE) return false
+        if (className.isNullOrBlank()) return false
+        return !isSuspiciousThirdPartyOverlayClass(className) && className.endsWith("Activity")
+    }
+
+    private fun isSuspiciousThirdPartyOverlayClass(className: String?): Boolean {
+        if (className.isNullOrBlank()) return false
+        return OVERLAY_CLASS_MARKERS.any { className.contains(it, ignoreCase = true) }
     }
 
     internal class WindowSnapshot(
@@ -313,6 +352,18 @@ class TransientWindowEventFilter(private val context: Context) {
         private const val BLUR_OVERLAY_CLASS_NAME = "com.drmohammed.antiporn.ai.overlay.BlurOverlayView"
         private const val BLUR_OVERLAY_SIMPLE_NAME = "BlurOverlayView"
         private const val BLUR_OVERLAY_WINDOW_TITLE = "AntiPornScreenBlurOverlay"
+        private val OVERLAY_CLASS_MARKERS = listOf(
+            "BlurOverlayView",
+            "Overlay",
+            "Popup",
+            "Toast",
+            "Dialog",
+            "FloatingWindow",
+            "InputMethod",
+            "SoftInput",
+            "SystemWindow",
+            "Magnifier"
+        )
 
         @Volatile
         private var instance: TransientWindowEventFilter? = null

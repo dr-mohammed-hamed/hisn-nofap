@@ -14,6 +14,7 @@ import com.drmohammed.antiporn.accessibility.util.AccessibilityThrottle
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.wordshield.engine.BrowserUrlBarExtractor
 import com.drmohammed.antiporn.wordshield.engine.InstalledBrowsersCache
+import com.drmohammed.antiporn.wordshield.engine.WordShieldScopeResolver
 import timber.log.Timber
 import java.util.concurrent.ConcurrentHashMap
 
@@ -50,10 +51,21 @@ class TelegramLinkAccessibilityModule internal constructor(
     @Volatile
     private var snapshot = PolicySnapshot()
 
+    @Volatile
+    private var appContextRef: Context? = null
+
     private val scanThrottle = AccessibilityThrottle(clockMs)
     private val lastRedirectMap = ConcurrentHashMap<String, Long>()
 
     override fun isRequired(policy: DevicePolicyBundle, sdkInt: Int): Boolean = false
+
+    override fun onServiceConnected(service: AccessibilityService) {
+        appContextRef = service.applicationContext ?: service
+    }
+
+    override fun onServiceDisconnected() {
+        appContextRef = null
+    }
 
     override fun onPolicyUpdated(policy: DevicePolicyBundle) {
         snapshot = PolicySnapshot(
@@ -65,6 +77,7 @@ class TelegramLinkAccessibilityModule internal constructor(
     override fun requiredEventTypes(foregroundPackage: String?): Int {
         if (!snapshot.isRedirectActive || foregroundPackage.isNullOrBlank()) return 0
         if (isIgnoredSystemOrLauncherPackage(foregroundPackage)) return 0
+        if (!isBrowserPackage(foregroundPackage)) return 0
         return AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
     }
@@ -72,11 +85,24 @@ class TelegramLinkAccessibilityModule internal constructor(
     override fun requiredFlags(foregroundPackage: String?): Int {
         if (!snapshot.isRedirectActive || foregroundPackage.isNullOrBlank()) return 0
         if (isIgnoredSystemOrLauncherPackage(foregroundPackage)) return 0
+        if (!isBrowserPackage(foregroundPackage)) return 0
         return AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
     }
 
     fun isTargetedForBackgroundScan(packageName: String): Boolean =
-        snapshot.isRedirectActive && packageName.isNotBlank() && !isIgnoredSystemOrLauncherPackage(packageName)
+        snapshot.isRedirectActive &&
+            packageName.isNotBlank() &&
+            !isIgnoredSystemOrLauncherPackage(packageName) &&
+            isBrowserPackage(packageName)
+
+    private fun isBrowserPackage(packageName: String): Boolean {
+        val ctx = appContextRef
+        return if (ctx != null) {
+            browserChecker(ctx, packageName)
+        } else {
+            packageName in WordShieldScopeResolver.KNOWN_BROWSER_PACKAGES
+        }
+    }
 
     private fun isIgnoredSystemOrLauncherPackage(packageName: String): Boolean =
         RecentsLockGuardPackages.isLauncherOrRecentsPackage(packageName, isDefaultLauncher = false)

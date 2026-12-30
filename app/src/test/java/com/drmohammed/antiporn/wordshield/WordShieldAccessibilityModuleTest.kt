@@ -5,13 +5,18 @@ import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Context
 import android.content.ContextWrapper
 import android.view.accessibility.AccessibilityEvent
+import com.drmohammed.antiporn.accessibility.control.OnDemandA11yController
+import com.drmohammed.antiporn.accessibility.control.OnDemandDeps
 import com.drmohammed.antiporn.accessibility.core.ModuleDispatchResult
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
+import com.drmohammed.antiporn.wordshield.engine.FocusedInputInspection
 import com.drmohammed.antiporn.wordshield.engine.InstalledBrowsersCache
 import com.drmohammed.antiporn.wordshield.engine.WordShieldAccessibilityModule
 import com.drmohammed.antiporn.wordshield.engine.WordShieldClickExtractor
+import com.drmohammed.antiporn.wordshield.engine.WordShieldFastEventEvaluator
 import com.drmohammed.antiporn.wordshield.model.WordShieldConfig
 import com.drmohammed.antiporn.wordshield.model.WordShieldReaction
+import com.drmohammed.antiporn.wordshield.model.WordShieldScopeMode
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -59,6 +64,7 @@ class WordShieldAccessibilityModuleTest {
             override fun onInterrupt() {}
             override fun getApplicationContext(): Context = object : ContextWrapper(null) {
                 override fun getPackageName(): String = "com.drmohammed.antiporn"
+                override fun getApplicationContext(): Context = this
             }
         }
     }
@@ -1001,5 +1007,728 @@ class WordShieldAccessibilityModuleTest {
         fakeClockMs = 4_200L
         scheduled.last().second.run()
         assertEquals(listOf("com.android.chrome"), triggeredPackages)
+    }
+
+    @Test
+    fun enqueueEventFromMainThread_coalescesRapidTextChangesAndChecksSensitiveInputOffMainThread() {
+        val scheduled = mutableListOf<Pair<Long, Runnable>>()
+        var inspection = FocusedInputInspection(
+            hasNode = true,
+            isSensitive = false,
+            isEditable = true,
+            matchesPackage = true,
+            text = "xnxx"
+        )
+        var imeChecks = 0
+        val service = dummyService()
+        val module = WordShieldAccessibilityModule(
+            activeServiceProvider = { service },
+            clockMs = { fakeClockMs },
+            ownPackageProvider = { "com.drmohammed.antiporn" },
+            selfSuppressionChecker = { _, _ -> false },
+            imeVisibleChecker = {
+                imeChecks++
+                true
+            },
+            reactionExecutor = { _, _, pkg, _, _ -> triggeredPackages.add(pkg) },
+            deepBrowserChecker = { _, _ -> true },
+            trailingScheduler = { delayMs, runnable -> scheduled.add(delayMs to runnable) },
+            focusedInputInspector = { _, _ -> inspection },
+            focusedInputSensitiveChecker = { inspection.isSensitive }
+        ).apply {
+            onPolicyUpdated(
+                DevicePolicyBundle.defaultPolicy().copy(
+                    wordShieldConfig = WordShieldConfig(
+                        isEnabled = true,
+                        blockedWords = listOf("xnxx")
+                    )
+                )
+            )
+        }
+
+        val s1 = requireNotNull(
+            WordShieldFastEventEvaluator.captureFromPrimitives(
+                eventType = AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED,
+                packageName = "com.android.chrome",
+                className = "android.widget.EditText",
+                windowId = 1,
+                isPassword = false,
+                removedCount = 0,
+                addedCount = 2,
+                eventText = "xn",
+                contentDescription = null,
+                epoch = 1L
+            )
+        )
+        val s2 = s1.copy(eventText = "xnxx", addedCount = 4)
+
+        assertTrue(module.enqueueEventFromMainThread(service, s1))
+        assertTrue(module.enqueueEventFromMainThread(service, s2))
+        assertEquals(1, scheduled.size)
+        assertEquals(WordShieldFastEventEvaluator.TEXT_CHANGE_COALESCE_MS, scheduled[0].first)
+
+        // Sensitive node aborts cleanly with zero trigger
+        inspection = FocusedInputInspection(true, true, false, false, null)
+        scheduled[0].second.run()
+        assertTrue(triggeredPackages.isEmpty())
+        assertEquals(0, imeChecks)
+
+        // Non-sensitive focused node matches without calling imeVisibleChecker (zero service.windows IPC)
+        inspection = FocusedInputInspection(true, false, true, true, "xnxx")
+        assertTrue(module.enqueueEventFromMainThread(service, s2))
+        assertEquals(2, scheduled.size)
+        scheduled[1].second.run()
+        assertEquals(listOf("com.android.chrome"), triggeredPackages)
+        assertEquals(0, imeChecks)
+    }
+
+    @Test
+    fun enqueueEventFromMainThread_handlesNonEditableClickAndSkipsEditableClassClick() {
+        val scheduled = mutableListOf<Pair<Long, Runnable>>()
+        val service = dummyService()
+        val module = WordShieldAccessibilityModule(
+            activeServiceProvider = { service },
+            clockMs = { fakeClockMs },
+            ownPackageProvider = { "com.drmohammed.antiporn" },
+            selfSuppressionChecker = { _, _ -> false },
+            reactionExecutor = { _, _, pkg, _, _ -> triggeredPackages.add(pkg) },
+            deepBrowserChecker = { _, _ -> true },
+            trailingScheduler = { delayMs, runnable -> scheduled.add(delayMs to runnable) },
+            focusedInputSensitiveChecker = { false }
+        ).apply {
+            onPolicyUpdated(
+                DevicePolicyBundle.defaultPolicy().copy(
+                    wordShieldConfig = WordShieldConfig(
+                        isEnabled = true,
+                        blockedWords = listOf("facebook")
+                    )
+                )
+            )
+        }
+
+        val editableClick = requireNotNull(
+            WordShieldFastEventEvaluator.captureFromPrimitives(
+                eventType = AccessibilityEvent.TYPE_VIEW_CLICKED,
+                packageName = "com.android.chrome",
+                className = "android.widget.EditText",
+                windowId = 1,
+                isPassword = false,
+                removedCount = 0,
+                addedCount = 0,
+                eventText = "facebook",
+                contentDescription = null,
+                epoch = 1L
+            )
+        )
+        assertTrue(module.enqueueEventFromMainThread(service, editableClick))
+        scheduled.removeAt(0).second.run()
+        assertTrue(triggeredPackages.isEmpty())
+
+        val suggestionClick = editableClick.copy(className = "android.widget.TextView")
+        assertTrue(module.enqueueEventFromMainThread(service, suggestionClick))
+        // Duplicate rapid tap coalesces into the single pending click worker slot
+        assertTrue(module.enqueueEventFromMainThread(service, suggestionClick))
+        assertEquals(1, scheduled.size)
+        scheduled.removeAt(0).second.run()
+        assertEquals(listOf("com.android.chrome"), triggeredPackages)
+    }
+
+    @Test
+    fun enqueueEventFromMainThread_coalescesBurstClicksIntoSingleBoundedTaskAndPreservesBlockedClick() {
+        val scheduled = mutableListOf<Pair<Long, Runnable>>()
+        val service = dummyService()
+        val module = WordShieldAccessibilityModule(
+            activeServiceProvider = { service },
+            clockMs = { fakeClockMs },
+            ownPackageProvider = { "com.drmohammed.antiporn" },
+            selfSuppressionChecker = { _, _ -> false },
+            reactionExecutor = { _, _, pkg, _, _ -> triggeredPackages.add(pkg) },
+            deepBrowserChecker = { _, _ -> true },
+            trailingScheduler = { delayMs, runnable -> scheduled.add(delayMs to runnable) },
+            focusedInputSensitiveChecker = { false }
+        ).apply {
+            onPolicyUpdated(
+                DevicePolicyBundle.defaultPolicy().copy(
+                    wordShieldConfig = WordShieldConfig(
+                        isEnabled = true,
+                        blockedWords = listOf("facebook")
+                    )
+                )
+            )
+        }
+
+        val blockedClick = requireNotNull(
+            WordShieldFastEventEvaluator.captureFromPrimitives(
+                eventType = AccessibilityEvent.TYPE_VIEW_CLICKED,
+                packageName = "com.android.chrome",
+                className = "android.widget.TextView",
+                windowId = 1,
+                isPassword = false,
+                removedCount = 0,
+                addedCount = 0,
+                eventText = "facebook",
+                contentDescription = null,
+                epoch = 1L
+            )
+        )
+        assertTrue(module.enqueueEventFromMainThread(service, blockedClick))
+        repeat(6) { idx ->
+            assertTrue(
+                module.enqueueEventFromMainThread(
+                    service,
+                    blockedClick.copy(windowId = idx + 10, eventText = "")
+                )
+            )
+        }
+        assertEquals(1, scheduled.size)
+        scheduled.removeAt(0).second.run()
+        assertEquals(listOf("com.android.chrome"), triggeredPackages)
+    }
+
+    @Test
+    fun enqueueEventFromMainThread_newEpochAfterPasswordChangeReschedulesAndEvaluatesClick() {
+        val scheduled = mutableListOf<Pair<Long, Runnable>>()
+        val service = dummyService()
+        val module = WordShieldAccessibilityModule(
+            activeServiceProvider = { service },
+            clockMs = { fakeClockMs },
+            ownPackageProvider = { "com.drmohammed.antiporn" },
+            selfSuppressionChecker = { _, _ -> false },
+            reactionExecutor = { _, _, pkg, _, _ -> triggeredPackages.add(pkg) },
+            deepBrowserChecker = { _, _ -> true },
+            trailingScheduler = { delayMs, runnable -> scheduled.add(delayMs to runnable) },
+            focusedInputSensitiveChecker = { false }
+        ).apply {
+            onPolicyUpdated(
+                DevicePolicyBundle.defaultPolicy().copy(
+                    wordShieldConfig = WordShieldConfig(
+                        isEnabled = true,
+                        blockedWords = listOf("facebook")
+                    )
+                )
+            )
+        }
+
+        val staleClick = requireNotNull(
+            WordShieldFastEventEvaluator.captureFromPrimitives(
+                eventType = AccessibilityEvent.TYPE_VIEW_CLICKED,
+                packageName = "com.android.chrome",
+                className = "android.widget.TextView",
+                windowId = 1,
+                isPassword = false,
+                removedCount = 0,
+                addedCount = 0,
+                eventText = "benign",
+                contentDescription = null,
+                epoch = 1L
+            )
+        )
+        assertTrue(module.enqueueEventFromMainThread(service, staleClick))
+        assertEquals(1, scheduled.size)
+
+        // Simulate password TYPE_WINDOW_STATE_CHANGED bumping epoch without running stale task
+        val nextEpochClick = staleClick.copy(epoch = 2L, eventText = "facebook")
+        assertTrue(module.enqueueEventFromMainThread(service, nextEpochClick))
+        assertEquals(2, scheduled.size)
+
+        // Stale task from epoch 1 must be a no-op; epoch 2 task must drain and trigger
+        scheduled[0].second.run()
+        assertTrue(triggeredPackages.isEmpty())
+        scheduled[1].second.run()
+        assertEquals(listOf("com.android.chrome"), triggeredPackages)
+    }
+
+    @Test
+    fun enqueueEventFromMainThread_splitScreenTextChangesBothSurviveSameEpoch() {
+        val scheduled = mutableListOf<Pair<Long, Runnable>>()
+        val inspectedPackages = mutableListOf<String>()
+        val service = dummyService()
+        val module = WordShieldAccessibilityModule(
+            activeServiceProvider = { service },
+            clockMs = { fakeClockMs },
+            ownPackageProvider = { "com.drmohammed.antiporn" },
+            selfSuppressionChecker = { _, _ -> false },
+            imeVisibleChecker = { true },
+            reactionExecutor = { _, _, pkg, _, _ -> triggeredPackages.add(pkg) },
+            deepBrowserChecker = { _, _ -> true },
+            trailingScheduler = { delayMs, runnable -> scheduled.add(delayMs to runnable) },
+            focusedInputInspector = { _, pkg ->
+                inspectedPackages.add(pkg)
+                FocusedInputInspection(
+                    hasNode = true,
+                    isSensitive = false,
+                    isEditable = true,
+                    matchesPackage = true,
+                    text = if (pkg == "com.instagram.android") "facebook" else "safe"
+                )
+            }
+        ).apply {
+            onPolicyUpdated(
+                DevicePolicyBundle.defaultPolicy().copy(
+                    wordShieldConfig = WordShieldConfig(
+                        isEnabled = true,
+                        blockedWords = listOf("facebook"),
+                        scopeMode = WordShieldScopeMode.ALL_APPS
+                    )
+                )
+            )
+        }
+
+        val chromeText = requireNotNull(
+            WordShieldFastEventEvaluator.captureFromPrimitives(
+                eventType = AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED,
+                packageName = "com.android.chrome",
+                className = "android.widget.EditText",
+                windowId = 1,
+                isPassword = false,
+                removedCount = 0,
+                addedCount = 4,
+                eventText = "",
+                contentDescription = null,
+                epoch = 5L
+            )
+        )
+        val instaText = chromeText.copy(packageName = "com.instagram.android", windowId = 2)
+
+        assertTrue(module.enqueueEventFromMainThread(service, chromeText))
+        assertTrue(module.enqueueEventFromMainThread(service, instaText))
+        assertEquals(2, scheduled.size)
+
+        scheduled[0].second.run()
+        scheduled[1].second.run()
+        assertEquals(listOf("com.android.chrome", "com.instagram.android"), inspectedPackages)
+        assertEquals(listOf("com.instagram.android"), triggeredPackages)
+    }
+
+    @Test
+    fun enqueueEventFromMainThread_maxPendingClicksRetainsBlockedClickWhileBoundingCapacity() {
+        val scheduled = mutableListOf<Pair<Long, Runnable>>()
+        val service = dummyService()
+        val module = WordShieldAccessibilityModule(
+            activeServiceProvider = { service },
+            clockMs = { fakeClockMs },
+            ownPackageProvider = { "com.drmohammed.antiporn" },
+            selfSuppressionChecker = { _, _ -> false },
+            reactionExecutor = { _, _, pkg, _, _ -> triggeredPackages.add(pkg) },
+            deepBrowserChecker = { _, _ -> false },
+            trailingScheduler = { delayMs, runnable -> scheduled.add(delayMs to runnable) },
+            focusedInputSensitiveChecker = { false }
+        ).apply {
+            onPolicyUpdated(
+                DevicePolicyBundle.defaultPolicy().copy(
+                    wordShieldConfig = WordShieldConfig(
+                        isEnabled = true,
+                        blockedWords = listOf("word0"),
+                        scopeMode = WordShieldScopeMode.ALL_APPS
+                    )
+                )
+            )
+        }
+
+        val baseClick = requireNotNull(
+            WordShieldFastEventEvaluator.captureFromPrimitives(
+                eventType = AccessibilityEvent.TYPE_VIEW_CLICKED,
+                packageName = "com.example.custom",
+                className = "android.widget.TextView",
+                windowId = 1,
+                isPassword = false,
+                removedCount = 0,
+                addedCount = 0,
+                eventText = "word0",
+                contentDescription = null,
+                epoch = 1L
+            )
+        )
+        // Queue 6 distinct non-blank clicks where "word0" is blocked and "word1".."word5" are benign;
+        // "word0" must be retained while benign clicks are evicted to stay bounded <= 4.
+        for (idx in 0 until 6) {
+            val snap = baseClick.copy(windowId = idx + 1, eventText = "word$idx")
+            assertTrue(module.enqueueEventFromMainThread(service, snap))
+        }
+        assertEquals(1, scheduled.size)
+        scheduled.removeAt(0).second.run()
+        assertEquals(listOf("com.example.custom"), triggeredPackages)
+
+        // Reverse order: 4 benign clicks followed by blocked 5th click -> evicts oldest benign and triggers
+        fakeClockMs += 1_000L
+        triggeredPackages.clear()
+        for (idx in 0 until 4) {
+            assertTrue(
+                module.enqueueEventFromMainThread(
+                    service,
+                    baseClick.copy(windowId = idx + 20, eventText = "benign$idx")
+                )
+            )
+        }
+        assertTrue(module.enqueueEventFromMainThread(service, baseClick.copy(windowId = 25, eventText = "word0")))
+        assertEquals(1, scheduled.size)
+        scheduled.removeAt(0).second.run()
+        assertEquals(listOf("com.example.custom"), triggeredPackages)
+
+        // All-blocked overflow: 4 blocked clicks queued, incoming benign click cannot evict any blocked click
+        fakeClockMs += 1_000L
+        triggeredPackages.clear()
+        for (idx in 0 until 4) {
+            assertTrue(
+                module.enqueueEventFromMainThread(
+                    service,
+                    baseClick.copy(windowId = idx + 40, eventText = "word0")
+                )
+            )
+        }
+        assertTrue(module.enqueueEventFromMainThread(service, baseClick.copy(windowId = 45, eventText = "benign")))
+        assertEquals(1, scheduled.size)
+        scheduled.removeAt(0).second.run()
+        assertEquals(listOf("com.example.custom"), triggeredPackages)
+    }
+
+    @Test
+    fun enqueueEventFromMainThread_allBlockedOverflow_verifiedBlockedReplacesUnverifiedBlocked() {
+        val scheduled = mutableListOf<Pair<Long, Runnable>>()
+        val service = dummyService()
+        val module = WordShieldAccessibilityModule(
+            activeServiceProvider = { service },
+            clockMs = { fakeClockMs },
+            ownPackageProvider = { "com.drmohammed.antiporn" },
+            selfSuppressionChecker = { _, _ -> false },
+            reactionExecutor = { _, _, pkg, _, _ -> triggeredPackages.add(pkg) },
+            deepBrowserChecker = { _, _ -> false },
+            trailingScheduler = { delayMs, runnable -> scheduled.add(delayMs to runnable) },
+            focusedInputSensitiveChecker = { true }
+        ).apply {
+            onPolicyUpdated(
+                DevicePolicyBundle.defaultPolicy().copy(
+                    wordShieldConfig = WordShieldConfig(
+                        isEnabled = true,
+                        blockedWords = listOf("facebook"),
+                        scopeMode = WordShieldScopeMode.ALL_APPS
+                    )
+                )
+            )
+        }
+
+        val unverifiedBlocked = requireNotNull(
+            WordShieldFastEventEvaluator.captureFromPrimitives(
+                eventType = AccessibilityEvent.TYPE_VIEW_CLICKED,
+                packageName = "com.example.custom",
+                className = "android.widget.TextView",
+                windowId = 1,
+                isPassword = false,
+                removedCount = 0,
+                addedCount = 0,
+                eventText = "facebook",
+                contentDescription = null,
+                epoch = 1L,
+                sourceSensitivityChecked = false
+            )
+        )
+        for (idx in 0 until 4) {
+            assertTrue(module.enqueueEventFromMainThread(service, unverifiedBlocked.copy(windowId = idx + 1)))
+        }
+        val verifiedBlocked = unverifiedBlocked.copy(windowId = 5, sourceSensitivityChecked = true)
+        assertTrue(module.enqueueEventFromMainThread(service, verifiedBlocked))
+        assertEquals(1, scheduled.size)
+        scheduled.removeAt(0).second.run()
+        assertEquals(listOf("com.example.custom"), triggeredPackages)
+    }
+
+    @Test
+    fun enqueueEventFromMainThread_pasteBlockedThenRapidClear_triggersForVerifiedAndUnverifiedSource() {
+        val scheduled = mutableListOf<Pair<Long, Runnable>>()
+        var focusCalls = 0
+        var inspection = FocusedInputInspection(false, false, false, false, null)
+        val service = dummyService()
+        val module = WordShieldAccessibilityModule(
+            activeServiceProvider = { service },
+            clockMs = { fakeClockMs },
+            ownPackageProvider = { "com.drmohammed.antiporn" },
+            selfSuppressionChecker = { _, _ -> false },
+            imeVisibleChecker = { true },
+            reactionExecutor = { _, _, pkg, _, _ -> triggeredPackages.add(pkg) },
+            deepBrowserChecker = { _, _ -> true },
+            trailingScheduler = { delayMs, runnable -> scheduled.add(delayMs to runnable) },
+            focusedInputInspector = { _, _ -> focusCalls++; inspection }
+        ).apply {
+            onPolicyUpdated(
+                DevicePolicyBundle.defaultPolicy().copy(
+                    wordShieldConfig = WordShieldConfig(
+                        isEnabled = true,
+                        blockedWords = listOf("xnxx")
+                    )
+                )
+            )
+        }
+
+        // Case 1: source verified non-sensitive -> immediate 0ms, rapid clear preserves match, triggers without focus
+        val pasteVerified = requireNotNull(
+            WordShieldFastEventEvaluator.captureFromPrimitives(
+                eventType = AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED,
+                packageName = "com.android.chrome",
+                className = "android.widget.EditText",
+                windowId = 1,
+                isPassword = false,
+                removedCount = 0,
+                addedCount = 4,
+                eventText = "",
+                contentDescription = null,
+                epoch = 1L,
+                sourceSensitivityChecked = true,
+                matchedBlockedEventText = true,
+                matchedMatcherRevision = module.currentMatcherRevision
+            )
+        )
+        val rapidClear = requireNotNull(
+            WordShieldFastEventEvaluator.captureFromPrimitives(
+                eventType = AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED,
+                packageName = "com.android.chrome",
+                className = "android.widget.EditText",
+                windowId = 1,
+                isPassword = false,
+                removedCount = 4,
+                addedCount = 0,
+                eventText = "",
+                contentDescription = null,
+                epoch = 1L
+            )
+        )
+        assertTrue(module.enqueueEventFromMainThread(service, pasteVerified))
+        assertTrue(module.enqueueEventFromMainThread(service, rapidClear))
+        assertEquals(1, scheduled.size)
+        assertEquals(0L, scheduled[0].first)
+        scheduled.removeAt(0).second.run()
+        assertEquals(listOf("com.android.chrome"), triggeredPackages)
+        assertEquals(0, focusCalls)
+
+        // Case 2: source == null (unverified) -> rapid clear -> triggers when focused node proven non-sensitive & empty
+        fakeClockMs += 1_000L
+        triggeredPackages.clear()
+        val pasteUnverified = pasteVerified.copy(sourceSensitivityChecked = false)
+        assertTrue(module.enqueueEventFromMainThread(service, pasteUnverified))
+        assertTrue(module.enqueueEventFromMainThread(service, rapidClear))
+        assertEquals(1, scheduled.size)
+        assertEquals(0L, scheduled[0].first)
+        inspection = FocusedInputInspection(true, false, true, true, null)
+        scheduled.removeAt(0).second.run()
+        assertEquals(listOf("com.android.chrome"), triggeredPackages)
+        assertEquals(1, focusCalls)
+    }
+
+    @Test
+    fun enqueueEventFromMainThread_blockedTextUpgradesPending120msSlotToImmediate0ms() {
+        val scheduled = mutableListOf<Pair<Long, Runnable>>()
+        val service = dummyService()
+        val module = WordShieldAccessibilityModule(
+            activeServiceProvider = { service },
+            clockMs = { fakeClockMs },
+            ownPackageProvider = { "com.drmohammed.antiporn" },
+            selfSuppressionChecker = { _, _ -> false },
+            imeVisibleChecker = { true },
+            reactionExecutor = { _, _, pkg, _, _ -> triggeredPackages.add(pkg) },
+            deepBrowserChecker = { _, _ -> true },
+            trailingScheduler = { delayMs, runnable -> scheduled.add(delayMs to runnable) },
+            focusedInputInspector = { _, _ -> FocusedInputInspection(true, false, true, true, null) }
+        ).apply {
+            onPolicyUpdated(
+                DevicePolicyBundle.defaultPolicy().copy(
+                    wordShieldConfig = WordShieldConfig(
+                        isEnabled = true,
+                        blockedWords = listOf("xnxx")
+                    )
+                )
+            )
+        }
+
+        val benignPrefix = requireNotNull(
+            WordShieldFastEventEvaluator.captureFromPrimitives(
+                eventType = AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED,
+                packageName = "com.android.chrome",
+                className = "android.widget.EditText",
+                windowId = 1,
+                isPassword = false,
+                removedCount = 0,
+                addedCount = 3,
+                eventText = "",
+                contentDescription = null,
+                epoch = 2L
+            )
+        )
+        val blockedMatch = benignPrefix.copy(
+            addedCount = 4,
+            sourceSensitivityChecked = true,
+            matchedBlockedEventText = true,
+            matchedMatcherRevision = module.currentMatcherRevision
+        )
+
+        assertTrue(module.enqueueEventFromMainThread(service, benignPrefix))
+        assertEquals(1, scheduled.size)
+        assertEquals(WordShieldFastEventEvaluator.TEXT_CHANGE_COALESCE_MS, scheduled[0].first)
+
+        assertTrue(module.enqueueEventFromMainThread(service, blockedMatch))
+        assertEquals(2, scheduled.size)
+        assertEquals(0L, scheduled[1].first)
+
+        // Old 120ms runnable must be a no-op because generation bumped
+        scheduled[0].second.run()
+        assertTrue(triggeredPackages.isEmpty())
+
+        // Upgraded 0ms runnable triggers immediately
+        scheduled[1].second.run()
+        assertEquals(listOf("com.android.chrome"), triggeredPackages)
+    }
+
+    @Test
+    fun enqueueEventFromMainThread_policyWordRemovalInvalidatesPendingAndStaleMatcherRevision() {
+        val scheduled = mutableListOf<Pair<Long, Runnable>>()
+        val service = dummyService()
+        val module = WordShieldAccessibilityModule(
+            activeServiceProvider = { service },
+            clockMs = { fakeClockMs },
+            ownPackageProvider = { "com.drmohammed.antiporn" },
+            selfSuppressionChecker = { _, _ -> false },
+            imeVisibleChecker = { true },
+            reactionExecutor = { _, _, pkg, _, _ -> triggeredPackages.add(pkg) },
+            deepBrowserChecker = { _, _ -> true },
+            trailingScheduler = { delayMs, runnable -> scheduled.add(delayMs to runnable) },
+            focusedInputInspector = { _, _ -> FocusedInputInspection(true, false, true, true, null) }
+        ).apply {
+            onPolicyUpdated(
+                DevicePolicyBundle.defaultPolicy().copy(
+                    wordShieldConfig = WordShieldConfig(
+                        isEnabled = true,
+                        blockedWords = listOf("xnxx")
+                    )
+                )
+            )
+        }
+
+        val rev1 = module.currentMatcherRevision
+        val staleSnapshot = requireNotNull(
+            WordShieldFastEventEvaluator.captureFromPrimitives(
+                eventType = AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED,
+                packageName = "com.android.chrome",
+                className = "android.widget.EditText",
+                windowId = 1,
+                isPassword = false,
+                removedCount = 0,
+                addedCount = 4,
+                eventText = "",
+                contentDescription = null,
+                epoch = 3L,
+                sourceSensitivityChecked = true,
+                matchedBlockedEventText = true,
+                matchedMatcherRevision = rev1
+            )
+        )
+        assertTrue(module.enqueueEventFromMainThread(service, staleSnapshot))
+        assertEquals(1, scheduled.size)
+
+        // Policy removes "xnxx" -> bumps matcherRevision and cancels pending text change
+        module.onPolicyUpdated(
+            DevicePolicyBundle.defaultPolicy().copy(
+                wordShieldConfig = WordShieldConfig(
+                    isEnabled = true,
+                    blockedWords = listOf("otherword")
+                )
+            )
+        )
+        assertTrue(module.currentMatcherRevision > rev1)
+        scheduled.removeAt(0).second.run()
+        assertTrue(triggeredPackages.isEmpty())
+
+        // Even direct evaluation of stale snapshot must NOT trigger
+        val outcome = module.evaluateTextChangeSnapshotAsync(service, staleSnapshot)
+        assertEquals(ModuleDispatchResult.OBSERVED, outcome)
+        assertTrue(triggeredPackages.isEmpty())
+    }
+
+    @Test
+    fun enqueueEventFromMainThread_blankClickInCustomAndAllAppsSchedulesBoundedSafetyScan() {
+        val scheduled = mutableListOf<Pair<Long, Runnable>>()
+        val service = dummyService()
+        val module = WordShieldAccessibilityModule(
+            activeServiceProvider = { service },
+            clockMs = { fakeClockMs },
+            ownPackageProvider = { "com.drmohammed.antiporn" },
+            selfSuppressionChecker = { _, _ -> false },
+            reactionExecutor = { _, _, pkg, _, _ -> triggeredPackages.add(pkg) },
+            deepBrowserChecker = { _, _ -> false },
+            trailingScheduler = { delayMs, runnable -> scheduled.add(delayMs to runnable) },
+            focusedInputSensitiveChecker = { false }
+        ).apply {
+            onPolicyUpdated(
+                DevicePolicyBundle.defaultPolicy().copy(
+                    wordShieldConfig = WordShieldConfig(
+                        isEnabled = true,
+                        blockedWords = listOf("facebook"),
+                        scopeMode = WordShieldScopeMode.SMART_AUTO,
+                        targetPackages = listOf("com.example.custom")
+                    )
+                )
+            )
+        }
+
+        val blankClick = requireNotNull(
+            WordShieldFastEventEvaluator.captureFromPrimitives(
+                eventType = AccessibilityEvent.TYPE_VIEW_CLICKED,
+                packageName = "com.example.custom",
+                className = "android.widget.FrameLayout",
+                windowId = 1,
+                isPassword = false,
+                removedCount = 0,
+                addedCount = 0,
+                eventText = "",
+                contentDescription = null,
+                epoch = 1L
+            )
+        )
+        assertTrue(module.enqueueEventFromMainThread(service, blankClick))
+        assertEquals(1, scheduled.size)
+        scheduled.removeAt(0).second.run()
+        assertEquals(
+            WordShieldAccessibilityModule.BLANK_CLICK_TARGETED_APP_DELAYS_MS,
+            scheduled.map { it.first }
+        )
+    }
+
+    @Test
+    fun onPolicyUpdated_switchingAllAppsToSmartAutoReevaluatesLauncherStandby() {
+        OnDemandA11yController.resetForTesting()
+        var pendingDelayMs: Long = -1L
+        val fakeScheduler = object : OnDemandA11yController.StandbyScheduler {
+            override fun postDelayed(runnable: Runnable, delayMs: Long): Boolean {
+                pendingDelayMs = delayMs
+                return true
+            }
+            override fun removeCallbacks(runnable: Runnable) {}
+        }
+        val smartPolicy = DevicePolicyBundle.defaultPolicy().copy(
+            wordShieldConfig = WordShieldConfig(
+                isEnabled = true,
+                blockedWords = listOf("badword"),
+                scopeMode = WordShieldScopeMode.SMART_AUTO
+            )
+        )
+        val allAppsPolicy = smartPolicy.copy(
+            wordShieldConfig = smartPolicy.wordShieldConfig.copy(scopeMode = WordShieldScopeMode.ALL_APPS)
+        )
+        OnDemandA11yController.deps = OnDemandDeps(
+            canWriteSecure = { true },
+            hasUsageStats = { true },
+            accessibilityRequired = { true },
+            launcherCheck = { _, pkg -> pkg == "com.android.launcher3" },
+            bankingCheck = { false },
+            policyProvider = { smartPolicy },
+            scheduler = fakeScheduler
+        )
+        try {
+            val service = dummyService()
+            val module = WordShieldAccessibilityModule(activeServiceProvider = { service })
+            module.onPolicyUpdated(allAppsPolicy)
+            module.onForegroundStateReset("com.android.launcher3")
+            module.onPolicyUpdated(smartPolicy)
+            assertEquals(OnDemandA11yController.STANDBY_LAUNCHER_IDLE_DELAY_MS, pendingDelayMs)
+        } finally {
+            OnDemandA11yController.resetForTesting()
+        }
     }
 }

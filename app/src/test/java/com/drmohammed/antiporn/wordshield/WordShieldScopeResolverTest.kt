@@ -2,6 +2,8 @@ package com.drmohammed.antiporn.wordshield
 
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.pm.ApplicationInfo
+import com.drmohammed.antiporn.accessibility.filter.LauncherPackageCache
 import com.drmohammed.antiporn.data.model.InstalledAppDto
 import com.drmohammed.antiporn.wordshield.engine.InstalledBrowsersCache
 import com.drmohammed.antiporn.wordshield.engine.WordShieldScopeResolver
@@ -34,11 +36,15 @@ class WordShieldScopeResolverTest {
 
     @Before
     fun setUp() {
+        WordShieldScopeResolver.clearSystemUtilityCacheForTesting()
+        LauncherPackageCache.clearForTesting()
         InstalledBrowsersCache.setInstalledBrowsersForTesting(setOf(CHROME))
     }
 
     @After
     fun tearDown() {
+        WordShieldScopeResolver.clearSystemUtilityCacheForTesting()
+        LauncherPackageCache.clearForTesting()
         InstalledBrowsersCache.setInstalledBrowsersForTesting(null)
     }
 
@@ -236,5 +242,148 @@ class WordShieldScopeResolverTest {
             expected.map { InstalledAppDto(packageName = it, appName = it, isBrowser = false) }
         )
         assertEquals(expected.toSet(), detected)
+    }
+
+    @Test
+    fun allApps_exemptsPureNonSearchableUtilityPackages_whileKeepingSearchableAppsTargeted() {
+        val config = WordShieldConfig(
+            isEnabled = true,
+            blockedWords = listOf("badword"),
+            scopeMode = WordShieldScopeMode.ALL_APPS
+        )
+        val expectedExempt = setOf(
+            "com.samsung.android.incallui",
+            "com.android.incallui",
+            "com.google.android.incallui",
+            "com.sec.android.app.clockpackage",
+            "com.google.android.deskclock",
+            "com.android.deskclock",
+            "com.sec.android.app.camera",
+            "com.android.camera",
+            "com.android.camera2",
+            "com.google.android.GoogleCamera"
+        )
+        assertEquals(expectedExempt, WordShieldScopeResolver.PURE_NON_SEARCHABLE_UTILITY_PACKAGES)
+        expectedExempt.forEach { pkg ->
+            assertFalse("Expected $pkg exempt in ALL_APPS", WordShieldScopeResolver.isPackageTargeted(context, config, pkg))
+        }
+
+        val mustStayTargeted = listOf(
+            CALCULATOR,
+            "com.whatsapp",
+            "org.hisngram.messenger",
+            "com.samsung.android.app.contacts",
+            CHROME
+        )
+        mustStayTargeted.forEach { pkg ->
+            assertTrue("Expected $pkg targeted in ALL_APPS", WordShieldScopeResolver.isPackageTargeted(context, config, pkg))
+        }
+    }
+
+    @Test
+    fun allApps_doesNotExcludeSpoofedNonSystemUtilityPackage() {
+        val config = WordShieldConfig(
+            isEnabled = true,
+            blockedWords = listOf("badword"),
+            scopeMode = WordShieldScopeMode.ALL_APPS
+        )
+        val spoofPkg = "com.google.android.GoogleCamera"
+        WordShieldScopeResolver.applicationFlagsProvider = { _, pkg ->
+            if (pkg == spoofPkg) 0 else ApplicationInfo.FLAG_SYSTEM
+        }
+        assertTrue(WordShieldScopeResolver.isPackageTargeted(context, config, spoofPkg))
+
+        WordShieldScopeResolver.clearSystemUtilityCacheForTesting()
+        WordShieldScopeResolver.applicationFlagsProvider = { _, pkg ->
+            if (pkg == spoofPkg) ApplicationInfo.FLAG_SYSTEM else 0
+        }
+        assertFalse(WordShieldScopeResolver.isPackageTargeted(context, config, spoofPkg))
+    }
+
+    @Test
+    fun mayPackageBeTargetedWithoutIpc_respectsWarmCacheAndFailsOpenWhenBrowserCacheCold() {
+        val smartConfig = WordShieldConfig(
+            isEnabled = true,
+            blockedWords = listOf("badword"),
+            scopeMode = WordShieldScopeMode.SMART_AUTO,
+            excludedPackages = listOf(TELEGRAM)
+        )
+        assertFalse(WordShieldScopeResolver.mayPackageBeTargetedWithoutIpc(smartConfig, HISN))
+        assertFalse(WordShieldScopeResolver.mayPackageBeTargetedWithoutIpc(smartConfig, BANKING))
+        assertFalse(WordShieldScopeResolver.mayPackageBeTargetedWithoutIpc(smartConfig, TELEGRAM))
+        assertTrue(WordShieldScopeResolver.mayPackageBeTargetedWithoutIpc(smartConfig, CHROME))
+        assertFalse(WordShieldScopeResolver.mayPackageBeTargetedWithoutIpc(smartConfig, CALCULATOR))
+
+        // Cold browser cache must conservatively return true so worker runs full IPC resolution
+        InstalledBrowsersCache.setInstalledBrowsersForTesting(null)
+        assertTrue(WordShieldScopeResolver.mayPackageBeTargetedWithoutIpc(smartConfig, CALCULATOR))
+    }
+
+    @Test
+    fun explicitTargetPackages_overridesSystemUtilityExemptionInBothSmartAutoAndAllApps() {
+        val systemCamera = "com.google.android.GoogleCamera"
+        val systemClock = "com.google.android.deskclock"
+        WordShieldScopeResolver.applicationFlagsProvider = { _, pkg ->
+            if (pkg == systemCamera || pkg == systemClock) ApplicationInfo.FLAG_SYSTEM else 0
+        }
+
+        // Not in targetPackages -> verified system utilities stay exempt in BOTH modes
+        val smartDefault = WordShieldConfig(
+            isEnabled = true,
+            blockedWords = listOf("badword"),
+            scopeMode = WordShieldScopeMode.SMART_AUTO
+        )
+        val allAppsDefault = smartDefault.copy(scopeMode = WordShieldScopeMode.ALL_APPS)
+        assertFalse(WordShieldScopeResolver.isPackageTargeted(context, smartDefault, systemCamera))
+        assertFalse(WordShieldScopeResolver.isPackageTargeted(context, smartDefault, systemClock))
+        assertFalse(WordShieldScopeResolver.isPackageTargeted(context, allAppsDefault, systemCamera))
+        assertFalse(WordShieldScopeResolver.isPackageTargeted(context, allAppsDefault, systemClock))
+
+        // Explicitly added to targetPackages -> targeted in BOTH SMART_AUTO and ALL_APPS
+        val smartExplicit = smartDefault.copy(targetPackages = listOf(systemCamera, systemClock))
+        val allAppsExplicit = allAppsDefault.copy(targetPackages = listOf(systemCamera, systemClock))
+        assertTrue(WordShieldScopeResolver.isPackageTargeted(context, smartExplicit, systemCamera))
+        assertTrue(WordShieldScopeResolver.isPackageTargeted(context, smartExplicit, systemClock))
+        assertTrue(WordShieldScopeResolver.isPackageTargeted(context, allAppsExplicit, systemCamera))
+        assertTrue(WordShieldScopeResolver.isPackageTargeted(context, allAppsExplicit, systemClock))
+    }
+
+    @Test
+    fun explicitExcludedPackagesAndHardExemptions_stillBeatTargetPackages() {
+        val systemCamera = "com.google.android.GoogleCamera"
+        val launcherPkg = "com.android.launcher3"
+        WordShieldScopeResolver.applicationFlagsProvider = { _, pkg ->
+            if (pkg == systemCamera) ApplicationInfo.FLAG_SYSTEM else 0
+        }
+        seedCachedDefaultLauncher(launcherPkg)
+
+        val smartConfig = WordShieldConfig(
+            isEnabled = true,
+            blockedWords = listOf("badword"),
+            scopeMode = WordShieldScopeMode.SMART_AUTO,
+            targetPackages = listOf(systemCamera, HISN, BANKING, launcherPkg, "com.android.systemui", "android"),
+            excludedPackages = listOf(systemCamera)
+        )
+        val allAppsConfig = smartConfig.copy(scopeMode = WordShieldScopeMode.ALL_APPS)
+
+        listOf(smartConfig, allAppsConfig).forEach { cfg ->
+            assertFalse(WordShieldScopeResolver.isPackageTargeted(context, cfg, systemCamera))
+            assertFalse(WordShieldScopeResolver.isPackageTargeted(context, cfg, HISN))
+            assertFalse(WordShieldScopeResolver.isPackageTargeted(context, cfg, BANKING))
+            assertFalse(WordShieldScopeResolver.isPackageTargeted(context, cfg, launcherPkg))
+            assertFalse(WordShieldScopeResolver.isPackageTargeted(context, cfg, "com.android.systemui"))
+            assertFalse(WordShieldScopeResolver.isPackageTargeted(context, cfg, "android"))
+        }
+    }
+
+    private fun seedCachedDefaultLauncher(packageName: String) {
+        val cacheClass = LauncherPackageCache::class.java
+        val entryClass = cacheClass.declaredClasses.first { it.simpleName == "CacheEntry" }
+        val ctor = entryClass.getDeclaredConstructor(String::class.java, Long::class.javaPrimitiveType)
+        ctor.isAccessible = true
+        val entry = ctor.newInstance(packageName, System.nanoTime() / 1_000_000L)
+        val field = cacheClass.getDeclaredField("cacheEntry")
+        field.isAccessible = true
+        field.set(LauncherPackageCache, entry)
     }
 }

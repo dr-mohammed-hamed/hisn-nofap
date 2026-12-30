@@ -233,4 +233,29 @@ class TelegramLinkAccessibilityModuleTest {
         assertEquals(1, urlBarCalls)
         assertEquals(0, launchedUris.size)
     }
+
+    @Test
+    fun capabilitiesScopedStrictlyToBrowsers() {
+        val module = createModule(browsers = setOf("com.custom.browser"))
+        module.onPolicyUpdated(DevicePolicyBundle(isTelegramWebBlocked = true))
+
+        // Before onServiceConnected: known browsers allowed, non-browsers excluded
+        assertTrue(module.requiredEventTypes("com.android.chrome") != 0)
+        assertTrue(module.requiredFlags("com.android.chrome") != 0)
+        assertTrue(module.isTargetedForBackgroundScan("com.android.chrome"))
+        assertEquals(0, module.requiredEventTypes("com.whatsapp"))
+        assertEquals(0, module.requiredFlags("com.whatsapp"))
+        assertFalse(module.isTargetedForBackgroundScan("com.whatsapp"))
+        assertEquals(0, module.requiredEventTypes("com.samsung.android.incallui"))
+        assertEquals(0, module.requiredFlags("com.samsung.android.incallui"))
+
+        // After onServiceConnected: uses browserChecker with stored app context
+        module.onServiceConnected(dummyService())
+        assertTrue(module.requiredEventTypes("com.custom.browser") != 0)
+        assertTrue(module.requiredFlags("com.custom.browser") != 0)
+        assertTrue(module.isTargetedForBackgroundScan("com.custom.browser"))
+        assertEquals(0, module.requiredEventTypes("com.whatsapp"))
+        assertEquals(0, module.requiredFlags("com.whatsapp"))
+        assertFalse(module.isTargetedForBackgroundScan("com.whatsapp"))
+    }
 }

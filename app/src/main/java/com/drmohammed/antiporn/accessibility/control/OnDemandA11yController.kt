@@ -316,6 +316,10 @@ object OnDemandA11yController {
         record(c, "ON_DEMAND_STANDBY_EMERGENCY_WAKE", true, "usage stats unavailable")
     }
 
+    private fun isWordShieldAllAppsActive(bundle: DevicePolicyBundle): Boolean =
+        bundle.wordShieldConfig.isEffectivelyActive() &&
+            bundle.wordShieldConfig.scopeMode == WordShieldScopeMode.ALL_APPS
+
     fun onServiceReconnected(context: Context) {
         val c = app(context)
         pruneStaleStandbyOnBoot(c)
@@ -325,7 +329,11 @@ object OnDemandA11yController {
         if (!fg.isNullOrBlank()) {
             val bundle = policy(c)
             val isBanking = deps.bankingCheck?.invoke(fg) ?: BankingAppRegistry.isAllowed(fg)
-            if (!isBanking && (requiresAccessibilityForPackage(c, bundle, fg) || bundle.isRecentsLockGuardEnabled)) {
+            val keepAliveForAllAppsIdle = !isBanking &&
+                isWordShieldAllAppsActive(bundle) &&
+                (fg == c.packageName ||
+                    (deps.launcherCheck?.invoke(c, fg) ?: LauncherPackageCache.isDefaultLauncher(c, fg)))
+            if (!isBanking && (requiresAccessibilityForPackage(c, bundle, fg) || bundle.isRecentsLockGuardEnabled || keepAliveForAllAppsIdle)) {
                 cancelPendingStandby()
             } else {
                 scheduleIdle(c, computeIdleDelayMs(c, fg))
@@ -475,16 +483,10 @@ object OnDemandA11yController {
         val isBanking = deps.bankingCheck?.invoke(fg) ?: BankingAppRegistry.isAllowed(fg)
         val anyVisibleRequires = !isBanking && obs.visiblePackages.any { requiresAccessibilityForPackage(c, bundle, it) }
         if (requiresAccessibilityForPackage(c, bundle, fg) || anyVisibleRequires || cloaked(c)) return
-        val isLauncher = deps.launcherCheck?.invoke(c, fg) ?: LauncherPackageCache.isDefaultLauncher(c, fg)
         if (bundle.isRecentsLockGuardEnabled && !isBanking) return
-        // فقط في وضع WordShield الشامل (ALL_APPS) لا نُدخل الخدمة في السبات أثناء استخدام تطبيقات غير مستثناة،
-        // أما على الشاشة الرئيسية والبنوك أو في وضع SMART_AUTO وPageShield وWaqfa فيسمح بالدخول في السبات بأمان.
-        if (bundle.wordShieldConfig.isEffectivelyActive() &&
-            bundle.wordShieldConfig.scopeMode == WordShieldScopeMode.ALL_APPS &&
-            !isLauncher &&
-            !isBanking &&
-            fg != c.packageName
-        ) return
+        // في وضع WordShield الشامل (ALL_APPS) لا نُدخل الخدمة في السبات على الشاشة الرئيسية أو داخل حصن أو التطبيقات غير المستثناة
+        // لتجنب دورات disableSelf/enableSilently، بينما يستمر الإخفاء الفوري للتطبيقات البنكية (0ms).
+        if (isWordShieldAllAppsActive(bundle) && !isBanking) return
         val (shouldWakeWatcher, loggedFg) = synchronized(standbyLock) {
             if (expectedGen != standbyGeneration) return
             persist(c, true)
@@ -556,7 +558,12 @@ object OnDemandA11yController {
         if (obsSeq != observationSeq.get()) return
         val anyRequiresA11y = requiresAccessibilityForPackage(c, bundle, packageName) ||
             visiblePackages.any { requiresAccessibilityForPackage(c, bundle, it) }
-        val shouldCancel = anyRequiresA11y || bundle.isRecentsLockGuardEnabled
+        val keepAliveForAllAppsIdle = !anyRequiresA11y &&
+            !bundle.isRecentsLockGuardEnabled &&
+            isWordShieldAllAppsActive(bundle) &&
+            (packageName == c.packageName ||
+                (deps.launcherCheck?.invoke(c, packageName) ?: LauncherPackageCache.isDefaultLauncher(c, packageName)))
+        val shouldCancel = anyRequiresA11y || bundle.isRecentsLockGuardEnabled || keepAliveForAllAppsIdle
         val idleDelayMs = if (shouldCancel) -1L else computeIdleDelayMs(c, packageName)
         synchronized(standbyLock) {
             if (obsSeq != observationSeq.get()) return
@@ -612,6 +619,20 @@ object OnDemandA11yController {
             record(c, action, true, "pkg=$packageName")
         } else {
             record(c, action, false, "pkg=$packageName; enable failed")
+        }
+    }
+
+    /**
+     * Re-evaluates standby scheduling when a policy transition leaves `ALL_APPS` mode
+     * while the device is idling on the launcher.
+     */
+    fun reevaluateStandbyIfIdleOnLauncher(context: Context, packageName: String?) {
+        if (packageName.isNullOrBlank()) return
+        val c = app(context)
+        val isLauncher = deps.launcherCheck?.invoke(c, packageName)
+            ?: LauncherPackageCache.isDefaultLauncher(c, packageName)
+        if (isLauncher) {
+            onForegroundObservedByA11y(c, packageName)
         }
     }
 

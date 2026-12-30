@@ -241,6 +241,38 @@ object AccessibilityModuleRegistry {
     }
 
     /**
+     * Checks whether any non-excluded module explicitly declares [eventType] in
+     * [HisnAccessibilityModule.requiredEventTypes] for [packageName] without triggering
+     * Binder IPC on [AccessibilityEvent.getSource]. Modules returning `0` are not counted
+     * as explicit subscribers because inactive modules return `0`.
+     */
+    fun hasExplicitSubscriberForEvent(
+        eventType: Int,
+        packageName: String?,
+        ownPackage: String? = null,
+        excludedModuleIds: Set<String> = emptySet()
+    ): Boolean {
+        for (module in modules) {
+            if (excludedModuleIds.isNotEmpty() && module.moduleId in excludedModuleIds) {
+                continue
+            }
+            if (module.ignoreOwnPackage && packageName != null && packageName == ownPackage) {
+                continue
+            }
+            val subscribed = try {
+                module.requiredEventTypes(packageName)
+            } catch (e: Exception) {
+                Timber.tag(TAG).e(e, "Error in requiredEventTypes for module=%s", module.moduleId)
+                0
+            }
+            if (subscribed != 0 && (subscribed and eventType) != 0) {
+                return true
+            }
+        }
+        return false
+    }
+
+    /**
      * Dispatches an accessibility event to all registered modules in priority order without
      * short-circuiting so passive observers still run when a higher-priority module took action.
      *

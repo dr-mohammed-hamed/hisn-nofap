@@ -96,6 +96,21 @@ object InstalledBrowsersCache {
         return packageName in getInstalledBrowsers(context)
     }
 
+    /**
+     * Zero-IPC read-only cache peek safe for the Accessibility main thread.
+     * Returns `null` when the cache is cold or expired so callers can fall back conservatively.
+     */
+    fun peekIsInstalledBrowser(packageName: String?): Boolean? {
+        if (packageName.isNullOrBlank()) return false
+        testBrowsersOverride?.let { return packageName in it }
+        val cached = cachedBrowsers ?: return null
+        return if ((nowMs() - cachedAtMs) in 0L..CACHE_TTL_MS) {
+            packageName in cached
+        } else {
+            null
+        }
+    }
+
     fun invalidate() {
         cachedBrowsers = null
         cachedAtMs = 0L

@@ -701,4 +701,99 @@ class OnDemandA11yControllerTest {
         assertEquals(BANKING, OnDemandA11yController.lastObservedForegroundOrNull())
         assertEquals(0, disableCalls)
     }
+
+    @Test
+    fun wordShieldAllApps_onLauncher_cancelsPendingStandbyAndDoesNotEnterStandby() {
+        policy = policy.copy(
+            wordShieldConfig = WordShieldConfig(
+                isEnabled = true,
+                blockedWords = listOf("word"),
+                scopeMode = WordShieldScopeMode.ALL_APPS
+            )
+        )
+        var disableCalls = 0
+        OnDemandA11yController.deps = OnDemandA11yController.deps.copy(
+            foregroundProvider = { LAUNCHER },
+            disable = {
+                disableCalls++
+                true
+            }
+        )
+
+        OnDemandA11yController.onForegroundObservedByA11y(context, LAUNCHER)
+        assertNull(scheduler.pending)
+        scheduler.runPending()
+        assertEquals(0, disableCalls)
+        assertFalse(OnDemandA11yController.isStandbyDormant(context))
+    }
+
+    @Test
+    fun wordShieldAllApps_onBankingApp_stillEntersImmediateStandby() {
+        policy = policy.copy(
+            wordShieldConfig = WordShieldConfig(
+                isEnabled = true,
+                blockedWords = listOf("word"),
+                scopeMode = WordShieldScopeMode.ALL_APPS
+            )
+        )
+        var disableCalls = 0
+        OnDemandA11yController.deps = OnDemandA11yController.deps.copy(
+            foregroundProvider = { BANKING },
+            disable = {
+                disableCalls++
+                true
+            }
+        )
+
+        OnDemandA11yController.onForegroundObservedByA11y(context, BANKING)
+        assertEquals(0L, scheduler.lastDelayMs)
+        scheduler.runPending()
+        assertEquals(1, disableCalls)
+        assertTrue(OnDemandA11yController.isStandbyDormant(context))
+    }
+
+    @Test
+    fun wordShieldSmartAuto_onLauncher_keeps600msStandbyDelay() {
+        policy = policy.copy(
+            wordShieldConfig = WordShieldConfig(
+                isEnabled = true,
+                blockedWords = listOf("word"),
+                scopeMode = WordShieldScopeMode.SMART_AUTO
+            )
+        )
+        OnDemandA11yController.onForegroundObservedByA11y(context, LAUNCHER)
+        assertEquals(600L, scheduler.lastDelayMs)
+        assertTrue(scheduler.pending != null)
+    }
+
+    @Test
+    fun wordShieldAllApps_onHisn_avoidsStandbyChurnAndLauncherReevaluateSchedulesWhenSwitchedToSmartAuto() {
+        policy = policy.copy(
+            wordShieldConfig = WordShieldConfig(
+                isEnabled = true,
+                blockedWords = listOf("word"),
+                scopeMode = WordShieldScopeMode.ALL_APPS
+            )
+        )
+        var disableCalls = 0
+        OnDemandA11yController.deps = OnDemandA11yController.deps.copy(
+            foregroundProvider = { HISN },
+            disable = {
+                disableCalls++
+                true
+            }
+        )
+        OnDemandA11yController.onForegroundObservedByA11y(context, HISN)
+        assertNull(scheduler.pending)
+        scheduler.runPending()
+        assertEquals(0, disableCalls)
+        assertFalse(OnDemandA11yController.isStandbyDormant(context))
+
+        policy = policy.copy(
+            wordShieldConfig = policy.wordShieldConfig.copy(scopeMode = WordShieldScopeMode.SMART_AUTO)
+        )
+        OnDemandA11yController.reevaluateStandbyIfIdleOnLauncher(context, LAUNCHER)
+        assertEquals(600L, scheduler.lastDelayMs)
+        assertTrue(scheduler.pending != null)
+    }
 }
