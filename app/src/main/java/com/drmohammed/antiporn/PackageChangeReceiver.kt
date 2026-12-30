@@ -21,14 +21,19 @@ class PackageChangeReceiver : BroadcastReceiver() {
         val action = intent.action ?: return
         val packageName = intent.data?.schemeSpecificPart
 
+        if (action == Intent.ACTION_PACKAGE_CHANGED) {
+            invalidatePackageCaches()
+            Timber.tag(TAG).d("[STATIC_RECEIVER] onReceive: action=$action | package=$packageName; invalidated caches")
+            return
+        }
+
         val isDeviceOwner = ProtectionEngine.isDeviceOwner(context)
         Timber.tag(TAG).w("[STATIC_RECEIVER] onReceive: action=$action | package=$packageName | isDeviceOwner=$isDeviceOwner")
 
         when (action) {
             Intent.ACTION_PACKAGE_ADDED -> {
                 if (packageName.isNullOrBlank()) return
-                com.drmohammed.antiporn.accessibility.filter.LauncherPackageCache.invalidate()
-                com.drmohammed.antiporn.wordshield.engine.InstalledBrowsersCache.invalidate()
+                invalidatePackageCaches()
                 val isReplacing = intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)
                 val pendingResult = goAsync()
                 try {
@@ -47,8 +52,7 @@ class PackageChangeReceiver : BroadcastReceiver() {
 
             Intent.ACTION_PACKAGE_REMOVED -> {
                 if (packageName.isNullOrBlank()) return
-                com.drmohammed.antiporn.accessibility.filter.LauncherPackageCache.invalidate()
-                com.drmohammed.antiporn.wordshield.engine.InstalledBrowsersCache.invalidate()
+                invalidatePackageCaches()
                 val isReplacing = intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)
                 if (isReplacing) {
                     Timber.tag(TAG).i("[STATIC_RECEIVER] Package $packageName is being replaced/updated (EXTRA_REPLACING=true). Ignoring temporary removal.")
@@ -69,6 +73,12 @@ class PackageChangeReceiver : BroadcastReceiver() {
                 }
             }
         }
+    }
+
+    private fun invalidatePackageCaches() {
+        com.drmohammed.antiporn.accessibility.filter.LauncherPackageCache.invalidate()
+        com.drmohammed.antiporn.wordshield.engine.InstalledBrowsersCache.invalidate()
+        com.drmohammed.antiporn.banking.BankingAppRegistry.invalidateCache()
     }
 
     private fun finishPendingSafely(pendingResult: PendingResult) {

@@ -5,13 +5,26 @@ import android.app.Dialog
 import android.content.Context
 import android.content.DialogInterface
 import android.os.Bundle
+import android.os.Looper
+import android.view.WindowManager
 import androidx.fragment.app.DialogFragment
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.lifecycleScope
+import com.drmohammed.antiporn.AntiPornApplication
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
+import com.drmohammed.antiporn.ui.common.hasActiveOrPendingDialog
 import com.drmohammed.antiporn.ui.common.showSafely
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import timber.log.Timber
+import java.lang.ref.WeakReference
+import java.util.Collections
+import java.util.WeakHashMap
 
 /**
  * مساعد ذكي لعرض دعوة إضافة اختصار الدخول البنكي الآمن بعد تفعيل الحماية الفورية،
@@ -25,12 +38,15 @@ object BankingShortcutPromptHelper {
     private const val KEY_PINNED = "key_banking_shortcut_pinned"
     private const val KEY_DISMISSED_AT_MS = "key_banking_prompt_dismissed_at_ms"
     private const val DISMISS_COOLDOWN_MS = 14L * 24L * 60L * 60L * 1000L // 14 days
+    private val pendingPromptHosts: MutableSet<Context> =
+        Collections.newSetFromMap(WeakHashMap())
 
     /**
-     * يتحقق من وجود تطبيقات بنكية مثبتة ويعرض نافذة إضافة الاختصار الآمن إن لم يسبق تثبيته أو رفضه مؤخراً.
+     * يتحقق في الخلفية من وجود تطبيقات بنكية مثبتة ويعرض نافذة إضافة الاختصار الآمن
+     * إن لم يسبق تثبيته أو رفضه مؤخراً.
      *
-     * @return true إذا تم عرض النافذة (وسيتم استدعاء [onDismiss] عند إغلاقها)،
-     *         false إذا لم تُعرض النافذة (لم يُثبت أي بنك أو سبق التثبيت/الرفض مؤخراً).
+     * @return true إذا تم جدولة الفحص أو عرض النافذة (وسيتم استدعاء [onDismiss] عند إغلاقها أو تخطيها)،
+     *         false إذا تعذر العرض (النشاط قيد الإغلاق أو لا يوجد نطاق Coroutine مُدار).
      */
     fun maybePrompt(
         context: Context,
@@ -43,40 +59,132 @@ object BankingShortcutPromptHelper {
             return false
         }
 
+        if (context is FragmentActivity &&
+            Looper.myLooper() == Looper.getMainLooper() &&
+            context.supportFragmentManager.hasActiveOrPendingDialog(DIALOG_TAG)
+        ) {
+            return true
+        }
+
         val appContext = context.applicationContext ?: context
-        if (!forceShow && shouldSuppressPrompt(appContext)) {
+        val acquired = synchronized(pendingPromptHosts) { pendingPromptHosts.add(context) }
+        if (!acquired) {
+            return true
+        }
+
+        if (context is LifecycleOwner) {
+            context.lifecycleScope.launch(Dispatchers.Main) {
+                try {
+                    val primaryApp = withContext(Dispatchers.IO) {
+                        resolvePrimaryAppIfEligible(appContext, forceShow)
+                    }
+                    if (activity != null && (activity.isFinishing || activity.isDestroyed)) {
+                        return@launch
+                    }
+                    if (primaryApp == null) {
+                        onDismiss()
+                        finishHostIfNeeded(activity, finishHostOnDismiss)
+                        return@launch
+                    }
+                    showDialogSafely(context, appContext, primaryApp, finishHostOnDismiss, onDismiss)
+                } finally {
+                    synchronized(pendingPromptHosts) { pendingPromptHosts.remove(context) }
+                }
+            }
+            return true
+        }
+
+        val appScope = (appContext as? AntiPornApplication)?.applicationScope
+        if (appScope == null) {
+            synchronized(pendingPromptHosts) { pendingPromptHosts.remove(context) }
+            Timber.tag(TAG).w("No managed coroutine scope available for banking shortcut prompt")
             return false
         }
 
-        val installedBankingApps = try {
-            BankingAppRegistry.getInstalledBankingApps(appContext)
+        val contextRef = WeakReference(context)
+        appScope.launch(Dispatchers.IO) {
+            try {
+                val primaryApp = resolvePrimaryAppIfEligible(appContext, forceShow)
+                withContext(Dispatchers.Main) {
+                    val hostContext = contextRef.get() ?: return@withContext
+                    val hostActivity = hostContext as? Activity
+                    if (hostActivity != null && (hostActivity.isFinishing || hostActivity.isDestroyed)) {
+                        return@withContext
+                    }
+                    if (primaryApp == null) {
+                        onDismiss()
+                        finishHostIfNeeded(hostActivity, finishHostOnDismiss)
+                        return@withContext
+                    }
+                    showDialogSafely(hostContext, appContext, primaryApp, finishHostOnDismiss, onDismiss)
+                }
+            } finally {
+                contextRef.get()?.let { host ->
+                    synchronized(pendingPromptHosts) { pendingPromptHosts.remove(host) }
+                }
+            }
+        }
+        return true
+    }
+
+    private fun resolvePrimaryAppIfEligible(
+        appContext: Context,
+        forceShow: Boolean
+    ): Pair<String, String>? {
+        if (!forceShow && shouldSuppressPrompt(appContext)) {
+            return null
+        }
+        return try {
+            BankingAppRegistry.findPrimaryInstalledBankingAppMetadata(appContext)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Timber.tag(TAG).w(e, "Failed querying installed banking apps")
-            emptyList()
+            null
         }
+    }
 
-        if (installedBankingApps.isEmpty()) {
-            return false
+    private fun finishHostIfNeeded(activity: Activity?, finishHostOnDismiss: Boolean) {
+        if (finishHostOnDismiss && activity != null && !activity.isFinishing && !activity.isDestroyed) {
+            activity.finish()
         }
+    }
 
-        val primaryApp = installedBankingApps.first()
+    private fun showDialogSafely(
+        context: Context,
+        appContext: Context,
+        primaryApp: Pair<String, String>,
+        finishHostOnDismiss: Boolean,
+        onDismiss: () -> Unit
+    ) {
+        val activity = context as? Activity
+        if (activity != null && (activity.isFinishing || activity.isDestroyed)) {
+            return
+        }
 
         if (context is FragmentActivity) {
-            return try {
-                val shown = context.supportFragmentManager.showSafely(DIALOG_TAG) {
+            if (context.supportFragmentManager.hasActiveOrPendingDialog(DIALOG_TAG)) {
+                return
+            }
+            val shown = try {
+                context.supportFragmentManager.showSafely(DIALOG_TAG) {
                     BankingShortcutPromptDialogFragment.newInstance(
-                        packageName = primaryApp.packageName,
-                        appName = primaryApp.appName,
+                        packageName = primaryApp.first,
+                        appName = primaryApp.second,
                         finishHostOnDismiss = finishHostOnDismiss
                     ).apply {
                         transientOnDismiss = onDismiss
                     }
                 }
-                shown
             } catch (e: Exception) {
                 Timber.tag(TAG).w(e, "Could not display banking shortcut prompt dialog")
                 false
             }
+            if (!shown && !context.supportFragmentManager.hasActiveOrPendingDialog(DIALOG_TAG)) {
+                onDismiss()
+                finishHostIfNeeded(activity, finishHostOnDismiss)
+            }
+            return
         }
 
         var callbackDispatched = false
@@ -84,18 +192,19 @@ object BankingShortcutPromptHelper {
             if (!callbackDispatched) {
                 callbackDispatched = true
                 onDismiss()
+                finishHostIfNeeded(activity, finishHostOnDismiss)
             }
         }
 
-        return try {
+        try {
             MaterialAlertDialogBuilder(context)
                 .setTitle(R.string.banking_shortcut_prompt_title)
                 .setMessage(R.string.banking_shortcut_prompt_msg)
                 .setPositiveButton(R.string.banking_shortcut_prompt_add_btn) { dialog, _ ->
                     val pinned = BankingShortcutHelper.pinBankingShortcut(
                         context = context,
-                        targetPackage = primaryApp.packageName,
-                        customLabel = primaryApp.appName
+                        targetPackage = primaryApp.first,
+                        customLabel = primaryApp.second
                     )
                     if (pinned) {
                         markPinned(appContext)
@@ -113,10 +222,12 @@ object BankingShortcutPromptHelper {
                     dispatchDismissOnce()
                 }
                 .show()
-            true
+        } catch (e: WindowManager.BadTokenException) {
+            Timber.tag(TAG).w(e, "Window token invalid; skipping banking shortcut prompt dialog")
+            dispatchDismissOnce()
         } catch (e: Exception) {
             Timber.tag(TAG).w(e, "Could not display banking shortcut prompt dialog")
-            false
+            dispatchDismissOnce()
         }
     }
 

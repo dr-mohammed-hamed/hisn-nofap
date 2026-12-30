@@ -43,6 +43,10 @@
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
         <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.INFO" />
+        </intent>
+        <intent>
             <action android:name="android.accounts.AccountAuthenticator" />
         </intent>
         <package android:name="com.sec.android.app.samsungapps" />
@@ -295,6 +299,7 @@
             <intent-filter>
                 <action android:name="android.intent.action.PACKAGE_ADDED" />
                 <action android:name="android.intent.action.PACKAGE_REMOVED" />
+                <action android:name="android.intent.action.PACKAGE_CHANGED" />
                 <data android:scheme="package" />
             </intent-filter>
         </receiver>
