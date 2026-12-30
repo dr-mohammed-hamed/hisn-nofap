@@ -38,61 +38,46 @@
             android:paddingTop="8dp"
             android:paddingBottom="28dp">
 
-            <!-- Summary Card -->
+            <!-- Quick One-Tap Core Protection Wall Banner (above tabs so users with existing locks see it) -->
             <com.google.android.material.card.MaterialCardView
-                style="@style/Widget.Hisn.Card.Surface"
+                android:id="@+id/cardLockCoreWallQuickBanner"
+                style="@style/Widget.Hisn.Card.StatusSuccess"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content">
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="14dp"
+                android:visibility="gone"
+                tools:visibility="visible">
 
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:baselineAligned="false"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:padding="@dimen/hisn_space_md">
+                    android:orientation="vertical"
+                    android:padding="14dp">
 
-                    <FrameLayout
-                        android:layout_width="44dp"
-                        android:layout_height="44dp"
-                        android:background="@drawable/bg_circle_soft"
-                        android:backgroundTint="?attr/colorPrimaryContainer">
-
-                        <ImageView
-                            android:layout_width="22dp"
-                            android:layout_height="22dp"
-                            android:layout_gravity="center"
-                            android:contentDescription="@null"
-                            android:src="@drawable/ic_lock_closed_rounded"
-                            app:tint="?attr/colorPrimary" />
-                    </FrameLayout>
-
-                    <LinearLayout
-                        android:layout_width="0dp"
+                    <TextView
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="12dp"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
+                        android:text="@string/vault_core_wall_banner_title"
+                        android:textAlignment="viewStart"
+                        android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                        android:textColor="?attr/colorOnSuccessContainer" />
 
-                        <TextView
-                            android:id="@+id/tvSummaryTitle"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:textAlignment="viewStart"
-                            android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
-                            android:textColor="?attr/colorOnSurface"
-                            tools:text="3 صفحات • 5 خيارات مقفولة" />
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="@string/vault_core_wall_banner_desc"
+                        android:textAlignment="viewStart"
+                        android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                        android:textColor="?attr/colorOnSuccessContainer" />
 
-                        <TextView
-                            android:id="@+id/tvSummarySubtitle"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="2dp"
-                            android:text="@string/lock_vault_summary_hint"
-                            android:textAlignment="viewStart"
-                            android:textAppearance="@style/TextAppearance.Hisn.Caption"
-                            android:textColor="?attr/colorOnSurfaceVariant" />
-                    </LinearLayout>
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnLockCoreWallNow"
+                        style="@style/Widget.Hisn.Button.Primary"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:text="@string/vault_core_wall_prompt_confirm" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
@@ -101,7 +86,6 @@
                 android:id="@+id/toggleGroupVaultTabs"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
                 app:selectionRequired="true"
                 app:singleSelection="true">
 
@@ -244,49 +228,6 @@
                         android:textAlignment="viewStart"
                         android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
                         android:textColor="?attr/colorOnSurface" />
-                </com.google.android.material.card.MaterialCardView>
-
-                <!-- Quick One-Tap Core Protection Wall Banner -->
-                <com.google.android.material.card.MaterialCardView
-                    android:id="@+id/cardLockCoreWallQuickBanner"
-                    style="@style/Widget.Hisn.Card.StatusSuccess"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="14dp"
-                    android:visibility="gone"
-                    tools:visibility="visible">
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:orientation="vertical"
-                        android:padding="14dp">
-
-                        <TextView
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:text="@string/vault_core_wall_banner_title"
-                            android:textAlignment="viewStart"
-                            android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
-                            android:textColor="?attr/colorOnSuccessContainer" />
-
-                        <TextView
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="2dp"
-                            android:text="@string/vault_core_wall_banner_desc"
-                            android:textAlignment="viewStart"
-                            android:textAppearance="@style/TextAppearance.Hisn.Caption"
-                            android:textColor="?attr/colorOnSuccessContainer" />
-
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btnLockCoreWallNow"
-                            style="@style/Widget.Hisn.Button.Primary"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="10dp"
-                            android:text="@string/vault_core_wall_prompt_confirm" />
-                    </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
 
                 <TextView

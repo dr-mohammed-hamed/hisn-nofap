@@ -30,13 +30,6 @@ internal object SelfControlLockSettingsRenderer {
         onActiveTargetClicked: (targetId: String, title: String) -> Unit,
         onEmergencyRecoveryClicked: (lockType: SelfControlLockType) -> Unit = {}
     ) {
-        val totalTargets = state.lockedPagesCount + state.lockedOptionsCount
-        binding.tvSummaryTitle.text = if (totalTargets == 0) {
-            resources.getString(R.string.lock_vault_subtitle_empty)
-        } else {
-            formatCountsSummary(resources, state.lockedPagesCount, state.lockedOptionsCount)
-        }
-
         // Dynamic tab counters
         val isQrReady = state.qrSetupState == SelfControlQrManager.QrSetupState.READY
         val configuredKeysCount =
