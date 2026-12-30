@@ -347,6 +347,7 @@ internal suspend fun AccountabilityRepository.requestEmergencyBreakoutInternal()
             val serverRequestedAt = snapshot.getLong("breakoutRequestedAt")
             val serverUnlockAt = snapshot.getLong("breakoutUnlockAt")
             if (serverUnlockAt != null && serverUnlockAt > 0L) {
+                val unlockAtMs: Long = serverUnlockAt
                 val localPolicy = if (policyRepo.isInitialPolicyLoaded) {
                     policyRepo.getCurrentPolicy()
                 } else {
@@ -362,15 +363,15 @@ internal suspend fun AccountabilityRepository.requestEmergencyBreakoutInternal()
                 val syncedPolicy = localPolicy.copy(
                     breakoutStatus = DevicePolicyBundle.BREAKOUT_STATUS_PENDING,
                     breakoutRequestedAt = serverRequestedAt,
-                    breakoutUnlockAt = serverUnlockAt,
+                    breakoutUnlockAt = unlockAtMs,
                     version = nextVersion,
                     updatedAt = nextUpdatedAt
                 )
                 val adopted = policyRepo.updateLocalPolicyAndEnforce(syncedPolicy, forceSovereignOverride = true)
                 if (adopted) {
-                    Timber.tag(TAG).i("Synced existing PENDING breakout state from server (unlockAt=%d, v%d)", serverUnlockAt, nextVersion)
+                    Timber.tag(TAG).i("Synced existing PENDING breakout state from server (unlockAt=%d, v%d)", unlockAtMs, nextVersion)
                 } else {
-                    Timber.tag(TAG).w("Failed adopting existing PENDING breakout state locally (unlockAt=%d, v%d)", serverUnlockAt, nextVersion)
+                    Timber.tag(TAG).w("Failed adopting existing PENDING breakout state locally (unlockAt=%d, v%d)", unlockAtMs, nextVersion)
                 }
             }
             return@withContext Result.failure(

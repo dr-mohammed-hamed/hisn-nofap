@@ -297,7 +297,7 @@ internal class PolicyCloudSyncBridge(
                 return
             }
 
-            val cloudPolicy = runCatching { DevicePolicyBundle.fromMap(data) }
+            val cloudPolicy: DevicePolicyBundle = runCatching { DevicePolicyBundle.fromMap(data) }
                 .onFailure { Timber.tag(TAG).w(it, "Malformed cloud policy payload on /policies/%s; skipping", maskedUid) }
                 .getOrNull() ?: return
             val hasExplicitSupervisionFields = data.containsKey("isSupervised") || data.containsKey("guardianUid")
@@ -323,7 +323,7 @@ internal class PolicyCloudSyncBridge(
                 val preservedOfflineLocalFallback = cur.isLocalVpnFallbackEnabled &&
                     !cloudPolicy.isLocalVpnFallbackEnabled &&
                     cloudPolicy.version < cur.version
-                val candidateCloudPolicy = if (preservedOfflineLocalFallback) {
+                val candidateCloudPolicy: DevicePolicyBundle = if (preservedOfflineLocalFallback) {
                     cloudPolicy.copy(isLocalVpnFallbackEnabled = true)
                 } else {
                     cloudPolicy
@@ -344,8 +344,8 @@ internal class PolicyCloudSyncBridge(
                     !isCloudEffectivelySupervised
                 val isCachedRevocation = isFromCache && cur.isEffectivelySupervised && !isCloudEffectivelySupervised
                 val isServerVerifiedStatusChange = !isFromCache && cur.isEffectivelySupervised && statusChanged
-                val isTimeNewer = candidateCloudPolicy.updatedAt > cur.updatedAt
-                val isVersionNewer = candidateCloudPolicy.version > cur.version
+                val isTimeNewer: Boolean = candidateCloudPolicy.updatedAt > cur.updatedAt
+                val isVersionNewer: Boolean = candidateCloudPolicy.version > cur.version
 
                 val maskedGuardianUid = AiTelemetryReporter.maskIdentifier(candidateCloudPolicy.guardianUid)
                 Timber.tag(TAG).i(
