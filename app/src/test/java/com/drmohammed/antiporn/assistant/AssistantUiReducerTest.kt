@@ -2,6 +2,7 @@ package com.drmohammed.antiporn.assistant
 
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.assistant.data.local.AssistantMessageEntity
+import com.drmohammed.antiporn.assistant.data.local.AssistantSessionEntity
 import com.drmohammed.antiporn.assistant.data.remote.AssistantImageAttachment
 import com.drmohammed.antiporn.assistant.domain.SendMessageOutcome
 import com.drmohammed.antiporn.assistant.domain.buildImageOnlyPlaceholder
@@ -10,6 +11,7 @@ import com.drmohammed.antiporn.assistant.ui.AssistantOutcomeReducer
 import com.drmohammed.antiporn.assistant.ui.AssistantUiState
 import com.drmohammed.antiporn.assistant.ui.isImageOnlyPlaceholder
 import com.drmohammed.antiporn.assistant.ui.lowQuotaMessageResId
+import com.drmohammed.antiporn.assistant.ui.resolveActiveSessionTitle
 import com.drmohammed.antiporn.assistant.ui.withPlusEntitlement
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -360,5 +362,45 @@ class AssistantUiReducerTest {
         assertFalse(isImageOnlyPlaceholder("صورة مرفقة مع سؤال"))
         assertFalse(isImageOnlyPlaceholder("\uD83D\uDCCE صورة مرفقة مع سؤال"))
         assertFalse(isImageOnlyPlaceholder("Here is a screenshot"))
+    }
+
+    @Test
+    fun resolveActiveSessionTitle_keepsEmptyTitleForFreshSessionWhenOldSessionsExist() {
+        val oldSessions = listOf(
+            AssistantSessionEntity(
+                id = "old-session-1",
+                title = "أريد سد نقاط الضعف",
+                createdAtMs = 1000L,
+                updatedAtMs = 2000L
+            )
+        )
+
+        val resolved = resolveActiveSessionTitle(
+            sessions = oldSessions,
+            activeSessionId = "fresh-uuid-123",
+            currentTitle = ""
+        )
+
+        assertEquals("", resolved)
+    }
+
+    @Test
+    fun resolveActiveSessionTitle_returnsMatchingSessionTitleWhenSelectedFromHistory() {
+        val oldSessions = listOf(
+            AssistantSessionEntity(
+                id = "old-session-1",
+                title = "أريد سد نقاط الضعف",
+                createdAtMs = 1000L,
+                updatedAtMs = 2000L
+            )
+        )
+
+        val resolved = resolveActiveSessionTitle(
+            sessions = oldSessions,
+            activeSessionId = "old-session-1",
+            currentTitle = ""
+        )
+
+        assertEquals("أريد سد نقاط الضعف", resolved)
     }
 }

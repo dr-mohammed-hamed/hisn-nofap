@@ -27,7 +27,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -78,7 +77,6 @@ class AssistantViewModel(
     private var messageObserverJob: Job? = null
     private var sendJob: Job? = null
     private var attachImagesJob: Job? = null
-    private var sessionInitJob: Job? = null
     private var sessionTransitionJob: Job? = null
     private var loadPreferencesJob: Job? = null
     private var reportUploadJob: Job? = null
@@ -91,7 +89,7 @@ class AssistantViewModel(
     init {
         loadPreferencesJob = loadSavedPreferences()
         observeSessionsAndMemory()
-        sessionInitJob = initializeSession()
+        initializeSession()
     }
 
     private fun loadSavedPreferences(): Job = viewModelScope.launch(safeContext) {
@@ -108,8 +106,11 @@ class AssistantViewModel(
                 .catch { e -> Timber.tag(TAG).w(e, "Error observing sessions") }
                 .collect { sessions ->
                     _uiState.update { state ->
-                        val activeTitle = sessions.firstOrNull { it.id == state.sessionId }?.title
-                            ?: state.sessionTitle
+                        val activeTitle = resolveActiveSessionTitle(
+                            sessions = sessions,
+                            activeSessionId = state.sessionId,
+                            currentTitle = state.sessionTitle
+                        )
                         state.copy(sessions = sessions, sessionTitle = activeTitle)
                     }
                 }
@@ -136,25 +137,8 @@ class AssistantViewModel(
         }
     }
 
-    private fun initializeSession(): Job = viewModelScope.launch(safeContext) {
-        try {
-            val latestSession = repository.observeAllSessions().firstOrNull()?.firstOrNull()
-            val initialId = latestSession?.id ?: UUID.randomUUID().toString()
-            _uiState.update {
-                it.copy(
-                    sessionId = initialId,
-                    sessionTitle = latestSession?.title.orEmpty(),
-                    isIncognito = false,
-                    isArabic = isLocaleArabic(getApplication())
-                )
-            }
-            observeMessages(initialId, isIncognito = false)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Timber.tag(TAG).w(e, "Failed loading initial assistant session")
-            observeMessages(_uiState.value.sessionId, isIncognito = false)
-        }
+    private fun initializeSession() {
+        observeMessages(_uiState.value.sessionId, isIncognito = false)
     }
 
     private fun observeMessages(sessionId: String, isIncognito: Boolean) {
@@ -304,7 +288,6 @@ class AssistantViewModel(
         val token = sendSequence.incrementAndGet()
         sendJob = viewModelScope.launch(safeContext) {
             try {
-                sessionInitJob?.join()
                 sessionTransitionJob?.join()
                 val stateSnapshot = _uiState.value
                 val outcome = repository.sendMessage(
@@ -463,7 +446,6 @@ class AssistantViewModel(
         val prevState = _uiState.value
         val nextIncognito = !prevState.isIncognito
         val newSessionId = UUID.randomUUID().toString()
-        sessionInitJob?.cancel()
         sessionTransitionJob?.cancel()
         cancelAndClearAttachments()
         sendSequence.incrementAndGet()
@@ -496,7 +478,6 @@ class AssistantViewModel(
         val prevState = _uiState.value
         val isIncognito = prevState.isIncognito
         val newId = UUID.randomUUID().toString()
-        sessionInitJob?.cancel()
         sessionTransitionJob?.cancel()
         cancelAndClearAttachments()
         sendSequence.incrementAndGet()
@@ -528,7 +509,6 @@ class AssistantViewModel(
         val prevState = _uiState.value
         if (prevState.sessionId == sessionId && !prevState.isIncognito) return
         val title = prevState.sessions.firstOrNull { it.id == sessionId }?.title.orEmpty()
-        sessionInitJob?.cancel()
         sessionTransitionJob?.cancel()
         cancelAndClearAttachments()
         sendSequence.incrementAndGet()
@@ -645,7 +625,6 @@ class AssistantViewModel(
     }
 
     fun deleteAllMemoryAndChats() {
-        sessionInitJob?.cancel()
         sessionTransitionJob?.cancel()
         cancelAndClearAttachments()
         sendSequence.incrementAndGet()

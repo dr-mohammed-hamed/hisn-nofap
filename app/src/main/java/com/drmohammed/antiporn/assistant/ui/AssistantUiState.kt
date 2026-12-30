@@ -60,3 +60,9 @@ internal fun lowQuotaMessageResId(
         else -> null
     }
 }
+
+internal fun resolveActiveSessionTitle(
+    sessions: List<AssistantSessionEntity>,
+    activeSessionId: String,
+    currentTitle: String
+): String = sessions.firstOrNull { it.id == activeSessionId }?.title ?: currentTitle
