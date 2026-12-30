@@ -3,11 +3,10 @@
     android:id="@+id/splashOverlay"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/splash_bg_dark"
+    android:background="?attr/colorSurface"
     android:clickable="true"
     android:focusable="true">
 
-    <!-- Center Content: Horizontal Glow + Shield on Start, Typography on End -->
     <LinearLayout
         android:id="@+id/splashContentGroup"
         android:layout_width="match_parent"
@@ -17,35 +16,17 @@
         android:orientation="horizontal"
         android:paddingHorizontal="24dp">
 
-        <FrameLayout
-            android:layout_width="@dimen/hisn_splash_glow_size"
-            android:layout_height="@dimen/hisn_splash_glow_size">
-
-            <ImageView
-                android:id="@+id/ivSplashGlow"
-                android:layout_width="@dimen/hisn_splash_glow_size"
-                android:layout_height="@dimen/hisn_splash_glow_size"
-                android:layout_gravity="center"
-                android:alpha="0.8"
-                android:contentDescription="@null"
-                android:scaleType="fitCenter"
-                android:src="@drawable/bg_splash_emerald_glow" />
-
-            <ImageView
-                android:id="@+id/ivSplashShield"
-                android:layout_width="104dp"
-                android:layout_height="132dp"
-                android:layout_gravity="center"
-                android:adjustViewBounds="true"
-                android:contentDescription="@string/app_name"
-                android:scaleType="fitCenter"
-                android:src="@drawable/ic_hisn_shield_emblem" />
-        </FrameLayout>
+        <ImageView
+            android:id="@+id/ivSplashShield"
+            android:layout_width="144dp"
+            android:layout_height="144dp"
+            android:contentDescription="@string/app_name"
+            android:scaleType="fitCenter" />
 
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginStart="24dp"
+            android:layout_marginStart="20dp"
             android:layout_weight="1"
             android:gravity="start"
             android:orientation="vertical">
@@ -54,21 +35,23 @@
                 android:id="@+id/tvSplashTitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
                 android:text="@string/splash_title"
                 android:textAppearance="@style/TextAppearance.Hisn.DisplayLarge"
-                android:textColor="@color/splash_title_on_dark" />
+                android:textColor="?attr/colorOnSurface" />
 
             <TextView
                 android:id="@+id/tvSplashSubtitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
+                android:layout_marginTop="4dp"
+                android:ellipsize="end"
+                android:maxLines="2"
                 android:text="@string/splash_subtitle"
                 android:textAppearance="@style/TextAppearance.Hisn.BodyLarge"
-                android:textColor="@color/splash_subtitle" />
-
+                android:textColor="?attr/colorOnSurfaceVariant" />
         </LinearLayout>
-
     </LinearLayout>
 
 </FrameLayout>

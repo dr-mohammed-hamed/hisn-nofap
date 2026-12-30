@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Splash Screen Identity Colors -->
-    <color name="splash_bg_dark">@color/hisn_palette_forest_950</color>
-    <color name="splash_subtitle">@color/hisn_palette_splash_subtitle_70</color>
+    <color name="splash_accent_emerald">@color/md_theme_light_primary</color>
+    <color name="splash_accent_gold">@color/plus_gold</color>
+    <color name="splash_accent_midnight">@color/hisn_palette_splash_midnight_day</color>
 
     <!-- Brand Identity & Recovery Hero Shield Semantic Tokens (Immutable - immune to dynamic color overwrite) -->
     <color name="shield_hero_bg">@color/hisn_palette_slate_925</color>
@@ -18,9 +19,6 @@
     <!-- Launcher, Header Emblem & Atmospheric Glow Tokens -->
     <color name="header_emblem_glow_bg">@color/hisn_palette_forest_950</color>
     <color name="header_emblem_glow_stroke">@color/hisn_palette_emerald_brand_glow_30</color>
-    <color name="splash_glow_start">@color/hisn_palette_emerald_brand_glow_40</color>
-    <color name="splash_glow_center">@color/hisn_palette_emerald_brand_glow_15</color>
-    <color name="splash_glow_end">@color/hisn_palette_forest_950_00</color>
     <color name="hero_glow_start">@color/hisn_palette_emerald_brand_glow_25</color>
     <color name="hero_glow_center">@color/hisn_palette_emerald_brand_glow_10</color>
     <color name="hero_glow_end">@color/hisn_palette_emerald_brand_glow_00</color>
@@ -88,7 +86,6 @@
 
     <!-- Immutable Surface / Contrast Tokens -->
     <color name="hisn_qr_surface_pure_white">@color/hisn_palette_white</color>
-    <color name="splash_title_on_dark">@color/hisn_palette_white</color>
 
     <!-- Floating Glass Navigation Bar Tokens (Light Mode) -->
     <color name="nav_glass_surface">@color/hisn_palette_nav_glass_light</color>

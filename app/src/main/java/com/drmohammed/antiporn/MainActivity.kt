@@ -108,6 +108,7 @@ class MainActivity : AppCompatActivity(),
     private var hasAppliedInitialBackdropVeil = false
 
     private var splashController: SplashAnimationController? = null
+    private var pendingOffscreenPageLimitRestore: Boolean = false
     private var resumeSyncJob: kotlinx.coroutines.Job? = null
     private var colorOsGuidanceJob: kotlinx.coroutines.Job? = null
     private var startupHealthJob: kotlinx.coroutines.Job? = null
@@ -187,7 +188,8 @@ class MainActivity : AppCompatActivity(),
 
         val isLowRam = LowRamDeviceProfile.isLowRamTier(this)
         viewPager.adapter = MainPagerAdapter(this)
-        viewPager.offscreenPageLimit = if (isLowRam) ViewPager2.OFFSCREEN_PAGE_LIMIT_DEFAULT else 1
+        viewPager.offscreenPageLimit = ViewPager2.OFFSCREEN_PAGE_LIMIT_DEFAULT
+        pendingOffscreenPageLimitRestore = !isLowRam
         viewPager.isUserInputEnabled = true
 
         onBackPressedDispatcher.addCallback(this, backPressedCallback)
@@ -252,8 +254,18 @@ class MainActivity : AppCompatActivity(),
             BankingShortcutHelper.migrateLegacyPinnedShortcuts(applicationContext)
         }
 
+        val isPlusActiveNow = plusEntitlementManager.isPlusActiveNow()
+        val currentAppearancePrefs = plusAppearanceStore.currentPrefs()
         splashController = SplashAnimationController(this).apply {
-            showIfColdBoot(reducedEffects = isLowRam)
+            showIfColdBoot(
+                isLowRam = isLowRam,
+                isPlusActive = isPlusActiveNow,
+                activeIconId = currentAppearancePrefs.iconId,
+                activeThemeId = currentAppearancePrefs.themeId,
+                onComplete = {
+                    restoreOffscreenPageLimitIfNeeded()
+                }
+            )
         }
     }
 
@@ -547,6 +559,19 @@ class MainActivity : AppCompatActivity(),
         colorOsGuidanceJob = null
         splashController?.cancel()
         splashController = null
+        restoreOffscreenPageLimitIfNeeded()
+    }
+
+    private fun restoreOffscreenPageLimitIfNeeded() {
+        if (!pendingOffscreenPageLimitRestore) return
+        pendingOffscreenPageLimitRestore = false
+        if (!isFinishing && !isDestroyed && ::viewPager.isInitialized) {
+            viewPager.post {
+                if (!isFinishing && !isDestroyed && ::viewPager.isInitialized) {
+                    viewPager.offscreenPageLimit = 1
+                }
+            }
+        }
     }
 
     override fun onDestroy() {

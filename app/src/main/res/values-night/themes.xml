@@ -107,10 +107,9 @@
         <item name="fontFamily">?attr/hisnFontFamily</item>
     </style>
 
-    <!-- Splash Screen Starting Theme (Night mode - consistent deep forest emerald identity) -->
+    <!-- Splash Screen Starting Theme (Adapts to Night surface & active launcher alias icon) -->
     <style name="Theme.Antiporn.Starting" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">@color/splash_bg_dark</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_hisn_splash_logo</item>
+        <item name="windowSplashScreenBackground">@color/md_theme_dark_surface</item>
         <item name="postSplashScreenTheme">@style/Theme.Antiporn</item>
     </style>
 

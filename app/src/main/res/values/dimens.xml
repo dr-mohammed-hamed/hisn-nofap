@@ -15,7 +15,6 @@
     <dimen name="hisn_screen_horizontal_padding">12dp</dimen>
     <dimen name="hisn_home_horizontal_padding">12dp</dimen>
     <dimen name="hisn_sheet_horizontal_padding">14dp</dimen>
-    <dimen name="hisn_splash_glow_size">210dp</dimen>
     <dimen name="hisn_qr_box_size">188dp</dimen>
     <dimen name="hisn_qr_image_size">168dp</dimen>
     <dimen name="hisn_feature_guide_preview_width">136dp</dimen>

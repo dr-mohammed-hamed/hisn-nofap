@@ -3,11 +3,10 @@
     android:id="@+id/splashOverlay"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/splash_bg_dark"
+    android:background="?attr/colorSurface"
     android:clickable="true"
     android:focusable="true">
 
-    <!-- Center Content: Glow + Shield + Typography -->
     <LinearLayout
         android:id="@+id/splashContentGroup"
         android:layout_width="wrap_content"
@@ -16,58 +15,34 @@
         android:gravity="center"
         android:orientation="vertical">
 
-        <!-- Shield Container with Glowing Background Ring -->
-        <FrameLayout
-            android:layout_width="@dimen/hisn_splash_glow_size"
-            android:layout_height="@dimen/hisn_splash_glow_size">
+        <ImageView
+            android:id="@+id/ivSplashShield"
+            android:layout_width="180dp"
+            android:layout_height="180dp"
+            android:contentDescription="@string/app_name"
+            android:scaleType="fitCenter" />
 
-            <!-- Emerald Aura Glow Pulse -->
-            <ImageView
-                android:id="@+id/ivSplashGlow"
-                android:layout_width="@dimen/hisn_splash_glow_size"
-                android:layout_height="@dimen/hisn_splash_glow_size"
-                android:layout_gravity="center"
-                android:scaleType="fitCenter"
-                android:src="@drawable/bg_splash_emerald_glow"
-                android:alpha="0.8" />
-
-            <!-- Hisn Shield Emblem -->
-            <ImageView
-                android:id="@+id/ivSplashShield"
-                android:layout_width="150dp"
-                android:layout_height="190dp"
-                android:layout_gravity="center"
-                android:adjustViewBounds="true"
-                android:scaleType="fitCenter"
-                android:src="@drawable/ic_hisn_shield_emblem"
-                android:contentDescription="@string/app_name" />
-        </FrameLayout>
-
-        <!-- Brand Name: حِصْن -->
         <TextView
             android:id="@+id/tvSplashTitle"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
+            android:layout_marginTop="12dp"
             android:gravity="center"
             android:paddingHorizontal="16dp"
             android:text="@string/splash_title"
             android:textAppearance="@style/TextAppearance.Hisn.DisplayLarge"
-            android:textColor="@color/splash_title_on_dark" />
+            android:textColor="?attr/colorOnSurface" />
 
-        <!-- Subtitle: درع الحماية الذاتي -->
         <TextView
             android:id="@+id/tvSplashSubtitle"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
+            android:layout_marginTop="4dp"
             android:gravity="center"
             android:paddingHorizontal="16dp"
             android:text="@string/splash_subtitle"
             android:textAppearance="@style/TextAppearance.Hisn.BodyLarge"
-            android:textColor="@color/splash_subtitle" />
-
+            android:textColor="?attr/colorOnSurfaceVariant" />
     </LinearLayout>
 
 </FrameLayout>
-

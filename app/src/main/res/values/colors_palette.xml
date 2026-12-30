@@ -73,16 +73,12 @@
     <color name="hisn_palette_red_700">#FFB91C1C</color>
 
     <!-- Alpha Overlays -->
-    <color name="hisn_palette_emerald_brand_glow_40">#6600E094</color>
     <color name="hisn_palette_emerald_brand_glow_30">#4D00E094</color>
     <color name="hisn_palette_emerald_brand_glow_25">#4000E094</color>
-    <color name="hisn_palette_emerald_brand_glow_15">#2600E094</color>
     <color name="hisn_palette_emerald_brand_glow_10">#1A00E094</color>
     <color name="hisn_palette_emerald_brand_glow_00">#0000E094</color>
     <color name="hisn_palette_emerald_brand_stroke_20">#3300E094</color>
     <color name="hisn_palette_emerald_brand_soft_12">#1F00E094</color>
-    <color name="hisn_palette_forest_950_00">#00002625</color>
-    <color name="hisn_palette_splash_subtitle_70">#B3E2E8F0</color>
     <color name="hisn_palette_amber_bg_light">#1AB45309</color>
     <color name="hisn_palette_amber_soft_light">#1FF59E0B</color>
     <color name="hisn_palette_amber_bg_dark">#26FBBF24</color>
@@ -271,4 +267,9 @@
     <color name="hisn_palette_waqfa_min_dark_high">#FF1F2228</color>
     <color name="hisn_palette_waqfa_min_dark_outline">#FF343842</color>
     <color name="hisn_palette_waqfa_min_dark_primary">#FFEAECEF</color>
+
+    <!-- Splash Geometric AVD Icon Accent Palette -->
+    <color name="hisn_palette_splash_gold_night">#FFFFE08A</color>
+    <color name="hisn_palette_splash_midnight_day">#FF3563E9</color>
+    <color name="hisn_palette_splash_midnight_night">#FF8FB5FF</color>
 </resources>

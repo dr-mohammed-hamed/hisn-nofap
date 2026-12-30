@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Dark-mode high-contrast equivalents for semantic & status tokens -->
+    <color name="splash_accent_emerald">@color/hisn_palette_emerald_400</color>
+    <color name="splash_accent_gold">@color/hisn_palette_splash_gold_night</color>
+    <color name="splash_accent_midnight">@color/hisn_palette_splash_midnight_night</color>
     <color name="shield_amber_calm">@color/hisn_palette_amber_400</color>
     <color name="shield_amber_soft_bg">@color/hisn_palette_amber_soft_dark</color>
 

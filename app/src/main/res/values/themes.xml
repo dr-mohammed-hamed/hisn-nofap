@@ -107,11 +107,23 @@
         <item name="fontFamily">?attr/hisnFontFamily</item>
     </style>
 
-    <!-- Splash Screen Starting Theme (Eliminates Cold Launch Window Flash) -->
+    <!-- Splash Screen Starting Theme (Adapts to Day surface & active launcher alias icon) -->
     <style name="Theme.Antiporn.Starting" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">@color/splash_bg_dark</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_hisn_splash_logo</item>
+        <item name="windowSplashScreenBackground">@color/md_theme_light_surface</item>
         <item name="postSplashScreenTheme">@style/Theme.Antiporn</item>
+    </style>
+
+    <!-- Lightweight ThemeOverlays for Geometric AVD Splash Accents -->
+    <style name="ThemeOverlay.Hisn.SplashAccent.Emerald" parent="">
+        <item name="colorPrimary">@color/splash_accent_emerald</item>
+    </style>
+
+    <style name="ThemeOverlay.Hisn.SplashAccent.Gold" parent="">
+        <item name="colorPrimary">@color/splash_accent_gold</item>
+    </style>
+
+    <style name="ThemeOverlay.Hisn.SplashAccent.Midnight" parent="">
+        <item name="colorPrimary">@color/splash_accent_midnight</item>
     </style>
     <!-- 10dp Rounded Corner Appearance for App Icons -->
     <style name="ShapeAppearance.Antiporn.RoundedAppIcon" parent="">
