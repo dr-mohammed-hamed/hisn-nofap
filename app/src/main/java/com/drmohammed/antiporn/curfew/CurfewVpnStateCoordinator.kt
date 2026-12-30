@@ -22,6 +22,9 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
@@ -47,8 +50,15 @@ internal object CurfewVpnStateCoordinator {
     @Volatile
     var isRunning: Boolean = false
 
+    private val _currentModeFlow = MutableStateFlow(VpnMode.IDLE)
+    val currentModeFlow: StateFlow<VpnMode> = _currentModeFlow.asStateFlow()
+
     @Volatile
     var currentMode: VpnMode = VpnMode.IDLE
+        set(value) {
+            field = value
+            _currentModeFlow.value = value
+        }
 
     @Volatile
     private var tunnelReadyDeferred: CompletableDeferred<Boolean>? = null

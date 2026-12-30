@@ -739,9 +739,7 @@ internal class PolicyCloudSyncBridge(
             null
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            if (!NetworkConnectivityMonitor.isOnlineNow(appContext)) {
-                lastRemotePushFailureWasOffline = true
-            }
+            lastRemotePushFailureWasOffline = isOfflinePushFailure(e, NetworkConnectivityMonitor.isOnlineNow(appContext))
             Timber.tag(TAG).e(e, "[SelfControlDiag] pushPolicyToWard FAILED for wardUid=$maskedWardUid: ${e.message}")
             BlackBoxRecorder.recordCloudSync(
                 appContext,
