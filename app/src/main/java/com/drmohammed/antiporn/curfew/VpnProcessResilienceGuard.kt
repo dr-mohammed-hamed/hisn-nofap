@@ -6,6 +6,7 @@ import android.content.Context
 import android.os.Build
 import android.os.SystemClock
 import androidx.annotation.VisibleForTesting
+import com.drmohammed.antiporn.core.device.LowRamDeviceProfile
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import timber.log.Timber
 
@@ -17,7 +18,7 @@ import timber.log.Timber
 internal object VpnProcessResilienceGuard {
 
     private const val TAG = "VpnProcessResilience"
-    internal const val LOW_RAM_THRESHOLD_BYTES: Long = 3L * 1024L * 1024L * 1024L // 3 GiB
+    internal const val LOW_RAM_THRESHOLD_BYTES: Long = LowRamDeviceProfile.LOW_RAM_THRESHOLD_BYTES // 3 GiB
     internal const val LEGACY_API_LOW_RAM_THRESHOLD_BYTES: Long = 4L * 1024L * 1024L * 1024L // 4 GiB (API < 30)
     internal const val RECENT_KILL_WINDOW_MS: Long = 24L * 60L * 60L * 1000L // 24 hours
     private const val CACHE_TTL_MS: Long = 5L * 60L * 1000L // 5 minutes
@@ -91,44 +92,23 @@ internal object VpnProcessResilienceGuard {
                 System.currentTimeMillis()
             }
 
-            var ipcFailed = false
-            val am = try {
-                appCtx.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-            } catch (e: Exception) {
-                ipcFailed = true
-                Timber.tag(TAG).w(e, "ActivityManager unavailable")
-                null
-            }
-            if (am == null) {
-                ipcFailed = true
-            }
-
-            val isLowRamFlag = try {
-                am?.isLowRamDevice == true
-            } catch (e: Exception) {
-                ipcFailed = true
-                Timber.tag(TAG).w(e, "Failed reading isLowRamDevice")
-                false
-            }
-
-            val totalMemBytes = try {
-                if (am != null) {
-                    val memInfo = ActivityManager.MemoryInfo()
-                    am.getMemoryInfo(memInfo)
-                    memInfo.totalMem.takeIf { it > 0L }
-                } else {
+            val memorySnapshot = LowRamDeviceProfile.readMemorySnapshot(appCtx)
+            val ipcFailed = memorySnapshot == null || memorySnapshot.totalMemBytes <= 0L
+            val am = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                try {
+                    appCtx.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+                } catch (e: Exception) {
+                    Timber.tag(TAG).w(e, "ActivityManager unavailable")
                     null
                 }
-            } catch (e: Exception) {
-                ipcFailed = true
-                Timber.tag(TAG).w(e, "Failed reading ActivityManager.MemoryInfo")
+            } else {
                 null
             }
 
             val exitRecords = readRecentExitRecords(appCtx, am)
             val result = evaluatePure(
-                isLowRamFlag = isLowRamFlag,
-                totalMemBytes = totalMemBytes,
+                isLowRamFlag = memorySnapshot?.isLowRamDevice == true,
+                totalMemBytes = memorySnapshot?.totalMemBytes?.takeIf { it > 0L },
                 recentExits = exitRecords,
                 nowWallMs = effectiveNowWallMs,
                 sdkInt = Build.VERSION.SDK_INT,

@@ -38,6 +38,7 @@ import com.drmohammed.antiporn.accessibility.control.SilentActivationEligibility
 import com.drmohammed.antiporn.accessibility.ui.AccessibilityOnboardingBottomSheet
 import com.drmohammed.antiporn.ai.service.ScreenAiProjectionService
 import com.drmohammed.antiporn.banking.BankingShortcutHelper
+import com.drmohammed.antiporn.core.device.LowRamDeviceProfile
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.util.BatteryExemptionHelper
 import com.drmohammed.antiporn.notification.router.NotificationActionRouter
@@ -184,8 +185,9 @@ class MainActivity : AppCompatActivity(),
         navigationController = navController
         navController.applyWindowInsets()
 
+        val isLowRam = LowRamDeviceProfile.isLowRamTier(this)
         viewPager.adapter = MainPagerAdapter(this)
-        viewPager.offscreenPageLimit = 1
+        viewPager.offscreenPageLimit = if (isLowRam) ViewPager2.OFFSCREEN_PAGE_LIMIT_DEFAULT else 1
         viewPager.isUserInputEnabled = true
 
         onBackPressedDispatcher.addCallback(this, backPressedCallback)
@@ -251,7 +253,7 @@ class MainActivity : AppCompatActivity(),
         }
 
         splashController = SplashAnimationController(this).apply {
-            showIfColdBoot()
+            showIfColdBoot(reducedEffects = isLowRam)
         }
     }
 
@@ -391,6 +393,8 @@ class MainActivity : AppCompatActivity(),
                     } else if (!com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard.isTeardownInProgress) {
                         com.drmohammed.antiporn.watchdog.WatchdogOrchestrator.ensureActive(appCtx)
                     }
+                    // Dispatch lightweight local housekeeping immediately (each manages its own async scope)
+                    // so a quick onPause() during the low-RAM UI-stagger delay cannot skip reconciliation/healing.
                     com.drmohammed.antiporn.data.repository.ApprovalRepository.getInstance(appCtx).syncZeroTrustBaselineAndReconcileAsync()
                     com.drmohammed.antiporn.core.engine.SystemAppsHealingManager.healPreInstalledStoresAsync(appCtx)
                 }
@@ -399,6 +403,9 @@ class MainActivity : AppCompatActivity(),
                     .syncTaskExclusionOffMain(appCtx, false)
                 com.drmohammed.antiporn.core.engine.DeviceOwnerTeardownManager
                     .flushPendingCloudTeardownAckIfNeeded(appCtx)
+            }
+            if (LowRamDeviceProfile.isLowRamTier(appCtx)) {
+                delay(LOW_RAM_HOUSEKEEPING_DELAY_MS)
             }
             AppInventoryManager.getInstance(appCtx).syncInventoryToCloudAsync()
             syncPendingPlusAndWelcomeIfNeeded()
@@ -971,5 +978,6 @@ class MainActivity : AppCompatActivity(),
         private const val REQ_VISION_AI_A11Y = "req_vision_ai_a11y"
         private const val TAG_OTA_UPDATE_CONFIRM = "tag_ota_update_confirm"
         private const val KEY_OTA_INFO_JSON = "key_ota_info_json"
+        private const val LOW_RAM_HOUSEKEEPING_DELAY_MS = 450L
     }
 }

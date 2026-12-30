@@ -10,6 +10,7 @@ import android.util.AttributeSet
 import android.view.View
 import androidx.interpolator.view.animation.FastOutSlowInInterpolator
 import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.core.device.LowRamDeviceProfile
 import com.drmohammed.antiporn.plus.model.PlusBackdropStyleId
 import com.drmohammed.antiporn.plus.model.PlusThemeId
 import com.google.android.material.color.MaterialColors
@@ -222,7 +223,8 @@ class HisnThemeBackdropView @JvmOverloads constructor(
             surfaceColor = currentSurfaceColor,
             outlineColor = currentOutlineColor,
             goldColor = currentGoldColor,
-            density = resources.displayMetrics.density
+            density = resources.displayMetrics.density,
+            disableAmbientLayer = LowRamDeviceProfile.isLowRamTier(context)
         )
     }
 

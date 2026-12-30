@@ -35,6 +35,7 @@ class HisnGeometricBackdropDrawable : Drawable() {
     private var isNight: Boolean = false
     private var isRtl: Boolean = false
     private var isWaqfaMode: Boolean = false
+    private var disableAmbientLayer: Boolean = false
 
     private var primaryColor: Int = Color.TRANSPARENT
     private var primaryContainerColor: Int = Color.TRANSPARENT
@@ -99,7 +100,8 @@ class HisnGeometricBackdropDrawable : Drawable() {
         surfaceColor: Int,
         outlineColor: Int,
         goldColor: Int,
-        density: Float
+        density: Float,
+        disableAmbientLayer: Boolean = false
     ): Boolean {
         val safeDensity = if (density.isFinite()) density.coerceIn(1f, 8f) else 2f
         val geometryChanged =
@@ -113,7 +115,8 @@ class HisnGeometricBackdropDrawable : Drawable() {
                 this.surfaceColor != surfaceColor ||
                 this.outlineColor != outlineColor ||
                 this.goldColor != goldColor ||
-                this.density != safeDensity
+                this.density != safeDensity ||
+                this.disableAmbientLayer != disableAmbientLayer
         val changed = geometryChanged || this.isWaqfaMode != isWaqfaMode
 
         if (!changed) return false
@@ -130,7 +133,13 @@ class HisnGeometricBackdropDrawable : Drawable() {
         this.outlineColor = outlineColor
         this.goldColor = goldColor
         this.density = safeDensity
-        this.currentSpec = HisnBackdropStyleSpec.resolve(themeId, styleId, isNight, isWaqfaMode)
+        this.disableAmbientLayer = disableAmbientLayer
+        val resolvedSpec = HisnBackdropStyleSpec.resolve(themeId, styleId, isNight, isWaqfaMode)
+        this.currentSpec = if (disableAmbientLayer && resolvedSpec.useAmbientLayer) {
+            resolvedSpec.copy(useAmbientLayer = false, ambientAlpha = 0f)
+        } else {
+            resolvedSpec
+        }
         if (geometryChanged) {
             this.isDirty = true
         }

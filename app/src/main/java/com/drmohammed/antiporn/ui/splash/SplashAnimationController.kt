@@ -4,7 +4,7 @@ import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.AnimatorSet
 import android.animation.ObjectAnimator
-import android.animation.PropertyValuesHolder
+import java.util.concurrent.atomic.AtomicBoolean
 import android.app.Activity
 import android.view.LayoutInflater
 import android.view.View
@@ -33,6 +33,9 @@ class SplashAnimationController(private val activity: Activity) {
         @Volatile
         private var hasShownColdSplash = false
 
+        private const val REDUCED_HOLD_DURATION_MS = 200L
+        private const val REDUCED_FADE_DURATION_MS = 180L
+
         /**
          * Reset method for testing or explicit cold relaunch.
          */
@@ -45,6 +48,7 @@ class SplashAnimationController(private val activity: Activity) {
     private var splashOverlayView: View? = null
     @Volatile
     private var isDismissing = false
+    private val hasCompleted = AtomicBoolean(false)
 
     /**
      * Checks if cold launch animation should execute.
@@ -54,9 +58,11 @@ class SplashAnimationController(private val activity: Activity) {
     /**
      * Attaches the animated splash overlay and starts the choreographed sequence.
      *
+     * @param reducedEffects When true (low-RAM devices), displays the brand mark immediately
+     * without glow blending, scaling, or concurrent animators, then performs a short fade-out.
      * @param onComplete Callback invoked when the splash animation completes or is dismissed.
      */
-    fun showIfColdBoot(onComplete: (() -> Unit)? = null) {
+    fun showIfColdBoot(reducedEffects: Boolean = false, onComplete: (() -> Unit)? = null) {
         if (hasShownColdSplash || activity.isFinishing || activity.isDestroyed) {
             onComplete?.invoke()
             return
@@ -64,6 +70,7 @@ class SplashAnimationController(private val activity: Activity) {
 
         hasShownColdSplash = true
         isDismissing = false
+        hasCompleted.set(false)
 
         val root = activity.findViewById<ViewGroup>(android.R.id.content) ?: run {
             onComplete?.invoke()
@@ -80,6 +87,36 @@ class SplashAnimationController(private val activity: Activity) {
         val tvTitle = overlay.findViewById<TextView>(R.id.tvSplashTitle)
         val tvSubtitle = overlay.findViewById<TextView>(R.id.tvSplashSubtitle)
         val contentGroup = overlay.findViewById<View>(R.id.splashContentGroup)
+
+        // Allow user to tap anywhere to quickly dismiss/skip
+        overlay.setOnClickListener {
+            dismissQuickly(root, onComplete)
+        }
+
+        if (reducedEffects) {
+            ivGlow.visibility = View.GONE
+            ivGlow.alpha = 0f
+            ivShield.alpha = 1f
+            ivShield.scaleX = 1f
+            ivShield.scaleY = 1f
+            tvTitle.alpha = 1f
+            tvTitle.translationY = 0f
+            tvSubtitle.alpha = 1f
+            tvSubtitle.translationY = 0f
+
+            val reducedExit = ObjectAnimator.ofFloat(overlay, View.ALPHA, 1f, 0f).apply {
+                startDelay = REDUCED_HOLD_DURATION_MS
+                duration = REDUCED_FADE_DURATION_MS
+                interpolator = AccelerateInterpolator()
+            }
+            val animatorSet = AnimatorSet().apply {
+                play(reducedExit)
+                addListener(createCleanupListener(root, onComplete))
+            }
+            activeAnimatorSet = animatorSet
+            animatorSet.start()
+            return
+        }
 
         // Initial invisible states before starting animation choreography
         ivShield.alpha = 0f
@@ -99,11 +136,6 @@ class SplashAnimationController(private val activity: Activity) {
 
         tvSubtitle.alpha = 0f
         tvSubtitle.translationY = subtitleOffsetPx
-
-        // Allow user to tap anywhere to quickly dismiss/skip
-        overlay.setOnClickListener {
-            dismissQuickly(root, onComplete)
-        }
 
         // ==========================================
         // Phase 1: Shield Spring & Emerald Glow Aura
@@ -214,19 +246,24 @@ class SplashAnimationController(private val activity: Activity) {
                 subtitleAlpha, subtitleTranslate,
                 exitAlpha, exitScaleX, exitScaleY
             )
-            addListener(object : AnimatorListenerAdapter() {
-                override fun onAnimationEnd(animation: Animator) {
-                    cleanup(root, onComplete)
-                }
-
-                override fun onAnimationCancel(animation: Animator) {
-                    cleanup(root, onComplete)
-                }
-            })
+            addListener(createCleanupListener(root, onComplete))
         }
 
         activeAnimatorSet = animatorSet
         animatorSet.start()
+    }
+
+    private fun createCleanupListener(
+        root: ViewGroup,
+        onComplete: (() -> Unit)?
+    ): AnimatorListenerAdapter = object : AnimatorListenerAdapter() {
+        override fun onAnimationEnd(animation: Animator) {
+            cleanup(root, onComplete)
+        }
+
+        override fun onAnimationCancel(animation: Animator) {
+            cleanup(root, onComplete)
+        }
     }
 
     /**
@@ -237,7 +274,9 @@ class SplashAnimationController(private val activity: Activity) {
         isDismissing = true
 
         val overlay = splashOverlayView ?: run {
-            onComplete?.invoke()
+            if (hasCompleted.compareAndSet(false, true) && !activity.isFinishing && !activity.isDestroyed) {
+                onComplete?.invoke()
+            }
             return
         }
 
@@ -263,6 +302,7 @@ class SplashAnimationController(private val activity: Activity) {
      */
     fun cancel() {
         isDismissing = true
+        hasCompleted.set(true)
         activeAnimatorSet?.cancel()
         activeAnimatorSet = null
         splashOverlayView?.let { view ->
@@ -280,7 +320,7 @@ class SplashAnimationController(private val activity: Activity) {
         }
         splashOverlayView = null
         activeAnimatorSet = null
-        if (!activity.isFinishing && !activity.isDestroyed) {
+        if (hasCompleted.compareAndSet(false, true) && !activity.isFinishing && !activity.isDestroyed) {
             onComplete?.invoke()
         }
     }
