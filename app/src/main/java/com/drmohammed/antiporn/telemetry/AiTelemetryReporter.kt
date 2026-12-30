@@ -369,6 +369,16 @@ object AiTelemetryReporter {
             sb.appendLine("| **VPN Process Resilience Guard** | `reason=${resilienceGuard.reason.name}, forcedFgs=${resilienceGuard.requiresForcedFgs}` |")
             sb.appendLine("| **Hotspot & Tethering Blocked (DO)** | `${if (currentPolicy.isTetheringBlocked) "[YES]" else "[NO]"}` |")
             sb.appendLine("| **Browser Filter Mode** | `${currentPolicy.browserFilterMode}` |")
+            val ws = currentPolicy.wordShieldConfig
+            val ps = currentPolicy.pageShieldConfig
+            val hb = currentPolicy.hiddenBrowserShieldConfig
+            val wq = currentPolicy.waqfaConfig
+            val at = currentPolicy.appTimerConfig
+            sb.appendLine("| **WordShield** | `enabled=${ws.isEnabled}, scope=${ws.scopeMode.name}, words=${ws.blockedWords.size}, reaction=${ws.reaction.name}` |")
+            sb.appendLine("| **PageShield** | `enabled=${ps.isEnabled}, apps=${ps.appPolicies.size}` |")
+            sb.appendLine("| **HiddenBrowserShield** | `enabled=${hb.isEnabled}, rules=${hb.appRules.size}` |")
+            sb.appendLine("| **Waqfa** | `enabled=${wq.isEnabled}, instantA11y=${wq.useInstantAccessibilityMode}, targets=${wq.targetPackages.size}` |")
+            sb.appendLine("| **AppTimer** | `enabled=${at.isEnabled}, dailyLimits=${at.dailyLimitsMinutes.size}, sessionLimits=${at.maxSessionMinutes.size}, groups=${at.appGroups.size}` |")
             sb.appendLine("| **Force Google SafeSearch (Policy)** | `${if (currentPolicy.isForceGoogleSearchEnabled) "[YES]" else "[NO]"}` |")
             sb.appendLine("| **YouTube Restricted Mode (Policy)** | `${if (currentPolicy.isYouTubeRestrictedModeEnabled) "[YES]" else "[NO]"}` |")
             val browserRestrictionsSummary = if (ProtectionEngine.isDeviceOwner(appContext)) {
