@@ -77,6 +77,21 @@ class SettingsHubListBuilderTest {
     }
 
     @Test
+    fun build_plusGroup_placesStealthIconsFirst() {
+        val plusGroup = buildWith()[4] as SettingsHubItem.GroupCard
+        assertEquals(
+            listOf(
+                SettingsRowAction.PLUS_ICONS,
+                SettingsRowAction.PLUS_THEMES,
+                SettingsRowAction.PLUS_FONTS,
+                SettingsRowAction.PLUS_HOME_LOCK,
+                SettingsRowAction.PLUS_WAQFA_THEMES
+            ),
+            plusGroup.rows.map { it.action }
+        )
+    }
+
+    @Test
     fun build_deviceOwnerActive_showsSuccessBadgeAndInactiveShowsWarningBadge() {
         val activeItems = buildWith(state = SettingsUiState(isDeviceOwner = true))
         val activeProtection = activeItems[2] as SettingsHubItem.GroupCard

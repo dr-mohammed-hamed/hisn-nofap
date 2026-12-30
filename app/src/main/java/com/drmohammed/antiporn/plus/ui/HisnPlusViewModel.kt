@@ -33,6 +33,8 @@ sealed interface HisnPlusFeedbackEvent {
         val messageText: String? = null
     ) : HisnPlusFeedbackEvent
     data object RequestSubmitted : HisnPlusFeedbackEvent
+    data object InstantActivationGranted : HisnPlusFeedbackEvent
+    data object TrialStarted : HisnPlusFeedbackEvent
     data object GiftRedeemed : HisnPlusFeedbackEvent
     data object VaultClaimed : HisnPlusFeedbackEvent
 }
@@ -52,8 +54,8 @@ data class HisnPlusUiState(
             val candidate = enabled.firstOrNull { it.id == selectedPlanId }
                 ?: configSnapshot.config.defaultPlan()
                 ?: enabled.firstOrNull()
-            // Active subscribers have standard plans hidden, so default them to a partner plan if available
-            if (account.isPlusActive && candidate != null && !candidate.isPartnerPlan) {
+            // Paid active subscribers have standard plans hidden, so default them to a partner plan if available
+            if (account.isPaidPlusActive && candidate != null && !candidate.isPartnerPlan) {
                 return enabled.firstOrNull { it.isPartnerPlan } ?: candidate
             }
             return candidate
@@ -203,8 +205,13 @@ class HisnPlusViewModel(
                     meterSupportersCount = currentConfig.transparencyMeter.activeSupportersCount,
                     meterConfigUpdatedAtMs = currentConfig.updatedAtMs
                 )
-                result.onSuccess {
-                    _feedbackEvents.trySend(HisnPlusFeedbackEvent.RequestSubmitted)
+                result.onSuccess { submitted ->
+                    val event = if (submitted.instantActivationGranted && !submitted.provisionalToken.isNullOrBlank()) {
+                        HisnPlusFeedbackEvent.InstantActivationGranted
+                    } else {
+                        HisnPlusFeedbackEvent.RequestSubmitted
+                    }
+                    _feedbackEvents.trySend(event)
                 }.onFailure { err ->
                     Timber.tag(TAG).w(err, "Payment confirmation submit failed")
                     _feedbackEvents.trySend(
@@ -239,6 +246,33 @@ class HisnPlusViewModel(
         }
     }
 
+    fun startFreeTrial() {
+        if (!submitGate.compareAndSet(false, true)) return
+        isSubmitting.value = true
+        viewModelScope.launch {
+            try {
+                val result = entitlementManager.startFreeTrial()
+                result.onSuccess {
+                    _feedbackEvents.trySend(HisnPlusFeedbackEvent.TrialStarted)
+                }.onFailure { err ->
+                    Timber.tag(TAG).w(err, "Free trial start failed")
+                    _feedbackEvents.trySend(
+                        buildErrorMessage(err, R.string.plus_sheet_submit_failed)
+                    )
+                }
+            } finally {
+                isSubmitting.value = false
+                submitGate.set(false)
+            }
+        }
+    }
+
+    fun dismissTrialExpiredPrompt() {
+        viewModelScope.launch {
+            entitlementManager.dismissTrialExpiredPrompt()
+        }
+    }
+
     fun claimGiftVault() {
         if (!submitGate.compareAndSet(false, true)) return
         isSubmitting.value = true
@@ -270,10 +304,14 @@ class HisnPlusViewModel(
         }
         val mappedFallbackRes = when (apiErr?.errorCode) {
             "invalid_custom_amount" -> R.string.plus_partner_custom_amount_error
+            "already_plus" -> R.string.plus_trial_error_already_plus
+            "trial_already_used" -> R.string.plus_trial_error_already_used
+            "trial_ineligible" -> R.string.plus_trial_error_ineligible
             else -> fallbackRes
         }
+        val isKnownMappedCode = apiErr?.errorCode in MAPPED_ERROR_CODES
         val rawCode = apiErr?.errorCode?.takeIf {
-            it.isNotBlank() && !it.startsWith("http_") && it != "invalid_custom_amount"
+            it.isNotBlank() && !it.startsWith("http_") && !isKnownMappedCode
         }
         return HisnPlusFeedbackEvent.ShowMessage(
             messageRes = mappedFallbackRes,
@@ -284,5 +322,11 @@ class HisnPlusViewModel(
 
     companion object {
         private const val TAG = "Hisn_PlusVM"
+        private val MAPPED_ERROR_CODES = setOf(
+            "invalid_custom_amount",
+            "already_plus",
+            "trial_already_used",
+            "trial_ineligible"
+        )
     }
 }

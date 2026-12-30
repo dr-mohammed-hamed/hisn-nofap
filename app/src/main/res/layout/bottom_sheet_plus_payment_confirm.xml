@@ -35,6 +35,24 @@
             android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
             android:textColor="?attr/colorPlusGold" />
 
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/cardReturnWelcomeBanner"
+            style="@style/Widget.Hisn.Card.StatusSuccess"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/hisn_space_sm"
+            android:visibility="gone">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:padding="@dimen/hisn_space_sm"
+                android:text="@string/plus_sheet_return_welcome_banner"
+                android:textAlignment="viewStart"
+                android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+                android:textColor="?attr/colorOnSuccessContainer" />
+        </com.google.android.material.card.MaterialCardView>
+
         <!-- Transfer Method Selection -->
         <TextView
             style="@style/Widget.Hisn.SectionHeader"
@@ -223,6 +241,6 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="@dimen/hisn_space_md"
             android:minHeight="52dp"
-            android:text="@string/plus_sheet_submit_btn" />
+            android:text="@string/plus_sheet_submit_btn_instant" />
     </LinearLayout>
 </androidx.core.widget.NestedScrollView>

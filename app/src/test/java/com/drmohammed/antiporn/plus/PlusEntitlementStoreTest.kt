@@ -47,10 +47,11 @@ class PlusEntitlementStoreTest {
         tier: String = "plus",
         version: Int = 1,
         licenseId: String = "lic_1",
-        epoch: Int = 1
+        epoch: Int = 1,
+        planId: String = "quarterly_150"
     ): String {
         val payloadJson =
-            """{"v":$version,"tier":"$tier","sub":"$installId","lid":"$licenseId","plan":"quarterly_150","iat":$issuedAtMs,"exp":$expiresAtMs,"epoch":$epoch}"""
+            """{"v":$version,"tier":"$tier","sub":"$installId","lid":"$licenseId","plan":"$planId","iat":$issuedAtMs,"exp":$expiresAtMs,"epoch":$epoch}"""
         val payloadB64Url = Base64.getUrlEncoder().withoutPadding()
             .encodeToString(payloadJson.toByteArray(Charsets.UTF_8))
         val sig = Signature.getInstance("Ed25519").apply {
@@ -277,5 +278,89 @@ class PlusEntitlementStoreTest {
         assertTrue(storeGrace.saveVerifiedToken(tokenLic1Epoch1) is TokenVerificationResult.Valid)
         now = expTime + PlusEntitlementStore.DAY_MS
         assertNull(storeGrace.getUnwelcomedActiveEntitlement())
+    }
+
+    @Test
+    fun `trial_48h token has zero grace period and expires at 48h`() = runBlocking {
+        val kp = generateEd25519KeyPair()
+        val baseTime = 1_750_000_000_000L
+        val expTime = baseTime + 48L * PlusEntitlementStore.HOUR_MS
+        var now = baseTime
+        val store = PlusEntitlementStore(
+            kvStore = FakeKeyValueStore(),
+            localInstallIdProvider = { "install-trial" },
+            nowMsProvider = { now },
+            publicKeyB64Provider = { spkiB64(kp) }
+        )
+
+        val token = signToken(kp, "install-trial", baseTime, expTime, licenseId = "trl_1", planId = "trial_48h")
+        assertTrue(store.saveVerifiedToken(token) is TokenVerificationResult.Valid)
+
+        val active = store.currentSnapshot().state as PlusEntitlementState.Active
+        assertTrue(active.isTrial)
+        assertFalse(active.isProvisionalPending)
+        assertEquals(48, active.hoursRemaining)
+
+        // Exact expiry boundary is still valid; 1ms past expiry immediately reverts to Free (0 grace)
+        now = expTime
+        assertTrue(store.isPlusActiveNow())
+        now = expTime + 1L
+        assertFalse(store.isPlusActiveNow())
+        assertEquals(PlusEntitlementState.Free, store.currentSnapshot().state)
+    }
+
+    @Test
+    fun `pending_12h token has zero grace period and expires at 12h`() = runBlocking {
+        val kp = generateEd25519KeyPair()
+        val baseTime = 1_750_000_000_000L
+        val expTime = baseTime + 12L * PlusEntitlementStore.HOUR_MS
+        var now = baseTime
+        val store = PlusEntitlementStore(
+            kvStore = FakeKeyValueStore(),
+            localInstallIdProvider = { "install-pending" },
+            nowMsProvider = { now },
+            publicKeyB64Provider = { spkiB64(kp) }
+        )
+
+        val token = signToken(kp, "install-pending", baseTime, expTime, licenseId = "prv_1", planId = "pending_12h")
+        assertTrue(store.saveVerifiedToken(token) is TokenVerificationResult.Valid)
+
+        val active = store.currentSnapshot().state as PlusEntitlementState.Active
+        assertTrue(active.isProvisionalPending)
+        assertFalse(active.isTrial)
+        assertEquals(12, active.hoursRemaining)
+
+        now = expTime + 1L
+        assertFalse(store.isPlusActiveNow())
+        assertEquals(PlusEntitlementState.Free, store.currentSnapshot().state)
+    }
+
+    @Test
+    fun `expired trial sets trialJustExpired true until dismissed`() = runBlocking {
+        val kp = generateEd25519KeyPair()
+        val baseTime = 1_750_000_000_000L
+        val expTime = baseTime + 48L * PlusEntitlementStore.HOUR_MS
+        var now = baseTime
+        val kv = FakeKeyValueStore()
+        val store = PlusEntitlementStore(
+            kvStore = kv,
+            localInstallIdProvider = { "install-trial-exp" },
+            nowMsProvider = { now },
+            publicKeyB64Provider = { spkiB64(kp) }
+        )
+
+        val token = signToken(kp, "install-trial-exp", baseTime, expTime, licenseId = "trl_2", planId = "trial_48h")
+        assertTrue(store.saveVerifiedToken(token) is TokenVerificationResult.Valid)
+        assertFalse(store.currentSnapshot().trialJustExpired)
+
+        now = expTime + 1_000L
+        assertTrue(store.currentSnapshot().trialJustExpired)
+
+        // Also remains true after token is cleared by server sync
+        store.clearToken()
+        assertTrue(store.currentSnapshot().trialJustExpired)
+
+        assertTrue(store.dismissTrialExpiredPrompt())
+        assertFalse(store.currentSnapshot().trialJustExpired)
     }
 }

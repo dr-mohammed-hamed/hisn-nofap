@@ -299,6 +299,9 @@ export default {
         if (!checkIpBurst(request, env, "requests", env?.REQUESTS_MAX_PER_IP_PER_HOUR || 5)) {
           return jsonResponse({ ok: false, error: "rate_limited" }, 429);
         }
+        if (!env?.HISN_PLUS_PRIVATE_KEY_PKCS8) {
+          return jsonResponse({ ok: false, error: "signing_key_missing" }, 500);
+        }
         const parsed = await parsePaymentRequestPayload(request, env);
         if (!parsed.ok) {
           return jsonResponse(
@@ -319,6 +322,12 @@ export default {
         const created = await doRes.json();
         if (!doRes.ok) return jsonResponse(created, doRes.status);
 
+        // Sign provisional token before awaiting Telegram I/O so a concurrent admin
+        // rejection cannot race with token signing and return a fresh 12h token.
+        const provisionalToken = created.provisionalLicense
+          ? await buildSignedToken(created.provisionalLicense, env)
+          : null;
+
         let adminNotified = false;
         if (env?.TELEGRAM_BOT_TOKEN && env?.TELEGRAM_ADMIN_CHAT_ID) {
           try {
@@ -331,7 +340,14 @@ export default {
             console.error(JSON.stringify({ event: "tg_notify_error", errorName: err?.name || "Error" }));
           }
         }
-        return jsonResponse({ ...created, adminNotified }, 201);
+        return jsonResponse(
+          {
+            ...created,
+            provisionalToken,
+            adminNotified,
+          },
+          201
+        );
       }
 
       if (request.method === "POST" && path === "/v1/gifts/redeem") {
@@ -384,6 +400,28 @@ export default {
         if (!doRes.ok) return jsonResponse(data, doRes.status);
         const token = await buildSignedToken(data.license, env);
         return jsonResponse({ ...data, token });
+      }
+
+      if (request.method === "POST" && path === "/v1/trial/start") {
+        if (!checkIpBurst(request, env, "trial_start", env?.TRIAL_MAX_PER_IP_PER_HOUR || 5)) {
+          return jsonResponse({ ok: false, error: "rate_limited" }, 429);
+        }
+        if (!env?.HISN_PLUS_PRIVATE_KEY_PKCS8) {
+          return jsonResponse({ ok: false, error: "signing_key_missing" }, 500);
+        }
+        const parsed = await readJsonWithLimit(request, MAX_JSON_BYTES);
+        if (!parsed.ok) return jsonResponse({ ok: false, error: parsed.error }, parsed.status);
+        const headerInstallId = (request.headers.get("X-Hisn-Install-Id") || "").trim();
+        const installId = String(parsed.data?.installId || "").trim() || headerInstallId;
+        const doRes = await storeStub.fetch("https://plus-store/trial/start", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ installId }),
+        });
+        const data = await doRes.json();
+        if (!doRes.ok) return jsonResponse(data, doRes.status);
+        const token = await buildSignedToken(data.license, env);
+        return jsonResponse({ ...data, token }, 201);
       }
 
       return jsonResponse({ ok: false, error: "not_found" }, 404);

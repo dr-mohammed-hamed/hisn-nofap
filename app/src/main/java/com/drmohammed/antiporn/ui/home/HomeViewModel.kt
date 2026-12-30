@@ -134,7 +134,12 @@ class HomeViewModel(
                     hasPendingRequest = manager.hasPendingPaymentRequest()
                 )
                 if (promptGeneration.get() == generation) {
-                    _uiState.update { it.copy(homePlusPromptState = promptState) }
+                    _uiState.update {
+                        it.copy(
+                            homePlusPromptState = promptState,
+                            isPlusTrialEligible = account.trialEligible
+                        )
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e

@@ -1,6 +1,7 @@
 package com.drmohammed.antiporn.plus.domain
 
 import com.drmohammed.antiporn.plus.data.PlusApiClient
+import com.drmohammed.antiporn.plus.data.PlusApiException
 import com.drmohammed.antiporn.plus.data.PlusEntitlementStore
 import com.drmohammed.antiporn.plus.data.PlusInstallIdProvider
 import com.drmohammed.antiporn.plus.data.PlusSubmitRequestResult
@@ -118,7 +119,8 @@ class PlusEntitlementManager(
                         }
                         entitlementStore.updateSyncMetadata(
                             latestRequest = remote.latestRequest,
-                            giftVaultAvailable = remote.giftVaultAvailable
+                            giftVaultAvailable = remote.giftVaultAvailable,
+                            trialEligible = remote.trialEligible
                         )
                         val updated = entitlementStore.currentSnapshot().copy(isRefreshing = false)
                         _snapshot.value = updated
@@ -133,7 +135,8 @@ class PlusEntitlementManager(
 
                 entitlementStore.updateSyncMetadata(
                     latestRequest = remote.latestRequest,
-                    giftVaultAvailable = remote.giftVaultAvailable
+                    giftVaultAvailable = remote.giftVaultAvailable,
+                    trialEligible = remote.trialEligible
                 )
 
                 val preliminarySnapshot = entitlementStore.currentSnapshot()
@@ -198,8 +201,22 @@ class PlusEntitlementManager(
                 receiptBytes = receiptBytes,
                 receiptMimeType = receiptMimeType
             )
+            var finalResult = result
             result.getOrNull()?.let { submitted ->
                 entitlementStore.savePendingRequest(submitted.request)
+                val provisionalSaved = if (!submitted.provisionalToken.isNullOrBlank()) {
+                    entitlementStore.saveVerifiedToken(submitted.provisionalToken) is TokenVerificationResult.Valid
+                } else {
+                    false
+                }
+                if (submitted.instantActivationGranted && !provisionalSaved) {
+                    finalResult = Result.success(
+                        submitted.copy(
+                            instantActivationGranted = false,
+                            provisionalToken = null
+                        )
+                    )
+                }
                 val isPersonalActivation = giftMode == PlusGiftMode.SELF && !wasActive
                 val existingBaseline = entitlementStore.getMeterBaseline()
                 entitlementStore.saveMeterBaseline(
@@ -207,14 +224,19 @@ class PlusEntitlementManager(
                     configUpdatedAtMs = if (isPersonalActivation) meterConfigUpdatedAtMs else existingBaseline.configUpdatedAtSubmitMs,
                     submittedAtMs = submittedAtMs
                 )
-                _snapshot.value = entitlementStore.currentSnapshot().copy(
+                val updated = entitlementStore.currentSnapshot().copy(
                     isRefreshing = _snapshot.value.isRefreshing
                 )
+                _snapshot.value = updated
+                notifyEntitlementChangedIfNeeded(updated.isPlusActive)
+                if (!wasActive && updated.isPlusActive) {
+                    safeInvokeCallback("onBecameActive", onBecameActive)
+                }
                 if (!wasActive) {
                     safeInvokePendingCallback(true, submittedAtMs)
                 }
             }
-            result
+            finalResult
         }
     }
 
@@ -279,6 +301,56 @@ class PlusEntitlementManager(
                 safeInvokePendingCallback(false, 0L)
                 Result.success(updated)
             }
+        }
+
+    suspend fun startFreeTrial(): Result<PlusAccountSnapshot> =
+        withContext(Dispatchers.IO) {
+            mutationMutex.withLock {
+                val wasActive = _snapshot.value.isPlusActive
+                val remote = apiClient.startFreeTrial().getOrElse { error ->
+                    val code = (error as? PlusApiException)?.errorCode
+                    if (code == "trial_already_used" || code == "trial_ineligible") {
+                        val current = entitlementStore.currentSnapshot()
+                        entitlementStore.updateSyncMetadata(
+                            latestRequest = current.latestRequest,
+                            giftVaultAvailable = current.giftVaultAvailable,
+                            trialEligible = false
+                        )
+                        _snapshot.value = entitlementStore.currentSnapshot().copy(
+                            isRefreshing = _snapshot.value.isRefreshing
+                        )
+                    }
+                    return@withLock Result.failure(error)
+                }
+                val verify = entitlementStore.saveVerifiedToken(remote.token)
+                if (verify is TokenVerificationResult.Invalid) {
+                    return@withLock Result.failure(IllegalStateException("Trial token verification failed: ${verify.reason}"))
+                }
+                val freshLatestRequest = entitlementStore.currentSnapshot().latestRequest
+                entitlementStore.updateSyncMetadata(
+                    latestRequest = freshLatestRequest,
+                    giftVaultAvailable = entitlementStore.currentSnapshot().giftVaultAvailable,
+                    trialEligible = false
+                )
+                val updated = entitlementStore.currentSnapshot().copy(
+                    isRefreshing = _snapshot.value.isRefreshing
+                )
+                _snapshot.value = updated
+                notifyEntitlementChangedIfNeeded(updated.isPlusActive)
+                if (!wasActive && updated.isPlusActive) {
+                    safeInvokeCallback("onBecameActive", onBecameActive)
+                }
+                Result.success(updated)
+            }
+        }
+
+    suspend fun dismissTrialExpiredPrompt(): Boolean =
+        withContext(Dispatchers.IO) {
+            val committed = entitlementStore.dismissTrialExpiredPrompt()
+            _snapshot.value = entitlementStore.currentSnapshot().copy(
+                isRefreshing = _snapshot.value.isRefreshing
+            )
+            committed
         }
 
     private fun handleDowngradeIfNeeded(isActiveNow: Boolean) {

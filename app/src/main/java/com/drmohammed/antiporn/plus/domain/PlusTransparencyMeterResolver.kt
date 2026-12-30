@@ -20,7 +20,8 @@ data class PlusMeterUiState(
     val userIncludedPending: Boolean,
     val userIncludedApproved: Boolean,
     val monthLabel: String,
-    val note: String
+    val note: String,
+    val showNumericProgress: Boolean = true
 )
 
 /**
@@ -32,6 +33,8 @@ object PlusTransparencyMeterResolver {
     const val PENDING_BOOST_PERCENT = 2
     const val PENDING_MIN_PERCENT = 3
     const val APPROVED_MIN_PERCENT = 3
+    const val MIN_PUBLIC_SUPPORTERS_FOR_BAR = 10
+    const val MIN_PUBLIC_PERCENT_FOR_BAR = 15
 
     fun resolve(
         meter: PlusTransparencyMeter,
@@ -61,6 +64,9 @@ object PlusTransparencyMeterResolver {
 
         val isActive = entitlement is PlusEntitlementState.Active
         val isPending = !isActive && latestRequest?.status.equals("PENDING", ignoreCase = true)
+        val showNumericProgress = isPending || isActive ||
+            baseCount >= MIN_PUBLIC_SUPPORTERS_FOR_BAR ||
+            basePercent >= MIN_PUBLIC_PERCENT_FOR_BAR
 
         return when {
             isPending -> PlusMeterUiState(
@@ -72,7 +78,8 @@ object PlusTransparencyMeterResolver {
                 userIncludedPending = true,
                 userIncludedApproved = false,
                 monthLabel = monthLabel,
-                note = note
+                note = note,
+                showNumericProgress = true
             )
             isActive -> {
                 val (displayCount, displayPercent) = if (baseline.supportersCountAtSubmit >= 0) {
@@ -93,7 +100,8 @@ object PlusTransparencyMeterResolver {
                     userIncludedPending = false,
                     userIncludedApproved = true,
                     monthLabel = monthLabel,
-                    note = note
+                    note = note,
+                    showNumericProgress = true
                 )
             }
             else -> PlusMeterUiState(
@@ -105,7 +113,8 @@ object PlusTransparencyMeterResolver {
                 userIncludedPending = false,
                 userIncludedApproved = false,
                 monthLabel = monthLabel,
-                note = note
+                note = note,
+                showNumericProgress = showNumericProgress
             )
         }
     }

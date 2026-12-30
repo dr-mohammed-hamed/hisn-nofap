@@ -167,4 +167,56 @@ class PlusTransparencyMeterResolverTest {
         assertFalse(ui.userIncludedPending)
         assertTrue(ui.userIncludedApproved)
     }
+
+    @Test
+    fun `free_user_below_threshold_hides_numeric_progress_bar`() {
+        val meter = PlusTransparencyMeter(enabled = true, coveragePercent = 14, activeSupportersCount = 9)
+        val ui = PlusTransparencyMeterResolver.resolve(
+            meter = meter,
+            entitlement = PlusEntitlementState.Free,
+            latestRequest = null,
+            baseline = PlusMeterBaseline()
+        )
+        assertTrue(ui.visible)
+        assertFalse(ui.showNumericProgress)
+    }
+
+    @Test
+    fun `free_user_at_or_above_10_supporters_or_15_percent_shows_numeric_progress_bar`() {
+        val bySupporters = PlusTransparencyMeterResolver.resolve(
+            meter = PlusTransparencyMeter(enabled = true, coveragePercent = 5, activeSupportersCount = 10),
+            entitlement = PlusEntitlementState.Free,
+            latestRequest = null,
+            baseline = PlusMeterBaseline()
+        )
+        assertTrue(bySupporters.showNumericProgress)
+
+        val byPercent = PlusTransparencyMeterResolver.resolve(
+            meter = PlusTransparencyMeter(enabled = true, coveragePercent = 15, activeSupportersCount = 2),
+            entitlement = PlusEntitlementState.Free,
+            latestRequest = null,
+            baseline = PlusMeterBaseline()
+        )
+        assertTrue(byPercent.showNumericProgress)
+    }
+
+    @Test
+    fun `pending_or_active_user_always_shows_numeric_progress_bar`() {
+        val zeroMeter = PlusTransparencyMeter(enabled = true, coveragePercent = 0, activeSupportersCount = 0)
+        val pendingUi = PlusTransparencyMeterResolver.resolve(
+            meter = zeroMeter,
+            entitlement = PlusEntitlementState.Free,
+            latestRequest = pendingSummary(),
+            baseline = PlusMeterBaseline()
+        )
+        assertTrue(pendingUi.showNumericProgress)
+
+        val activeUi = PlusTransparencyMeterResolver.resolve(
+            meter = zeroMeter,
+            entitlement = activeState(),
+            latestRequest = null,
+            baseline = PlusMeterBaseline()
+        )
+        assertTrue(activeUi.showNumericProgress)
+    }
 }

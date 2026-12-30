@@ -11,6 +11,7 @@ import com.drmohammed.antiporn.plus.model.PlusWaqfaStyleId
 
 data class PlusCustomizationUiState(
     val isPlusActive: Boolean = false,
+    val trialEligible: Boolean = false,
     val savedPrefs: PlusAppearancePrefs = PlusAppearancePrefs(),
     val previewThemeId: PlusThemeId = PlusThemeId.DEFAULT_EMERALD,
     val previewFontId: PlusFontId = PlusFontId.TAJAWAL,

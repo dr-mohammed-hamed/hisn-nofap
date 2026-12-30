@@ -1,6 +1,12 @@
 // SQLite schema initialization and row-mapping helpers for HisnPlusStoreDO.
 
 export const DAY_MS = 86_400_000;
+export const HOUR_MS = 3_600_000;
+export const TRIAL_DURATION_MS = 48 * HOUR_MS;
+export const TRIAL_PLAN_ID = "trial_48h";
+export const INSTANT_ACTIVATION_DURATION_MS = 12 * HOUR_MS;
+export const INSTANT_ACTIVATION_COOLDOWN_MS = 7 * DAY_MS;
+export const PENDING_INSTANT_PLAN_ID = "pending_12h";
 export const CONFIG_KEY = "plus_config_v1";
 export const VALID_GIFT_MODES = new Set(["SELF", "DIRECT_CODE", "VAULT"]);
 const GIFT_CHARSET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -142,5 +148,25 @@ export function ensureStoreTables(sql) {
       ip_hash TEXT NOT NULL,
       claimed_at_ms INTEGER NOT NULL
     )
+  `);
+  sql.exec(`
+    CREATE TABLE IF NOT EXISTS trial_claims (
+      install_id TEXT PRIMARY KEY,
+      claimed_at_ms INTEGER NOT NULL,
+      license_id TEXT NOT NULL
+    )
+  `);
+  sql.exec(`
+    CREATE TABLE IF NOT EXISTS instant_activation_grants (
+      install_id TEXT NOT NULL,
+      request_id TEXT NOT NULL,
+      license_id TEXT NOT NULL,
+      granted_at_ms INTEGER NOT NULL,
+      PRIMARY KEY (install_id, request_id)
+    )
+  `);
+  sql.exec(`
+    CREATE INDEX IF NOT EXISTS idx_instant_grants_req
+    ON instant_activation_grants(request_id)
   `);
 }

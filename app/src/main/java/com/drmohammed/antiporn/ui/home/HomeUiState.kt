@@ -29,5 +29,6 @@ data class HomeUiState(
     val hasUsageAccess: Boolean = true,
     val dhikrSummary: HomeDhikrSummaryUiState = HomeDhikrSummaryUiState(),
     val plusHomePresentation: PlusHomePresentation = PlusHomePresentation(),
-    val homePlusPromptState: HomePlusPromptState = HomePlusPromptState.HIDDEN
+    val homePlusPromptState: HomePlusPromptState = HomePlusPromptState.HIDDEN,
+    val isPlusTrialEligible: Boolean = false
 )

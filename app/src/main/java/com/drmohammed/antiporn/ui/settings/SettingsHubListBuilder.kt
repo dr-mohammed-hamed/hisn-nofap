@@ -286,6 +286,15 @@ object SettingsHubListBuilder {
             sectionTitle = strings.sectionPlus,
             rows = listOf(
                 SettingsRowModel(
+                    action = SettingsRowAction.PLUS_ICONS,
+                    iconRes = R.drawable.ic_shield_incognito,
+                    title = strings.plusIconsTitle,
+                    subtitle = strings.plusIconsSubtitle,
+                    badgeText = plusBadgeText,
+                    badgeTone = plusBadgeTone,
+                    searchKeywords = "plus icon cloak stealth privacy name ايقونة تمويه خصوصية اسم بلس"
+                ),
+                SettingsRowModel(
                     action = SettingsRowAction.PLUS_THEMES,
                     iconRes = R.drawable.ic_theme_mode,
                     title = strings.plusThemesTitle,
@@ -293,15 +302,6 @@ object SettingsHubListBuilder {
                     badgeText = plusBadgeText,
                     badgeTone = plusBadgeTone,
                     searchKeywords = "plus amoled ثيمات الوان بلس"
-                ),
-                SettingsRowModel(
-                    action = SettingsRowAction.PLUS_ICONS,
-                    iconRes = R.drawable.ic_apps,
-                    title = strings.plusIconsTitle,
-                    subtitle = strings.plusIconsSubtitle,
-                    badgeText = plusBadgeText,
-                    badgeTone = plusBadgeTone,
-                    searchKeywords = "plus icon cloak name ايقونة تمويه اسم بلس"
                 ),
                 SettingsRowModel(
                     action = SettingsRowAction.PLUS_FONTS,

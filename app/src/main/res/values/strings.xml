@@ -4478,8 +4478,8 @@
     <string name="settings_plus_banner_cta">اشترك في بلس</string>
     <string name="settings_plus_themes_title">استوديو الثيمات والمظهر</string>
     <string name="settings_plus_themes_subtitle">ثيمات نهارية وليلية ووضع AMOLED</string>
-    <string name="settings_plus_icons_title">الأيقونة واسم التطبيق</string>
-    <string name="settings_plus_icons_subtitle">أيقونات بديلة ووضع التمويه واسم حِصْن بلس</string>
+    <string name="settings_plus_icons_title">التمويه والخصوصية</string>
+    <string name="settings_plus_icons_subtitle">أيقونة التطبيق المتخفية وهوية شاشة القفل</string>
     <string name="settings_plus_fonts_title">الخطوط العربية</string>
     <string name="settings_plus_fonts_subtitle">اختر الخط الأنسب لقراءتك داخل التطبيق</string>
     <string name="settings_plus_home_lock_title">نص النظام وشاشة القفل</string>
@@ -5064,4 +5064,71 @@
         <item quantity="many">لديك %d طلباً بانتظار المراجعة</item>
         <item quantity="other">لديك %d طلب بانتظار المراجعة</item>
     </plurals>
+
+    <!-- Hisn Plus V3: Conversion, Honesty & Simplified UX -->
+    <string name="plus_home_card_title_trial">جرّب حِصْن بلس مجاناً لمدة 48 ساعة</string>
+    <string name="plus_home_card_desc_trial">فعّل أيقونة التمويه (آلة حاسبة/مفكرة) والثيمات الهادئة ورصيد 3× للمساعد الذكي مجاناً ليومين — بدون بطاقة أو التزام.</string>
+    <string name="plus_home_card_cta_trial">ابدأ التجربة المجانية</string>
+
+    <string name="plus_voice_note_title">كلمة قصيرة من مطوّر حِصْن</string>
+    <string name="plus_voice_note_subtitle">رسالة صوتية (أقل من دقيقة) عن قصة المشروع واشتراك بلس</string>
+    <string name="plus_voice_note_play_cd">تشغيل الرسالة الصوتية</string>
+    <string name="plus_voice_note_pause_cd">إيقاف مؤقت للرسالة الصوتية</string>
+    <string name="plus_voice_note_time_format">%1$s / %2$s</string>
+
+    <string name="plus_stealth_preview_badge">الخصوصية والتمويه</string>
+    <string name="plus_stealth_preview_title">أخفِ وجود «حِصْن» عن أعين المتطفلين</string>
+    <string name="plus_stealth_preview_before_label">قبل التمويه</string>
+    <string name="plus_stealth_preview_after_label">بعد التفعيل</string>
+    <string name="plus_stealth_preview_lock_before">يدير «حِصْن للحماية» هذا الجهاز</string>
+    <string name="plus_stealth_preview_lock_before_sub">رسالة إضافية أسفل ساعة القفل</string>
+    <string name="plus_stealth_preview_lock_after">يدير «إدارة الجهاز» هذا الجهاز</string>
+    <string name="plus_stealth_preview_lock_after_sub">اسم محايد • بدون السطر الإضافي</string>
+    <string name="plus_stealth_preview_tap_hint">اضغط أي أيقونة لمعاينة اسم التمويه</string>
+    <string name="plus_stealth_preview_themes_link">معاينة كل الثيمات</string>
+    <string name="plus_stealth_honest_note">ملاحظة شفافة: شارة النظام «يدار هذا الجهاز» ثابتة من أندرويد ولا يمكن إزالتها بدون روت؛ التمويه يخفي اسم «حِصْن» وأيقونته بالكامل ويستبدلهما باسم وأيقونة محايدين.</string>
+    <string name="plus_perk_chip_assistant">3× المساعد الذكي</string>
+    <string name="plus_perk_chip_themes">ثيمات AMOLED وخطوط</string>
+    <string name="plus_perk_chip_widgets">ويدجت الطوارئ والذكر</string>
+    <string name="plus_hero_pledge_short" formatted="false">كل دروع الحماية والتعافي مجانية 100% للأبد</string>
+
+    <string name="plus_trial_card_badge">مجاناً ليومين</string>
+    <string name="plus_trial_card_title">جرّب حِصْن بلس مجاناً لمدة 48 ساعة</string>
+    <string name="plus_trial_card_desc">افتح أيقونات التمويه والثيمات ورصيد 3× للمساعد الذكي فوراً بدون بطاقة أو التزام.</string>
+    <string name="plus_trial_card_cta">ابدأ التجربة المجانية (48 ساعة)</string>
+    <string name="plus_trial_started_ok">تم تفعيل تجربتك المجانية لـ حِصْن بلس لمدة 48 ساعة!</string>
+    <string name="plus_trial_error_already_plus">لديك اشتراك حِصْن بلس مفعّل بالفعل على هذا الجهاز.</string>
+    <string name="plus_trial_error_already_used">تم استخدام التجربة المجانية مسبقاً على هذا الجهاز.</string>
+    <string name="plus_trial_error_ineligible">هذا الجهاز غير مؤهل للتجربة المجانية.</string>
+    <string name="plus_status_trial_title">تجربة حِصْن بلس المجانية</string>
+    <string name="plus_status_provisional_title">تفعيل فوري مؤقت لحين المراجعة</string>
+    <plurals name="plus_status_hours_remaining">
+        <item quantity="zero">أقل من ساعة متبقية</item>
+        <item quantity="one">متبقية ساعة واحدة</item>
+        <item quantity="two">متبقيتان ساعتان</item>
+        <item quantity="few">متبقٍ %1$d ساعات</item>
+        <item quantity="many">متبقٍ %1$d ساعة</item>
+        <item quantity="other">متبقٍ %1$d ساعة</item>
+    </plurals>
+
+    <string name="plus_plan_badge_best_value">الأوفر</string>
+    <string name="plus_plan_short_quarterly">3 شهور</string>
+    <string name="plus_plan_short_monthly">شهر واحد</string>
+    <string name="plus_partner_toggle_label">السنوية (500 ج.م) وحزمة الراعي (1000 ج.م)</string>
+
+    <string name="plus_cta_confirm_transfer_instant">أتممت التحويل — تفعيل فوري (12 ساعة لحين المراجعة)</string>
+    <string name="plus_sheet_submit_btn_instant">تفعيل فوري الآن وإرسال للمراجعة</string>
+    <string name="plus_instant_activation_granted_ok">تم التفعيل الفوري لمدة 12 ساعة! جاري مراجعة التحويل لإتمام التفعيل الكامل.</string>
+    <string name="plus_sheet_return_welcome_banner">أهلاً بعودتك! إذا أتممت التحويل، أدخل آخر 4 أرقام لتفعيل بلس فوراً لمدة 12 ساعة لحين المراجعة.</string>
+
+    <string name="plus_trial_ended_title">انتهت تجربتك المجانية لـ حِصْن بلس (48 ساعة)</string>
+    <string name="plus_trial_ended_desc">إذا أعجبك التمويه والمظهر الهادئ، يمكنك الاحتفاظ بها الآن بـ 60 ج.م شهرياً أو 150 ج.م لـ 3 شهور.</string>
+    <string name="plus_trial_ended_continue_cta">متابعة الاشتراك</string>
+    <string name="plus_trial_ended_stay_free_cta">البقاء على المجاني</string>
+
+    <string name="plus_studio_tab_stealth">التمويه</string>
+    <string name="plus_studio_tab_appearance">المظهر</string>
+    <string name="plus_studio_tab_home_waqfa">الرئيسية ووقفة</string>
+    <string name="plus_studio_tab_badges">الشارات</string>
+    <string name="plus_studio_trial_to_apply">جرّب 48 ساعة مجاناً لتطبيق اختيارك</string>
 </resources>

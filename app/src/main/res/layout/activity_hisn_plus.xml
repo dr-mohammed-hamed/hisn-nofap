@@ -36,6 +36,7 @@
         android:layout_weight="1">
 
         <androidx.core.widget.NestedScrollView
+            android:id="@+id/scrollHisnPlus"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:clipToPadding="false"
@@ -47,9 +48,9 @@
                 android:orientation="vertical"
                 android:paddingHorizontal="@dimen/hisn_screen_horizontal_padding"
                 android:paddingTop="@dimen/hisn_space_xs"
-                android:paddingBottom="@dimen/hisn_space_xxl">
+                android:paddingBottom="@dimen/hisn_space_xl">
 
-                <!-- 1. Offline Fallback Retry Banner -->
+                <!-- Offline Fallback Retry Banner -->
                 <com.google.android.material.card.MaterialCardView
                     android:id="@+id/cardOfflineRetry"
                     style="@style/Widget.Hisn.Card.StatusWarning"
@@ -99,74 +100,74 @@
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
 
-                <!-- 2. Covenant Hero Card -->
+                <!-- BLOCK 1: Honest Visual Stealth Preview Hero -->
+                <include
+                    android:id="@+id/includeStealthPreview"
+                    layout="@layout/include_plus_stealth_preview" />
+
+                <!-- BLOCK 2: Developer Voice Note Player (Human Trust) -->
+                <include
+                    android:id="@+id/includeVoiceNote"
+                    layout="@layout/include_plus_voice_note_card" />
+
+                <!-- BLOCK 3: Status / 48-Hour Free Trial / Request / Gift Vault -->
                 <com.google.android.material.card.MaterialCardView
-                    style="@style/Widget.Hisn.Card.Hero"
+                    android:id="@+id/cardFreeTrial48h"
+                    style="@style/Widget.Hisn.Card.Surface"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginBottom="@dimen/hisn_space_md">
+                    android:layout_marginBottom="@dimen/hisn_space_md"
+                    android:visibility="gone"
+                    app:cardBackgroundColor="?attr/colorPlusGoldContainer"
+                    app:strokeColor="?attr/colorPlusGold"
+                    app:strokeWidth="1.5dp"
+                    tools:visibility="visible">
 
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:orientation="vertical"
-                        android:padding="@dimen/hisn_space_lg">
+                        android:padding="@dimen/hisn_space_md">
 
-                        <LinearLayout
+                        <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:background="@drawable/bg_plus_gold_badge"
-                            android:gravity="center_vertical"
-                            android:orientation="horizontal"
-                            android:paddingHorizontal="@dimen/hisn_space_sm"
-                            android:paddingVertical="@dimen/hisn_space_xxs">
-
-                            <ImageView
-                                android:layout_width="14dp"
-                                android:layout_height="14dp"
-                                android:layout_marginEnd="@dimen/hisn_space_xxs"
-                                android:contentDescription="@null"
-                                android:src="@drawable/ic_plus_star"
-                                app:tint="?attr/colorPlusGold" />
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="@string/plus_hero_badge"
-                                android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
-                                android:textColor="?attr/colorOnPlusGoldContainer" />
-                        </LinearLayout>
-
-                        <TextView
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="@dimen/hisn_space_sm"
-                            android:text="@string/plus_hero_title"
-                            android:textAlignment="viewStart"
-                            android:textAppearance="@style/TextAppearance.Hisn.HeadlineSmall"
-                            android:textColor="?attr/colorHeroOnSurface" />
+                            android:paddingHorizontal="@dimen/hisn_space_xs"
+                            android:paddingVertical="2dp"
+                            android:text="@string/plus_trial_card_badge"
+                            android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
+                            android:textColor="?attr/colorOnPlusGoldContainer" />
 
                         <TextView
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="@dimen/hisn_space_xs"
-                            android:text="@string/plus_hero_body"
+                            android:text="@string/plus_trial_card_title"
                             android:textAlignment="viewStart"
-                            android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
-                            android:textColor="?attr/colorHeroOnSurfaceVariant" />
+                            android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
+                            android:textColor="?attr/colorOnPlusGoldContainer" />
 
                         <TextView
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="@dimen/hisn_space_sm"
-                            android:text="@string/plus_hero_pledge"
+                            android:layout_marginTop="@dimen/hisn_space_xxs"
+                            android:text="@string/plus_trial_card_desc"
                             android:textAlignment="viewStart"
-                            android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
-                            android:textColor="?attr/colorHeroAccent" />
+                            android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+                            android:textColor="?attr/colorOnPlusGoldContainer" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnStartFreeTrial48h"
+                            style="@style/Widget.Hisn.Button.Primary"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="@dimen/hisn_space_sm"
+                            android:minHeight="48dp"
+                            android:text="@string/plus_trial_card_cta" />
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
 
-                <!-- 3. Active Plus Status Card -->
                 <com.google.android.material.card.MaterialCardView
                     android:id="@+id/cardPlusActiveStatus"
                     style="@style/Widget.Hisn.Card.Surface"
@@ -237,7 +238,6 @@
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
 
-                <!-- 4. Request Status Card (Pending / Approved Gift Code / Rejected) -->
                 <com.google.android.material.card.MaterialCardView
                     android:id="@+id/cardRequestStatus"
                     style="@style/Widget.Hisn.Card.StatusWarning"
@@ -327,7 +327,6 @@
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
 
-                <!-- 5. Gift Vault Claim Card -->
                 <com.google.android.material.card.MaterialCardView
                     android:id="@+id/cardGiftVault"
                     style="@style/Widget.Hisn.Card.StatusSuccess"
@@ -369,7 +368,306 @@
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
 
-                <!-- 6. Interactive Server Transparency Meter -->
+                <!-- BLOCK 4: Compact Plans + Transfer Methods -->
+                <LinearLayout
+                    android:id="@+id/layoutStandardPlans"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="@dimen/hisn_space_xs"
+                    android:orientation="vertical">
+
+                    <TextView
+                        style="@style/Widget.Hisn.SectionHeader"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="@dimen/hisn_space_xs"
+                        android:text="@string/plus_plans_title" />
+
+                    <!-- 2-Column Side-by-Side Standard Plan Cards -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:baselineAligned="false"
+                        android:orientation="horizontal">
+
+                        <com.google.android.material.card.MaterialCardView
+                            android:id="@+id/cardPrimaryPlan"
+                            style="@style/Widget.Hisn.Card.InteractiveTile"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="@dimen/hisn_space_xs"
+                            android:layout_weight="1"
+                            app:cardBackgroundColor="?attr/colorPlusGoldContainer"
+                            app:strokeColor="?attr/colorPlusGold"
+                            app:strokeWidth="2dp">
+
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:orientation="vertical"
+                                android:padding="@dimen/hisn_space_sm">
+
+                                <TextView
+                                    android:id="@+id/tvPrimaryPlanBadge"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:background="@drawable/bg_plus_gold_badge"
+                                    android:ellipsize="end"
+                                    android:maxLines="1"
+                                    android:paddingHorizontal="8dp"
+                                    android:paddingVertical="2dp"
+                                    android:text="@string/plus_plan_badge_best_value"
+                                    android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
+                                    android:textColor="?attr/colorOnPlusGoldContainer" />
+
+                                <TextView
+                                    android:id="@+id/tvPrimaryPlanTitle"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="6dp"
+                                    android:ellipsize="end"
+                                    android:maxLines="1"
+                                    android:text="@string/plus_plan_short_quarterly"
+                                    android:textAlignment="viewStart"
+                                    android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                                    android:textColor="?attr/colorOnSurface" />
+
+                                <TextView
+                                    android:id="@+id/tvPrimaryPlanPrice"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="2dp"
+                                    android:textAlignment="viewStart"
+                                    android:textAppearance="@style/TextAppearance.Hisn.NumericStat"
+                                    android:textColor="?attr/colorPlusGold" />
+
+                                <TextView
+                                    android:id="@+id/tvPrimaryPlanSubtitle"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="2dp"
+                                    android:ellipsize="end"
+                                    android:maxLines="2"
+                                    android:textAlignment="viewStart"
+                                    android:textAppearance="@style/TextAppearance.Hisn.Micro"
+                                    android:textColor="?attr/colorOnSurfaceVariant" />
+                            </LinearLayout>
+                        </com.google.android.material.card.MaterialCardView>
+
+                        <com.google.android.material.card.MaterialCardView
+                            android:id="@+id/cardSecondaryPlan"
+                            style="@style/Widget.Hisn.Card.InteractiveTile"
+                            android:layout_width="0dp"
+                            android:layout_height="match_parent"
+                            android:layout_weight="1"
+                            app:strokeWidth="1dp">
+
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="match_parent"
+                                android:gravity="center_vertical"
+                                android:orientation="vertical"
+                                android:padding="@dimen/hisn_space_sm">
+
+                                <TextView
+                                    android:id="@+id/tvSecondaryPlanLabel"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:ellipsize="end"
+                                    android:maxLines="1"
+                                    android:text="@string/plus_plan_short_monthly"
+                                    android:textAlignment="viewStart"
+                                    android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                                    android:textColor="?attr/colorOnSurface" />
+
+                                <TextView
+                                    android:id="@+id/tvSecondaryPlanPrice"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="4dp"
+                                    android:textAlignment="viewStart"
+                                    android:textAppearance="@style/TextAppearance.Hisn.NumericStat"
+                                    android:textColor="?attr/colorOnSurface" />
+                            </LinearLayout>
+                        </com.google.android.material.card.MaterialCardView>
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- Collapsible Annual & Patron Row -->
+                <com.google.android.material.card.MaterialCardView
+                    android:id="@+id/cardPartnerPlan"
+                    style="@style/Widget.Hisn.Card.Surface"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="@dimen/hisn_space_md"
+                    app:strokeColor="?attr/colorOutlineVariant"
+                    app:strokeWidth="1dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical">
+
+                        <LinearLayout
+                            android:id="@+id/layoutPartnerHeader"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:background="?attr/selectableItemBackground"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center_vertical"
+                            android:minHeight="48dp"
+                            android:orientation="horizontal"
+                            android:paddingHorizontal="@dimen/hisn_space_md"
+                            android:paddingVertical="@dimen/hisn_space_xs">
+
+                            <ImageView
+                                android:layout_width="@dimen/hisn_icon_sm"
+                                android:layout_height="@dimen/hisn_icon_sm"
+                                android:layout_marginEnd="@dimen/hisn_space_xs"
+                                android:contentDescription="@null"
+                                android:src="@drawable/ic_plus_star"
+                                app:tint="?attr/colorPlusGold" />
+
+                            <TextView
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginEnd="@dimen/hisn_space_xs"
+                                android:layout_weight="1"
+                                android:ellipsize="end"
+                                android:maxLines="1"
+                                android:text="@string/plus_partner_toggle_label"
+                                android:textAlignment="viewStart"
+                                android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
+                                android:textColor="?attr/colorOnSurface" />
+
+                            <ImageView
+                                android:id="@+id/ivPartnerChevron"
+                                android:layout_width="22dp"
+                                android:layout_height="22dp"
+                                android:contentDescription="@null"
+                                android:src="@drawable/ic_expand_more"
+                                app:tint="?attr/colorOnSurfaceVariant" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:id="@+id/layoutPartnerContent"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical"
+                            android:paddingHorizontal="@dimen/hisn_space_md"
+                            android:paddingBottom="@dimen/hisn_space_sm"
+                            android:visibility="gone">
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="@string/plus_partner_card_desc"
+                                android:textAlignment="viewStart"
+                                android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                                android:textColor="?attr/colorOnSurfaceVariant" />
+
+                            <com.google.android.material.chip.ChipGroup
+                                android:id="@+id/chipGroupPartnerAmounts"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="@dimen/hisn_space_xs"
+                                app:selectionRequired="false"
+                                app:singleSelection="true">
+
+                                <com.google.android.material.chip.Chip
+                                    android:id="@+id/chipPartner500"
+                                    style="@style/Widget.Hisn.Chip.Filter"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:text="@string/plus_partner_chip_500" />
+
+                                <com.google.android.material.chip.Chip
+                                    android:id="@+id/chipPartner1000"
+                                    style="@style/Widget.Hisn.Chip.Filter"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:text="@string/plus_partner_chip_1000" />
+
+                                <com.google.android.material.chip.Chip
+                                    android:id="@+id/chipPartnerCustom"
+                                    style="@style/Widget.Hisn.Chip.Filter"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:text="@string/plus_partner_chip_custom"
+                                    android:visibility="gone" />
+                            </com.google.android.material.chip.ChipGroup>
+
+                            <com.google.android.material.textfield.TextInputLayout
+                                android:id="@+id/tilPartnerCustomAmount"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="@dimen/hisn_space_xs"
+                                android:hint="@string/plus_partner_custom_amount_hint"
+                                android:visibility="gone">
+
+                                <com.google.android.material.textfield.TextInputEditText
+                                    android:id="@+id/etPartnerCustomAmount"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:inputType="number"
+                                    android:maxLength="6"
+                                    android:textDirection="ltr" />
+                            </com.google.android.material.textfield.TextInputLayout>
+                        </LinearLayout>
+                    </LinearLayout>
+                </com.google.android.material.card.MaterialCardView>
+
+                <TextView
+                    android:id="@+id/tvMethodsTitle"
+                    style="@style/Widget.Hisn.SectionHeader"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="@dimen/hisn_space_xs"
+                    android:text="@string/plus_methods_title" />
+
+                <com.google.android.material.button.MaterialButtonToggleGroup
+                    android:id="@+id/toggleGroupPaymentRegion"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="@dimen/hisn_space_sm"
+                    android:visibility="gone"
+                    app:selectionRequired="true"
+                    app:singleSelection="true">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnRegionEgypt"
+                        style="@style/Widget.Hisn.Button.Segmented"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:ellipsize="end"
+                        android:gravity="center"
+                        android:maxLines="2"
+                        android:paddingHorizontal="8dp"
+                        android:text="@string/plus_region_egypt" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnRegionIntl"
+                        style="@style/Widget.Hisn.Button.Segmented"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:ellipsize="end"
+                        android:gravity="center"
+                        android:maxLines="2"
+                        android:paddingHorizontal="8dp"
+                        android:text="@string/plus_region_international" />
+                </com.google.android.material.button.MaterialButtonToggleGroup>
+
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/rvPaymentMethods"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="@dimen/hisn_space_md"
+                    android:nestedScrollingEnabled="false" />
+
+                <!-- BLOCK 5: Calm Footer (Meter + Comparison + Gifting + Links + Legal) -->
                 <com.google.android.material.card.MaterialCardView
                     android:id="@+id/cardTransparencyMeter"
                     style="@style/Widget.Hisn.Card.Surface"
@@ -415,8 +713,7 @@
                                 android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
                                 android:textColor="?attr/colorOnCautionContainer"
                                 android:visibility="gone"
-                                tools:text="قيد المراجعة"
-                                tools:visibility="visible" />
+                                tools:text="قيد المراجعة" />
                         </LinearLayout>
 
                         <com.google.android.material.progressindicator.LinearProgressIndicator
@@ -464,501 +761,6 @@
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
 
-                <!-- 7. Top 4 Visual Highlights + Free Studio Trial CTA -->
-                <com.google.android.material.card.MaterialCardView
-                    android:id="@+id/cardPlusHighlights"
-                    style="@style/Widget.Hisn.Card.Surface"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginBottom="@dimen/hisn_space_md">
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:orientation="vertical"
-                        android:padding="@dimen/hisn_space_md">
-
-                        <TextView
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginBottom="@dimen/hisn_space_sm"
-                            android:text="@string/plus_highlights_title"
-                            android:textAlignment="viewStart"
-                            android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
-                            android:textColor="?attr/colorOnSurface" />
-
-                        <!-- Row 1: Stealth & Privacy -->
-                        <LinearLayout
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginBottom="@dimen/hisn_space_sm"
-                            android:gravity="center_vertical"
-                            android:orientation="horizontal">
-
-                            <ImageView
-                                android:layout_width="@dimen/hisn_icon_md"
-                                android:layout_height="@dimen/hisn_icon_md"
-                                android:layout_marginEnd="@dimen/hisn_space_sm"
-                                android:contentDescription="@null"
-                                android:src="@drawable/ic_shield_incognito"
-                                app:tint="?attr/colorPlusGold" />
-
-                            <LinearLayout
-                                android:layout_width="0dp"
-                                android:layout_height="wrap_content"
-                                android:layout_weight="1"
-                                android:orientation="vertical">
-
-                                <TextView
-                                    android:layout_width="match_parent"
-                                    android:layout_height="wrap_content"
-                                    android:text="@string/plus_highlight_stealth_title"
-                                    android:textAlignment="viewStart"
-                                    android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
-                                    android:textColor="?attr/colorOnSurface" />
-
-                                <TextView
-                                    android:layout_width="match_parent"
-                                    android:layout_height="wrap_content"
-                                    android:text="@string/plus_highlight_stealth_desc"
-                                    android:textAlignment="viewStart"
-                                    android:textAppearance="@style/TextAppearance.Hisn.Caption"
-                                    android:textColor="?attr/colorOnSurfaceVariant" />
-                            </LinearLayout>
-                        </LinearLayout>
-
-                        <!-- Row 2: 3x Smart Assistant Quota -->
-                        <LinearLayout
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginBottom="@dimen/hisn_space_sm"
-                            android:gravity="center_vertical"
-                            android:orientation="horizontal">
-
-                            <ImageView
-                                android:layout_width="@dimen/hisn_icon_md"
-                                android:layout_height="@dimen/hisn_icon_md"
-                                android:layout_marginEnd="@dimen/hisn_space_sm"
-                                android:contentDescription="@null"
-                                android:src="@drawable/ic_ai_shield"
-                                app:tint="?attr/colorPlusGold" />
-
-                            <LinearLayout
-                                android:layout_width="0dp"
-                                android:layout_height="wrap_content"
-                                android:layout_weight="1"
-                                android:orientation="vertical">
-
-                                <TextView
-                                    android:layout_width="match_parent"
-                                    android:layout_height="wrap_content"
-                                    android:text="@string/plus_highlight_assistant_title"
-                                    android:textAlignment="viewStart"
-                                    android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
-                                    android:textColor="?attr/colorOnSurface" />
-
-                                <TextView
-                                    android:layout_width="match_parent"
-                                    android:layout_height="wrap_content"
-                                    android:text="@string/plus_highlight_assistant_desc"
-                                    android:textAlignment="viewStart"
-                                    android:textAppearance="@style/TextAppearance.Hisn.Caption"
-                                    android:textColor="?attr/colorOnSurfaceVariant" />
-                            </LinearLayout>
-                        </LinearLayout>
-
-                        <!-- Row 3: Themes & Widgets -->
-                        <LinearLayout
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginBottom="@dimen/hisn_space_sm"
-                            android:gravity="center_vertical"
-                            android:orientation="horizontal">
-
-                            <ImageView
-                                android:layout_width="@dimen/hisn_icon_md"
-                                android:layout_height="@dimen/hisn_icon_md"
-                                android:layout_marginEnd="@dimen/hisn_space_sm"
-                                android:contentDescription="@null"
-                                android:src="@drawable/ic_theme_mode"
-                                app:tint="?attr/colorPlusGold" />
-
-                            <LinearLayout
-                                android:layout_width="0dp"
-                                android:layout_height="wrap_content"
-                                android:layout_weight="1"
-                                android:orientation="vertical">
-
-                                <TextView
-                                    android:layout_width="match_parent"
-                                    android:layout_height="wrap_content"
-                                    android:text="@string/plus_highlight_themes_title"
-                                    android:textAlignment="viewStart"
-                                    android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
-                                    android:textColor="?attr/colorOnSurface" />
-
-                                <TextView
-                                    android:layout_width="match_parent"
-                                    android:layout_height="wrap_content"
-                                    android:text="@string/plus_highlight_themes_desc"
-                                    android:textAlignment="viewStart"
-                                    android:textAppearance="@style/TextAppearance.Hisn.Caption"
-                                    android:textColor="?attr/colorOnSurfaceVariant" />
-                            </LinearLayout>
-                        </LinearLayout>
-
-                        <!-- Row 4: Daily Care & Fast Loophole Fixes -->
-                        <LinearLayout
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:gravity="center_vertical"
-                            android:orientation="horizontal">
-
-                            <ImageView
-                                android:layout_width="@dimen/hisn_icon_md"
-                                android:layout_height="@dimen/hisn_icon_md"
-                                android:layout_marginEnd="@dimen/hisn_space_sm"
-                                android:contentDescription="@null"
-                                android:src="@drawable/ic_assistant_shield_gap"
-                                app:tint="?attr/colorPlusGold" />
-
-                            <LinearLayout
-                                android:layout_width="0dp"
-                                android:layout_height="wrap_content"
-                                android:layout_weight="1"
-                                android:orientation="vertical">
-
-                                <TextView
-                                    android:layout_width="match_parent"
-                                    android:layout_height="wrap_content"
-                                    android:text="@string/plus_highlight_updates_title"
-                                    android:textAlignment="viewStart"
-                                    android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
-                                    android:textColor="?attr/colorOnSurface" />
-
-                                <TextView
-                                    android:layout_width="match_parent"
-                                    android:layout_height="wrap_content"
-                                    android:text="@string/plus_highlight_updates_desc"
-                                    android:textAlignment="viewStart"
-                                    android:textAppearance="@style/TextAppearance.Hisn.Caption"
-                                    android:textColor="?attr/colorOnSurfaceVariant" />
-                            </LinearLayout>
-                        </LinearLayout>
-
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btnTryStudioFree"
-                            style="@style/Widget.Hisn.Button.Tonal"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="@dimen/hisn_space_md"
-                            android:text="@string/plus_try_studio_free_cta"
-                            app:icon="@drawable/ic_plus_star"
-                            app:iconGravity="textStart" />
-                    </LinearLayout>
-                </com.google.android.material.card.MaterialCardView>
-
-                <!-- 8. Standard Plan Selector (Hidden for Active Subscribers) -->
-                <LinearLayout
-                    android:id="@+id/layoutStandardPlans"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical">
-
-                    <TextView
-                        style="@style/Widget.Hisn.SectionHeader"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginBottom="@dimen/hisn_space_xs"
-                        android:text="@string/plus_plans_title" />
-
-                    <com.google.android.material.card.MaterialCardView
-                        android:id="@+id/cardPrimaryPlan"
-                        style="@style/Widget.Hisn.Card.InteractiveTile"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginBottom="@dimen/hisn_space_xs"
-                        app:cardBackgroundColor="?attr/colorPlusGoldContainer"
-                        app:strokeColor="?attr/colorPlusGold"
-                        app:strokeWidth="2dp">
-
-                        <LinearLayout
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:orientation="vertical"
-                            android:padding="@dimen/hisn_space_md">
-
-                            <TextView
-                                android:id="@+id/tvPrimaryPlanTitle"
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:ellipsize="end"
-                                android:maxLines="2"
-                                android:textAlignment="viewStart"
-                                android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
-                                android:textColor="?attr/colorOnSurface" />
-
-                            <LinearLayout
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="@dimen/hisn_space_xs"
-                                android:gravity="center_vertical"
-                                android:orientation="horizontal">
-
-                                <TextView
-                                    android:id="@+id/tvPrimaryPlanPrice"
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginEnd="@dimen/hisn_space_sm"
-                                    android:textAlignment="viewStart"
-                                    android:textAppearance="@style/TextAppearance.Hisn.NumericStat"
-                                    android:textColor="?attr/colorPlusGold" />
-
-                                <TextView
-                                    android:id="@+id/tvPrimaryPlanBadge"
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:background="@drawable/bg_plus_gold_badge"
-                                    android:ellipsize="end"
-                                    android:maxLines="1"
-                                    android:paddingHorizontal="@dimen/hisn_space_sm"
-                                    android:paddingVertical="@dimen/hisn_space_xxs"
-                                    android:text="@string/plus_plan_primary_badge"
-                                    android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
-                                    android:textColor="?attr/colorOnPlusGoldContainer" />
-                            </LinearLayout>
-
-                            <TextView
-                                android:id="@+id/tvPrimaryPlanSubtitle"
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="@dimen/hisn_space_xs"
-                                android:textAlignment="viewStart"
-                                android:textAppearance="@style/TextAppearance.Hisn.Caption"
-                                android:textColor="?attr/colorOnSurfaceVariant" />
-                        </LinearLayout>
-                    </com.google.android.material.card.MaterialCardView>
-
-                    <com.google.android.material.card.MaterialCardView
-                        android:id="@+id/cardSecondaryPlan"
-                        style="@style/Widget.Hisn.Card.InteractiveTile"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginBottom="@dimen/hisn_space_md"
-                        app:strokeWidth="1dp">
-
-                        <LinearLayout
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:gravity="center_vertical"
-                            android:orientation="horizontal"
-                            android:paddingHorizontal="@dimen/hisn_space_md"
-                            android:paddingVertical="@dimen/hisn_space_sm">
-
-                            <TextView
-                                android:id="@+id/tvSecondaryPlanLabel"
-                                android:layout_width="0dp"
-                                android:layout_height="wrap_content"
-                                android:layout_marginEnd="@dimen/hisn_space_xs"
-                                android:layout_weight="1"
-                                android:ellipsize="end"
-                                android:maxLines="2"
-                                android:textAlignment="viewStart"
-                                android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
-                                android:textColor="?attr/colorOnSurfaceVariant" />
-
-                            <TextView
-                                android:id="@+id/tvSecondaryPlanPrice"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
-                                android:textColor="?attr/colorOnSurface" />
-                        </LinearLayout>
-                    </com.google.android.material.card.MaterialCardView>
-                </LinearLayout>
-
-                <!-- 8b. Hisn Partner Appreciation Card (500 / 1000 / Custom EGP) -->
-                <com.google.android.material.card.MaterialCardView
-                    android:id="@+id/cardPartnerPlan"
-                    style="@style/Widget.Hisn.Card.Surface"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginBottom="@dimen/hisn_space_md"
-                    app:strokeColor="?attr/colorOutlineVariant"
-                    app:strokeWidth="1dp">
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:orientation="vertical"
-                        android:padding="@dimen/hisn_space_md">
-
-                        <LinearLayout
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:gravity="center_vertical"
-                            android:orientation="horizontal">
-
-                            <ImageView
-                                android:layout_width="@dimen/hisn_icon_sm"
-                                android:layout_height="@dimen/hisn_icon_sm"
-                                android:layout_marginEnd="@dimen/hisn_space_xs"
-                                android:contentDescription="@null"
-                                android:src="@drawable/ic_plus_star"
-                                app:tint="?attr/colorPlusGold" />
-
-                            <TextView
-                                android:layout_width="0dp"
-                                android:layout_height="wrap_content"
-                                android:layout_marginEnd="@dimen/hisn_space_xs"
-                                android:layout_weight="1"
-                                android:ellipsize="end"
-                                android:maxLines="2"
-                                android:text="@string/plus_partner_card_title"
-                                android:textAlignment="viewStart"
-                                android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
-                                android:textColor="?attr/colorOnSurface" />
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:background="@drawable/bg_plus_gold_badge"
-                                android:ellipsize="end"
-                                android:maxLines="1"
-                                android:paddingHorizontal="@dimen/hisn_space_xs"
-                                android:paddingVertical="2dp"
-                                android:text="@string/plus_partner_card_badge"
-                                android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
-                                android:textColor="?attr/colorOnPlusGoldContainer" />
-                        </LinearLayout>
-
-                        <TextView
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="@dimen/hisn_space_xs"
-                            android:text="@string/plus_partner_card_desc"
-                            android:textAlignment="viewStart"
-                            android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
-                            android:textColor="?attr/colorOnSurfaceVariant" />
-
-                        <com.google.android.material.chip.ChipGroup
-                            android:id="@+id/chipGroupPartnerAmounts"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="@dimen/hisn_space_sm"
-                            app:selectionRequired="false"
-                            app:singleSelection="true">
-
-                            <com.google.android.material.chip.Chip
-                                android:id="@+id/chipPartner500"
-                                style="@style/Widget.Hisn.Chip.Filter"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="@string/plus_partner_chip_500" />
-
-                            <com.google.android.material.chip.Chip
-                                android:id="@+id/chipPartner1000"
-                                style="@style/Widget.Hisn.Chip.Filter"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="@string/plus_partner_chip_1000" />
-
-                            <com.google.android.material.chip.Chip
-                                android:id="@+id/chipPartnerCustom"
-                                style="@style/Widget.Hisn.Chip.Filter"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="@string/plus_partner_chip_custom" />
-                        </com.google.android.material.chip.ChipGroup>
-
-                        <com.google.android.material.textfield.TextInputLayout
-                            android:id="@+id/tilPartnerCustomAmount"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="@dimen/hisn_space_xs"
-                            android:hint="@string/plus_partner_custom_amount_hint"
-                            android:visibility="gone">
-
-                            <com.google.android.material.textfield.TextInputEditText
-                                android:id="@+id/etPartnerCustomAmount"
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:inputType="number"
-                                android:maxLength="6"
-                                android:textDirection="ltr" />
-                        </com.google.android.material.textfield.TextInputLayout>
-                    </LinearLayout>
-                </com.google.android.material.card.MaterialCardView>
-
-                <!-- 9. Transfer Methods + Primary CTA + ETA Hint -->
-                <TextView
-                    android:id="@+id/tvMethodsTitle"
-                    style="@style/Widget.Hisn.SectionHeader"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginBottom="@dimen/hisn_space_xs"
-                    android:text="@string/plus_methods_title" />
-
-                <com.google.android.material.button.MaterialButtonToggleGroup
-                    android:id="@+id/toggleGroupPaymentRegion"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginBottom="@dimen/hisn_space_sm"
-                    android:visibility="gone"
-                    app:selectionRequired="true"
-                    app:singleSelection="true">
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnRegionEgypt"
-                        style="@style/Widget.Hisn.Button.Segmented"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:ellipsize="end"
-                        android:gravity="center"
-                        android:maxLines="2"
-                        android:paddingHorizontal="8dp"
-                        android:text="@string/plus_region_egypt" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnRegionIntl"
-                        style="@style/Widget.Hisn.Button.Segmented"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:ellipsize="end"
-                        android:gravity="center"
-                        android:maxLines="2"
-                        android:paddingHorizontal="8dp"
-                        android:text="@string/plus_region_international" />
-                </com.google.android.material.button.MaterialButtonToggleGroup>
-
-                <androidx.recyclerview.widget.RecyclerView
-                    android:id="@+id/rvPaymentMethods"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginBottom="@dimen/hisn_space_sm"
-                    android:nestedScrollingEnabled="false" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnConfirmTransfer"
-                    style="@style/Widget.Hisn.Button.Primary"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:minHeight="54dp"
-                    android:text="@string/plus_cta_confirm_transfer" />
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="@dimen/hisn_space_xxs"
-                    android:layout_marginBottom="@dimen/hisn_space_lg"
-                    android:gravity="center"
-                    android:text="@string/plus_transfer_eta_hint"
-                    android:textAppearance="@style/TextAppearance.Hisn.Caption"
-                    android:textColor="?attr/colorOnSurfaceVariant" />
-
-                <!-- 10. Collapsible Full Comparison Card (Collapsed by default) -->
                 <com.google.android.material.card.MaterialCardView
                     android:id="@+id/cardComparisonToggle"
                     style="@style/Widget.Hisn.Card.Surface"
@@ -1008,8 +810,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:orientation="vertical"
-                            android:visibility="gone"
-                            tools:visibility="visible">
+                            android:visibility="gone">
 
                             <LinearLayout
                                 android:layout_width="match_parent"
@@ -1055,7 +856,6 @@
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
 
-                <!-- 11. Compact Gifting Bar (Always calm & minimal) -->
                 <com.google.android.material.card.MaterialCardView
                     android:id="@+id/cardGiftingCompact"
                     style="@style/Widget.Hisn.Card.Subtle"
@@ -1095,50 +895,83 @@
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
 
-                <!-- 12. Share App & Support Links -->
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnShareApp"
-                    style="@style/Widget.Hisn.Button.Outlined"
+                <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="@dimen/hisn_space_md"
-                    android:text="@string/plus_share_btn_label"
-                    app:icon="@drawable/ic_share"
-                    app:iconGravity="textStart" />
+                    android:layout_marginTop="@dimen/hisn_space_sm"
+                    android:orientation="horizontal">
 
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnSupportTelegram"
-                    style="@style/Widget.Hisn.Button.Text"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="@dimen/hisn_space_xs"
-                    android:text="@string/plus_support_telegram_cta"
-                    android:visibility="gone"
-                    app:icon="@drawable/ic_open_in_new"
-                    app:iconGravity="textStart" />
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnShareApp"
+                        style="@style/Widget.Hisn.Button.Outlined"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="@dimen/hisn_space_xs"
+                        android:layout_weight="1"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:text="@string/plus_share_btn_label"
+                        app:icon="@drawable/ic_share"
+                        app:iconGravity="textStart" />
 
-                <!-- 13. Legal Transparency Disclosure (Quiet footer at bottom) -->
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnSupportTelegram"
+                        style="@style/Widget.Hisn.Button.Text"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:text="@string/plus_support_telegram_cta"
+                        android:visibility="gone"
+                        app:icon="@drawable/ic_open_in_new"
+                        app:iconGravity="textStart" />
+                </LinearLayout>
+
                 <com.google.android.material.card.MaterialCardView
                     android:id="@+id/cardLegalNotice"
                     style="@style/Widget.Hisn.Card.Subtle"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="@dimen/hisn_space_md">
+                    android:layout_marginTop="@dimen/hisn_space_sm">
 
                     <TextView
                         android:id="@+id/tvLegalNotice"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:paddingStart="@dimen/hisn_space_md"
-                        android:paddingTop="@dimen/hisn_space_sm"
-                        android:paddingEnd="@dimen/hisn_space_md"
-                        android:paddingBottom="@dimen/hisn_space_sm"
+                        android:paddingHorizontal="@dimen/hisn_space_md"
+                        android:paddingVertical="@dimen/hisn_space_sm"
                         android:text="@string/plus_legal_notice"
                         android:textAlignment="viewStart"
-                        android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+                        android:textAppearance="@style/TextAppearance.Hisn.Caption"
                         android:textColor="?attr/colorOnSurfaceVariant" />
                 </com.google.android.material.card.MaterialCardView>
             </LinearLayout>
         </androidx.core.widget.NestedScrollView>
     </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
+
+    <!-- Sticky Bottom Confirmation CTA Bar -->
+    <com.google.android.material.card.MaterialCardView
+        android:id="@+id/cardStickyConfirmBar"
+        style="@style/Widget.Hisn.Card.StickyBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingHorizontal="@dimen/hisn_screen_horizontal_padding"
+            android:paddingVertical="@dimen/hisn_space_xs">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnConfirmTransfer"
+                style="@style/Widget.Hisn.Button.Primary"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="52dp"
+                android:text="@string/plus_cta_confirm_transfer_instant"
+                android:textAppearance="@style/TextAppearance.Hisn.TitleSmall" />
+        </LinearLayout>
+    </com.google.android.material.card.MaterialCardView>
 </LinearLayout>

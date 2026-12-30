@@ -99,12 +99,16 @@ class PlusPaymentConfirmBottomSheet : BottomSheetDialogFragment() {
             selectedChannelId = arguments?.getString(ARG_INITIAL_CHANNEL_ID)
         }
 
+        val fromReturn = arguments?.getBoolean(ARG_FROM_PAYMENT_RETURN, false) == true
+        binding.cardReturnWelcomeBanner.isVisible = fromReturn
+
         val initialGiftMode = PlusGiftMode.fromWire(arguments?.getString(ARG_GIFT_MODE))
         when (initialGiftMode) {
             PlusGiftMode.DIRECT_CODE -> binding.chipGiftDirect.isChecked = true
             PlusGiftMode.VAULT -> binding.chipGiftVault.isChecked = true
             PlusGiftMode.SELF -> binding.chipGiftSelf.isChecked = true
         }
+        updateSubmitButtonLabel(initialGiftMode)
 
         renderConfigDrivenUi(viewModel.uiState.value)
         setupListeners()
@@ -216,9 +220,26 @@ class PlusPaymentConfirmBottomSheet : BottomSheetDialogFragment() {
         else -> R.string.plus_sheet_sender_error
     }
 
+    private fun updateSubmitButtonLabel(giftMode: PlusGiftMode) {
+        val labelRes = if (giftMode == PlusGiftMode.SELF) {
+            R.string.plus_sheet_submit_btn_instant
+        } else {
+            R.string.plus_sheet_submit_btn
+        }
+        binding.btnSubmitConfirm.setText(labelRes)
+    }
+
     private fun setupListeners() {
         binding.etSenderRef.doAfterTextChanged { dismissGuard?.syncState() }
         binding.etNote.doAfterTextChanged { dismissGuard?.syncState() }
+        binding.chipGroupGiftMode.setOnCheckedStateChangeListener { _, checkedIds ->
+            val mode = when (checkedIds.firstOrNull()) {
+                R.id.chipGiftDirect -> PlusGiftMode.DIRECT_CODE
+                R.id.chipGiftVault -> PlusGiftMode.VAULT
+                else -> PlusGiftMode.SELF
+            }
+            updateSubmitButtonLabel(mode)
+        }
 
         binding.btnAttachReceipt.setOnClickListener {
             pickMediaLauncher.launch(
@@ -336,13 +357,15 @@ class PlusPaymentConfirmBottomSheet : BottomSheetDialogFragment() {
         private const val ARG_PLAN_ID = "arg_plan_id"
         private const val ARG_AMOUNT_EGP = "arg_amount_egp"
         private const val ARG_INITIAL_CHANNEL_ID = "arg_initial_channel_id"
+        private const val ARG_FROM_PAYMENT_RETURN = "arg_from_payment_return"
         private const val KEY_SELECTED_CHANNEL_ID = "key_selected_channel_id"
 
         fun newInstance(
             initialGiftMode: PlusGiftMode = PlusGiftMode.SELF,
             planId: String? = null,
             amountEgp: Int? = null,
-            initialChannelId: String? = null
+            initialChannelId: String? = null,
+            fromPaymentReturn: Boolean = false
         ): PlusPaymentConfirmBottomSheet {
             return PlusPaymentConfirmBottomSheet().apply {
                 arguments = Bundle().apply {
@@ -350,6 +373,7 @@ class PlusPaymentConfirmBottomSheet : BottomSheetDialogFragment() {
                     if (!planId.isNullOrBlank()) putString(ARG_PLAN_ID, planId)
                     if (amountEgp != null) putInt(ARG_AMOUNT_EGP, amountEgp)
                     if (!initialChannelId.isNullOrBlank()) putString(ARG_INITIAL_CHANNEL_ID, initialChannelId)
+                    putBoolean(ARG_FROM_PAYMENT_RETURN, fromPaymentReturn)
                 }
             }
         }

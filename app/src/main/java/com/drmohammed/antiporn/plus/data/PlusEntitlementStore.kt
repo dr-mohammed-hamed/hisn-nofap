@@ -3,26 +3,26 @@ package com.drmohammed.antiporn.plus.data
 import android.content.Context
 import androidx.annotation.VisibleForTesting
 import com.drmohammed.antiporn.BuildConfig
-import com.drmohammed.antiporn.core.crypto.Ed25519SignatureVerifier
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.plus.model.PlusAccountSnapshot
 import com.drmohammed.antiporn.plus.model.PlusEntitlementState
 import com.drmohammed.antiporn.plus.model.PlusEntitlementTokenPayload
 import com.drmohammed.antiporn.plus.model.PlusMeterBaseline
 import com.drmohammed.antiporn.plus.model.PlusPendingRequestSummary
+import com.drmohammed.antiporn.plus.model.PlusPlan
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import timber.log.Timber
-import kotlin.math.ceil
 
 sealed interface TokenVerificationResult {
     data class Valid(
         val token: String,
         val payload: PlusEntitlementTokenPayload,
         val inGracePeriod: Boolean,
-        val daysRemaining: Int
+        val daysRemaining: Int,
+        val hoursRemaining: Int = daysRemaining * 24
     ) : TokenVerificationResult
 
     data class Invalid(val reason: String) : TokenVerificationResult
@@ -92,16 +92,17 @@ class PlusEntitlementStore internal constructor(
         PlusPendingRequestSummary.fromJson(kvStore.getString(KEY_LATEST_REQUEST_JSON))
 
     @Volatile
-    private var cachedGiftVaultAvailable: Boolean =
-        kvStore.getBoolean(KEY_GIFT_VAULT_AVAILABLE, false)
-
+    private var cachedGiftVaultAvailable: Boolean = kvStore.getBoolean(KEY_GIFT_VAULT_AVAILABLE, false)
     @Volatile
-    private var cachedLastSyncedAtMs: Long =
-        kvStore.getLong(KEY_LAST_SYNCED_AT_MS, 0L)
-
+    private var cachedTrialEligible: Boolean = kvStore.getBoolean(KEY_TRIAL_ELIGIBLE, false)
     @Volatile
-    private var cachedLastWelcomedKey: String? =
-        kvStore.getString(KEY_LAST_WELCOMED_ACTIVATION)
+    private var cachedLastSeenTrialLicenseId: String? = kvStore.getString(KEY_LAST_SEEN_TRIAL_LICENSE_ID)
+    @Volatile
+    private var cachedTrialExpiredDismissed: Boolean = kvStore.getBoolean(KEY_TRIAL_EXPIRED_PROMPT_DISMISSED, false)
+    @Volatile
+    private var cachedLastSyncedAtMs: Long = kvStore.getLong(KEY_LAST_SYNCED_AT_MS, 0L)
+    @Volatile
+    private var cachedLastWelcomedKey: String? = kvStore.getString(KEY_LAST_WELCOMED_ACTIVATION)
 
     @Volatile
     private var cachedMeterBaseline: PlusMeterBaseline = PlusMeterBaseline(
@@ -117,12 +118,17 @@ class PlusEntitlementStore internal constructor(
     fun currentSnapshot(): PlusAccountSnapshot = synchronized(storeLock) {
         val state = evaluateCurrentStateLocked()
         cachedVerifiedState = state
+        val trialJustExpired = state !is PlusEntitlementState.Active &&
+            !cachedLastSeenTrialLicenseId.isNullOrBlank() &&
+            !cachedTrialExpiredDismissed
         PlusAccountSnapshot(
             state = state,
             latestRequest = cachedLatestRequest,
             giftVaultAvailable = cachedGiftVaultAvailable,
             lastSyncedAtMs = cachedLastSyncedAtMs,
-            isRefreshing = false
+            isRefreshing = false,
+            trialEligible = cachedTrialEligible && state !is PlusEntitlementState.Active,
+            trialJustExpired = trialJustExpired
         )
     }
 
@@ -135,7 +141,7 @@ class PlusEntitlementStore internal constructor(
 
     fun getUnwelcomedActiveEntitlement(): PlusEntitlementState.Active? = synchronized(storeLock) {
         val active = evaluateCurrentStateLocked() as? PlusEntitlementState.Active ?: return@synchronized null
-        if (active.inGracePeriod) return@synchronized null
+        if (active.inGracePeriod || active.isTrial || active.isProvisionalPending) return@synchronized null
         val key = activationWelcomeKey(active.payload.licenseId, active.payload.epoch)
         if (cachedLastWelcomedKey == key) null else active
     }
@@ -181,35 +187,16 @@ class PlusEntitlementStore internal constructor(
             cached.publicKey == publicKey &&
             cached.localInstallId == localInstallId
         ) {
-            return evaluatePayloadWindow(trimmed, cached.payload, nowMs)
+            return PlusTokenWindowEvaluator.evaluatePayloadWindow(trimmed, cached.payload, nowMs)
         }
 
-        val payloadBytes = Ed25519SignatureVerifier.decodeBase64Url(parts[0])
-            ?: return TokenVerificationResult.Invalid("invalid_payload_encoding")
-        val sigBytes = Ed25519SignatureVerifier.decodeBase64Url(parts[1])
-            ?: return TokenVerificationResult.Invalid("invalid_signature_encoding")
-
-        val signedBytes = parts[0].toByteArray(Charsets.UTF_8)
-        signatureVerificationCountForTest++
-        val sigValid = Ed25519SignatureVerifier.verifyRawSignature(signedBytes, sigBytes, publicKey)
-        if (!sigValid) {
-            return TokenVerificationResult.Invalid("invalid_signature")
-        }
-
-        val payload = PlusEntitlementTokenPayload.fromJson(String(payloadBytes, Charsets.UTF_8))
-            ?: return TokenVerificationResult.Invalid("invalid_payload_json")
-
-        if (payload.version != SUPPORTED_TOKEN_VERSION) {
-            return TokenVerificationResult.Invalid("unsupported_version")
-        }
-        if (payload.tier != REQUIRED_TIER) {
-            return TokenVerificationResult.Invalid("invalid_tier")
-        }
-        if (payload.installId != localInstallId) {
-            return TokenVerificationResult.Invalid("install_id_mismatch")
-        }
-        if (payload.expiresAtMs <= payload.issuedAtMs) {
-            return TokenVerificationResult.Invalid("invalid_window")
+        val payload = PlusTokenWindowEvaluator.verifySignatureAndParsePayload(
+            token = trimmed,
+            publicKey = publicKey,
+            localInstallId = localInstallId,
+            onVerifyAttempt = { signatureVerificationCountForTest++ }
+        ).getOrElse { err ->
+            return TokenVerificationResult.Invalid(err.message ?: "invalid_token")
         }
 
         synchronized(storeLock) {
@@ -221,36 +208,7 @@ class PlusEntitlementStore internal constructor(
             )
         }
 
-        return evaluatePayloadWindow(trimmed, payload, nowMs)
-    }
-
-    private fun evaluatePayloadWindow(
-        token: String,
-        payload: PlusEntitlementTokenPayload,
-        nowMs: Long
-    ): TokenVerificationResult {
-        if (payload.expiresAtMs <= payload.issuedAtMs) {
-            return TokenVerificationResult.Invalid("invalid_window")
-        }
-        val graceDeadlineMs = if (payload.expiresAtMs > Long.MAX_VALUE - GRACE_PERIOD_MS) {
-            Long.MAX_VALUE
-        } else {
-            payload.expiresAtMs + GRACE_PERIOD_MS
-        }
-        if (nowMs > graceDeadlineMs) {
-            return TokenVerificationResult.Invalid("expired_past_grace")
-        }
-
-        val inGrace = nowMs > payload.expiresAtMs
-        val remainingMs = (payload.expiresAtMs - nowMs).coerceAtLeast(0L)
-        val daysRemaining = if (remainingMs == 0L) 0 else ceil(remainingMs.toDouble() / DAY_MS).toInt()
-
-        return TokenVerificationResult.Valid(
-            token = token,
-            payload = payload,
-            inGracePeriod = inGrace,
-            daysRemaining = daysRemaining
-        )
+        return PlusTokenWindowEvaluator.evaluatePayloadWindow(trimmed, payload, nowMs)
     }
 
     suspend fun saveVerifiedToken(token: String): TokenVerificationResult =
@@ -258,13 +216,35 @@ class PlusEntitlementStore internal constructor(
             val result = verifyToken(token)
             if (result is TokenVerificationResult.Valid) {
                 synchronized(storeLock) {
-                    if (kvStore.commitBatch(mapOf(KEY_TOKEN to result.token))) {
+                    val isTrial = result.payload.planId == PlusPlan.TRIAL_48H_ID
+                    val isProvisional = result.payload.planId == PlusPlan.PENDING_12H_ID
+                    val batch = mutableMapOf<String, Any?>(
+                        KEY_TOKEN to result.token,
+                        KEY_TRIAL_ELIGIBLE to false
+                    )
+                    if (isTrial) {
+                        batch[KEY_LAST_SEEN_TRIAL_LICENSE_ID] = result.payload.licenseId
+                        batch[KEY_TRIAL_EXPIRED_PROMPT_DISMISSED] = false
+                    } else if (!isProvisional) {
+                        batch[KEY_LAST_SEEN_TRIAL_LICENSE_ID] = null
+                        batch[KEY_TRIAL_EXPIRED_PROMPT_DISMISSED] = true
+                    }
+                    if (kvStore.commitBatch(batch)) {
                         cachedToken = result.token
+                        cachedTrialEligible = false
+                        if (isTrial) {
+                            cachedLastSeenTrialLicenseId = result.payload.licenseId
+                            cachedTrialExpiredDismissed = false
+                        } else if (!isProvisional) {
+                            cachedLastSeenTrialLicenseId = null
+                            cachedTrialExpiredDismissed = true
+                        }
                         cachedVerifiedState = PlusEntitlementState.Active(
                             token = result.token,
                             payload = result.payload,
                             inGracePeriod = result.inGracePeriod,
-                            daysRemaining = result.daysRemaining
+                            daysRemaining = result.daysRemaining,
+                            hoursRemaining = result.hoursRemaining
                         )
                     } else {
                         Timber.tag(TAG).w("Failed committing verified Plus token to disk")
@@ -294,7 +274,8 @@ class PlusEntitlementStore internal constructor(
     suspend fun updateSyncMetadata(
         latestRequest: PlusPendingRequestSummary?,
         giftVaultAvailable: Boolean,
-        syncedAtMs: Long = nowMsProvider()
+        syncedAtMs: Long = nowMsProvider(),
+        trialEligible: Boolean = cachedTrialEligible
     ) {
         withContext(Dispatchers.IO) {
             synchronized(storeLock) {
@@ -302,18 +283,32 @@ class PlusEntitlementStore internal constructor(
                     mapOf(
                         KEY_LATEST_REQUEST_JSON to latestRequest?.toJson()?.toString(),
                         KEY_GIFT_VAULT_AVAILABLE to giftVaultAvailable,
+                        KEY_TRIAL_ELIGIBLE to trialEligible,
                         KEY_LAST_SYNCED_AT_MS to syncedAtMs
                     )
                 )
                 if (committed) {
                     cachedLatestRequest = latestRequest
                     cachedGiftVaultAvailable = giftVaultAvailable
+                    cachedTrialEligible = trialEligible
                     cachedLastSyncedAtMs = syncedAtMs
                     cachedVerifiedState = evaluateCurrentStateLocked()
                 } else {
                     Timber.tag(TAG).w("Failed committing Plus sync metadata to disk")
                 }
             }
+        }
+    }
+
+    suspend fun dismissTrialExpiredPrompt(): Boolean = withContext(Dispatchers.IO) {
+        synchronized(storeLock) {
+            val committed = kvStore.commitBatch(mapOf(KEY_TRIAL_EXPIRED_PROMPT_DISMISSED to true))
+            if (committed) {
+                cachedTrialExpiredDismissed = true
+            } else {
+                Timber.tag(TAG).w("Failed committing dismissed trial-expired prompt flag")
+            }
+            committed
         }
     }
 
@@ -365,7 +360,8 @@ class PlusEntitlementStore internal constructor(
                         token = verified.token,
                         payload = verified.payload,
                         inGracePeriod = verified.inGracePeriod,
-                        daysRemaining = verified.daysRemaining
+                        daysRemaining = verified.daysRemaining,
+                        hoursRemaining = verified.hoursRemaining
                     )
                 }
                 is TokenVerificationResult.Invalid -> {
@@ -390,15 +386,17 @@ class PlusEntitlementStore internal constructor(
         private const val KEY_TOKEN = "signed_token"
         private const val KEY_LATEST_REQUEST_JSON = "latest_request_json"
         private const val KEY_GIFT_VAULT_AVAILABLE = "gift_vault_available"
+        private const val KEY_TRIAL_ELIGIBLE = "trial_eligible"
+        private const val KEY_LAST_SEEN_TRIAL_LICENSE_ID = "last_seen_trial_license_id"
+        private const val KEY_TRIAL_EXPIRED_PROMPT_DISMISSED = "trial_expired_prompt_dismissed"
         private const val KEY_LAST_SYNCED_AT_MS = "last_synced_at_ms"
         private const val KEY_LAST_WELCOMED_ACTIVATION = "last_welcomed_activation_key"
         private const val KEY_METER_SUPPORTERS_AT_SUBMIT = "meter_supporters_at_submit"
         private const val KEY_METER_UPDATED_AT_SUBMIT = "meter_updated_at_submit"
         private const val KEY_PENDING_SUBMITTED_AT_MS = "pending_submitted_at_ms"
-        private const val SUPPORTED_TOKEN_VERSION = 1
 
         fun activationWelcomeKey(licenseId: String, epoch: Int): String = "$licenseId:$epoch"
-        private const val REQUIRED_TIER = "plus"
+        const val HOUR_MS = 3_600_000L
         const val DAY_MS = 86_400_000L
         const val GRACE_PERIOD_MS = 3L * DAY_MS
     }

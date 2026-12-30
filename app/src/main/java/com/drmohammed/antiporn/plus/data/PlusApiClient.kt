@@ -27,14 +27,17 @@ class PlusApiException(
 ) : IOException(message)
 
 data class PlusSubmitRequestResult(
-    val request: PlusPendingRequestSummary
+    val request: PlusPendingRequestSummary,
+    val provisionalToken: String? = null,
+    val instantActivationGranted: Boolean = false
 )
 
 data class PlusRemoteStatusResponse(
     val active: Boolean,
     val token: String?,
     val latestRequest: PlusPendingRequestSummary?,
-    val giftVaultAvailable: Boolean
+    val giftVaultAvailable: Boolean,
+    val trialEligible: Boolean = false
 )
 
 data class PlusTokenResponse(
@@ -140,7 +143,11 @@ open class PlusApiClient(
                 val root = JSONObject(bodyText)
                 val summary = PlusPendingRequestSummary.fromJsonObject(root.optJSONObject("request"))
                     ?: throw PlusApiException(code, "invalid_response", message = "Missing request summary")
-                PlusSubmitRequestResult(summary)
+                val provisionalToken = root.optString("provisionalToken").trim().takeIf {
+                    it.isNotEmpty() && !root.isNull("provisionalToken")
+                }
+                val instantGranted = root.optBoolean("instantActivationGranted", false)
+                PlusSubmitRequestResult(summary, provisionalToken, instantGranted)
             } finally {
                 conn.disconnect()
             }
@@ -171,7 +178,8 @@ open class PlusApiClient(
                         active = root.optBoolean("active", false),
                         token = token,
                         latestRequest = latestReq,
-                        giftVaultAvailable = root.optBoolean("giftVaultAvailable", false)
+                        giftVaultAvailable = root.optBoolean("giftVaultAvailable", false),
+                        trialEligible = root.optBoolean("trialEligible", false)
                     )
                 } finally {
                     conn.disconnect()
@@ -213,6 +221,20 @@ open class PlusApiClient(
                     it.isNotEmpty() && !root.isNull("vaultId")
                 }
                 PlusTokenResponse(token = token, vaultId = vaultId)
+            }
+        }
+
+    open suspend fun startFreeTrial(): Result<PlusTokenResponse> =
+        withContext(Dispatchers.IO) {
+            runApiCall {
+                val base = requireConfiguredBaseUrl()
+                val installId = installIdProvider.getOrCreateInstallId()
+                val payload = JSONObject().apply { put("installId", installId) }
+                val root = postJson("$base/v1/trial/start", payload)
+                val token = root.optString("token").trim().takeIf {
+                    it.isNotEmpty() && !root.isNull("token")
+                } ?: throw PlusApiException(200, "missing_token", message = "Missing trial token")
+                PlusTokenResponse(token = token)
             }
         }
 

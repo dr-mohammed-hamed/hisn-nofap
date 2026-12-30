@@ -57,6 +57,7 @@ class PlusCustomizationViewModel(
     private val _uiState = MutableStateFlow(
         PlusCustomizationUiState(
             isPlusActive = entitlementManager.isPlusActiveNow(),
+            trialEligible = entitlementManager.snapshot.value.trialEligible,
             savedPrefs = appearanceStore.currentPrefs(),
             previewThemeId = previewTheme.value,
             previewFontId = previewFont.value,
@@ -72,6 +73,7 @@ class PlusCustomizationViewModel(
     private val _events = MutableSharedFlow<PlusCustomizationEvent>(extraBufferCapacity = 4)
     val events: SharedFlow<PlusCustomizationEvent> = _events.asSharedFlow()
     private val isApplyingIcon = AtomicBoolean(false)
+    private val isStartingTrial = AtomicBoolean(false)
     private var appearanceMutationJob: Job? = null
     private var doBrandingJob: Job? = null
     private var homeRibbonJob: Job? = null
@@ -96,6 +98,7 @@ class PlusCustomizationViewModel(
             ) { account, prefs, preview, selections ->
                 PlusCustomizationUiState(
                     isPlusActive = account.isPlusActive,
+                    trialEligible = account.trialEligible,
                     savedPrefs = prefs,
                     previewThemeId = preview[0] as PlusThemeId,
                     previewFontId = preview[1] as PlusFontId,
@@ -237,13 +240,40 @@ class PlusCustomizationViewModel(
     }
 
     fun onApplyPreviewClicked() {
-        if (!entitlementManager.isPlusActiveNow()) {
-            _events.tryEmit(PlusCustomizationEvent.OpenPaywall)
-            return
-        }
         val themeId = previewTheme.value
         val fontId = previewFont.value
         val backdropStyleId = previewBackdropStyle.value
+        if (!entitlementManager.isPlusActiveNow()) {
+            if (entitlementManager.snapshot.value.trialEligible) {
+                if (!isStartingTrial.compareAndSet(false, true)) return
+                activeScope.launch {
+                    try {
+                        val result = entitlementManager.startFreeTrial()
+                        if (result.isSuccess && entitlementManager.isPlusActiveNow()) {
+                            val saved = appearanceStore.update {
+                                it.copy(
+                                    themeId = themeId,
+                                    fontId = fontId,
+                                    backdropStyleId = backdropStyleId
+                                )
+                            }
+                            if (saved) {
+                                _events.emit(PlusCustomizationEvent.RecreateForAppearance(R.string.plus_trial_started_ok))
+                            } else {
+                                _events.emit(PlusCustomizationEvent.ShowFeedback(R.string.plus_studio_save_failed, isError = true))
+                            }
+                        } else {
+                            _events.emit(PlusCustomizationEvent.ShowFeedback(R.string.plus_sheet_submit_failed, isError = true))
+                        }
+                    } finally {
+                        isStartingTrial.set(false)
+                    }
+                }
+            } else {
+                _events.tryEmit(PlusCustomizationEvent.OpenPaywall)
+            }
+            return
+        }
         appearanceMutationJob?.cancel()
         appearanceMutationJob = activeScope.launch {
             val saved = appearanceStore.update {

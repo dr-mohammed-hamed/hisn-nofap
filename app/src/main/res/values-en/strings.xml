@@ -4020,8 +4020,8 @@
     <string name="settings_plus_banner_cta">Get Hisn Plus</string>
     <string name="settings_plus_themes_title">Theme Studio</string>
     <string name="settings_plus_themes_subtitle">Light, Dark &amp; AMOLED themes</string>
-    <string name="settings_plus_icons_title">App Icon &amp; Name</string>
-    <string name="settings_plus_icons_subtitle">Alternate icons, cloak mode &amp; Hisn Plus name</string>
+    <string name="settings_plus_icons_title">Stealth &amp; Privacy</string>
+    <string name="settings_plus_icons_subtitle">Discreet app icon and lock screen identity</string>
     <string name="settings_plus_fonts_title">Arabic Fonts</string>
     <string name="settings_plus_fonts_subtitle">Choose your preferred reading font</string>
     <string name="settings_plus_home_lock_title">System Text &amp; Lock Screen</string>
@@ -4585,4 +4585,68 @@
         <item quantity="one">You have %d request awaiting review</item>
         <item quantity="other">You have %d requests awaiting review</item>
     </plurals>
+
+    <!-- Hisn Plus V3: Conversion, Honesty & Simplified UX -->
+    <string name="plus_home_card_title_trial">Try Hisn Plus free for 48 hours</string>
+    <string name="plus_home_card_desc_trial">Unlock stealth icons (Calculator/Notes), calm themes, and 3x AI assistant quota free for 2 days — no card required.</string>
+    <string name="plus_home_card_cta_trial">Start Free Trial</string>
+
+    <string name="plus_voice_note_title">A short note from Hisn\'s developer</string>
+    <string name="plus_voice_note_subtitle">Voice message (under a minute) on the project and Plus</string>
+    <string name="plus_voice_note_play_cd">Play voice message</string>
+    <string name="plus_voice_note_pause_cd">Pause voice message</string>
+    <string name="plus_voice_note_time_format">%1$s / %2$s</string>
+
+    <string name="plus_stealth_preview_badge">Privacy &amp; Stealth</string>
+    <string name="plus_stealth_preview_title">Keep Hisn discreet from prying eyes</string>
+    <string name="plus_stealth_preview_before_label">Before</string>
+    <string name="plus_stealth_preview_after_label">With Plus</string>
+    <string name="plus_stealth_preview_lock_before">Managed by Hisn Protection</string>
+    <string name="plus_stealth_preview_lock_before_sub">Extra subtitle beneath lock clock</string>
+    <string name="plus_stealth_preview_lock_after">Managed by Device Management</string>
+    <string name="plus_stealth_preview_lock_after_sub">Neutral name • extra subtitle removed</string>
+    <string name="plus_stealth_preview_tap_hint">Tap any icon to preview its decoy name</string>
+    <string name="plus_stealth_preview_themes_link">Preview all themes</string>
+    <string name="plus_stealth_honest_note">Honest note: Android\'s built-in \"managed by organization\" badge cannot be removed without root; Stealth completely hides the Hisn name and icon and replaces them with a neutral name and decoy icon.</string>
+    <string name="plus_perk_chip_assistant">3x Smart Assistant</string>
+    <string name="plus_perk_chip_themes">AMOLED themes &amp; fonts</string>
+    <string name="plus_perk_chip_widgets">Emergency &amp; Dhikr widgets</string>
+    <string name="plus_hero_pledge_short" formatted="false">All core protection and recovery shields are 100% free forever</string>
+
+    <string name="plus_trial_card_badge">Free for 2 days</string>
+    <string name="plus_trial_card_title">Try Hisn Plus free for 48 hours</string>
+    <string name="plus_trial_card_desc">Unlock stealth icons, calm themes, and 3x AI assistant quota right away — no card or commitment.</string>
+    <string name="plus_trial_card_cta">Start 48h Free Trial</string>
+    <string name="plus_trial_started_ok">Your 48-hour free Hisn Plus trial is now active!</string>
+    <string name="plus_trial_error_already_plus">Hisn Plus is already active on this device.</string>
+    <string name="plus_trial_error_already_used">The free trial has already been used on this device.</string>
+    <string name="plus_trial_error_ineligible">This device is not eligible for the free trial.</string>
+    <string name="plus_status_trial_title">Hisn Plus Free Trial</string>
+    <string name="plus_status_provisional_title">Instant provisional access during review</string>
+    <plurals name="plus_status_hours_remaining">
+        <item quantity="zero">Less than 1 hour remaining</item>
+        <item quantity="one">1 hour remaining</item>
+        <item quantity="other">%1$d hours remaining</item>
+    </plurals>
+
+    <string name="plus_plan_badge_best_value">Best value</string>
+    <string name="plus_plan_short_quarterly">3 Months</string>
+    <string name="plus_plan_short_monthly">1 Month</string>
+    <string name="plus_partner_toggle_label">Annual (500 EGP) &amp; Patron (1000 EGP)</string>
+
+    <string name="plus_cta_confirm_transfer_instant">I transferred — activate instantly (12h while reviewing)</string>
+    <string name="plus_sheet_submit_btn_instant">Activate now &amp; send for review</string>
+    <string name="plus_instant_activation_granted_ok">Activated instantly for 12 hours! We\'re reviewing your transfer to complete full activation.</string>
+    <string name="plus_sheet_return_welcome_banner">Welcome back! If you completed the transfer, enter the last 4 digits to unlock Plus instantly for 12 hours while we verify.</string>
+
+    <string name="plus_trial_ended_title">Your 48-hour Hisn Plus trial has ended</string>
+    <string name="plus_trial_ended_desc">If you enjoyed stealth mode and calm themes, keep them for 60 EGP/month or 150 EGP for 3 months.</string>
+    <string name="plus_trial_ended_continue_cta">Continue subscription</string>
+    <string name="plus_trial_ended_stay_free_cta">Stay on Free</string>
+
+    <string name="plus_studio_tab_stealth">Stealth</string>
+    <string name="plus_studio_tab_appearance">Appearance</string>
+    <string name="plus_studio_tab_home_waqfa">Home &amp; Waqfa</string>
+    <string name="plus_studio_tab_badges">Badges</string>
+    <string name="plus_studio_trial_to_apply">Try 48h free to apply your choice</string>
 </resources>

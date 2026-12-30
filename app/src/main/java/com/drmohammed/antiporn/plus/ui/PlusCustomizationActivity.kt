@@ -3,7 +3,6 @@ package com.drmohammed.antiporn.plus.ui
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
-import android.view.View
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
@@ -49,6 +48,7 @@ class PlusCustomizationActivity : AppCompatActivity() {
     private var suppressSwitchCallbacks = false
     private var suppressBackdropChipCallback = false
     private var hasScrolledClosetToInitial = false
+    private lateinit var tabRouter: PlusStudioTabRouter
     private var lastRenderedState: PlusCustomizationUiState? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -113,15 +113,21 @@ class PlusCustomizationActivity : AppCompatActivity() {
             onHeroPledgeChanged = { viewModel.onHeroPledgePreviewChanged(it) },
             isRestoredInstance = isRestoredInstance
         )
+        tabRouter = PlusStudioTabRouter(binding).also {
+            it.setup(
+                savedTabIndex = savedInstanceState?.getInt(KEY_SELECTED_TAB, -1) ?: -1,
+                initialSection = intent?.getStringExtra(EXTRA_INITIAL_SECTION)
+            )
+        }
         setupListeners()
         observeState()
-        scrollToInitialSectionIfNeeded()
         showPendingFeedbackIfPresent()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         val state = viewModel.uiState.value
+        if (::tabRouter.isInitialized) outState.putInt(KEY_SELECTED_TAB, tabRouter.selectedTabIndex)
         outState.putString(KEY_PREVIEW_THEME, state.previewThemeId.name)
         outState.putString(KEY_PREVIEW_FONT, state.previewFontId.name)
         outState.putString(KEY_PREVIEW_BACKDROP_STYLE, state.previewBackdropStyleId.name)
@@ -262,7 +268,11 @@ class PlusCustomizationActivity : AppCompatActivity() {
         )
         binding.cardStickyApplyBar.isVisible = !state.isPlusActive || state.hasPendingPreviewChanges
         binding.btnStickyApply.setText(
-            if (state.isPlusActive) R.string.plus_studio_apply_cta else R.string.plus_studio_upgrade_to_apply
+            when {
+                state.isPlusActive -> R.string.plus_studio_apply_cta
+                state.trialEligible -> R.string.plus_studio_trial_to_apply
+                else -> R.string.plus_studio_upgrade_to_apply
+            }
         )
         syncSavedSwitches(state)
 
@@ -343,22 +353,6 @@ class PlusCustomizationActivity : AppCompatActivity() {
         }
     }
 
-    private fun scrollToInitialSectionIfNeeded() {
-        val target = intent?.getStringExtra(EXTRA_INITIAL_SECTION) ?: return
-        val targetView: View = when (target) {
-            SECTION_THEMES -> binding.sectionThemes
-            SECTION_FONTS -> binding.sectionFonts
-            SECTION_ICONS -> binding.sectionIcons
-            SECTION_HERO_DO -> binding.sectionHeroDo
-            SECTION_HOME_HERO -> binding.sectionHomeHero
-            SECTION_WAQFA -> binding.sectionWaqfa
-            else -> return
-        }
-        binding.scrollPlusStudio.post {
-            binding.scrollPlusStudio.smoothScrollTo(0, targetView.top)
-        }
-    }
-
     companion object {
         const val EXTRA_INITIAL_SECTION = "extra_plus_initial_section"
         const val SECTION_THEMES = "themes"
@@ -367,6 +361,7 @@ class PlusCustomizationActivity : AppCompatActivity() {
         const val SECTION_HERO_DO = "hero_do"
         const val SECTION_HOME_HERO = "home_hero"
         const val SECTION_WAQFA = "waqfa"
+        private const val KEY_SELECTED_TAB = "key_plus_selected_tab"
         private const val CLOSET_CARD_OUTER_WIDTH_DP = 256f
         private const val KEY_PREVIEW_THEME = "key_plus_preview_theme"
         private const val KEY_PREVIEW_FONT = "key_plus_preview_font"

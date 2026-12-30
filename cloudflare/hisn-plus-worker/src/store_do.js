@@ -12,6 +12,12 @@ import {
 import {
   CONFIG_KEY,
   DAY_MS,
+  HOUR_MS,
+  INSTANT_ACTIVATION_COOLDOWN_MS,
+  INSTANT_ACTIVATION_DURATION_MS,
+  PENDING_INSTANT_PLAN_ID,
+  TRIAL_DURATION_MS,
+  TRIAL_PLAN_ID,
   VALID_GIFT_MODES,
   ensureStoreTables,
   generateGiftCode,
@@ -139,12 +145,27 @@ export class HisnPlusStoreDO {
     return rows.length > 0 ? mapLicenseRow(rows[0]) : null;
   }
 
+  isTrialEligible(installId, nowMs) {
+    if (!isValidInstallId(installId)) return false;
+    if (this.getActiveLicense(installId, nowMs)) return false;
+    const priorTrial = this.sql
+      .exec("SELECT install_id FROM trial_claims WHERE install_id = ? LIMIT 1", installId)
+      .toArray();
+    if (priorTrial.length > 0) return false;
+    const priorAnyLicense = this.sql
+      .exec("SELECT license_id FROM licenses WHERE install_id = ? LIMIT 1", installId)
+      .toArray();
+    return priorAnyLicense.length === 0;
+  }
+
   createOrExtendLicense(installId, planId, durationDays, nowMs) {
     const existing = this.getActiveLicense(installId, nowMs);
-    const baseMs = existing ? Math.max(existing.expiresAtMs, nowMs) : nowMs;
+    const isReplacingProvisional =
+      existing && (existing.planId === TRIAL_PLAN_ID || existing.planId === PENDING_INSTANT_PLAN_ID);
+    const baseMs = existing && !isReplacingProvisional ? Math.max(existing.expiresAtMs, nowMs) : nowMs;
     const expiresAtMs = baseMs + durationDays * DAY_MS;
 
-    if (existing) {
+    if (existing && !isReplacingProvisional) {
       this.sql.exec(
         "UPDATE licenses SET plan_id = ?, expires_at_ms = ?, issued_at_ms = ?, epoch = epoch + 1 WHERE license_id = ?",
         planId,
@@ -155,14 +176,24 @@ export class HisnPlusStoreDO {
       return { ...existing, planId, issuedAtMs: nowMs, expiresAtMs, epoch: existing.epoch + 1 };
     }
 
+    const nextEpoch = existing ? existing.epoch + 1 : 1;
+    if (existing && isReplacingProvisional) {
+      this.sql.exec(
+        "UPDATE licenses SET status = 'REPLACED' WHERE install_id = ? AND status = 'ACTIVE' AND plan_id IN (?, ?)",
+        installId,
+        TRIAL_PLAN_ID,
+        PENDING_INSTANT_PLAN_ID
+      );
+    }
+
     const licenseId = generateId("lic");
     this.sql.exec(
-      "INSERT INTO licenses (license_id, install_id, plan_id, tier, issued_at_ms, expires_at_ms, epoch, status) VALUES (?, ?, ?, 'plus', ?, ?, 1, 'ACTIVE')",
-      licenseId, installId, planId, nowMs, expiresAtMs
+      "INSERT INTO licenses (license_id, install_id, plan_id, tier, issued_at_ms, expires_at_ms, epoch, status) VALUES (?, ?, ?, 'plus', ?, ?, ?, 'ACTIVE')",
+      licenseId, installId, planId, nowMs, expiresAtMs, nextEpoch
     );
     return {
       licenseId, installId, planId, tier: "plus",
-      issuedAtMs: nowMs, expiresAtMs, epoch: 1, status: "ACTIVE",
+      issuedAtMs: nowMs, expiresAtMs, epoch: nextEpoch, status: "ACTIVE",
     };
   }
 
@@ -346,14 +377,97 @@ export class HisnPlusStoreDO {
           amountEgp = rawCustom;
         }
         const requestId = generateId("req");
-        this.sql.exec(
-          "INSERT INTO payment_requests (request_id, install_id, plan_id, channel_id, amount_egp, sender_ref, note, gift_mode, status, created_at_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?)",
-          requestId, installId, planId, channelId, amountEgp, senderRef, note, giftMode, nowMs
+        const txResult = this.runInTransaction(() => {
+          this.sql.exec(
+            "INSERT INTO payment_requests (request_id, install_id, plan_id, channel_id, amount_egp, sender_ref, note, gift_mode, status, created_at_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?)",
+            requestId, installId, planId, channelId, amountEgp, senderRef, note, giftMode, nowMs
+          );
+
+          let provisionalLicense = null;
+          let instantActivationGranted = false;
+          if (giftMode === "SELF") {
+            const existingLic = this.getActiveLicense(installId, nowMs);
+            const hasPaidOrLongActive = Boolean(
+              existingLic &&
+                ((existingLic.planId !== TRIAL_PLAN_ID && existingLic.planId !== PENDING_INSTANT_PLAN_ID) ||
+                  existingLic.expiresAtMs - nowMs > INSTANT_ACTIVATION_DURATION_MS)
+            );
+            const recentInstant = this.sql
+              .exec(
+                "SELECT request_id FROM instant_activation_grants WHERE install_id = ? AND granted_at_ms >= ? LIMIT 1",
+                installId,
+                nowMs - INSTANT_ACTIVATION_COOLDOWN_MS
+              )
+              .toArray();
+            const priorRevokedPaid = this.sql
+              .exec(
+                "SELECT license_id FROM licenses WHERE install_id = ? AND status = 'REVOKED' AND plan_id != ? LIMIT 1",
+                installId,
+                PENDING_INSTANT_PLAN_ID
+              )
+              .toArray();
+            const priorRejectedInstant = Number(
+              this.sql
+                .exec(
+                  "SELECT COUNT(*) AS cnt FROM licenses WHERE install_id = ? AND plan_id = ? AND status IN ('REVOKED', 'CANCELLED')",
+                  installId,
+                  PENDING_INSTANT_PLAN_ID
+                )
+                .toArray()[0]?.cnt || 0
+            );
+            if (
+              !hasPaidOrLongActive &&
+              recentInstant.length === 0 &&
+              priorRevokedPaid.length === 0 &&
+              priorRejectedInstant < 2
+            ) {
+              const nextEpoch = existingLic ? existingLic.epoch + 1 : 1;
+              if (existingLic) {
+                this.sql.exec(
+                  "UPDATE licenses SET status = 'REPLACED' WHERE install_id = ? AND status = 'ACTIVE' AND plan_id IN (?, ?)",
+                  installId,
+                  TRIAL_PLAN_ID,
+                  PENDING_INSTANT_PLAN_ID
+                );
+              }
+              const prvId = generateId("prv");
+              const prvExpiresMs = nowMs + INSTANT_ACTIVATION_DURATION_MS;
+              this.sql.exec(
+                "INSERT INTO licenses (license_id, install_id, plan_id, tier, issued_at_ms, expires_at_ms, epoch, status) VALUES (?, ?, ?, 'plus', ?, ?, ?, 'ACTIVE')",
+                prvId, installId, PENDING_INSTANT_PLAN_ID, nowMs, prvExpiresMs, nextEpoch
+              );
+              this.sql.exec(
+                "INSERT INTO instant_activation_grants (install_id, request_id, license_id, granted_at_ms) VALUES (?, ?, ?, ?)",
+                installId, requestId, prvId, nowMs
+              );
+              provisionalLicense = {
+                licenseId: prvId,
+                installId,
+                planId: PENDING_INSTANT_PLAN_ID,
+                tier: "plus",
+                issuedAtMs: nowMs,
+                expiresAtMs: prvExpiresMs,
+                epoch: nextEpoch,
+                status: "ACTIVE",
+              };
+              instantActivationGranted = true;
+            }
+          }
+
+          const row = this.sql.exec("SELECT * FROM payment_requests WHERE request_id = ?", requestId).toArray()[0];
+          const reqOut = mapRequestRow(row);
+          if (aliasedFromPlan) reqOut.aliasedFromPlan = aliasedFromPlan;
+          return { reqOut, provisionalLicense, instantActivationGranted };
+        });
+        return jsonResponse(
+          {
+            ok: true,
+            request: txResult.reqOut,
+            provisionalLicense: txResult.provisionalLicense,
+            instantActivationGranted: txResult.instantActivationGranted,
+          },
+          201
         );
-        const row = this.sql.exec("SELECT * FROM payment_requests WHERE request_id = ?", requestId).toArray()[0];
-        const reqOut = mapRequestRow(row);
-        if (aliasedFromPlan) reqOut.aliasedFromPlan = aliasedFromPlan;
-        return jsonResponse({ ok: true, request: reqOut }, 201);
       }
 
       if (request.method === "POST" && path === "/requests/approve") {
@@ -427,9 +541,33 @@ export class HisnPlusStoreDO {
         const rows = this.sql.exec("SELECT status FROM payment_requests WHERE request_id = ?", requestId).toArray();
         if (rows.length === 0) return jsonResponse({ ok: false, error: "request_not_found" }, 404);
         if (rows[0].status !== "PENDING") return jsonResponse({ ok: false, error: "already_decided", status: rows[0].status }, 409);
-        this.sql.exec("UPDATE payment_requests SET status = 'REJECTED', decided_at_ms = ?, rejection_reason = ? WHERE request_id = ? AND status = 'PENDING'", nowMs, reason, requestId);
-        const updated = this.sql.exec("SELECT * FROM payment_requests WHERE request_id = ?", requestId).toArray()[0];
-        return jsonResponse({ ok: true, request: mapRequestRow(updated) });
+        const txResult = this.runInTransaction(() => {
+          const rejectCursor = this.sql.exec(
+            "UPDATE payment_requests SET status = 'REJECTED', decided_at_ms = ?, rejection_reason = ? WHERE request_id = ? AND status = 'PENDING'",
+            nowMs,
+            reason,
+            requestId
+          );
+          if (!didWriteOneRow(rejectCursor)) {
+            return { conflict: true };
+          }
+          const grants = this.sql
+            .exec("SELECT license_id FROM instant_activation_grants WHERE request_id = ?", requestId)
+            .toArray();
+          for (const g of grants) {
+            this.sql.exec(
+              "UPDATE licenses SET status = 'CANCELLED' WHERE license_id = ? AND plan_id = ? AND status = 'ACTIVE'",
+              g.license_id,
+              PENDING_INSTANT_PLAN_ID
+            );
+          }
+          const updated = this.sql.exec("SELECT * FROM payment_requests WHERE request_id = ?", requestId).toArray()[0];
+          return { conflict: false, updated };
+        });
+        if (txResult.conflict) {
+          return jsonResponse({ ok: false, error: "already_decided" }, 409);
+        }
+        return jsonResponse({ ok: true, request: mapRequestRow(txResult.updated) });
       }
 
       if (request.method === "GET" && path === "/entitlement/status") {
@@ -444,9 +582,16 @@ export class HisnPlusStoreDO {
         const minAge = parsePositiveInt(this.env?.GIFT_VAULT_MIN_DO_AGE_DAYS, 7);
         const vaultCount = Number(this.sql.exec("SELECT COUNT(*) AS cnt FROM gift_vault WHERE claimed_by_install_id IS NULL").toArray()[0]?.cnt || 0);
         const priorClaim = this.sql.exec("SELECT vault_id FROM gift_vault WHERE claimed_by_install_id = ? LIMIT 1", installId).toArray();
-        const priorRevoked = this.sql.exec("SELECT license_id FROM licenses WHERE install_id = ? AND status = 'REVOKED' LIMIT 1", installId).toArray();
+        const priorRevoked = this.sql
+          .exec(
+            "SELECT license_id FROM licenses WHERE install_id = ? AND status = 'REVOKED' AND plan_id != ? LIMIT 1",
+            installId,
+            PENDING_INSTANT_PLAN_ID
+          )
+          .toArray();
         const giftVaultAvailable = Boolean(cfg.giftVaultEnabled) && vaultCount > 0 && serverAgeDays >= minAge && !license && priorClaim.length === 0 && priorRevoked.length === 0;
         const pendingRequest = latestRequest && latestRequest.status === "PENDING" ? latestRequest : null;
+        const trialEligible = this.isTrialEligible(installId, nowMs);
         return jsonResponse({
           ok: true,
           active: Boolean(license),
@@ -456,7 +601,77 @@ export class HisnPlusStoreDO {
           pendingRequest,
           latestRequest,
           giftVaultAvailable,
+          trialEligible,
         });
+      }
+
+      if (request.method === "POST" && path === "/trial/start") {
+        const body = await request.json();
+        const installId = String(body?.installId || "").trim();
+        if (!installId) return jsonResponse({ ok: false, error: "missing_install_id" }, 400);
+        if (!isValidInstallId(installId)) return jsonResponse({ ok: false, error: "invalid_install_id" }, 400);
+        this.recordAndGetServerAgeDays(installId, nowMs);
+
+        const txResult = this.runInTransaction(() => {
+          if (this.getActiveLicense(installId, nowMs)) {
+            return { status: 409, error: "already_plus" };
+          }
+          const priorTrial = this.sql
+            .exec("SELECT install_id FROM trial_claims WHERE install_id = ? LIMIT 1", installId)
+            .toArray();
+          if (priorTrial.length > 0) {
+            return { status: 409, error: "trial_already_used" };
+          }
+          const priorLicense = this.sql
+            .exec("SELECT license_id FROM licenses WHERE install_id = ? LIMIT 1", installId)
+            .toArray();
+          if (priorLicense.length > 0) {
+            return { status: 409, error: "trial_ineligible" };
+          }
+          const licenseId = generateId("trl");
+          const expiresAtMs = nowMs + TRIAL_DURATION_MS;
+          this.sql.exec(
+            "INSERT INTO licenses (license_id, install_id, plan_id, tier, issued_at_ms, expires_at_ms, epoch, status) VALUES (?, ?, ?, 'plus', ?, ?, 1, 'ACTIVE')",
+            licenseId, installId, TRIAL_PLAN_ID, nowMs, expiresAtMs
+          );
+          this.sql.exec(
+            "INSERT INTO trial_claims (install_id, claimed_at_ms, license_id) VALUES (?, ?, ?)",
+            installId, nowMs, licenseId
+          );
+          return {
+            status: 201,
+            license: {
+              licenseId,
+              installId,
+              planId: TRIAL_PLAN_ID,
+              tier: "plus",
+              issuedAtMs: nowMs,
+              expiresAtMs,
+              epoch: 1,
+              status: "ACTIVE",
+            },
+          };
+        });
+
+        if (txResult.error) {
+          const messages = {
+            already_plus: {
+              messageAr: "لديك اشتراك حِصْن بلس مفعّل بالفعل على هذا الجهاز.",
+              messageEn: "Hisn Plus is already active on this device.",
+            },
+            trial_already_used: {
+              messageAr: "تم استخدام التجربة المجانية مسبقاً على هذا الجهاز.",
+              messageEn: "The free trial has already been used on this device.",
+            },
+            trial_ineligible: {
+              messageAr: "هذا الجهاز غير مؤهل للتجربة المجانية.",
+              messageEn: "This device is not eligible for the free trial.",
+            },
+          };
+          const localized = messages[txResult.error] || {};
+          return jsonResponse({ ok: false, error: txResult.error, ...localized }, txResult.status);
+        }
+        return jsonResponse({ ok: true, license: txResult.license, trialEligible: false }, 201);
       }
 
       if (request.method === "POST" && path === "/gifts/redeem") {
@@ -501,7 +716,15 @@ export class HisnPlusStoreDO {
         const minAge = parsePositiveInt(this.env?.GIFT_VAULT_MIN_DO_AGE_DAYS, 7);
         if (serverAgeDays < minAge) return jsonResponse({ ok: false, error: "do_age_ineligible" }, 403);
         if (this.getActiveLicense(installId, nowMs)) return jsonResponse({ ok: false, error: "already_plus" }, 409);
-        if (this.sql.exec("SELECT license_id FROM licenses WHERE install_id = ? AND status = 'REVOKED' LIMIT 1", installId).toArray().length > 0) {
+        if (
+          this.sql
+            .exec(
+              "SELECT license_id FROM licenses WHERE install_id = ? AND status = 'REVOKED' AND plan_id != ? LIMIT 1",
+              installId,
+              PENDING_INSTANT_PLAN_ID
+            )
+            .toArray().length > 0
+        ) {
           return jsonResponse({ ok: false, error: "revoked_ineligible" }, 403);
         }
         if (this.sql.exec("SELECT vault_id FROM gift_vault WHERE claimed_by_install_id = ? LIMIT 1", installId).toArray().length > 0) {
@@ -574,11 +797,21 @@ export class HisnPlusStoreDO {
 
       if (request.method === "GET" && path === "/admin/active") {
         const rows = this.sql
-          .exec("SELECT * FROM licenses WHERE status = 'ACTIVE' AND expires_at_ms > ? ORDER BY expires_at_ms DESC LIMIT 25", nowMs)
+          .exec(
+            "SELECT * FROM licenses WHERE status = 'ACTIVE' AND expires_at_ms > ? AND plan_id NOT IN (?, ?) ORDER BY expires_at_ms DESC LIMIT 25",
+            nowMs,
+            TRIAL_PLAN_ID,
+            PENDING_INSTANT_PLAN_ID
+          )
           .toArray();
         const totalCount = Number(
           this.sql
-            .exec("SELECT COUNT(*) AS cnt FROM licenses WHERE status = 'ACTIVE' AND expires_at_ms > ?", nowMs)
+            .exec(
+              "SELECT COUNT(*) AS cnt FROM licenses WHERE status = 'ACTIVE' AND expires_at_ms > ? AND plan_id NOT IN (?, ?)",
+              nowMs,
+              TRIAL_PLAN_ID,
+              PENDING_INSTANT_PLAN_ID
+            )
             .toArray()[0]?.cnt || 0
         );
         const active = rows.map((row) => {
@@ -697,7 +930,16 @@ export class HisnPlusStoreDO {
       }
 
       if (request.method === "GET" && path === "/admin/stats") {
-        const activeLicenses = Number(this.sql.exec("SELECT COUNT(*) AS cnt FROM licenses WHERE status = 'ACTIVE' AND expires_at_ms > ?", nowMs).toArray()[0]?.cnt || 0);
+        const activeLicenses = Number(
+          this.sql
+            .exec(
+              "SELECT COUNT(*) AS cnt FROM licenses WHERE status = 'ACTIVE' AND expires_at_ms > ? AND plan_id NOT IN (?, ?)",
+              nowMs,
+              TRIAL_PLAN_ID,
+              PENDING_INSTANT_PLAN_ID
+            )
+            .toArray()[0]?.cnt || 0
+        );
         const pendingRequests = Number(this.sql.exec("SELECT COUNT(*) AS cnt FROM payment_requests WHERE status = 'PENDING'").toArray()[0]?.cnt || 0);
         const vaultAvailable = Number(this.sql.exec("SELECT COUNT(*) AS cnt FROM gift_vault WHERE claimed_by_install_id IS NULL").toArray()[0]?.cnt || 0);
         const redeemedGifts = Number(this.sql.exec("SELECT COUNT(*) AS cnt FROM gift_codes WHERE redeemed_by_install_id IS NOT NULL").toArray()[0]?.cnt || 0);

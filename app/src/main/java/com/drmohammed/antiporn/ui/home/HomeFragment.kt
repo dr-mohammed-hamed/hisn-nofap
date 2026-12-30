@@ -401,12 +401,20 @@ class HomeFragment : Fragment() {
         val showPromoCard = promptState != HomePlusPromptState.HIDDEN
         binding.homeCards.cardHomePlusPromo.isVisible = showPromoCard
         if (showPromoCard) {
-            val descRes = if (promptState == HomePlusPromptState.SHOW_FRIDAY) {
-                R.string.plus_home_card_desc_friday
+            if (state.isPlusTrialEligible) {
+                binding.homeCards.tvHomePlusPromoTitle.setText(R.string.plus_home_card_title_trial)
+                binding.homeCards.tvHomePlusPromoDesc.setText(R.string.plus_home_card_desc_trial)
+                binding.homeCards.btnExploreHomePlus.setText(R.string.plus_home_card_cta_trial)
             } else {
-                R.string.plus_home_card_desc_initial
+                binding.homeCards.tvHomePlusPromoTitle.setText(R.string.plus_home_card_title)
+                val descRes = if (promptState == HomePlusPromptState.SHOW_FRIDAY) {
+                    R.string.plus_home_card_desc_friday
+                } else {
+                    R.string.plus_home_card_desc_initial
+                }
+                binding.homeCards.tvHomePlusPromoDesc.setText(descRes)
+                binding.homeCards.btnExploreHomePlus.setText(R.string.plus_home_card_cta)
             }
-            binding.homeCards.tvHomePlusPromoDesc.setText(descRes)
         }
         protectionRenderer?.render(state.protectionState, state.isApplying)
         protectionRenderer?.applyHeroStyle(plusUi.heroStyle)

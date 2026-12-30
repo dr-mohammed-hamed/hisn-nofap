@@ -244,7 +244,7 @@ export function createWorkerHandler({ fetchImpl = globalThis.fetch } = {}) {
                 safeInstallId
               )
             : { isPlus: false, planId: null, expiresAtMs: null, reason: "missing_install_id" };
-          const isPlus = Boolean(plusCheck.isPlus);
+          const isPlus = Boolean(plusCheck.isPlus && plusCheck.planId !== "pending_12h");
           const [enabled, imagesEnabled, quotaStatus, paidFallback] = await Promise.all([
             isAiEnabled(env),
             isImageEnabled(env),
@@ -409,7 +409,7 @@ export function createWorkerHandler({ fetchImpl = globalThis.fetch } = {}) {
                 rateLimitNowMs
               )
             : { isPlus: false, planId: null, expiresAtMs: null, reason: "missing_install_id" };
-          const isPlus = Boolean(plusCheck.isPlus);
+          const isPlus = Boolean(plusCheck.isPlus && plusCheck.planId !== "pending_12h");
           let rateResult;
           try {
             rateResult = await checkAndIncrementRateLimits(env, installId, rateLimitNowMs, clientIp, {

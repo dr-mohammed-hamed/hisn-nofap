@@ -1592,4 +1592,269 @@ describe("Hisn Plus Worker", () => {
     assert.ok(!/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(overflowCaption));
     assert.ok(!/&(?:[a-z]+)?$/i.test(overflowCaption.replace(/<\/code>$/, "")));
   });
+
+  test("trial_start_grants_48h_signed_token_once_and_flips_trialEligible_false", async () => {
+    const { env, rawPubB64 } = createTestEnv();
+    const installId = "dev_trial_ok_0000001";
+
+    const beforeStatus = await (await worker.fetch(
+      new Request(`https://plus.test/v1/entitlement/status?installId=${installId}`, { headers: auth(env) }),
+      env
+    )).json();
+    assert.equal(beforeStatus.trialEligible, true);
+
+    const beforeStart = Date.now();
+    const res = await postJson(env, "/v1/trial/start", { installId }, "20.0.0.1");
+    assert.equal(res.status, 201);
+    const body = await res.json();
+    assert.equal(body.ok, true);
+    assert.equal(body.trialEligible, false);
+    assert.equal(body.license.planId, "trial_48h");
+    const duration = body.license.expiresAtMs - body.license.issuedAtMs;
+    assert.equal(duration, 48 * 3_600_000);
+    assert.ok(body.license.issuedAtMs >= beforeStart - 1000);
+    assert.equal((await verifyEntitlementToken(body.token, rawPubB64)).valid, true);
+
+    const afterStatus = await (await worker.fetch(
+      new Request(`https://plus.test/v1/entitlement/status?installId=${installId}`, { headers: auth(env) }),
+      env
+    )).json();
+    assert.equal(afterStatus.active, true);
+    assert.equal(afterStatus.planId, "trial_48h");
+    assert.equal(afterStatus.trialEligible, false);
+  });
+
+  test("trial_start_rejects_second_attempt_with_409_trial_already_used", async () => {
+    const { env, sql } = createTestEnv();
+    const installId = "dev_trial_dup_000001";
+
+    const first = await postJson(env, "/v1/trial/start", { installId }, "20.0.0.2");
+    assert.equal(first.status, 201);
+
+    // Expire the trial license so the user is no longer active
+    sql.exec("UPDATE licenses SET expires_at_ms = ? WHERE install_id = ?", Date.now() - 1000, installId);
+
+    const second = await postJson(env, "/v1/trial/start", { installId }, "20.0.0.2");
+    assert.equal(second.status, 409);
+    assert.equal((await second.json()).error, "trial_already_used");
+
+    const status = await (await worker.fetch(
+      new Request(`https://plus.test/v1/entitlement/status?installId=${installId}`, { headers: auth(env) }),
+      env
+    )).json();
+    assert.equal(status.active, false);
+    assert.equal(status.trialEligible, false);
+  });
+
+  test("trial_start_rejects_users_with_prior_paid_license", async () => {
+    const { env, sql } = createTestEnv();
+    const installId = "dev_trial_paid_00001";
+    const now = Date.now();
+    sql.exec(
+      "INSERT INTO licenses (license_id, install_id, plan_id, tier, issued_at_ms, expires_at_ms, epoch, status) VALUES (?, ?, ?, 'plus', ?, ?, 1, 'ACTIVE')",
+      "lic_prior_paid_1",
+      installId,
+      "monthly_60",
+      now - 40 * 86_400_000,
+      now - 10 * 86_400_000
+    );
+
+    const status = await (await worker.fetch(
+      new Request(`https://plus.test/v1/entitlement/status?installId=${installId}`, { headers: auth(env) }),
+      env
+    )).json();
+    assert.equal(status.trialEligible, false);
+
+    const res = await postJson(env, "/v1/trial/start", { installId }, "20.0.0.3");
+    assert.equal(res.status, 409);
+    assert.equal((await res.json()).error, "trial_ineligible");
+  });
+
+  test("request_create_grants_12h_provisional_token_on_first_self_request", async () => {
+    const { env, rawPubB64 } = createTestEnv();
+    const installId = "dev_instant_00000001";
+    const res = await postJson(env, "/v1/requests", {
+      installId,
+      planId: "monthly_60",
+      channelId: "instapay_eg",
+      senderRef: "1234",
+      giftMode: "SELF",
+    }, "21.0.0.1");
+    assert.equal(res.status, 201);
+    const body = await res.json();
+    assert.equal(body.instantActivationGranted, true);
+    assert.ok(body.provisionalLicense);
+    assert.equal(body.provisionalLicense.planId, "pending_12h");
+    assert.equal(body.provisionalLicense.expiresAtMs - body.provisionalLicense.issuedAtMs, 12 * 3_600_000);
+    assert.ok(body.provisionalToken);
+    assert.equal((await verifyEntitlementToken(body.provisionalToken, rawPubB64)).valid, true);
+
+    // Excluded from /admin/active paid subscribers list
+    const adminActive = await (await env.PLUS_STORE_DO.get(env.PLUS_STORE_DO.idFromName("global")).fetch("https://plus-store/admin/active")).json();
+    assert.equal(adminActive.totalCount, 0);
+  });
+
+  test("request_create_enforces_7_day_cooldown_for_instant_activation", async () => {
+    const { env } = createTestEnv();
+    const installId = "dev_cooldown_0000001";
+    const r1 = await (await postJson(env, "/v1/requests", {
+      installId,
+      planId: "monthly_60",
+      channelId: "instapay_eg",
+      senderRef: "1111",
+      giftMode: "SELF",
+    }, "21.0.0.2")).json();
+    assert.equal(r1.instantActivationGranted, true);
+
+    // Reject first request so user can submit a second one inside 7 days
+    await postTg(env, {
+      callback_query: {
+        id: "cq_rej_cool",
+        from: { id: Number(env.TELEGRAM_ADMIN_CHAT_ID) },
+        data: `rej:${r1.request.requestId}`,
+        message: { message_id: 11, chat: { id: Number(env.TELEGRAM_ADMIN_CHAT_ID) }, text: "req" },
+      },
+    });
+
+    const r2 = await (await postJson(env, "/v1/requests", {
+      installId,
+      planId: "monthly_60",
+      channelId: "instapay_eg",
+      senderRef: "2222",
+      giftMode: "SELF",
+    }, "21.0.0.2")).json();
+    assert.equal(r2.instantActivationGranted, false);
+    assert.equal(r2.provisionalLicense, null);
+    assert.equal(r2.provisionalToken, null);
+  });
+
+  test("request_reject_immediately_revokes_12h_provisional_license", async () => {
+    const { env } = createTestEnv();
+    const installId = "dev_reject_prv_00001";
+    const created = await (await postJson(env, "/v1/requests", {
+      installId,
+      planId: "quarterly_150",
+      channelId: "instapay_eg",
+      senderRef: "3333",
+      giftMode: "SELF",
+    }, "21.0.0.3")).json();
+    assert.equal(created.instantActivationGranted, true);
+
+    const statusBefore = await (await worker.fetch(
+      new Request(`https://plus.test/v1/entitlement/status?installId=${installId}`, { headers: auth(env) }),
+      env
+    )).json();
+    assert.equal(statusBefore.active, true);
+    assert.equal(statusBefore.planId, "pending_12h");
+
+    await postTg(env, {
+      callback_query: {
+        id: "cq_rej_prv",
+        from: { id: Number(env.TELEGRAM_ADMIN_CHAT_ID) },
+        data: `rej:${created.request.requestId}`,
+        message: { message_id: 12, chat: { id: Number(env.TELEGRAM_ADMIN_CHAT_ID) }, text: "req" },
+      },
+    });
+
+    const statusAfter = await (await worker.fetch(
+      new Request(`https://plus.test/v1/entitlement/status?installId=${installId}`, { headers: auth(env) }),
+      env
+    )).json();
+    assert.equal(statusAfter.active, false);
+    assert.equal(statusAfter.token, null);
+  });
+
+  test("request_approve_replaces_12h_provisional_license_with_full_plan_duration", async () => {
+    const { env } = createTestEnv();
+    const installId = "dev_approve_prv_0001";
+    const beforeMs = Date.now();
+    const created = await (await postJson(env, "/v1/requests", {
+      installId,
+      planId: "quarterly_150",
+      channelId: "instapay_eg",
+      senderRef: "4444",
+      giftMode: "SELF",
+    }, "21.0.0.4")).json();
+    assert.equal(created.instantActivationGranted, true);
+
+    await approveCb(env, created.request.requestId, 90, "cq_apr_prv");
+
+    const status = await (await worker.fetch(
+      new Request(`https://plus.test/v1/entitlement/status?installId=${installId}`, { headers: auth(env) }),
+      env
+    )).json();
+    assert.equal(status.active, true);
+    assert.equal(status.planId, "quarterly_150");
+    const expectedMinMs = beforeMs + 90 * 86_400_000 - 5000;
+    const expectedMaxMs = Date.now() + 90 * 86_400_000 + 5000;
+    assert.ok(status.expiresAtMs >= expectedMinMs && status.expiresAtMs <= expectedMaxMs,
+      `expected ~90d without stacking 12h provisional, got diff=${(status.expiresAtMs - beforeMs) / 3_600_000}h`);
+  });
+
+  test("Regression: rejected pending_12h uses CANCELLED and does not ban Gift Vault; /v1/requests fails fast on missing signing key", async () => {
+    const { env, sql } = createTestEnv();
+    const installId = "dev_vault_after_rej1";
+
+    // Missing signing key fails fast before creating any request
+    const noKeyEnv = { ...env, HISN_PLUS_PRIVATE_KEY_PKCS8: "" };
+    const noKeyRes = await postJson(noKeyEnv, "/v1/requests", {
+      installId,
+      planId: "monthly_60",
+      channelId: "instapay_eg",
+      senderRef: "9999",
+      giftMode: "SELF",
+    }, "21.0.0.9");
+    assert.equal(noKeyRes.status, 500);
+    assert.equal((await noKeyRes.json()).error, "signing_key_missing");
+
+    // Backdate device first seen and seed an unclaimed gift vault slot
+    sql.exec("INSERT INTO device_first_seen (install_id, first_seen_at_ms) VALUES (?, ?)", installId, Date.now() - 10 * 86_400_000);
+    sql.exec(
+      "INSERT INTO gift_vault (vault_id, plan_id, duration_days, source_request_id, created_at_ms) VALUES (?, ?, ?, ?, ?)",
+      "vlt_test_1",
+      "monthly_60",
+      30,
+      "req_donor_1",
+      Date.now() - 86_400_000
+    );
+
+    const created = await (await postJson(env, "/v1/requests", {
+      installId,
+      planId: "monthly_60",
+      channelId: "instapay_eg",
+      senderRef: "8888",
+      giftMode: "SELF",
+    }, "21.0.0.9")).json();
+    assert.equal(created.instantActivationGranted, true);
+
+    await postTg(env, {
+      callback_query: {
+        id: "cq_rej_vault",
+        from: { id: Number(env.TELEGRAM_ADMIN_CHAT_ID) },
+        data: `rej:${created.request.requestId}`,
+        message: { message_id: 19, chat: { id: Number(env.TELEGRAM_ADMIN_CHAT_ID) }, text: "req" },
+      },
+    });
+
+    const status = await (await worker.fetch(
+      new Request(`https://plus.test/v1/entitlement/status?installId=${installId}`, { headers: auth(env) }),
+      env
+    )).json();
+    assert.equal(status.active, false);
+    assert.equal(status.giftVaultAvailable, true);
+  });
+
+  test("Regression: trial_48h 409 returns localized message and /admin/stats excludes trial/pending_12h", async () => {
+    const { env } = createTestEnv();
+    const installId = "dev_trial_stats_0001";
+    const t1 = await postJson(env, "/v1/trial/start", { installId }, "21.0.0.10");
+    assert.equal(t1.status, 201);
+    const t2 = await postJson(env, "/v1/trial/start", { installId }, "21.0.0.10");
+    assert.equal(t2.status, 409);
+    const t2Body = await t2.json();
+    assert.ok(t2Body.messageAr && t2Body.messageEn);
+
+    const stats = await (await env.PLUS_STORE_DO.get(env.PLUS_STORE_DO.idFromName("global")).fetch("https://plus-store/admin/stats")).json();
+    assert.equal(stats.activeLicenses, 0);
+  });
 });

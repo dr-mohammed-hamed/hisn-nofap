@@ -63,6 +63,8 @@ class PlusMeterCardBinder(
         }
 
         binding.tvMeterTitle.text = ctx.getString(R.string.plus_meter_title, meterState.monthLabel)
+        binding.pbMeterCoverage.isVisible = meterState.showNumericProgress
+        binding.tvMeterPercent.isVisible = meterState.showNumericProgress
         binding.pbMeterCoverage.setProgressCompat(meterState.displayPercent.coerceIn(0, 100), true)
         binding.tvMeterPercent.text = ctx.getString(R.string.plus_meter_percent, meterState.displayPercent)
         binding.tvMeterNote.text = meterState.note
@@ -82,7 +84,7 @@ class PlusMeterCardBinder(
                 ctx.getString(R.string.plus_meter_supporters_zero)
             }
         }
-        binding.tvMeterSupporters.isVisible = true
+        binding.tvMeterSupporters.isVisible = meterState.showNumericProgress
         binding.tvMeterSupporters.text = supportersText
 
         val targetAccent = resolveAccentColor(meterState.tone)

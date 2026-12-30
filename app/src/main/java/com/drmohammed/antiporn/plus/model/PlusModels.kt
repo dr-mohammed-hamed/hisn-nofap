@@ -49,6 +49,8 @@ data class PlusPlan(
         get() = id.startsWith(PARTNER_PLAN_PREFIX)
 
     companion object {
+        const val TRIAL_48H_ID = "trial_48h"
+        const val PENDING_12H_ID = "pending_12h"
         const val PARTNER_PLAN_PREFIX = "partner_"
         const val PARTNER_500_ID = "partner_500"
         const val PARTNER_1000_ID = "partner_1000"
@@ -305,8 +307,12 @@ sealed interface PlusEntitlementState {
         val token: String,
         val payload: PlusEntitlementTokenPayload,
         val inGracePeriod: Boolean,
-        val daysRemaining: Int
-    ) : PlusEntitlementState
+        val daysRemaining: Int,
+        val hoursRemaining: Int = daysRemaining * 24
+    ) : PlusEntitlementState {
+        val isTrial: Boolean get() = payload.planId == PlusPlan.TRIAL_48H_ID
+        val isProvisionalPending: Boolean get() = payload.planId == PlusPlan.PENDING_12H_ID
+    }
 
     data class PendingReview(
         val requestId: String,
@@ -320,10 +326,15 @@ data class PlusAccountSnapshot(
     val latestRequest: PlusPendingRequestSummary? = null,
     val giftVaultAvailable: Boolean = false,
     val lastSyncedAtMs: Long = 0L,
-    val isRefreshing: Boolean = false
+    val isRefreshing: Boolean = false,
+    val trialEligible: Boolean = false,
+    val trialJustExpired: Boolean = false
 ) {
     val isPlusActive: Boolean
         get() = state is PlusEntitlementState.Active
+
+    val isPaidPlusActive: Boolean
+        get() = (state as? PlusEntitlementState.Active)?.let { !it.isTrial && !it.isProvisionalPending } == true
 }
 
 enum class PlusConfigSource {

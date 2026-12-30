@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.core.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_horizontal"
+        android:orientation="vertical"
+        android:paddingHorizontal="@dimen/hisn_sheet_horizontal_padding"
+        android:paddingTop="@dimen/hisn_space_sm"
+        android:paddingBottom="@dimen/hisn_space_xl">
+
+        <View
+            style="@style/Widget.Hisn.BottomSheet.Handle"
+            android:layout_gravity="center_horizontal"
+            android:layout_marginBottom="@dimen/hisn_space_md" />
+
+        <ImageView
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:contentDescription="@null"
+            android:src="@drawable/ic_plus_star"
+            app:tint="?attr/colorPlusGold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/hisn_space_sm"
+            android:gravity="center"
+            android:text="@string/plus_trial_ended_title"
+            android:textAppearance="@style/TextAppearance.Hisn.TitleLarge"
+            android:textColor="?attr/colorOnSurface" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/hisn_space_xs"
+            android:gravity="center"
+            android:text="@string/plus_trial_ended_desc"
+            android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
+            android:textColor="?attr/colorOnSurfaceVariant" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnTrialEndedContinue"
+            style="@style/Widget.Hisn.Button.Primary"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/hisn_space_lg"
+            android:minHeight="52dp"
+            android:text="@string/plus_trial_ended_continue_cta" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnTrialEndedStayFree"
+            style="@style/Widget.Hisn.Button.Text"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/hisn_space_xs"
+            android:text="@string/plus_trial_ended_stay_free_cta" />
+    </LinearLayout>
+</androidx.core.widget.NestedScrollView>

@@ -10,6 +10,8 @@ export function createMockSql() {
     gift_vault: new Map(),
     device_first_seen: new Map(),
     vault_claim_rate: [],
+    trial_claims: new Map(),
+    instant_activation_grants: new Map(),
   };
   const toArr = (rows, rowsWritten = 0) => ({ toArray: () => rows, rowsWritten });
 
@@ -21,6 +23,8 @@ export function createMockSql() {
     gift_vault: new Map([...tables.gift_vault.entries()].map(([k, v]) => [k, { ...v }])),
     device_first_seen: new Map([...tables.device_first_seen.entries()].map(([k, v]) => [k, { ...v }])),
     vault_claim_rate: tables.vault_claim_rate.map((r) => ({ ...r })),
+    trial_claims: new Map([...tables.trial_claims.entries()].map(([k, v]) => [k, { ...v }])),
+    instant_activation_grants: new Map([...tables.instant_activation_grants.entries()].map(([k, v]) => [k, { ...v }])),
   });
   const restoreTables = (snap) => {
     tables.config_state = snap.config_state;
@@ -30,6 +34,8 @@ export function createMockSql() {
     tables.gift_vault = snap.gift_vault;
     tables.device_first_seen = snap.device_first_seen;
     tables.vault_claim_rate = snap.vault_claim_rate;
+    tables.trial_claims = snap.trial_claims;
+    tables.instant_activation_grants = snap.instant_activation_grants;
   };
 
   return {
@@ -44,7 +50,7 @@ export function createMockSql() {
     },
     exec(rawSql, ...params) {
       const sql = rawSql.replace(/\s+/g, " ").trim();
-      if (sql.startsWith("CREATE TABLE IF NOT EXISTS")) return toArr([]);
+      if (sql.startsWith("CREATE TABLE IF NOT EXISTS") || sql.startsWith("CREATE INDEX IF NOT EXISTS")) return toArr([]);
       if (sql.startsWith("PRAGMA table_info(gift_codes)")) {
         return toArr([{ name: "code" }, { name: "status" }]);
       }
@@ -193,13 +199,70 @@ export function createMockSql() {
         const rows = [...tables.licenses.values()].filter((l) => l.install_id === params[0] && l.status === "ACTIVE" && l.expires_at_ms > params[1]).sort((a, b) => b.expires_at_ms - a.expires_at_ms).slice(0, 1);
         return toArr(rows.map((l) => ({ ...l })));
       }
+      if (sql.startsWith("SELECT license_id FROM licenses WHERE install_id = ? AND status = 'REVOKED' AND plan_id != ? LIMIT 1")) {
+        const hit = [...tables.licenses.values()].find((l) => l.install_id === params[0] && l.status === "REVOKED" && l.plan_id !== params[1]);
+        return toArr(hit ? [{ license_id: hit.license_id }] : []);
+      }
       if (sql.startsWith("SELECT license_id FROM licenses WHERE install_id = ? AND status = 'REVOKED' LIMIT 1")) {
         const hit = [...tables.licenses.values()].find((l) => l.install_id === params[0] && l.status === "REVOKED");
         return toArr(hit ? [{ license_id: hit.license_id }] : []);
       }
-      if (sql.startsWith("SELECT * FROM licenses WHERE status = 'ACTIVE' AND expires_at_ms > ? ORDER BY expires_at_ms DESC LIMIT 25")) {
-        const rows = [...tables.licenses.values()].filter((l) => l.status === "ACTIVE" && l.expires_at_ms > params[0]).sort((a, b) => b.expires_at_ms - a.expires_at_ms).slice(0, 25);
+      if (sql.startsWith("SELECT license_id FROM licenses WHERE install_id = ? LIMIT 1")) {
+        const hit = [...tables.licenses.values()].find((l) => l.install_id === params[0]);
+        return toArr(hit ? [{ license_id: hit.license_id }] : []);
+      }
+      if (sql.startsWith("SELECT install_id FROM trial_claims WHERE install_id = ? LIMIT 1")) {
+        const hit = tables.trial_claims.get(params[0]);
+        return toArr(hit ? [{ install_id: hit.install_id }] : []);
+      }
+      if (sql.startsWith("INSERT INTO trial_claims")) {
+        const [install_id, claimed_at_ms, license_id] = params;
+        if (tables.trial_claims.has(install_id)) {
+          throw new Error("UNIQUE constraint failed: trial_claims.install_id");
+        }
+        tables.trial_claims.set(install_id, { install_id, claimed_at_ms, license_id });
+        return toArr([], 1);
+      }
+      if (sql.startsWith("SELECT * FROM licenses WHERE status = 'ACTIVE' AND expires_at_ms > ? AND plan_id NOT IN (?, ?) ORDER BY expires_at_ms DESC LIMIT 25")) {
+        const [nowMs, excl1, excl2] = params;
+        const rows = [...tables.licenses.values()]
+          .filter((l) => l.status === "ACTIVE" && l.expires_at_ms > nowMs && l.plan_id !== excl1 && l.plan_id !== excl2)
+          .sort((a, b) => b.expires_at_ms - a.expires_at_ms)
+          .slice(0, 25);
         return toArr(rows.map((l) => ({ ...l })));
+      }
+      if (sql.startsWith("SELECT COUNT(*) AS cnt FROM licenses WHERE status = 'ACTIVE' AND expires_at_ms > ? AND plan_id NOT IN (?, ?)")) {
+        const [nowMs, excl1, excl2] = params;
+        return toArr([{ cnt: [...tables.licenses.values()].filter((l) => l.status === "ACTIVE" && l.expires_at_ms > nowMs && l.plan_id !== excl1 && l.plan_id !== excl2).length }]);
+      }
+      if (sql.startsWith("SELECT COUNT(*) AS cnt FROM licenses WHERE install_id = ? AND plan_id = ? AND status IN ('REVOKED', 'CANCELLED')")) {
+        const [installId, planId] = params;
+        return toArr([{ cnt: [...tables.licenses.values()].filter((l) => l.install_id === installId && l.plan_id === planId && (l.status === "REVOKED" || l.status === "CANCELLED")).length }]);
+      }
+      if (sql.startsWith("SELECT request_id FROM instant_activation_grants WHERE install_id = ? AND granted_at_ms >= ? LIMIT 1")) {
+        const hit = [...tables.instant_activation_grants.values()].find((g) => g.install_id === params[0] && g.granted_at_ms >= params[1]);
+        return toArr(hit ? [{ request_id: hit.request_id }] : []);
+      }
+      if (sql.startsWith("SELECT license_id FROM instant_activation_grants WHERE request_id = ?")) {
+        const rows = [...tables.instant_activation_grants.values()].filter((g) => g.request_id === params[0]);
+        return toArr(rows.map((g) => ({ license_id: g.license_id })));
+      }
+      if (sql.startsWith("INSERT INTO instant_activation_grants")) {
+        const [install_id, request_id, license_id, granted_at_ms] = params;
+        const pk = `${install_id}:${request_id}`;
+        if (tables.instant_activation_grants.has(pk)) {
+          throw new Error("UNIQUE constraint failed: instant_activation_grants");
+        }
+        tables.instant_activation_grants.set(pk, { install_id, request_id, license_id, granted_at_ms });
+        return toArr([], 1);
+      }
+      if (sql.startsWith("UPDATE licenses SET status = 'CANCELLED' WHERE license_id = ? AND plan_id = ? AND status = 'ACTIVE'")) {
+        const row = tables.licenses.get(params[0]);
+        if (row && row.plan_id === params[1] && row.status === "ACTIVE") {
+          row.status = "CANCELLED";
+          return toArr([], 1);
+        }
+        return toArr([], 0);
       }
       if (sql.startsWith("SELECT * FROM licenses WHERE license_id = ? AND status = 'ACTIVE' AND expires_at_ms > ?")) {
         const row = tables.licenses.get(params[0]);
@@ -226,15 +289,56 @@ export function createMockSql() {
       if (sql.startsWith("SELECT COUNT(*) AS cnt FROM licenses WHERE status = 'ACTIVE' AND expires_at_ms > ?")) {
         return toArr([{ cnt: [...tables.licenses.values()].filter((l) => l.status === "ACTIVE" && l.expires_at_ms > params[0]).length }]);
       }
+      if (sql.startsWith("UPDATE licenses SET status = 'REPLACED' WHERE install_id = ? AND status = 'ACTIVE' AND plan_id IN (?, ?)")) {
+        const [installId, p1, p2] = params;
+        let written = 0;
+        for (const l of tables.licenses.values()) {
+          if (l.install_id === installId && l.status === "ACTIVE" && (l.plan_id === p1 || l.plan_id === p2)) {
+            l.status = "REPLACED";
+            written++;
+          }
+        }
+        return toArr([], written);
+      }
+      if (sql.startsWith("UPDATE licenses SET status = 'REPLACED' WHERE license_id = ?")) {
+        const row = tables.licenses.get(params[0]);
+        if (row) {
+          row.status = "REPLACED";
+          return toArr([], 1);
+        }
+        return toArr([], 0);
+      }
       if (sql.startsWith("INSERT INTO licenses")) {
-        const [license_id, install_id, plan_id, issued_at_ms, expires_at_ms] = params;
-        tables.licenses.set(license_id, { license_id, install_id, plan_id, tier: "plus", issued_at_ms, expires_at_ms, epoch: 1, status: "ACTIVE" });
-        return toArr([]);
+        const [license_id, install_id, plan_id, issued_at_ms, expires_at_ms, epoch] = params;
+        if (tables.licenses.has(license_id)) {
+          throw new Error("UNIQUE constraint failed: licenses.license_id");
+        }
+        tables.licenses.set(license_id, {
+          license_id,
+          install_id,
+          plan_id,
+          tier: "plus",
+          issued_at_ms,
+          expires_at_ms,
+          epoch: epoch != null ? Number(epoch) : 1,
+          status: "ACTIVE",
+        });
+        return toArr([], 1);
       }
       if (sql.startsWith("UPDATE licenses SET plan_id = ?, expires_at_ms = ?, issued_at_ms = ?, epoch = epoch + 1")) {
         const row = tables.licenses.get(params[3]);
         if (row) Object.assign(row, { plan_id: params[0], expires_at_ms: params[1], issued_at_ms: params[2], epoch: row.epoch + 1 });
         return toArr([]);
+      }
+      if (sql.startsWith("UPDATE licenses SET expires_at_ms = ? WHERE install_id = ?")) {
+        let written = 0;
+        for (const l of tables.licenses.values()) {
+          if (l.install_id === params[1]) {
+            l.expires_at_ms = params[0];
+            written++;
+          }
+        }
+        return toArr([], written);
       }
 
       if (sql.startsWith("SELECT code FROM gift_codes WHERE code = ?")) {
