@@ -32,6 +32,17 @@ internal object RoiCropGeometry {
     private const val HORIZONTAL_SPLIT_ASPECT_THRESHOLD = 2.0f
     private const val OVERLAP_SLICE_RATIO = 0.60f
 
+    /** Recognize two overlapping slices of one tall ROI, never two separate thumbnails. */
+    fun portraitOverview(crops: List<RoiCropRect>): RoiCropRect? {
+        if (crops.size != 2) return null
+        val (upper, lower) = crops
+        if (upper.left != lower.left || upper.right != lower.right ||
+            upper.height != lower.height || lower.top <= upper.top || lower.top >= upper.bottom
+        ) return null
+        val whole = upper.copy(bottom = lower.bottom)
+        return whole.takeIf { it.width > 0 && it.height > it.width * SPLIT_ASPECT_THRESHOLD }
+    }
+
     fun buildFullFrameFallbackCrops(width: Int, height: Int): List<RoiCropRect> {
         if (width <= 0 || height <= 0) return emptyList()
         val aspect = maxOf(width, height).toFloat() / minOf(width, height).coerceAtLeast(1).toFloat()

@@ -10,6 +10,7 @@ import com.drmohammed.antiporn.ai.core.model.HalalifyDetection
 import com.drmohammed.antiporn.ai.core.pipeline.ActivityCheckResult
 import com.drmohammed.antiporn.ai.core.pipeline.BitmapFrameActivityDetector
 import com.drmohammed.antiporn.ai.core.pipeline.CropDHashCache
+import com.drmohammed.antiporn.ai.core.pipeline.RoiCropGeometry
 import com.drmohammed.antiporn.ai.core.pipeline.RoiCropRect
 import com.drmohammed.antiporn.ai.core.pipeline.VisualRoiPreFilter
 import com.drmohammed.antiporn.ai.core.telemetry.VisionAiMetricsSnapshot
@@ -75,6 +76,8 @@ internal class CleanBitmapInferenceHandler(
     var disableCropCacheForLegacyMode: Boolean = false
 
     private val cleanSnapshotIdCounter = java.util.concurrent.atomic.AtomicLong(0L)
+    @Volatile
+    private var portraitRetry: Pair<Long, RoiCropRect>? = null
 
     @Volatile
     private var pendingTextSkipVerification: Boolean = false
@@ -90,6 +93,7 @@ internal class CleanBitmapInferenceHandler(
     }
 
     fun resetPipelineState() {
+        portraitRetry = null
         activityDetector.reset()
         roiPreFilter.reset()
         cropDHashCache.clear()
@@ -323,7 +327,7 @@ internal class CleanBitmapInferenceHandler(
             !forceScan && pendingTextSkipVerification && (isHeartbeatTrigger || verificationDueByTime)
         val hasActiveTracks = kltTracker?.hasActiveTracks() == true
 
-        val crops: List<RoiCropRect> = if (hardCut) {
+        val selectedCrops: List<RoiCropRect> = if (hardCut) {
             // Get one immediate whole-person prediction, then check detail even if the page settles.
             listOf(RoiCropRect(0, 0, cleanWidth, cleanHeight))
         } else if (isShortVerificationTrigger) {
@@ -365,6 +369,16 @@ internal class CleanBitmapInferenceHandler(
             }
         }
 
+        val portrait = if (maxCrops >= 2 && !disableCropCacheForLegacyMode && !isShortVerificationTrigger) {
+            RoiCropGeometry.portraitOverview(selectedCrops)
+        } else null
+        // Reuse the two existing inference slots to see a subject crossing the split.
+        val retry = portrait != null && portraitRetry == (frameGeneration to portrait) &&
+            !forceScan && !hasActiveTracks && !hasPendingCandidates && !isHeartbeatTrigger
+        val crops = if (retry && portrait != null) {
+            val top = portrait.top + (portrait.height - portrait.width) / 2
+            listOf(portrait, portrait.copy(top = top, bottom = top + portrait.width))
+        } else selectedCrops
         if (crops.isEmpty()) {
             lastOutcome = EvaluationOutcome.SKIPPED_NO_ROI
             metricsTracker.recordSkipReason(EvaluationOutcome.SKIPPED_NO_ROI.name)
@@ -395,7 +409,7 @@ internal class CleanBitmapInferenceHandler(
                 modelVersion = currentModelVersionKey
             )
             val dHash = computeCropDHash?.invoke(crop) ?: 0L
-            val cachedResult = if (!disableCropCacheForLegacyMode && !forceScan && !hardCut &&
+            val cachedResult = if (!disableCropCacheForLegacyMode && !forceScan && !hardCut && !retry &&
                 !isHeartbeatTrigger && !bypassStaticAndCacheForConfirm && dHash != 0L) {
                 cropDHashCache.lookupWithOrigin(dHash, crop.width, crop.height, captureTimestamp, contextKey)
                     ?.takeIf { it.sliceKey.isBlank() || it.sliceKey == sliceKey }
@@ -478,6 +492,9 @@ internal class CleanBitmapInferenceHandler(
         synchronized(sceneCommitLock) {
             if (!isActive() || !isCurrentGen(frameGeneration)) return
 
+            portraitRetry = if (!retry && portrait != null && !anyCacheHit && allFemaleDetections.isEmpty()) {
+                frameGeneration to portrait
+            } else null
             metricsTracker.recordInferenceCompleted(totalInfMs, nowElapsedMsProvider())
             metricsTracker.setAdaptiveIntervalMs(adaptiveIntervalMs)
             onMetricsUpdated(metricsTracker.snapshot())

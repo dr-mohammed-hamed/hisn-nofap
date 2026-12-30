@@ -92,6 +92,7 @@ class CleanSceneRegressionTest {
         scan(1800, 0xffffff)
         assertEquals(slices, inspected)
         scan(2200, 0)
+        assertEquals(listOf(full, RoiCropRect(0, 50, 100, 150)), inspected)
         assertEquals(2L, generation)
         scan(2600, 0)
         scan(3000, 0xffffff)
