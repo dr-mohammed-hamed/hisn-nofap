@@ -25,8 +25,17 @@ class DnsTunnelWorker(
     private val forwarder: DnsUpstreamForwarder,
     private val policyProvider: () -> DevicePolicyBundle,
     private val customBlockedProvider: () -> Set<String>,
-    private val isRunningProvider: () -> Boolean
+    private val isRunningProvider: () -> Boolean,
+    private val policyVersionProvider: (() -> Long)? = null,
+    private val policySnapshotProvider: (() -> PolicySnapshot)? = null,
+    private val policyDecisionCache: DnsPolicyDecisionCache = DnsPolicyDecisionCache()
 ) {
+
+    data class PolicySnapshot(
+        val policy: DevicePolicyBundle,
+        val compiledBlocked: Set<String>,
+        val versionGen: Long
+    )
 
     companion object {
         private const val TAG = "AntiPorn_DnsWorker"
@@ -107,6 +116,15 @@ class DnsTunnelWorker(
     @Volatile
     private var outStreamClosed = false
 
+    internal fun clearDecisionCache() {
+        policyDecisionCache.clear()
+    }
+
+    /**
+     * Closes the active TUN input stream. On Android, `FileInputStream(FileDescriptor)` does not
+     * own the underlying OS file descriptor, so callers must close the owning
+     * `ParcelFileDescriptor` immediately afterward to unblock `inStream.read()`.
+     */
     fun closeActiveStreams() {
         val inRef = activeInStream
         activeInStream = null
@@ -169,9 +187,38 @@ class DnsTunnelWorker(
                     val policy: DevicePolicyBundle
                     val customBlocked: Set<String>
                     val action = try {
-                        policy = policyProvider()
-                        customBlocked = customBlockedProvider()
-                        DnsPolicyEvaluator.evaluate(parsedQuery, policy, customBlocked)
+                        val snapshotProvider = policySnapshotProvider
+                        val versionProvider = policyVersionProvider
+                        val normalizedQName = parsedQuery.qName.trim().lowercase().trimEnd('.')
+                        if (snapshotProvider != null) {
+                            val snapshot = snapshotProvider()
+                            policy = snapshot.policy
+                            customBlocked = snapshot.compiledBlocked
+                            evaluateWithDecisionCache(
+                                parsedQuery = parsedQuery,
+                                normalizedQName = normalizedQName,
+                                policy = policy,
+                                customBlocked = customBlocked,
+                                expectedPolicyGen = snapshot.versionGen,
+                                currentPolicyGenProvider = { versionProvider?.invoke() ?: snapshotProvider().versionGen }
+                            )
+                        } else if (versionProvider != null) {
+                            val expectedGen = versionProvider()
+                            policy = policyProvider()
+                            customBlocked = customBlockedProvider()
+                            evaluateWithDecisionCache(
+                                parsedQuery = parsedQuery,
+                                normalizedQName = normalizedQName,
+                                policy = policy,
+                                customBlocked = customBlocked,
+                                expectedPolicyGen = expectedGen,
+                                currentPolicyGenProvider = versionProvider
+                            )
+                        } else {
+                            policy = policyProvider()
+                            customBlocked = customBlockedProvider()
+                            DnsPolicyEvaluator.evaluate(parsedQuery, policy, customBlocked)
+                        }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
@@ -276,6 +323,42 @@ class DnsTunnelWorker(
                 }
             }
         }
+    }
+
+    private fun evaluateWithDecisionCache(
+        parsedQuery: DnsPacketParser.ParsedDnsQuery,
+        normalizedQName: String,
+        policy: DevicePolicyBundle,
+        customBlocked: Set<String>,
+        expectedPolicyGen: Long,
+        currentPolicyGenProvider: () -> Long
+    ): DnsPolicyEvaluator.PolicyAction {
+        if (normalizedQName.isEmpty()) {
+            return DnsPolicyEvaluator.evaluate(parsedQuery, policy, customBlocked)
+        }
+        val binaryLoadGen = BinaryDomainFilter.getLoadGeneration()
+        val binaryEntriesCount = BinaryDomainFilter.getLoadedEntriesCount()
+        if (currentPolicyGenProvider() == expectedPolicyGen) {
+            policyDecisionCache.get(
+                normalizedQName = normalizedQName,
+                expectedPolicyGeneration = expectedPolicyGen,
+                expectedBinaryEntriesCount = binaryEntriesCount,
+                expectedBinaryLoadGeneration = binaryLoadGen
+            )?.let { return it }
+        }
+
+        val evaluated = DnsPolicyEvaluator.evaluate(parsedQuery, policy, customBlocked)
+        policyDecisionCache.putIfGenerationMatches(
+            normalizedQName = normalizedQName,
+            action = evaluated,
+            expectedPolicyGeneration = expectedPolicyGen,
+            expectedBinaryEntriesCount = binaryEntriesCount,
+            currentPolicyGenerationProvider = currentPolicyGenProvider,
+            currentBinaryEntriesCountProvider = { BinaryDomainFilter.getLoadedEntriesCount() },
+            expectedBinaryLoadGeneration = binaryLoadGen,
+            currentBinaryLoadGenerationProvider = { BinaryDomainFilter.getLoadGeneration() }
+        )
+        return evaluated
     }
 
     private fun writeToTun(outStream: FileOutputStream, packet: ByteArray) {

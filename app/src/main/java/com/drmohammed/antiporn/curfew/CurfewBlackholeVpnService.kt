@@ -1,35 +1,26 @@
 package com.drmohammed.antiporn.curfew
 
-import android.app.NotificationManager
+import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
 import android.net.VpnService
 import android.os.Binder
 import android.os.Build
 import android.os.IBinder
 import android.os.ParcelFileDescriptor
-import android.os.Process
 import android.os.SystemClock
 import androidx.annotation.VisibleForTesting
-import com.drmohammed.antiporn.banking.TelecomZeroRatedBypassManager
 import com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
-import com.drmohammed.antiporn.core.network.PhysicalNetworkResolver
 import com.drmohammed.antiporn.core.network.dns.BinaryDomainFilter
 import com.drmohammed.antiporn.core.network.dns.DnsPacketParser
-import com.drmohammed.antiporn.core.network.dns.DnsResilienceManager
 import com.drmohammed.antiporn.core.network.dns.DnsTunnelWorker
 import com.drmohammed.antiporn.core.network.dns.DnsUpstreamForwarder
 import com.drmohammed.antiporn.curfew.notification.ProtectionNotificationCoordinator
 import com.drmohammed.antiporn.data.repository.PolicyRepository
-import com.drmohammed.antiporn.fortress.engine.EffectiveRestrictionResolver
 import com.drmohammed.antiporn.notification.registry.NotificationRegistry
-import com.drmohammed.antiporn.shields.DnsShield
 import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
-import com.drmohammed.antiporn.telemetry.SafeDpmGateway
 import com.drmohammed.antiporn.watchdog.ProtectionWatchdogRuntime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -48,6 +39,8 @@ import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.lang.ref.WeakReference
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Unified 24/7 Protection VPN Service coordinating daytime Local DNS Sinkhole
@@ -83,6 +76,9 @@ class CurfewBlackholeVpnService : VpnService() {
     private val tunnelMutex = Mutex()
     internal var dnsWorkerJob: Job? = null
     private val failClosedArmedOnStop = AtomicBoolean(false)
+    private val activeTunnelGeneration = AtomicLong(0L)
+    private val activeWorkerExpectedClose = AtomicReference<AtomicBoolean?>(null)
+    private val activePolicyVersionGen = AtomicLong(0L)
 
     private var physicalNetworkMonitor: PhysicalNetworkMonitor? = null
     @Volatile private var boundPhysicalNetwork: android.net.Network? = null
@@ -105,26 +101,14 @@ class CurfewBlackholeVpnService : VpnService() {
                 !isServiceDestroyed &&
                 !isServiceRevoked
             ) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP_MR1) {
-                    try {
-                        PhysicalNetworkResolver.resolveActivePhysicalNetwork(appContext)?.let { activeNet ->
-                            if (setUnderlyingNetworks(arrayOf(activeNet))) {
-                                // Only responses from the new binding may confirm a cellular handoff.
-                                dnsForwarder?.onNetworkChanged()
-                                boundPhysicalNetwork = activeNet
-                            } else {
-                                Timber.tag(TAG).w("VPN underlying network update rejected")
-                            }
-                        }
-                    } catch (e: Exception) {
-                        Timber.tag(TAG).w(e, "Failed updating underlying networks on network change")
-                    }
-                }
-                val hasIpv6 = PhysicalNetworkResolver.detectActivePhysicalLinkFamilies(appContext).hasIpv6
-                if (lastAppliedHasIpv6 != null && hasIpv6 != lastAppliedHasIpv6) {
-                    Timber.tag(TAG).i("Physical IPv6 link family changed ($lastAppliedHasIpv6 -> $hasIpv6); rebuilding DNS tunnel")
-                    commandChannel.trySend(VpnCommand.StartOrUpdate(forceRebuild = true))
-                }
+                CurfewVpnPolicyHelper.rebindPhysicalNetworkOnChange(
+                    appContext = appContext,
+                    lastAppliedHasIpv6 = lastAppliedHasIpv6,
+                    dnsForwarder = dnsForwarder,
+                    setUnderlyingNetworks = { networks -> setUnderlyingNetworks(networks) },
+                    onBoundNetworkUpdated = { boundPhysicalNetwork = it },
+                    onIpv6RebuildRequired = { commandChannel.trySend(VpnCommand.StartOrUpdate(forceRebuild = false)) }
+                )
             }
         }
     )
@@ -154,7 +138,7 @@ class CurfewBlackholeVpnService : VpnService() {
     private var lastAppliedHasIpv6: Boolean? = null
 
     @Volatile
-    private var lastCachePolicySignature: String? = null
+    private var lastCachePolicySignature: CurfewVpnPolicyHelper.CachePolicySignature? = null
 
     private val selfHealCoordinator = CurfewVpnSelfHealCoordinator(clockMs = ::monotonicNowMs)
 
@@ -169,6 +153,10 @@ class CurfewBlackholeVpnService : VpnService() {
     @Volatile
     private var compiledBlockedDomainsCache: Set<String> = emptySet()
 
+    @Volatile
+    private var policyEvalSnapshot: DnsTunnelWorker.PolicySnapshot =
+        DnsTunnelWorker.PolicySnapshot(DevicePolicyBundle.defaultPolicy(), emptySet(), 0L)
+
     inner class LocalBinder : Binder() {
         fun getService(): CurfewBlackholeVpnService = this@CurfewBlackholeVpnService
     }
@@ -176,7 +164,15 @@ class CurfewBlackholeVpnService : VpnService() {
     private val localBinder = LocalBinder()
 
     internal fun createTunnelBuilder(): Builder = Builder()
-    internal fun trimMemory(level: Int) { dnsForwarder?.trimMemory(level) }
+    @Suppress("DEPRECATION")
+    internal fun trimMemory(level: Int) {
+        dnsForwarder?.trimMemory(level)
+        if (level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
+            level >= ComponentCallbacks2.TRIM_MEMORY_COMPLETE
+        ) {
+            dnsTunnelWorker?.clearDecisionCache()
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -193,7 +189,9 @@ class CurfewBlackholeVpnService : VpnService() {
             forwarder = forwarder,
             policyProvider = { activePolicy },
             customBlockedProvider = { compiledBlockedDomainsCache },
-            isRunningProvider = { currentMode == VpnMode.DNS_FILTERING_ONLY }
+            isRunningProvider = { currentMode == VpnMode.DNS_FILTERING_ONLY },
+            policyVersionProvider = { activePolicyVersionGen.get() },
+            policySnapshotProvider = { policyEvalSnapshot }
         )
         physicalNetworkMonitor = PhysicalNetworkMonitor(
             appContext = appContext,
@@ -212,13 +210,18 @@ class CurfewBlackholeVpnService : VpnService() {
             } catch (e: Exception) {
                 Timber.tag(TAG).w(e, "BinaryDomainFilter pre-init failed")
             }
-            for (cmd in commandChannel) {
+            var pendingCommand: VpnCommand? = null
+            while (true) {
+                val nextCmd = pendingCommand ?: commandChannel.receiveCatching().getOrNull() ?: break
+                pendingCommand = null
+                val coalesced = coalesceNextVpnCommands(nextCmd) { commandChannel.tryReceive().getOrNull() }
+                pendingCommand = coalesced.followUp
                 try {
-                    handleCommand(cmd)
+                    handleCommand(coalesced.executeNow)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    Timber.tag(TAG).e(e, "Unhandled error processing VPN command $cmd")
+                    Timber.tag(TAG).e(e, "Unhandled error processing VPN command ${coalesced.executeNow}")
                     CurfewVpnStateCoordinator.completeTunnelWaiters(false)
                 }
             }
@@ -342,17 +345,8 @@ class CurfewBlackholeVpnService : VpnService() {
         }
     }
 
-    private fun shouldAbortForPostTeardown(appContext: Context): Boolean {
-        if (ProtectionTransitionGuard.isTeardownInProgress) return true
-        return try {
-            !SafeDpmGateway.isDeviceOwner(appContext) &&
-                PolicyRepository.getInstance(appContext).getCurrentPolicy().deactivationStatus == DevicePolicyBundle.DEACTIVATION_STATUS_COMPLETED &&
-                CurfewVpnStateCoordinator.evaluateRequiredMode(appContext) == VpnMode.IDLE
-        } catch (e: Exception) {
-            Timber.tag(TAG).w(e, "Error evaluating shouldAbortForPostTeardown")
-            false
-        }
-    }
+    private fun shouldAbortForPostTeardown(appContext: Context): Boolean =
+        CurfewVpnPolicyHelper.shouldAbortForPostTeardown(appContext)
 
     private suspend fun handleCommand(cmd: VpnCommand) {
         val appContext = applicationContext ?: this
@@ -415,24 +409,17 @@ class CurfewBlackholeVpnService : VpnService() {
                 return@withLock
             }
 
-            if (!forceRebuild && vpnInterface != null && currentMode == targetMode) {
-                val bankingBypass = com.drmohammed.antiporn.banking.BankingVpnBypassManager
-                    .getActiveBypassPackagesSet(appContext)
-                if (targetMode == VpnMode.CURFEW_BLACKHOLE) {
-                    val expectedBlackholeBypass =
-                        EffectiveRestrictionResolver.resolve(appContext).effectiveVpnBypassPackages + bankingBypass
-                    if (expectedBlackholeBypass == lastBypassedPackages) {
-                        CurfewVpnStateCoordinator.completeTunnelWaiters(true)
-                        return@withLock
-                    }
-                } else if (dnsWorkerJob?.isActive == true) {
-                    val currentHasIpv6 = PhysicalNetworkResolver.detectActivePhysicalLinkFamilies(appContext).hasIpv6
-                    val expectedDnsBypass = CurfewVpnTunnelHandler.resolveExpectedDnsBypassPackages(appContext)
-                    if (lastAppliedHasIpv6 == currentHasIpv6 && lastBypassedPackages == expectedDnsBypass) {
-                        CurfewVpnStateCoordinator.completeTunnelWaiters(true)
-                        return@withLock
-                    }
-                }
+            if (!forceRebuild && vpnInterface != null && currentMode == targetMode &&
+                CurfewVpnPolicyHelper.isExistingTunnelReusable(
+                    appContext = appContext,
+                    targetMode = targetMode,
+                    isDnsWorkerActive = dnsWorkerJob?.isActive == true,
+                    lastBypassedPackages = lastBypassedPackages,
+                    lastAppliedHasIpv6 = lastAppliedHasIpv6
+                )
+            ) {
+                CurfewVpnStateCoordinator.completeTunnelWaiters(true)
+                return@withLock
             }
 
             val oldVpnInterface = vpnInterface
@@ -461,27 +448,33 @@ class CurfewBlackholeVpnService : VpnService() {
                 }
 
                 if (newVpnInterface != null) {
+                    // Mark old worker close as expected and advance generation BEFORE closing old fd
+                    // so blocking TUN reads unblock immediately without triggering a spurious rebuild.
+                    activeWorkerExpectedClose.getAndSet(null)?.set(true)
+                    val newTunnelGen = activeTunnelGeneration.incrementAndGet()
+                    vpnInterface = newVpnInterface
+                    pendingVpnInterface = null
+
+                    // Close active blocking TUN read stream before closing the old fd
+                    // to avoid blocking-read stalls or fd-reuse hazards during handover.
+                    dnsTunnelWorker?.closeActiveStreams()
                     runCatching { oldVpnInterface?.close() }
                         .onFailure { Timber.tag(TAG).w(it, "Error closing previous TUN interface during handover") }
                     stopActiveIoLoop()
 
                     if (isServiceDestroyed || isServiceRevoked || ProtectionTransitionGuard.isTeardownInProgress) {
-                        runCatching { pendingVpnInterface?.close() }
-                        pendingVpnInterface = null
                         withContext(NonCancellable) { stopVpnInternal(removeActiveRef = true) }
                         CurfewVpnStateCoordinator.completeTunnelWaiters(false)
                         return@withLock
                     }
 
-                    vpnInterface = newVpnInterface
-                    pendingVpnInterface = null
                     currentMode = targetMode
                     lastBypassedPackages = tunnelConfig.appliedBypassedPackages
                     lastAppliedHasIpv6 = tunnelConfig.hasIpv6
 
                     refreshBlockedUrlsCache()
                     if (targetMode == VpnMode.DNS_FILTERING_ONLY) {
-                        startDnsFilteringLoop(newVpnInterface)
+                        startDnsFilteringLoop(newVpnInterface, newTunnelGen)
                     } else {
                         selfHealCoordinator.resetOnModeExit()
                     }
@@ -542,7 +535,7 @@ class CurfewBlackholeVpnService : VpnService() {
                 }
             } finally {
                 pendingVpnInterface?.let { runCatching { it.close() } }
-                if ((isServiceDestroyed || isServiceRevoked) && vpnInterface != null) {
+                if ((isServiceDestroyed || isServiceRevoked || ProtectionTransitionGuard.isTeardownInProgress) && vpnInterface != null) {
                     withContext(NonCancellable) { stopVpnInternal(removeActiveRef = true) }
                 }
             }
@@ -562,32 +555,35 @@ class CurfewBlackholeVpnService : VpnService() {
         val appContext = applicationContext ?: this
         try {
             val policy = PolicyRepository.getInstance(appContext).getCurrentPolicy()
-            val newSig = buildCachePolicySignature(policy)
-            val shouldClearResponseCache = lastCachePolicySignature != null && lastCachePolicySignature != newSig
-            activePolicy = policy
-            compiledBlockedDomainsCache = DnsPacketParser.compileEffectiveBlockedDomains(policy.customBlockedUrls)
-            val effectiveDnsHost = com.drmohammed.antiporn.shields.DnsShield.getEffectiveDnsHost(appContext)
-            dnsForwarder?.setCustomDnsHost(effectiveDnsHost)
-            if (shouldClearResponseCache) {
-                dnsForwarder?.clearResponseCache()
+            val newSig = CurfewVpnPolicyHelper.CachePolicySignature.fromPolicy(policy)
+            val sigChanged = lastCachePolicySignature != newSig
+            val shouldClearResponseCache = lastCachePolicySignature != null && sigChanged
+            val compiled = DnsPacketParser.compileEffectiveBlockedDomains(policy.customBlockedUrls)
+            val versionGen = if (sigChanged) {
+                activePolicyVersionGen.incrementAndGet()
+            } else {
+                activePolicyVersionGen.get()
             }
+            activePolicy = policy
+            compiledBlockedDomainsCache = compiled
+            policyEvalSnapshot = DnsTunnelWorker.PolicySnapshot(policy, compiled, versionGen)
+            // Advance signature and clear decision cache before downstream calls so an exception
+            // below cannot leave stale decisions on an A -> B -> A revert.
             lastCachePolicySignature = newSig
+            if (sigChanged) {
+                dnsTunnelWorker?.clearDecisionCache()
+            }
+            try {
+                val effectiveDnsHost = com.drmohammed.antiporn.shields.DnsShield.getEffectiveDnsHost(appContext)
+                dnsForwarder?.setCustomDnsHost(effectiveDnsHost)
+            } finally {
+                if (shouldClearResponseCache) {
+                    dnsForwarder?.clearResponseCache()
+                }
+            }
         } catch (e: Exception) {
             Timber.tag(TAG).w(e, "Failed to refresh policy cache")
         }
-    }
-
-    private fun buildCachePolicySignature(policy: DevicePolicyBundle): String = buildString {
-        append(policy.dnsHost).append('\u0001')
-        policy.customBlockedUrls.sorted().forEach { append(it).append('\u0002') }
-        append('\u0001')
-        policy.customAllowedUrls.sorted().forEach { append(it).append('\u0002') }
-        append('\u0001')
-        append(policy.browserFilterMode).append('\u0001')
-        append(policy.isFullSystemFilteringEnabled).append('\u0001')
-        append(policy.isAdBlockingEnabled).append('\u0001')
-        append(policy.isTelegramWebBlocked).append('\u0001')
-        append(policy.isYouTubeRestrictedModeEnabled)
     }
 
     private suspend fun stopActiveIoLoop() {
@@ -618,16 +614,23 @@ class CurfewBlackholeVpnService : VpnService() {
         )
     }
 
-    private fun startDnsFilteringLoop(pfd: ParcelFileDescriptor) {
+    private fun startDnsFilteringLoop(pfd: ParcelFileDescriptor, tunnelGen: Long) {
         val worker = dnsTunnelWorker ?: return
+        val expectedCloseFlag = AtomicBoolean(false)
+        activeWorkerExpectedClose.set(expectedCloseFlag)
         val job = worker.start(serviceScope, forwarderScope, pfd)
         dnsWorkerJob = job
         job.invokeOnCompletion { cause ->
-            if (cause !is CancellationException &&
-                !isServiceDestroyed &&
-                !isServiceRevoked &&
-                currentMode == VpnMode.DNS_FILTERING_ONLY &&
-                vpnInterface === pfd
+            if (shouldRestartWorkerOnCompletion(
+                    cause = cause,
+                    expectedClose = expectedCloseFlag.get(),
+                    isServiceDestroyed = isServiceDestroyed,
+                    isServiceRevoked = isServiceRevoked,
+                    currentMode = currentMode,
+                    activeTunnelGen = activeTunnelGeneration.get(),
+                    workerTunnelGen = tunnelGen,
+                    isSameInterface = vpnInterface === pfd
+                )
             ) {
                 Timber.tag(TAG).e(cause, "DnsTunnelWorker exited unexpectedly; scheduling tunnel self-heal")
                 commandChannel.trySend(VpnCommand.StartOrUpdate(forceRebuild = true))
@@ -734,6 +737,8 @@ class CurfewBlackholeVpnService : VpnService() {
             CurfewVpnStateCoordinator.completeTunnelWaiters(false)
         }
 
+        activeWorkerExpectedClose.getAndSet(null)?.set(true)
+        activeTunnelGeneration.incrementAndGet()
         dnsWorkerJob?.cancel()
         dnsWorkerJob = null
         dnsTunnelWorker?.closeActiveStreams()
@@ -801,70 +806,7 @@ class CurfewBlackholeVpnService : VpnService() {
             return
         }
         appFailClosedScope.launch {
-            try {
-                if (ProtectionTransitionGuard.hasActiveTransitions() || !SafeDpmGateway.isDeviceOwner(appContext)) {
-                    return@launch
-                }
-                if (wasRevoked && isExternalVpnCoexistenceActive(appContext)) {
-                    Timber.tag(TAG).i("External VPN coexistence revoke detected; skipping fail-closed DoT pre-arm")
-                    DnsResilienceManager.onExternalVpnCoexistenceRevoked(appContext)
-                    return@launch
-                }
-                if (CurfewVpnStateCoordinator.evaluateRequiredMode(appContext) != VpnMode.IDLE) {
-                    if (wasRevoked || !CurfewVpnDnsBridge.isVpnConsentGranted(appContext)) {
-                        ProtectionTransitionGuard.runInternalTransition {
-                            if (ProtectionTransitionGuard.isTeardownInProgress ||
-                                CurfewVpnStateCoordinator.isTunnelHealthy() ||
-                                (CurfewVpnStateCoordinator.isServiceOrTunnelActive() &&
-                                    CurfewVpnDnsBridge.isVpnConsentGranted(appContext))
-                            ) {
-                                return@runInternalTransition
-                            }
-                            if (DnsResilienceManager.isLocalVpnDohResilienceActiveForBlocked853()) {
-                                Timber.tag(TAG).i(
-                                    "Skipping fail-closed DoT pre-arm on PORT_853_BLOCKED network; scheduling Local VPN recovery instead"
-                                )
-                            } else {
-                                CurfewVpnDnsBridge.preArmStandaloneDotFailClosed(
-                                    appContext,
-                                    DnsShield.getEffectiveDnsHost(appContext)
-                                )
-                            }
-                        }
-                    }
-                    ProtectionWatchdogRuntime.scheduleCheck(500L)
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Timber.tag(TAG).w(e, "Error pre-arming Standalone DoT fail-closed on unexpected stop")
-            }
-        }
-    }
-
-    @Suppress("DEPRECATION")
-    private fun isExternalVpnCoexistenceActive(appContext: Context): Boolean {
-        if (CurfewVpnStateCoordinator.isBlackoutActive(appContext)) return false
-        val policy = try {
-            PolicyRepository.getInstance(appContext).getCurrentPolicy()
-        } catch (e: Exception) {
-            Timber.tag(TAG).d(e, "Failed reading current policy in isExternalVpnCoexistenceActive")
-            return false
-        }
-        if (policy.isBlockExternalVpnEnabled) return false
-        val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-            ?: return false
-        val myUid = Process.myUid()
-        return cm.allNetworks.any { net ->
-            val caps = cm.getNetworkCapabilities(net) ?: return@any false
-            if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return@any false
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && caps.ownerUid >= 0) {
-                caps.ownerUid != myUid
-            } else {
-                val lp = cm.getLinkProperties(net)
-                val isHisnTun = lp?.linkAddresses?.any { it.address?.hostAddress == "10.255.255.1" } == true
-                !isHisnTun
-            }
+            CurfewVpnPolicyHelper.preArmFailClosedIfNeeded(appContext, wasRevoked)
         }
     }
 
@@ -906,6 +848,7 @@ class CurfewBlackholeVpnService : VpnService() {
                 }
             }
         } finally {
+            runCatching { dnsTunnelWorker?.clearDecisionCache() }
             runCatching { dnsForwarder?.clearCache() }
                 .onFailure { Timber.tag(TAG).w(it, "Error clearing DNS forwarder cache/sockets on destroy") }
             serviceScope.cancel()
@@ -939,14 +882,54 @@ class CurfewBlackholeVpnService : VpnService() {
         const val EXTRA_STARTED_AS_FGS = "extra_started_as_fgs"
         const val EXTRA_FORCE_KEEP_FGS = "extra_force_keep_fgs"
 
+        internal data class CoalescedCommandResult(
+            val executeNow: VpnCommand,
+            val followUp: VpnCommand? = null
+        )
+
+        internal fun coalesceNextVpnCommands(
+            initial: VpnCommand,
+            tryReceiveNext: () -> VpnCommand?
+        ): CoalescedCommandResult =
+            CurfewVpnPolicyHelper.coalesceNextVpnCommands(initial, tryReceiveNext)
+
+        internal fun shouldRebuildForIpv6Change(
+            hasActivePhysicalNetwork: Boolean,
+            lastAppliedHasIpv6: Boolean?,
+            currentHasIpv6: Boolean
+        ): Boolean =
+            CurfewVpnPolicyHelper.shouldRebuildForIpv6Change(
+                hasActivePhysicalNetwork,
+                lastAppliedHasIpv6,
+                currentHasIpv6
+            )
+
+        internal fun shouldRestartWorkerOnCompletion(
+            cause: Throwable?,
+            expectedClose: Boolean,
+            isServiceDestroyed: Boolean,
+            isServiceRevoked: Boolean,
+            currentMode: VpnMode,
+            activeTunnelGen: Long,
+            workerTunnelGen: Long,
+            isSameInterface: Boolean
+        ): Boolean =
+            CurfewVpnPolicyHelper.shouldRestartWorkerOnCompletion(
+                cause,
+                expectedClose,
+                isServiceDestroyed,
+                isServiceRevoked,
+                currentMode,
+                activeTunnelGen,
+                workerTunnelGen,
+                isSameInterface
+            )
+
         internal fun resolveStartForegroundAction(
             startedAsFgs: Boolean,
             canRunSilently: Boolean
-        ): StartForegroundAction = when {
-            startedAsFgs && canRunSilently -> StartForegroundAction.PROMOTE_THEN_DEMOTE
-            startedAsFgs || !canRunSilently -> StartForegroundAction.PROMOTE_FGS_ONLY
-            else -> StartForegroundAction.SKIP_SILENT_BOUND
-        }
+        ): StartForegroundAction =
+            CurfewVpnPolicyHelper.resolveStartForegroundAction(startedAsFgs, canRunSilently)
 
         val isRunning: Boolean
             get() = CurfewVpnStateCoordinator.isRunning

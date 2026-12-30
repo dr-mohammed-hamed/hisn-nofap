@@ -5,6 +5,7 @@ import android.os.Build
 import android.os.SystemClock
 import com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard
 import com.drmohammed.antiporn.core.network.DataSaverGuard
+import com.drmohammed.antiporn.core.network.PhysicalNetworkResolver
 import com.drmohammed.antiporn.core.network.dns.DnsResilienceManager
 import com.drmohammed.antiporn.shields.DnsShield
 import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
@@ -27,6 +28,9 @@ internal class CurfewVpnSelfHealCoordinator(
         } catch (_: RuntimeException) {
             System.nanoTime() / 1_000_000L
         }
+    },
+    private val physicalNetworkReadyProvider: (Context) -> Boolean = { ctx ->
+        PhysicalNetworkResolver.isPhysicalNetworkReadyForProtectFailure(ctx, clockMs = clockMs)
     }
 ) {
     companion object {
@@ -53,6 +57,15 @@ internal class CurfewVpnSelfHealCoordinator(
         onScheduleForceRebuild: () -> Unit,
         onStopAfterPrivateDnsFallback: () -> Unit
     ) {
+        if (!PhysicalNetworkResolver.shouldBypassNetworkReadinessForReason(reason) &&
+            !physicalNetworkReadyProvider(appContext)
+        ) {
+            Timber.tag(TAG).d(
+                "Suppressing premature tunnel self-heal (%s): physical network not ready/validated",
+                reason
+            )
+            return
+        }
         if (!tryAcquireCooldownSlot()) return
 
         val isDataSaverBlocked = DataSaverGuard.isAppBlockedByDataSaver(appContext)

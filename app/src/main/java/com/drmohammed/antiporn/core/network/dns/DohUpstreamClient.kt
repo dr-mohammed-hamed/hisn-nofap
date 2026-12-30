@@ -11,6 +11,7 @@ import java.net.ConnectException
 import java.net.NoRouteToHostException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * RFC 8484 DNS-over-HTTPS (DoH on TCP 443) upstream client protected via [VpnService.protect].
@@ -108,6 +109,7 @@ class DohUpstreamClient(
     )
 
     private val circuits = ConcurrentHashMap<String, CircuitState>()
+    private val lastSuppressedProtectWarnMs = AtomicLong(Long.MIN_VALUE)
     @VisibleForTesting
     internal val connectionPool = DohConnectionPool(clockMs = clockMs)
     @VisibleForTesting
@@ -239,7 +241,13 @@ class DohUpstreamClient(
             } catch (e: Exception) {
                 val msg = e.message.orEmpty()
                 if (msg.contains("VpnService.protect() failed", ignoreCase = true)) {
-                    onProtectOrEaccesFailure?.invoke("vpn_protect_false")
+                    if (connectionPool.currentGeneration() == attemptGen &&
+                        PhysicalNetworkResolver.isPhysicalNetworkReadyForProtectFailure(vpnService, clockMs = clockMs)
+                    ) {
+                        onProtectOrEaccesFailure?.invoke("vpn_protect_false")
+                    } else if (PhysicalNetworkResolver.shouldLogSuppressedProtectWarn(lastSuppressedProtectWarnMs, clockMs())) {
+                        Timber.tag(TAG).w("Suppressing DoH protect failure report during transition/unvalidated network")
+                    }
                 } else if (com.drmohammed.antiporn.core.network.DataSaverGuard.isSocketEaccesError(msg)) {
                     onProtectOrEaccesFailure?.invoke("socket_eacces")
                 }

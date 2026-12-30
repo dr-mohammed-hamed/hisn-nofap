@@ -9,6 +9,7 @@ import android.net.VpnService
 import android.os.SystemClock
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.network.DataSaverGuard
+import com.drmohammed.antiporn.core.network.PhysicalNetworkResolver
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -71,6 +72,7 @@ class DnsUpstreamForwarder(
     private val queryPermits = Semaphore(32)
     private val networkGeneration = AtomicLong(0L)
     private val consecutiveProtectFailures = AtomicInteger(0)
+    private val lastSuppressedProtectWarnMs = AtomicLong(Long.MIN_VALUE)
     private val activeUdpSockets = ConcurrentHashMap.newKeySet<DatagramSocket>()
     private val monotonicClockMs: () -> Long = {
         try {
@@ -167,8 +169,17 @@ class DnsUpstreamForwarder(
     }
 
     private fun handleUpstreamTunnelFailure(reason: String) {
+        if (reason == "socket_eacces") {
+            consecutiveProtectFailures.set(0)
+            onTunnelSelfHealRequested?.invoke(reason)
+            return
+        }
+        val isProtectFailure = reason == "vpn_protect_false" ||
+            reason == "udp_protect_false" ||
+            reason.startsWith("bind_failed:")
+        if (!isProtectFailure) return
         val count = consecutiveProtectFailures.incrementAndGet()
-        if (reason == "socket_eacces" || count >= PROTECT_SELF_HEAL_THRESHOLD) {
+        if (count >= PROTECT_SELF_HEAL_THRESHOLD) {
             consecutiveProtectFailures.set(0)
             onTunnelSelfHealRequested?.invoke(reason)
         }
@@ -465,16 +476,25 @@ class DnsUpstreamForwarder(
             }
             currentCoroutineContext().ensureActive()
 
+            val queryGen = networkGeneration.get()
             val resolvedUnderlying = bindNetwork
-                ?: com.drmohammed.antiporn.core.network.PhysicalNetworkResolver.resolveActivePhysicalNetwork(vpnService)
+                ?: PhysicalNetworkResolver.resolveActivePhysicalNetwork(vpnService)
             val protectOutcome = com.drmohammed.antiporn.core.network.VpnSocketProtector.protectSocketWithFallback(
                 vpnService = vpnService,
                 socket = activeSocket,
                 underlyingNetwork = resolvedUnderlying
             )
             if (!protectOutcome.protected) {
-                Timber.tag(TAG).w("VpnService.protect() failed for UDP socket (%s)", protectOutcome.failureReason)
-                handleUpstreamTunnelFailure("udp_protect_false")
+                val reason = protectOutcome.failureReason ?: "udp_protect_false"
+                Timber.tag(TAG).w("VpnService.protect() failed for UDP socket (%s)", reason)
+                if (networkGeneration.get() == queryGen &&
+                    (PhysicalNetworkResolver.shouldBypassNetworkReadinessForReason(reason) ||
+                        PhysicalNetworkResolver.isPhysicalNetworkReadyForProtectFailure(vpnService, clockMs = monotonicClockMs))
+                ) {
+                    handleUpstreamTunnelFailure(reason)
+                } else if (PhysicalNetworkResolver.shouldLogSuppressedProtectWarn(lastSuppressedProtectWarnMs, monotonicClockMs())) {
+                    Timber.tag(TAG).w("Suppressing UDP protect failure report (%s) during transition/unvalidated network", reason)
+                }
                 return null
             }
             if (bindNetwork != null && !protectOutcome.usedBindFallback) {

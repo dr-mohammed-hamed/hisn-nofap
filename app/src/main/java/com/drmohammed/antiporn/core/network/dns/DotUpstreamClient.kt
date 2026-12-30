@@ -121,6 +121,7 @@ internal class DotUpstreamClient(
     @Volatile
     private var circuitOpenUntilMs = Long.MIN_VALUE
     private val lastFailureTelemetryMs = AtomicLong(-TELEMETRY_DEBOUNCE_MS)
+    private val lastSuppressedProtectWarnMs = AtomicLong(Long.MIN_VALUE)
 
     internal fun isCircuitOpen(): Boolean = clockMs() < circuitOpenUntilMs
 
@@ -343,13 +344,22 @@ internal class DotUpstreamClient(
 
         tcp.bind(null) // Allocate native OS socket FD before VpnService.protect()
         tcp.tcpNoDelay = true
+        val poolGen = pool.currentGeneration()
         val protectOutcome = com.drmohammed.antiporn.core.network.VpnSocketProtector.protectSocketWithFallback(
             vpnService = vpnService,
             socket = tcp
         )
         if (!protectOutcome.protected) {
-            Timber.tag(TAG).w("VpnService.protect() failed for DoT TCP socket (%s)", protectOutcome.failureReason)
-            onProtectOrEaccesFailure?.invoke("vpn_protect_false")
+            val reason = protectOutcome.failureReason ?: "vpn_protect_false"
+            Timber.tag(TAG).w("VpnService.protect() failed for DoT TCP socket (%s)", reason)
+            if (pool.currentGeneration() == poolGen &&
+                (PhysicalNetworkResolver.shouldBypassNetworkReadinessForReason(reason) ||
+                    PhysicalNetworkResolver.isPhysicalNetworkReadyForProtectFailure(vpnService, clockMs = clockMs))
+            ) {
+                onProtectOrEaccesFailure?.invoke(reason)
+            } else if (PhysicalNetworkResolver.shouldLogSuppressedProtectWarn(lastSuppressedProtectWarnMs, clockMs())) {
+                Timber.tag(TAG).w("Suppressing DoT protect failure report (%s) during transition/unvalidated network", reason)
+            }
             throw IOException("VpnService.protect() returned false")
         }
 

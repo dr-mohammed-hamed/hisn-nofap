@@ -8,6 +8,7 @@ import java.io.FileInputStream
 import java.nio.ByteOrder
 import java.nio.MappedByteBuffer
 import java.nio.channels.FileChannel
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Ultra-fast, zero-allocation memory-mapped 64-bit tagged binary domain filter.
@@ -48,11 +49,17 @@ object BinaryDomainFilter {
 
     @Volatile
     private var snapshot: FilterSnapshot? = null
+    private val loadGeneration = AtomicLong(0L)
 
     /**
      * Returns the total number of entries loaded in the binary domain filter snapshot.
      */
     fun getLoadedEntriesCount(): Int = snapshot?.totalEntries ?: 0
+
+    /**
+     * Monotonic generation incremented whenever the backing snapshot is loaded, reloaded, or reset.
+     */
+    fun getLoadGeneration(): Long = loadGeneration.get()
 
     /**
      * Initializes the memory-mapped buffer exclusively from APK-signed assets (`assets/hisn_dns_filter.bin`).
@@ -75,6 +82,7 @@ object BinaryDomainFilter {
                     val validated = validateAndBuildSnapshot(buffer, descriptor.length)
                     if (validated != null) {
                         snapshot = validated
+                        loadGeneration.incrementAndGet()
                         Timber.tag(TAG).i("Successfully memory-mapped bundled binary filter: ${validated.totalEntries} entries")
                         return true
                     }
@@ -91,6 +99,7 @@ object BinaryDomainFilter {
     internal fun initForTesting(file: File): Boolean {
         val loaded = loadFromFile(file) ?: return false
         snapshot = loaded
+        loadGeneration.incrementAndGet()
         return true
     }
 
@@ -98,6 +107,7 @@ object BinaryDomainFilter {
     @Synchronized
     internal fun resetForTesting() {
         snapshot = null
+        loadGeneration.incrementAndGet()
     }
 
     private fun loadFromFile(file: File): FilterSnapshot? {
