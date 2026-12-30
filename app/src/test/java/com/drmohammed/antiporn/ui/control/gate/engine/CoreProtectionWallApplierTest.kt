@@ -6,6 +6,7 @@ import com.drmohammed.antiporn.ui.control.gate.model.LockCombinationMode
 import com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds
 import com.drmohammed.antiporn.ui.control.gate.model.SelfControlLockType
 import com.drmohammed.antiporn.ui.control.gate.model.TargetLockRule
+import com.drmohammed.antiporn.ui.control.gate.model.TimeLockVaultConfig
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -154,5 +155,120 @@ class CoreProtectionWallApplierTest {
         assertEquals(0, result.skippedAlreadyProtectedCount)
         assertEquals(14, result.failedCount)
         assertFalse(CoreProtectionWallSpec.isCoreWallProtected(nonDoStore))
+    }
+
+    @Test
+    fun applyKeyToCoreWall_skipAlreadyLocked_leavesExistingRulesUntouchedAndLocksUnlockedTargets() {
+        val anyOneRule = TargetLockRule(
+            activeLocks = setOf(SelfControlLockType.DELAYED_UNLOCK),
+            combinationMode = LockCombinationMode.ANY_ONE
+        )
+        val companionRule = TargetLockRule(
+            activeLocks = setOf(SelfControlLockType.NFC_TAG),
+            combinationMode = LockCombinationMode.ALL_REQUIRED
+        )
+        assertTrue(store.setRuleFor(LockTargetIds.WEB_DNS, anyOneRule))
+        assertTrue(store.setRuleFor(LockTargetIds.WS_MASTER, companionRule))
+        val savedAnyOne = store.getRuleFor(LockTargetIds.WEB_DNS)
+        val savedCompanion = store.getRuleFor(LockTargetIds.WS_MASTER)
+
+        val result = CoreProtectionWallSpec.applyKeyToCoreWall(
+            store,
+            SelfControlLockType.QR_CODE,
+            CoreProtectionWallSpec.CoreWallConflictPolicy.SKIP_ALREADY_LOCKED
+        )
+
+        assertEquals(12, result.appliedCount)
+        assertEquals(2, result.skippedAlreadyProtectedCount)
+        assertEquals(0, result.failedCount)
+        assertTrue(CoreProtectionWallSpec.isCoreWallProtected(store))
+        assertEquals(savedAnyOne, store.getRuleFor(LockTargetIds.WEB_DNS))
+        assertEquals(savedCompanion, store.getRuleFor(LockTargetIds.WS_MASTER))
+        assertEquals(
+            setOf(SelfControlLockType.QR_CODE),
+            store.getRuleFor(LockTargetIds.WEB_SITE_RULES).activeLocks
+        )
+    }
+
+    @Test
+    fun inspectCoreWall_reportsExactCountsAndExcludesHardOverridesAndSameCandidate() {
+        // 1. Non-override ANY_ONE without candidate -> counts toward escalation
+        assertTrue(
+            store.setRuleFor(
+                LockTargetIds.WEB_DNS,
+                TargetLockRule(setOf(SelfControlLockType.DELAYED_UNLOCK), LockCombinationMode.ANY_ONE)
+            )
+        )
+        // 2. Hard override (TIME_LOCK_VAULT) ANY_ONE -> excluded from escalation
+        assertTrue(
+            store.setRuleFor(
+                LockTargetIds.WEB_SITE_RULES,
+                TargetLockRule(
+                    activeLocks = setOf(SelfControlLockType.TIME_LOCK_VAULT),
+                    combinationMode = LockCombinationMode.ANY_ONE,
+                    timeLockConfig = TimeLockVaultConfig(
+                        unlockAtTrustedMs = 1_003_600_000L,
+                        startedAtElapsedMs = 10_000L,
+                        durationMs = 3_600_000L
+                    )
+                )
+            )
+        )
+        // 3. Hard override (GUARDIAN_APPROVAL) ANY_ONE -> excluded from escalation
+        assertTrue(
+            store.setRuleFor(
+                LockTargetIds.WEB_SITE_MODE,
+                TargetLockRule(setOf(SelfControlLockType.GUARDIAN_APPROVAL), LockCombinationMode.ANY_ONE)
+            )
+        )
+        // 4. ANY_ONE that already contains candidateLockType -> excluded from escalation
+        assertTrue(
+            store.setRuleFor(
+                LockTargetIds.WS_MASTER,
+                TargetLockRule(
+                    setOf(SelfControlLockType.DELAYED_UNLOCK, SelfControlLockType.QR_CODE),
+                    LockCombinationMode.ANY_ONE
+                )
+            )
+        )
+        // 5. ALL_REQUIRED without candidate -> locked, not escalated
+        assertTrue(
+            store.setRuleFor(
+                LockTargetIds.OTHER_TIMEZONE,
+                TargetLockRule(setOf(SelfControlLockType.NFC_TAG), LockCombinationMode.ALL_REQUIRED)
+            )
+        )
+
+        val inspection = CoreProtectionWallSpec.inspectCoreWall(store, SelfControlLockType.QR_CODE)
+        assertEquals(14, inspection.totalTargets)
+        assertEquals(5, inspection.alreadyLockedCount)
+        assertEquals(9, inspection.unlockedCount)
+        assertEquals(1, inspection.anyOneEscalationCount)
+
+        val withoutCandidate = CoreProtectionWallSpec.inspectCoreWall(store, candidateLockType = null)
+        assertEquals(14, withoutCandidate.totalTargets)
+        assertEquals(5, withoutCandidate.alreadyLockedCount)
+        assertEquals(9, withoutCandidate.unlockedCount)
+        assertEquals(0, withoutCandidate.anyOneEscalationCount)
+    }
+
+    @Test
+    fun coreWallConflictPolicy_fromKey_fallsBackToSkipAlreadyLocked() {
+        assertEquals(
+            CoreProtectionWallSpec.CoreWallConflictPolicy.SKIP_ALREADY_LOCKED,
+            CoreProtectionWallSpec.CoreWallConflictPolicy.fromKey("skip_already_locked")
+        )
+        assertEquals(
+            CoreProtectionWallSpec.CoreWallConflictPolicy.COMBINE_ALL_REQUIRED,
+            CoreProtectionWallSpec.CoreWallConflictPolicy.fromKey("combine_all_required")
+        )
+        assertEquals(
+            CoreProtectionWallSpec.CoreWallConflictPolicy.SKIP_ALREADY_LOCKED,
+            CoreProtectionWallSpec.CoreWallConflictPolicy.fromKey(null)
+        )
+        assertEquals(
+            CoreProtectionWallSpec.CoreWallConflictPolicy.SKIP_ALREADY_LOCKED,
+            CoreProtectionWallSpec.CoreWallConflictPolicy.fromKey("unknown_policy")
+        )
     }
 }

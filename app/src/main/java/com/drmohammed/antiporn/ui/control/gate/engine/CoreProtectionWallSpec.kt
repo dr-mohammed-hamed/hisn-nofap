@@ -41,21 +41,75 @@ object CoreProtectionWallSpec {
         LockTargetIds.OTHER_TIMEZONE
     )
 
+    enum class CoreWallConflictPolicy(val storageKey: String) {
+        SKIP_ALREADY_LOCKED("skip_already_locked"),
+        COMBINE_ALL_REQUIRED("combine_all_required");
+
+        companion object {
+            fun fromKey(key: String?): CoreWallConflictPolicy =
+                entries.firstOrNull { it.storageKey == key } ?: SKIP_ALREADY_LOCKED
+        }
+    }
+
+    data class CoreWallInspection(
+        val totalTargets: Int,
+        val alreadyLockedCount: Int,
+        val unlockedCount: Int,
+        val anyOneEscalationCount: Int
+    )
+
     data class ApplyResult(
         val appliedCount: Int,
         val skippedAlreadyProtectedCount: Int,
         val failedCount: Int = 0
     )
 
+    private fun hasHardOverride(rule: TargetLockRule): Boolean =
+        rule.activeLocks.any {
+            it == SelfControlLockType.TIME_LOCK_VAULT || it == SelfControlLockType.GUARDIAN_APPROVAL
+        }
+
+    fun inspectCoreWall(
+        lockStore: SelfControlLockStore,
+        candidateLockType: SelfControlLockType? = null
+    ): CoreWallInspection {
+        lockStore.clearExpiredTimeLockIfElapsed()
+        var alreadyLockedCount = 0
+        var anyOneEscalationCount = 0
+        for (targetId in CORE_WALL_TARGETS) {
+            val existing = lockStore.getRuleFor(targetId)
+            if (existing.isLocked) {
+                alreadyLockedCount++
+                if (
+                    candidateLockType != null &&
+                    candidateLockType !in existing.activeLocks &&
+                    existing.combinationMode == LockCombinationMode.ANY_ONE &&
+                    !hasHardOverride(existing)
+                ) {
+                    anyOneEscalationCount++
+                }
+            }
+        }
+        return CoreWallInspection(
+            totalTargets = CORE_WALL_TARGETS.size,
+            alreadyLockedCount = alreadyLockedCount,
+            unlockedCount = CORE_WALL_TARGETS.size - alreadyLockedCount,
+            anyOneEscalationCount = anyOneEscalationCount
+        )
+    }
+
     /**
      * Applies [lockType] monotonically to every target in [CORE_WALL_TARGETS] using a single
      * batched commit and state notification. Never strips existing locks or weakens Time-Lock
-     * Vault / Guardian rules. Escalates non-override `ANY_ONE` rules to `ALL_REQUIRED` to
-     * prevent introducing an OR-bypass when adding a companion key.
+     * Vault / Guardian rules. Under [CoreWallConflictPolicy.COMBINE_ALL_REQUIRED], escalates
+     * non-override `ANY_ONE` rules to `ALL_REQUIRED` to prevent introducing an OR-bypass when
+     * adding a companion key; under [CoreWallConflictPolicy.SKIP_ALREADY_LOCKED], leaves any
+     * already-locked target untouched.
      */
     fun applyKeyToCoreWall(
         lockStore: SelfControlLockStore,
-        lockType: SelfControlLockType
+        lockType: SelfControlLockType,
+        conflictPolicy: CoreWallConflictPolicy = CoreWallConflictPolicy.COMBINE_ALL_REQUIRED
     ): ApplyResult {
         var skipped = 0
         val updates = LinkedHashMap<String, TargetLockRule>()
@@ -65,12 +119,13 @@ object CoreProtectionWallSpec {
                 skipped++
                 continue
             }
-            val hasHardOverride = existing.activeLocks.any {
-                it == SelfControlLockType.TIME_LOCK_VAULT || it == SelfControlLockType.GUARDIAN_APPROVAL
+            if (conflictPolicy == CoreWallConflictPolicy.SKIP_ALREADY_LOCKED && existing.isLocked) {
+                skipped++
+                continue
             }
             val nextMode = when {
                 existing.activeLocks.isEmpty() -> LockCombinationMode.ALL_REQUIRED
-                existing.combinationMode == LockCombinationMode.ANY_ONE && !hasHardOverride ->
+                existing.combinationMode == LockCombinationMode.ANY_ONE && !hasHardOverride(existing) ->
                     LockCombinationMode.ALL_REQUIRED
                 else -> existing.combinationMode
             }

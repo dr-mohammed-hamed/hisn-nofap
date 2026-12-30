@@ -20,6 +20,8 @@ import com.drmohammed.antiporn.ui.common.HisnHaptics
 import com.drmohammed.antiporn.ui.common.showSafely
 import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
 import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
+import com.drmohammed.antiporn.ui.control.gate.engine.CoreProtectionWallSpec
+import com.drmohammed.antiporn.ui.control.gate.engine.CoreProtectionWallSpec.CoreWallConflictPolicy
 import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore
 import com.drmohammed.antiporn.ui.control.gate.engine.WillpowerWindowEvaluator
 import com.drmohammed.antiporn.ui.control.gate.locks.NfcHardwareHelper
@@ -57,7 +59,6 @@ class SelfControlLockSettingsActivity : AppCompatActivity() {
     private var pendingKeyAction: String? = null
     private var selectedTabIndex: Int = TAB_UNSET
     private var isUpdatingTabSelection = false
-    private var isApplyingCoreWall = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -135,6 +136,11 @@ class SelfControlLockSettingsActivity : AppCompatActivity() {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch {
                     viewModel.uiState.collect { render(it) }
+                }
+                launch {
+                    viewModel.isApplyingCoreWall.collect { applying ->
+                        binding.btnLockCoreWallNow.isEnabled = !applying
+                    }
                 }
                 launch {
                     while (true) {
@@ -358,8 +364,9 @@ class SelfControlLockSettingsActivity : AppCompatActivity() {
             if (!com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.requireDeviceOwnerOrPrompt(this)) {
                 return@setOnClickListener
             }
+            if (viewModel.isApplyingCoreWall.value) return@setOnClickListener
             val key = viewModel.uiState.value.preferredCoreWallKey ?: return@setOnClickListener
-            showCoreWallPromptIfUnprotected(key)
+            showCoreWallPromptIfUnprotected(key, isFromSetup = false)
         }
 
         binding.etCustomEmergencyHours.setOnEditorActionListener { _, actionId, _ ->
@@ -593,7 +600,7 @@ class SelfControlLockSettingsActivity : AppCompatActivity() {
         ) { _, bundle ->
             viewModel.refresh()
             if (bundle.getBoolean(QrExportDialog.RESULT_KEY_ENABLED, false)) {
-                showCoreWallPromptIfUnprotected(SelfControlLockType.QR_CODE)
+                showCoreWallPromptIfUnprotected(SelfControlLockType.QR_CODE, isFromSetup = true)
             }
         }
 
@@ -602,33 +609,36 @@ class SelfControlLockSettingsActivity : AppCompatActivity() {
             if (!com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.requireDeviceOwnerOrPrompt(this)) {
                 return@setFragmentResultListener
             }
-            if (isApplyingCoreWall) return@setFragmentResultListener
+            if (viewModel.isApplyingCoreWall.value) return@setFragmentResultListener
             val lockType = SelfControlLockType.fromKey(bundle.getString(CoreWallPromptBottomSheet.RESULT_LOCK_TYPE_KEY))
                 ?: return@setFragmentResultListener
-            isApplyingCoreWall = true
+            val conflictPolicy = CoreWallConflictPolicy.fromKey(
+                bundle.getString(CoreWallPromptBottomSheet.RESULT_CONFLICT_POLICY)
+            )
             lifecycleScope.launch {
-                try {
-                    val (result, isProtected) = withContext(Dispatchers.IO) {
-                        val res = viewModel.applyKeyToCoreWallAsync(lockType)
-                        res to com.drmohammed.antiporn.ui.control.gate.engine.CoreProtectionWallSpec
-                            .isCoreWallProtected(lockStore)
-                    }
-                    if (isFinishing || isDestroyed) return@launch
-                    if (result.failedCount > 0 || (result.appliedCount == 0 && !isProtected)) {
-                        HisnFeedback.show(
-                            binding.layoutRootLockSettings,
-                            R.string.toast_self_policy_save_failed,
-                            HisnFeedback.Severity.ERROR
-                        )
-                    } else {
-                        HisnFeedback.show(
-                            binding.layoutRootLockSettings,
-                            getString(R.string.vault_core_wall_applied_success, result.appliedCount),
-                            HisnFeedback.Severity.SUCCESS
-                        )
-                    }
-                } finally {
-                    isApplyingCoreWall = false
+                val res = viewModel.applyKeyToCoreWallAsync(lockType, conflictPolicy) ?: return@launch
+                if (isFinishing || isDestroyed) return@launch
+                when {
+                    res.appliedCount == 0 && res.failedCount > 0 -> HisnFeedback.show(
+                        binding.layoutRootLockSettings,
+                        R.string.toast_self_policy_save_failed,
+                        HisnFeedback.Severity.ERROR
+                    )
+                    res.appliedCount > 0 && res.failedCount > 0 -> HisnFeedback.show(
+                        binding.layoutRootLockSettings,
+                        getString(R.string.vault_core_wall_applied_partial, res.appliedCount, res.failedCount),
+                        HisnFeedback.Severity.WARNING
+                    )
+                    res.appliedCount == 0 && res.skippedAlreadyProtectedCount > 0 -> HisnFeedback.show(
+                        binding.layoutRootLockSettings,
+                        R.string.vault_core_wall_applied_noop,
+                        HisnFeedback.Severity.INFO
+                    )
+                    else -> HisnFeedback.show(
+                        binding.layoutRootLockSettings,
+                        getString(R.string.vault_core_wall_applied_success, res.appliedCount),
+                        HisnFeedback.Severity.SUCCESS
+                    )
                 }
             }
         }
@@ -657,14 +667,14 @@ class SelfControlLockSettingsActivity : AppCompatActivity() {
         supportFragmentManager.setFragmentResultListener(REQ_NFC_REGISTER, this) { _, bundle ->
             viewModel.refresh()
             if (bundle.getBoolean(NfcTagScanBottomSheet.RESULT_KEY_REGISTERED, false)) {
-                showCoreWallPromptIfUnprotected(SelfControlLockType.NFC_TAG)
+                showCoreWallPromptIfUnprotected(SelfControlLockType.NFC_TAG, isFromSetup = true)
             }
         }
 
         supportFragmentManager.setFragmentResultListener(REQ_SECRET_SETUP, this) { _, bundle ->
             viewModel.refresh()
             if (bundle.getBoolean(SecretCodeSetupDialog.RESULT_KEY_CONFIGURED, false)) {
-                showCoreWallPromptIfUnprotected(SelfControlLockType.RANDOM_SECRET_CODE)
+                showCoreWallPromptIfUnprotected(SelfControlLockType.RANDOM_SECRET_CODE, isFromSetup = true)
             }
         }
 
@@ -708,16 +718,45 @@ class SelfControlLockSettingsActivity : AppCompatActivity() {
         }
     }
 
-    private fun showCoreWallPromptIfUnprotected(lockType: SelfControlLockType) {
+    private fun showCoreWallPromptIfUnprotected(
+        lockType: SelfControlLockType,
+        isFromSetup: Boolean
+    ) {
+        val nfcSupported = NfcHardwareHelper.isNfcSupported(this)
         lifecycleScope.launch {
-            val isProtected = withContext(Dispatchers.IO) {
-                com.drmohammed.antiporn.ui.control.gate.engine.CoreProtectionWallSpec.isCoreWallProtected(lockStore)
-            }
-            if (isProtected || isFinishing || isDestroyed) return@launch
+            val payload = withContext(Dispatchers.IO) {
+                if (CoreProtectionWallSpec.isCoreWallProtected(lockStore)) {
+                    return@withContext null
+                }
+                val availableKeys = buildList {
+                    if (lockStore.getQrSetupState() == SelfControlQrManager.QrSetupState.READY) {
+                        add(SelfControlLockType.QR_CODE)
+                    }
+                    if (nfcSupported && lockStore.hasNfcTagConfigured()) {
+                        add(SelfControlLockType.NFC_TAG)
+                    }
+                    if (lockStore.hasSecretCodeConfigured()) {
+                        add(SelfControlLockType.RANDOM_SECRET_CODE)
+                    }
+                }.let { list -> if (lockType in list) list else listOf(lockType) + list }
+                val baseInspection = CoreProtectionWallSpec.inspectCoreWall(lockStore, null)
+                val escalationCounts = IntArray(availableKeys.size) { idx ->
+                    CoreProtectionWallSpec.inspectCoreWall(lockStore, availableKeys[idx]).anyOneEscalationCount
+                }
+                Triple(availableKeys, baseInspection, escalationCounts)
+            } ?: return@launch
+            if (isFinishing || isDestroyed) return@launch
+            val (availableKeys, baseInspection, escalationCounts) = payload
             supportFragmentManager.showSafely(CoreWallPromptBottomSheet.TAG) {
                 CoreWallPromptBottomSheet.newInstance(
                     lockType = lockType,
-                    requestKey = REQ_CORE_WALL_PROMPT
+                    requestKey = REQ_CORE_WALL_PROMPT,
+                    availableKeys = availableKeys,
+                    isFromSetup = isFromSetup,
+                    totalTargets = baseInspection.totalTargets,
+                    alreadyLockedCount = baseInspection.alreadyLockedCount,
+                    unlockedCount = baseInspection.unlockedCount,
+                    anyOneEscalationCounts = escalationCounts
                 )
             }
         }

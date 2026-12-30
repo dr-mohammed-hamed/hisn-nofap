@@ -4,6 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.ui.control.gate.engine.ChargerStatusProvider
+import com.drmohammed.antiporn.ui.control.gate.engine.CoreProtectionWallSpec
+import com.drmohammed.antiporn.ui.control.gate.engine.CoreProtectionWallSpec.CoreWallConflictPolicy
 import com.drmohammed.antiporn.ui.control.gate.engine.DelayedUnlockEvaluator
 import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore
 import com.drmohammed.antiporn.ui.control.gate.engine.TimeLockVaultEvaluator
@@ -25,6 +27,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.util.concurrent.atomic.AtomicLong
 
@@ -71,13 +74,15 @@ data class LockSettingsUiState(
     val hasAnyEmergencyKey: Boolean
         get() = qrSetupState == SelfControlQrManager.QrSetupState.READY || hasNfcTag || hasSecretCode
 
-    val preferredCoreWallKey: SelfControlLockType?
-        get() = when {
-            qrSetupState == SelfControlQrManager.QrSetupState.READY -> SelfControlLockType.QR_CODE
-            hasNfcTag -> SelfControlLockType.NFC_TAG
-            hasSecretCode -> SelfControlLockType.RANDOM_SECRET_CODE
-            else -> null
+    val availableCoreWallKeys: List<SelfControlLockType>
+        get() = buildList {
+            if (qrSetupState == SelfControlQrManager.QrSetupState.READY) add(SelfControlLockType.QR_CODE)
+            if (hasNfcTag) add(SelfControlLockType.NFC_TAG)
+            if (hasSecretCode) add(SelfControlLockType.RANDOM_SECRET_CODE)
         }
+
+    val preferredCoreWallKey: SelfControlLockType?
+        get() = availableCoreWallKeys.firstOrNull()
 
     val defaultTabIndex: Int
         get() = if (lockedTargetIds.isNotEmpty()) 0 else 1
@@ -157,6 +162,8 @@ class SelfControlLockSettingsViewModel(
 
     private val _uiState = MutableStateFlow(LockSettingsUiState())
     val uiState: StateFlow<LockSettingsUiState> = _uiState.asStateFlow()
+    private val _isApplyingCoreWall = MutableStateFlow(false)
+    val isApplyingCoreWall: StateFlow<Boolean> = _isApplyingCoreWall.asStateFlow()
     private var stateVersionJob: Job? = null
 
     init {
@@ -302,8 +309,7 @@ class SelfControlLockSettingsViewModel(
             lockedOptionsCount = optionsCount,
             lockTypeUsageCounts = usageCounts,
             liveTimers = liveTimers,
-            isCoreWallProtected = com.drmohammed.antiporn.ui.control.gate.engine.CoreProtectionWallSpec
-                .isCoreWallProtected(lockStore)
+            isCoreWallProtected = CoreProtectionWallSpec.isCoreWallProtected(lockStore)
         )
     }
 
@@ -349,21 +355,28 @@ class SelfControlLockSettingsViewModel(
     fun isKeyUsedAnywhere(type: SelfControlLockType): Boolean =
         lockStore.isLockTypeUsedAnywhere(type)
 
-    fun applyKeyToCoreWall(lockType: SelfControlLockType): com.drmohammed.antiporn.ui.control.gate.engine.CoreProtectionWallSpec.ApplyResult {
-        val result = com.drmohammed.antiporn.ui.control.gate.engine.CoreProtectionWallSpec
-            .applyKeyToCoreWall(lockStore, lockType)
+    fun applyKeyToCoreWall(
+        lockType: SelfControlLockType,
+        conflictPolicy: CoreWallConflictPolicy = CoreWallConflictPolicy.COMBINE_ALL_REQUIRED
+    ): CoreProtectionWallSpec.ApplyResult {
+        val result = CoreProtectionWallSpec.applyKeyToCoreWall(lockStore, lockType, conflictPolicy)
         refresh()
         return result
     }
 
     suspend fun applyKeyToCoreWallAsync(
-        lockType: SelfControlLockType
-    ): com.drmohammed.antiporn.ui.control.gate.engine.CoreProtectionWallSpec.ApplyResult =
-        kotlinx.coroutines.withContext(computeDispatcher) {
-            val result = com.drmohammed.antiporn.ui.control.gate.engine.CoreProtectionWallSpec
-                .applyKeyToCoreWall(lockStore, lockType)
-            val nextState = computeState()
-            _uiState.value = nextState
-            result
+        lockType: SelfControlLockType,
+        conflictPolicy: CoreWallConflictPolicy = CoreWallConflictPolicy.COMBINE_ALL_REQUIRED
+    ): CoreProtectionWallSpec.ApplyResult? {
+        if (!_isApplyingCoreWall.compareAndSet(false, true)) return null
+        return try {
+            withContext(computeDispatcher) {
+                val result = CoreProtectionWallSpec.applyKeyToCoreWall(lockStore, lockType, conflictPolicy)
+                refresh()
+                result
+            }
+        } finally {
+            _isApplyingCoreWall.value = false
         }
+    }
 }

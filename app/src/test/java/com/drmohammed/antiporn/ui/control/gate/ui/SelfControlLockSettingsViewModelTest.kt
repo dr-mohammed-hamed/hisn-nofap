@@ -3,7 +3,9 @@ package com.drmohammed.antiporn.ui.control.gate.ui
 import com.drmohammed.antiporn.ui.control.gate.GateTestSharedPreferences
 import com.drmohammed.antiporn.ui.control.gate.SelfControlLockPrefs
 import com.drmohammed.antiporn.ui.control.gate.engine.ChargerStatusProvider
+import com.drmohammed.antiporn.ui.control.gate.engine.CoreProtectionWallSpec.CoreWallConflictPolicy
 import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore
+import com.drmohammed.antiporn.ui.control.qr.SelfControlQrManager
 import com.drmohammed.antiporn.ui.control.gate.model.EmergencyDelayBounds
 import com.drmohammed.antiporn.ui.control.gate.model.LockCombinationMode
 import com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds
@@ -14,8 +16,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -257,5 +262,57 @@ class SelfControlLockSettingsViewModelTest {
         val after = viewModel.uiState.value
         assertTrue(after.isCoreWallProtected)
         assertEquals(0, after.defaultTabIndex)
+    }
+
+    @Test
+    fun availableCoreWallKeys_returnsConfiguredKeysInPriorityOrder() {
+        val none = LockSettingsUiState()
+        assertTrue(none.availableCoreWallKeys.isEmpty())
+        assertNull(none.preferredCoreWallKey)
+
+        val secretOnly = LockSettingsUiState(hasSecretCode = true)
+        assertEquals(listOf(SelfControlLockType.RANDOM_SECRET_CODE), secretOnly.availableCoreWallKeys)
+        assertEquals(SelfControlLockType.RANDOM_SECRET_CODE, secretOnly.preferredCoreWallKey)
+
+        val allThree = LockSettingsUiState(
+            qrSetupState = SelfControlQrManager.QrSetupState.READY,
+            hasNfcTag = true,
+            hasSecretCode = true
+        )
+        assertEquals(
+            listOf(
+                SelfControlLockType.QR_CODE,
+                SelfControlLockType.NFC_TAG,
+                SelfControlLockType.RANDOM_SECRET_CODE
+            ),
+            allThree.availableCoreWallKeys
+        )
+        assertEquals(SelfControlLockType.QR_CODE, allThree.preferredCoreWallKey)
+    }
+
+    @Test
+    fun applyKeyToCoreWallAsync_skipAlreadyLocked_skipsPreLockedRefreshesAndResetsFlag() = runBlocking {
+        val existingRule = TargetLockRule(
+            activeLocks = setOf(SelfControlLockType.DELAYED_UNLOCK),
+            combinationMode = LockCombinationMode.ANY_ONE
+        )
+        assertTrue(store.setRuleFor(LockTargetIds.WEB_DNS, existingRule))
+        val savedRule = store.getRuleFor(LockTargetIds.WEB_DNS)
+        viewModel.refresh()
+        assertFalse(viewModel.uiState.value.isCoreWallProtected)
+        assertFalse(viewModel.isApplyingCoreWall.value)
+
+        val result = viewModel.applyKeyToCoreWallAsync(
+            lockType = SelfControlLockType.QR_CODE,
+            conflictPolicy = CoreWallConflictPolicy.SKIP_ALREADY_LOCKED
+        )
+
+        assertNotNull(result)
+        assertEquals(13, result?.appliedCount)
+        assertEquals(1, result?.skippedAlreadyProtectedCount)
+        assertEquals(0, result?.failedCount)
+        assertEquals(savedRule, store.getRuleFor(LockTargetIds.WEB_DNS))
+        assertTrue(viewModel.uiState.value.isCoreWallProtected)
+        assertFalse(viewModel.isApplyingCoreWall.value)
     }
 }

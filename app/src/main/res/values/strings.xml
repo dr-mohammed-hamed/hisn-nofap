@@ -4060,6 +4060,15 @@
     <string name="vault_core_wall_prompt_confirm">قفل حائط الصد الأساسي الآن</string>
     <string name="vault_core_wall_prompt_later">سأختار الأقسام بنفسي</string>
     <string name="vault_core_wall_applied_success">تم قفل حائط الصد الأساسي بنجاح (%1$d بند حماية)</string>
+    <string name="vault_core_wall_prompt_title_banner">قفل حائط الصد الأساسي</string>
+    <string name="vault_core_wall_selected_key_label">المفتاح المستخدم: %1$s</string>
+    <string name="vault_core_wall_choose_key_header">اختر المفتاح لقفل حائط الصد</string>
+    <string name="vault_core_wall_conflicts_header">لديك %1$d من %2$d بنداً مقفلاً مسبقاً</string>
+    <string name="vault_core_wall_policy_skip">ترك المقفلة كما هي (قفل %1$d بند غير مقفل فقط)</string>
+    <string name="vault_core_wall_policy_combine">إضافة المفتاح أيضاً للمقفلة (يتطلب كل الأقفال معاً)</string>
+    <string name="vault_core_wall_policy_escalation_note">سيُرفع نمط البنود المشتركة إلى: يتطلب كل الأقفال</string>
+    <string name="vault_core_wall_applied_noop">كل بنود حائط الصد مقفلة مسبقاً — لم يُعدَّل أي قفل</string>
+    <string name="vault_core_wall_applied_partial">تم قفل %1$d بند حماية، وتعذّر تعديل %2$d</string>
     <string name="onboard_step_indicator">الخطوة %1$d من %2$d</string>
     <string name="onboard_step1_title">مبارك! حِصنك يعمل الآن</string>
     <string name="onboard_step1_subtitle">تم تفعيل أهم طبقات الحماية تلقائياً منذ اللحظة الأولى.</string>

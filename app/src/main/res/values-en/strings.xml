@@ -4464,6 +4464,15 @@
     <string name="vault_core_wall_prompt_confirm">Lock core protection wall now</string>
     <string name="vault_core_wall_prompt_later">I will choose sections myself</string>
     <string name="vault_core_wall_applied_success">Core protection wall locked (%1$d protections)</string>
+    <string name="vault_core_wall_prompt_title_banner">Lock core protection wall</string>
+    <string name="vault_core_wall_selected_key_label">Key to use: %1$s</string>
+    <string name="vault_core_wall_choose_key_header">Choose the key to lock the core wall</string>
+    <string name="vault_core_wall_conflicts_header">%1$d of %2$d items are already locked</string>
+    <string name="vault_core_wall_policy_skip">Leave locked items as is (lock %1$d unlocked only)</string>
+    <string name="vault_core_wall_policy_combine">Also add key to locked items (require all locks together)</string>
+    <string name="vault_core_wall_policy_escalation_note">Shared items will be upgraded to: Require all locks</string>
+    <string name="vault_core_wall_applied_noop">All core wall items are already locked — no changes made</string>
+    <string name="vault_core_wall_applied_partial">Locked %1$d protections, failed to update %2$d</string>
     <string name="onboard_step_indicator">Step %1$d of %2$d</string>
     <string name="onboard_step1_title">Congrats! Your Hisn is active</string>
     <string name="onboard_step1_subtitle">The most important protection layers are already active from the very first moment.</string>
