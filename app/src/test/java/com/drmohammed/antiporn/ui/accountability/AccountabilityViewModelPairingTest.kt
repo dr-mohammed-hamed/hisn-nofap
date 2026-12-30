@@ -237,6 +237,42 @@ class AccountabilityViewModelPairingTest {
         }
     }
 
+    @Test
+    fun cancelTemporaryPairingSession_reportsFalseWhenBackendFails() = runBlocking {
+        val repo = FakeAccountabilityRepository(
+            context = fakeApp,
+            onCancelPairingCode = { Result.failure(IllegalStateException("Network down")) }
+        )
+        val vm = createViewModel(repo = repo)
+        var cancelledOk: Boolean? = null
+        vm.cancelTemporaryPairingSession { cancelledOk = it }
+        assertEquals(false, cancelledOk)
+    }
+
+    @Test
+    fun startTemporaryPairingSession_supersededRequestReportsFailureCallback() = runBlocking {
+        val started = CompletableDeferred<Unit>()
+        val gate = CompletableDeferred<String>()
+        val repo = FakeAccountabilityRepository(
+            context = fakeApp,
+            onGetOrCreateCode = {
+                started.complete(Unit)
+                gate.await()
+            }
+        )
+        val vm = createViewModel(repo = repo).apply {
+            ioDispatcher = Dispatchers.Default
+            mainDispatcher = Dispatchers.Unconfined
+        }
+        val firstResult = CompletableDeferred<Result<String>>()
+        vm.startTemporaryPairingSession { firstResult.complete(it) }
+        started.await()
+        vm.cancelTemporaryPairingSession()
+        gate.complete("NEW123")
+        val res = firstResult.await()
+        assertTrue("Superseded pairing request must invoke callback with failure", res.isFailure)
+    }
+
     private fun createViewModel(
         repo: FakeAccountabilityRepository,
         policyProvider: suspend () -> DevicePolicyBundle = { DevicePolicyBundle.defaultPolicy() },
@@ -265,7 +301,11 @@ class AccountabilityViewModelPairingTest {
     private class FakeAccountabilityRepository(
         context: Context,
         private val wardsList: List<PartnerEntity> = emptyList(),
-        private val onGetOrCreateCode: suspend () -> String = { "DEF456" }
+        private val onGetOrCreateCode: suspend () -> String = { "DEF456" },
+        private val onCancelPairingCode: suspend () -> Result<Unit> = {
+            CloudSyncManager.resetForTesting()
+            Result.success(Unit)
+        }
     ) : AccountabilityRepository(
         context = context,
         partnerDao = dummyPartnerDao(),
@@ -275,10 +315,7 @@ class AccountabilityViewModelPairingTest {
         override suspend fun getWards(): List<PartnerEntity> = wardsList
         override suspend fun getGuardians(): List<PartnerEntity> = emptyList()
         override fun getMyDisplayName(): String = "Test Device"
-        override suspend fun cancelMyPairingCode(): Result<Unit> {
-            CloudSyncManager.resetForTesting()
-            return Result.success(Unit)
-        }
+        override suspend fun cancelMyPairingCode(): Result<Unit> = onCancelPairingCode()
     }
 
     private class FakeApplication : Application() {

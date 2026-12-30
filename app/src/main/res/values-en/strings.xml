@@ -1146,16 +1146,15 @@
     <string name="label_decision_source_guardian">Approved by: %1$s</string>
     <string name="label_decision_source_rejected">Rejected by: %1$s</string>
     <string name="title_approvals_hub">Requests &amp; Approvals Center</string>
-    <string name="tab_approvals_pending">Pending Review</string>
+    <string name="tab_approvals_pending">Pending</string>
     <string name="tab_approvals_approved">Approved</string>
-    <string name="tab_approvals_rejected">Rejected</string>
+    <string name="tab_approvals_rejected">Rejected / Cancelled</string>
+    <string name="approvals_status_rejected_or_cancelled">Rejected / Cancelled</string>
     <string name="empty_approvals_pending">No pending requests.</string>
     <string name="empty_approvals_approved">No approved applications yet</string>
     <string name="empty_approvals_rejected">No declined or cancelled requests.</string>
     <string name="btn_revoke_approval">Revoke &amp; Block</string>
     <string name="btn_reapprove">Re-Approve</string>
-    <string name="label_ward_prefix">Ward: %1$s</string>
-    <string name="label_requested_time">Requested: %1$s</string>
     <string name="label_decided_time">Decided: %1$s</string>
     <string name="filter_all_wards">All Wards</string>
 
@@ -2631,11 +2630,6 @@
     <string name="dialog_confirm_reject_app_msg">%1$s will be rejected and kept frozen on %2$s\'s device even if reinstalled.</string>
     <string name="dialog_confirm_revoke_app_title">Revoke approval &amp; block?</string>
     <string name="dialog_confirm_revoke_app_msg">%1$s will be frozen immediately on %2$s\'s device.</string>
-    <string name="enforcement_status_unfrozen">Applied: App unfrozen on ward\'s device</string>
-    <string name="enforcement_status_curfew_deferred">Approved — deferred until curfew ends</string>
-    <string name="enforcement_status_blacklisted">Blocked by custom blacklist</string>
-    <string name="enforcement_status_frozen">Applied: App frozen on ward\'s device</string>
-    <string name="enforcement_status_pending_sync">Waiting for ward\'s device to apply…</string>
 
     <!-- Data Saver & Network Resilience Alerts -->
     <string name="notif_data_saver_blocked_title">Connection Alert</string>
@@ -3502,6 +3496,27 @@
     <string name="empty_approvals_locks_pending">No pending lock unlock requests</string>
     <string name="empty_approvals_locks_approved">No approved lock requests yet</string>
     <string name="empty_approvals_locks_rejected">No rejected lock requests</string>
+    <!-- Guardian Approvals Hub V3.0 UX -->
+    <string name="approvals_search_hint">Search by app or ward name…</string>
+    <string name="cd_approvals_search">Search requests</string>
+    <string name="cd_approvals_clear_search">Clear search</string>
+    <string name="approvals_ward_picker_title">Select Ward</string>
+    <string name="approvals_ward_pending_badge">%1$d pending</string>
+    <string name="approvals_group_today">Today</string>
+    <string name="approvals_group_yesterday">Yesterday</string>
+    <string name="approvals_group_this_week">This Week</string>
+    <string name="approvals_group_older">Older</string>
+    <string name="approvals_meta_ward_time">%1$s • %2$s</string>
+    <string name="approvals_sync_unfrozen">Active on device</string>
+    <string name="approvals_sync_frozen">Frozen on device</string>
+    <string name="approvals_sync_curfew_deferred">Deferred until curfew ends</string>
+    <string name="approvals_sync_blacklisted">Blocked by blacklist</string>
+    <string name="approvals_sync_pending">Waiting for device sync</string>
+    <string name="approvals_empty_pending_subtitle">Everything is under control — new requests will appear here immediately.</string>
+    <string name="approvals_empty_filtered_title">No matching results</string>
+    <string name="approvals_empty_filtered_subtitle">Try adjusting your search or resetting filters to see all requests.</string>
+    <string name="approvals_btn_reset_filters">Reset Filters</string>
+    <string name="cd_open_app_management">Open app management</string>
     <!-- Guardian Remote Per-Option Lock Picker (Phase 2) -->
     <string name="guardian_lock_picker_title">Lock Setting for Ward</string>
     <string name="guardian_lock_picker_mode_open">Unlocked (No lock)</string>
@@ -4519,4 +4534,39 @@
     <string name="quick_action_block_word_title">Block word</string>
     <string name="quick_action_block_word_desc">Add a word to Word Shield immediately</string>
     <string name="self_control_quick_websites_saved">Website rules saved</string>
+
+    <!-- Supervision Hub UX V3 -->
+    <string name="dialog_plus_subscriber_title">Hisn Plus Subscriber</string>
+    <string name="dialog_plus_subscriber_msg">“%1$s” is an active Hisn Plus subscriber.</string>
+    <string name="btn_add_ward_short">Add</string>
+    <string name="btn_share_code">Share code</string>
+    <string name="share_pairing_code_message">My Hisn pairing code is: %1$s</string>
+    <string name="compact_my_protection_title">My device protection</string>
+    <string name="compact_my_protection_subtitle">No supervisor linked yet — share your code with someone you trust</string>
+    <string name="btn_generate_short">Generate</string>
+    <string name="hub_pending_banner_action">Review</string>
+    <string name="status_checking_connection">Updating status…</string>
+    <string name="menu_ward_rename">Rename</string>
+    <string name="menu_ward_copy_code">Copy pairing code</string>
+    <string name="label_pairing_code_clip">Pairing code</string>
+    <string name="guardian_status_unavailable">Status unavailable</string>
+    <string name="avatar_unknown_initial">?</string>
+    <string name="menu_ward_end_supervision">End supervision</string>
+    <string name="cd_ward_more_options">More ward options</string>
+    <string name="section_my_wards_with_count">Supervised Devices (%1$s)</string>
+
+    <plurals name="status_offline_days_plural">
+        <item quantity="one">Last seen: %d day ago</item>
+        <item quantity="other">Last seen: %d days ago</item>
+    </plurals>
+
+    <plurals name="ward_pending_requests_badge">
+        <item quantity="one">%d pending request</item>
+        <item quantity="other">%d pending requests</item>
+    </plurals>
+
+    <plurals name="hub_pending_banner_title">
+        <item quantity="one">You have %d request awaiting review</item>
+        <item quantity="other">You have %d requests awaiting review</item>
+    </plurals>
 </resources>

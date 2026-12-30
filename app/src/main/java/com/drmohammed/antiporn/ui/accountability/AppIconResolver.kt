@@ -32,16 +32,24 @@ import timber.log.Timber
 /**
  * High-performance, memory-safe Smart Hybrid App Icon Resolver.
  *
- * Implements a 4-tier resolution pipeline:
+ * Implements a 5-tier resolution pipeline:
  * 1. Memory LRU Cache (0ms, 60/120fps smooth scrolling)
  * 2. Disk Cache (persistent across app restarts)
- * 3. Local PackageManager (if app exists on current device)
- * 4. Google Play CDN Resolver (official high-res web scraping via og:image)
+ * 3. Local PackageManager (in local mode)
+ * 4. Google Play CDN Resolver (in remote mode)
+ * 4b. Local PackageManager fallback (on remote miss for sideloaded / non-Play-Store apps)
  * 5. Elegant Material Avatar fallback (deterministic color + initial letter)
  */
 object AppIconResolver {
 
     private const val TARGET_ICON_SIZE_PX = 128
+    private val SAFE_NAME_REGEX = Regex("[^a-zA-Z0-9._-]")
+    private val diskCacheLock = Any()
+
+    private data class ResolvedIcon(
+        val bitmap: Bitmap,
+        val cacheInMemory: Boolean
+    )
 
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private val activeJobs = Collections.synchronizedMap(WeakHashMap<ImageView, Job>())
@@ -64,6 +72,8 @@ object AppIconResolver {
         if (isLocalMode) "local" else "remote"
 
     internal fun shouldUseLocalPackageManager(isLocalMode: Boolean): Boolean = isLocalMode
+
+    internal fun shouldUseLocalFallbackAfterRemoteMiss(isLocalMode: Boolean): Boolean = !isLocalMode
 
     // Vibrant Material 3 harmonious palette for deterministic avatar backgrounds
     private val avatarColors = intArrayOf(
@@ -93,6 +103,7 @@ object AppIconResolver {
     ) {
         if (packageName.isBlank()) {
             cancelLoad(imageView)
+            imageView.tag = null
             val fallback = generateAvatarBitmap(imageView.context, appName, packageName)
             imageView.setImageBitmap(fallback)
             return
@@ -120,15 +131,17 @@ object AppIconResolver {
         val viewRef = WeakReference(imageView)
         val job = scope.launch {
             try {
-                val resolvedBitmap = withContext(Dispatchers.IO) {
+                val resolved = withContext(Dispatchers.IO) {
                     resolveIconBitmap(context, packageName, isLocalMode)
                 }
 
+                if (resolved != null && resolved.cacheInMemory && !resolved.bitmap.isRecycled) {
+                    memoryCache.put(cacheKey, resolved.bitmap)
+                }
                 val targetView = viewRef.get()
                 if (isActive && targetView != null && targetView.tag == cacheKey) {
-                    if (resolvedBitmap != null && !resolvedBitmap.isRecycled) {
-                        memoryCache.put(cacheKey, resolvedBitmap)
-                        targetView.setImageBitmap(resolvedBitmap)
+                    if (resolved != null && !resolved.bitmap.isRecycled) {
+                        targetView.setImageBitmap(resolved.bitmap)
                     }
                 }
             } finally {
@@ -177,25 +190,24 @@ object AppIconResolver {
         context: Context,
         packageName: String,
         isLocalMode: Boolean
-    ): Bitmap? {
+    ): ResolvedIcon? {
         val diskFile = getDiskCacheFile(context, packageName, isLocalMode)
 
         // Tier 2: Partitioned Disk Cache
-        if (diskFile.exists()) {
-            if (diskFile.length() > 0) {
-                try {
-                    val bitmap = BitmapFactory.decodeFile(diskFile.absolutePath)
-                    if (bitmap != null) {
-                        return bitmap
-                    } else {
+        synchronized(diskCacheLock) {
+            if (diskFile.exists()) {
+                if (diskFile.length() > 0) {
+                    try {
+                        val bitmap = decodeSampledFile(diskFile.absolutePath, TARGET_ICON_SIZE_PX)
+                        if (bitmap != null) return ResolvedIcon(bitmap, cacheInMemory = true)
+                        diskFile.delete()
+                    } catch (e: Exception) {
+                        Timber.w(e, "Corrupted disk icon cache for %s", packageName)
                         diskFile.delete()
                     }
-                } catch (e: Exception) {
-                    Timber.w(e, "Corrupted disk icon cache for $packageName")
+                } else {
                     diskFile.delete()
                 }
-            } else {
-                diskFile.delete()
             }
         }
 
@@ -206,7 +218,7 @@ object AppIconResolver {
             coroutineContext.ensureActive()
             if (localBitmap != null) {
                 saveBitmapToDisk(localBitmap, diskFile)
-                return localBitmap
+                return ResolvedIcon(localBitmap, cacheInMemory = true)
             }
         }
 
@@ -217,7 +229,19 @@ object AppIconResolver {
             coroutineContext.ensureActive()
             if (playStoreBitmap != null) {
                 saveBitmapToDisk(playStoreBitmap, diskFile)
-                return playStoreBitmap
+                return ResolvedIcon(playStoreBitmap, cacheInMemory = true)
+            }
+
+            // Tier 4b: Fallback to guardian's local PackageManager for sideloaded / non-Play-Store apps
+            // (e.g., HisnGram, Hisn Tube, GitHub APKs) installed on the guardian's device.
+            // Intentionally NOT persisted to remote disk/memory caches so a transient Play Store miss
+            // does not permanently override the remote icon.
+            if (shouldUseLocalFallbackAfterRemoteMiss(isLocalMode)) {
+                val localFallbackBitmap = tryExtractFromPackageManager(context, packageName)
+                coroutineContext.ensureActive()
+                if (localFallbackBitmap != null) {
+                    return ResolvedIcon(localFallbackBitmap, cacheInMemory = false)
+                }
             }
         }
 
@@ -245,51 +269,71 @@ object AppIconResolver {
         } catch (e: PackageManager.NameNotFoundException) {
             null
         } catch (e: Exception) {
-            Timber.w(e, "Failed extracting local icon for $packageName")
+            Timber.w(e, "Failed extracting local icon for %s", packageName)
             null
         }
     }
 
+    private fun decodeSampledFile(path: String, targetSize: Int): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(path, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sampleSize = 1
+        while (bounds.outWidth / (sampleSize * 2) >= targetSize && bounds.outHeight / (sampleSize * 2) >= targetSize) {
+            sampleSize *= 2
+        }
+        val raw = BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sampleSize }) ?: return null
+        return if (raw.width == targetSize && raw.height == targetSize) raw
+        else Bitmap.createScaledBitmap(raw, targetSize, targetSize, true)
+    }
+
     private fun drawableToBitmap(drawable: Drawable): Bitmap {
-        if (drawable is BitmapDrawable && drawable.bitmap != null) {
+        if (drawable is BitmapDrawable && drawable.bitmap != null && !drawable.bitmap.isRecycled) {
             val b = drawable.bitmap
-            if (b.width == TARGET_ICON_SIZE_PX && b.height == TARGET_ICON_SIZE_PX) {
-                return b
-            }
-            return Bitmap.createScaledBitmap(b, TARGET_ICON_SIZE_PX, TARGET_ICON_SIZE_PX, true)
+            return if (b.width == TARGET_ICON_SIZE_PX && b.height == TARGET_ICON_SIZE_PX) b
+            else Bitmap.createScaledBitmap(b, TARGET_ICON_SIZE_PX, TARGET_ICON_SIZE_PX, true)
         }
-
-        val width = if (drawable.intrinsicWidth > 0) drawable.intrinsicWidth else TARGET_ICON_SIZE_PX
-        val height = if (drawable.intrinsicHeight > 0) drawable.intrinsicHeight else TARGET_ICON_SIZE_PX
-        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val bitmap = Bitmap.createBitmap(TARGET_ICON_SIZE_PX, TARGET_ICON_SIZE_PX, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
-        drawable.setBounds(0, 0, canvas.width, canvas.height)
-        drawable.draw(canvas)
-
-        return if (bitmap.width != TARGET_ICON_SIZE_PX || bitmap.height != TARGET_ICON_SIZE_PX) {
-            Bitmap.createScaledBitmap(bitmap, TARGET_ICON_SIZE_PX, TARGET_ICON_SIZE_PX, true)
+        val iw = drawable.intrinsicWidth
+        val ih = drawable.intrinsicHeight
+        if (iw > 0 && ih > 0 && iw != ih) {
+            val scale = minOf(canvas.width.toFloat() / iw, canvas.height.toFloat() / ih)
+            val dw = (iw * scale).toInt()
+            val dh = (ih * scale).toInt()
+            val left = (canvas.width - dw) / 2
+            val top = (canvas.height - dh) / 2
+            drawable.setBounds(left, top, left + dw, top + dh)
         } else {
-            bitmap
+            drawable.setBounds(0, 0, canvas.width, canvas.height)
         }
+        drawable.draw(canvas)
+        return bitmap
     }
 
     private fun saveBitmapToDisk(bitmap: Bitmap, file: File) {
-        val tempFile = File(file.parentFile, "${file.name}.${Thread.currentThread().id}.tmp")
-        try {
-            FileOutputStream(tempFile).use { out ->
-                bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
-            }
-            if (file.exists()) {
-                file.delete()
-            }
-            if (!tempFile.renameTo(file)) {
-                tempFile.delete()
-            }
-        } catch (e: Exception) {
-            Timber.w(e, "Failed saving icon to disk for ${file.name}")
-        } finally {
-            if (tempFile.exists()) {
-                tempFile.delete()
+        synchronized(diskCacheLock) {
+            val tempFile = File(file.parentFile, "${file.name}.${Thread.currentThread().id}.tmp")
+            try {
+                val compressed = FileOutputStream(tempFile).use { out ->
+                    bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+                }
+                if (!compressed) {
+                    Timber.w("Bitmap compression failed for %s", file.name)
+                    return
+                }
+                if (file.exists()) {
+                    file.delete()
+                }
+                if (!tempFile.renameTo(file)) {
+                    tempFile.delete()
+                }
+            } catch (e: Exception) {
+                Timber.w(e, "Failed saving icon to disk for %s", file.name)
+            } finally {
+                if (tempFile.exists()) {
+                    tempFile.delete()
+                }
             }
         }
     }
@@ -300,7 +344,7 @@ object AppIconResolver {
             dir.mkdirs()
         }
         // Sanitize package name for safe filesystem naming
-        val safeName = packageName.replace("[^a-zA-Z0-9._-]".toRegex(), "_")
+        val safeName = packageName.replace(SAFE_NAME_REGEX, "_")
         return File(dir, "${safeName}.png")
     }
 

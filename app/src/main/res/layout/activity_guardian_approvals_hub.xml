@@ -11,7 +11,7 @@
         android:id="@+id/appBarLayout"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="@android:color/transparent"
+        android:background="?attr/colorSurface"
         app:elevation="0dp"
         app:liftOnScroll="false">
 
@@ -22,22 +22,75 @@
             app:navigationIcon="?attr/homeAsUpIndicator"
             app:navigationIconTint="?attr/colorOnSurface"
             app:title="@string/title_approvals_hub"
-            app:titleTextAppearance="?attr/textAppearanceTitleMedium"
-            app:titleTextColor="?attr/colorOnSurface" />
+            app:titleTextAppearance="@style/TextAppearance.Hisn.TitleLarge"
+            app:titleTextColor="?attr/colorOnSurface">
+
+            <ImageButton
+                android:id="@+id/btnToggleSearch"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:layout_gravity="end|center_vertical"
+                android:layout_marginEnd="4dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/cd_approvals_search"
+                android:padding="12dp"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_search"
+                app:tint="?attr/colorOnSurface" />
+        </com.google.android.material.appbar.MaterialToolbar>
+
+        <LinearLayout
+            android:id="@+id/layoutSearchBar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingHorizontal="16dp"
+            android:paddingBottom="8dp"
+            android:visibility="gone"
+            tools:visibility="visible">
+
+            <com.google.android.material.textfield.TextInputLayout
+                android:id="@+id/tilSearchApprovals"
+                style="@style/Widget.Hisn.SearchInput"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                app:endIconContentDescription="@string/cd_approvals_clear_search"
+                app:endIconMode="clear_text"
+                app:hintEnabled="false"
+                app:startIconDrawable="@drawable/ic_search"
+                app:startIconTint="?attr/colorOnSurfaceVariant">
+
+                <com.google.android.material.textfield.TextInputEditText
+                    android:id="@+id/etSearchApprovals"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:hint="@string/approvals_search_hint"
+                    android:imeOptions="actionSearch"
+                    android:inputType="text"
+                    android:maxLines="1"
+                    android:minHeight="48dp"
+                    android:textAlignment="viewStart"
+                    android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
+                    android:textColor="?attr/colorOnSurface"
+                    android:textColorHint="?attr/colorOnSurfaceVariant" />
+            </com.google.android.material.textfield.TextInputLayout>
+        </LinearLayout>
 
         <com.google.android.material.tabs.TabLayout
             android:id="@+id/tabLayoutApprovals"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:minHeight="48dp"
             android:background="@android:color/transparent"
+            android:minHeight="48dp"
             app:tabGravity="fill"
             app:tabIndicatorAnimationMode="linear"
             app:tabIndicatorColor="?attr/colorPrimary"
             app:tabIndicatorFullWidth="false"
+            app:tabInlineLabel="true"
             app:tabMode="auto"
             app:tabSelectedTextColor="?attr/colorPrimary"
-            app:tabTextColor="?attr/colorOutline">
+            app:tabTextAppearance="@style/TextAppearance.Hisn.LabelMedium"
+            app:tabTextColor="?attr/colorOnSurfaceVariant">
 
             <com.google.android.material.tabs.TabItem
                 android:layout_width="wrap_content"
@@ -56,69 +109,89 @@
         </com.google.android.material.tabs.TabLayout>
 
         <HorizontalScrollView
-            android:id="@+id/scrollTypeFilter"
+            android:id="@+id/scrollUnifiedFilters"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:fadingEdgeLength="24dp"
-            android:paddingTop="6dp"
-            android:paddingBottom="2dp"
             android:requiresFadingEdge="horizontal"
             android:scrollbars="none">
 
-            <com.google.android.material.chip.ChipGroup
-                android:id="@+id/chipGroupTypeFilter"
+            <LinearLayout
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
                 android:paddingHorizontal="12dp"
-                app:chipSpacingHorizontal="8dp"
-                app:selectionRequired="true"
-                app:singleLine="true"
-                app:singleSelection="true">
+                android:paddingVertical="8dp">
 
                 <com.google.android.material.chip.Chip
-                    android:id="@+id/chipFilterAll"
+                    android:id="@+id/chipWardDropdown"
                     style="@style/Widget.Hisn.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:checked="true"
-                    android:text="@string/approvals_filter_all" />
+                    android:layout_marginEnd="8dp"
+                    android:checkable="false"
+                    android:text="@string/filter_all_wards"
+                    app:closeIcon="@drawable/ic_expand_more"
+                    app:closeIconEnabled="true"
+                    app:closeIconTint="?attr/colorOnSurfaceVariant" />
 
-                <com.google.android.material.chip.Chip
-                    android:id="@+id/chipFilterApps"
-                    style="@style/Widget.Hisn.Chip.Filter"
+                <View
+                    android:id="@+id/dividerWardFilter"
+                    android:layout_width="1dp"
+                    android:layout_height="20dp"
+                    android:layout_marginEnd="8dp"
+                    android:background="?attr/colorOutlineVariant" />
+
+                <com.google.android.material.chip.ChipGroup
+                    android:id="@+id/chipGroupTypeFilter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="@string/approvals_filter_apps" />
+                    app:chipSpacingHorizontal="8dp"
+                    app:selectionRequired="true"
+                    app:singleLine="true"
+                    app:singleSelection="true">
 
-                <com.google.android.material.chip.Chip
-                    android:id="@+id/chipFilterLocks"
-                    style="@style/Widget.Hisn.Chip.Filter"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/approvals_filter_locks" />
-            </com.google.android.material.chip.ChipGroup>
+                    <com.google.android.material.chip.Chip
+                        android:id="@+id/chipFilterAll"
+                        style="@style/Widget.Hisn.Chip.Filter"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:checked="true"
+                        android:text="@string/approvals_filter_all" />
+
+                    <com.google.android.material.chip.Chip
+                        android:id="@+id/chipFilterApps"
+                        style="@style/Widget.Hisn.Chip.Filter"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/approvals_filter_apps" />
+
+                    <com.google.android.material.chip.Chip
+                        android:id="@+id/chipFilterLocks"
+                        style="@style/Widget.Hisn.Chip.Filter"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/approvals_filter_locks" />
+                </com.google.android.material.chip.ChipGroup>
+            </LinearLayout>
         </HorizontalScrollView>
 
-        <HorizontalScrollView
-            android:id="@+id/scrollWardFilter"
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="?attr/colorOutlineVariant" />
+
+        <com.google.android.material.progressindicator.LinearProgressIndicator
+            android:id="@+id/progressSyncTop"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:fadingEdgeLength="24dp"
-            android:paddingVertical="6dp"
-            android:requiresFadingEdge="horizontal"
-            android:scrollbars="none"
-            android:visibility="gone">
-
-            <com.google.android.material.chip.ChipGroup
-                android:id="@+id/chipGroupWards"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:paddingHorizontal="12dp"
-                app:chipSpacingHorizontal="8dp"
-                app:selectionRequired="true"
-                app:singleLine="true"
-                app:singleSelection="true" />
-        </HorizontalScrollView>
+            android:indeterminate="true"
+            android:visibility="gone"
+            app:indicatorColor="?attr/colorPrimary"
+            app:trackColor="@android:color/transparent"
+            app:trackThickness="2dp"
+            tools:visibility="visible" />
     </com.google.android.material.appbar.AppBarLayout>
 
     <FrameLayout
@@ -126,11 +199,11 @@
         android:layout_height="match_parent"
         app:layout_behavior="@string/appbar_scrolling_view_behavior">
 
-        <ProgressBar
-            android:id="@+id/progressBar"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_gravity="center"
+        <include
+            android:id="@+id/layoutSkeleton"
+            layout="@layout/layout_approvals_hub_skeleton"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
             android:visibility="gone" />
 
         <androidx.recyclerview.widget.RecyclerView
@@ -149,13 +222,14 @@
             android:gravity="center"
             android:orientation="vertical"
             android:paddingHorizontal="32dp"
-            android:visibility="gone">
+            android:visibility="gone"
+            tools:visibility="visible">
 
             <ImageView
                 android:id="@+id/ivEmptyIcon"
-                android:layout_width="72dp"
-                android:layout_height="72dp"
-                android:alpha="0.4"
+                android:layout_width="64dp"
+                android:layout_height="64dp"
+                android:alpha="0.7"
                 android:contentDescription="@null"
                 android:src="@drawable/ic_verified"
                 app:tint="?attr/colorPrimary" />
@@ -167,8 +241,28 @@
                 android:layout_marginTop="16dp"
                 android:text="@string/empty_approvals_pending"
                 android:textAlignment="center"
-                android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
-                android:textColor="?attr/colorOutline" />
+                android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                android:textColor="?attr/colorOnSurface" />
+
+            <TextView
+                android:id="@+id/tvEmptySubtitle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:textAlignment="center"
+                android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+                android:textColor="?attr/colorOnSurfaceVariant"
+                tools:text="@string/approvals_empty_pending_subtitle" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnResetFilters"
+                style="@style/Widget.Hisn.Button.Tonal"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:text="@string/approvals_btn_reset_filters"
+                android:visibility="gone"
+                tools:visibility="visible" />
         </LinearLayout>
     </FrameLayout>
 

@@ -101,6 +101,12 @@ class AppIconResolverTest {
     }
 
     @Test
+    fun testShouldUseLocalFallbackAfterRemoteMissGate() {
+        assertTrue(AppIconResolver.shouldUseLocalFallbackAfterRemoteMiss(isLocalMode = false))
+        assertFalse(AppIconResolver.shouldUseLocalFallbackAfterRemoteMiss(isLocalMode = true))
+    }
+
+    @Test
     fun testPlayStoreNegativeMissCacheTtl() {
         val pkg = "com.private.enterprise.app"
         val t0 = 1_000_000L
@@ -149,7 +155,7 @@ class AppIconResolverTest {
     }
 
     @Test
-    fun testFetchIconRecordsNegativeMissOn404AndIOException() = runBlocking {
+    fun testFetchIconRecordsNegativeMissOn404ButNotIOException() = runBlocking {
         val pkg404 = "com.missing.app"
         assertNull(
             AppIconPlayStoreClient.fetchIcon(pkg404) {
@@ -164,7 +170,7 @@ class AppIconResolverTest {
                 throw IOException("Network timeout")
             }
         )
-        assertTrue(AppIconPlayStoreClient.isNegativeCached(pkgIo))
+        assertFalse(AppIconPlayStoreClient.isNegativeCached(pkgIo))
     }
 
     @Test

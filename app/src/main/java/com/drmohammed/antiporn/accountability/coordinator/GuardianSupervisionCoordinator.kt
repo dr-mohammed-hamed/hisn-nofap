@@ -81,6 +81,8 @@ class GuardianSupervisionCoordinator(
     private val listenersMutex = Mutex()
     private val approvalListeners = ConcurrentHashMap<String, ListenerRegistration>()
     private val pendingApprovalListeners = ConcurrentHashMap<String, ListenerRegistration>()
+    private val pendingListenerGenerations = ConcurrentHashMap<String, Long>()
+    private val nextPendingListenerGen = java.util.concurrent.atomic.AtomicLong(0L)
     private val policyListeners = ConcurrentHashMap<String, ListenerRegistration>()
     private val cleaningUpWards = ConcurrentHashMap.newKeySet<String>()
     private val wardSnapshotMutexes = ConcurrentHashMap<String, Mutex>()
@@ -240,6 +242,7 @@ class GuardianSupervisionCoordinator(
         while (pendingIterator.hasNext()) {
             val entry = pendingIterator.next()
             if (!activeWardUids.contains(entry.key)) {
+                pendingListenerGenerations.remove(entry.key)
                 entry.value.remove()
                 pendingIterator.remove()
                 removeWardPendingCount(entry.key)
@@ -306,6 +309,8 @@ class GuardianSupervisionCoordinator(
     private fun attachWardPendingCountListener(wardUid: String) {
         if (pendingApprovalListeners.containsKey(wardUid)) return
         val maskedUid = com.drmohammed.antiporn.telemetry.AiTelemetryReporter.maskIdentifier(wardUid)
+        val gen = nextPendingListenerGen.incrementAndGet()
+        pendingListenerGenerations[wardUid] = gen
         try {
             val firestore = firestoreProvider()
             val registration = firestore.collection("policies").document(wardUid)
@@ -313,16 +318,27 @@ class GuardianSupervisionCoordinator(
                 .whereEqualTo("status", "PENDING")
                 .limit(100)
                 .addSnapshotListener { snapshot, error ->
-                    if (!isSupervising) return@addSnapshotListener
                     if (error != null) {
                         Log.w(TAG, "Error in pending count listener for ward $maskedUid: ${error.message}")
                         return@addSnapshotListener
                     }
                     if (snapshot == null) return@addSnapshotListener
-                    updateWardPendingCount(wardUid, snapshot.size())
+                    val count = snapshot.size().coerceAtLeast(0)
+                    synchronized(pendingCountLock) {
+                        if (!isSupervising ||
+                            cleaningUpWards.contains(wardUid) ||
+                            pendingListenerGenerations[wardUid] != gen
+                        ) {
+                            return@addSnapshotListener
+                        }
+                        if (count == 0) appPendingCountsByWard.remove(wardUid)
+                        else appPendingCountsByWard[wardUid] = count
+                        recomputeCombinedPendingCountLocked(wardUid)
+                    }
                 }
             pendingApprovalListeners[wardUid] = registration
         } catch (e: Exception) {
+            pendingListenerGenerations.remove(wardUid, gen)
             Log.e(TAG, "Failed to attach pending count listener for ward $maskedUid", e)
         }
     }
@@ -387,6 +403,7 @@ class GuardianSupervisionCoordinator(
         listenersMutex.withLock {
             policyListeners.remove(wardUid)?.remove()
             approvalListeners.remove(wardUid)?.remove()
+            pendingListenerGenerations.remove(wardUid)
             pendingApprovalListeners.remove(wardUid)?.remove()
             unlockRequestObserver?.detach(wardUid)
             wardSnapshotMutexes.remove(wardUid)
@@ -543,7 +560,11 @@ class GuardianSupervisionCoordinator(
                         importance = 2
                     )
                     prefs?.edit()?.putString(seenKey, decisionSignature)?.apply()
-                    Log.i(TAG, "Recorded silent in-app notification for $dedupKey (status=$status, decidedBy=$decidedBy)")
+                    timber.log.Timber.tag(TAG).i(
+                        "Recorded silent in-app notification for ward=%s (status=%s)",
+                        com.drmohammed.antiporn.telemetry.AiTelemetryReporter.maskIdentifier(wardUid),
+                        status
+                    )
                 }
                 return
             }
@@ -556,7 +577,7 @@ class GuardianSupervisionCoordinator(
                 status.equals("APPROVED", ignoreCase = true) -> getStr(R.string.notif_approval_granted_title)
                 status.equals("REJECTED", ignoreCase = true) -> getStr(R.string.notif_approval_rejected_title)
                 else -> {
-                    val rejectedSuffix = "(${getStr(R.string.tab_approvals_rejected)})"
+                    val rejectedSuffix = "(${getStr(R.string.approvals_status_rejected_or_cancelled)})"
                     if (existing.title.endsWith(rejectedSuffix)) existing.title else "${existing.title} $rejectedSuffix"
                 }
             }
@@ -593,7 +614,11 @@ class GuardianSupervisionCoordinator(
             prefs?.edit()?.putString(seenKey, decisionSignature)?.apply()
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
-            Log.w(TAG, "Failed updating in-app approval status for $dedupKey", e)
+            timber.log.Timber.tag(TAG).w(
+                e,
+                "Failed updating in-app approval status for ward=%s",
+                com.drmohammed.antiporn.telemetry.AiTelemetryReporter.maskIdentifier(wardUid)
+            )
         }
     }
 
@@ -801,6 +826,7 @@ class GuardianSupervisionCoordinator(
         }
         approvalListeners.clear()
 
+        pendingListenerGenerations.clear()
         for (reg in pendingApprovalListeners.values) {
             try {
                 reg.remove()
@@ -810,9 +836,9 @@ class GuardianSupervisionCoordinator(
         }
         pendingApprovalListeners.clear()
         unlockRequestObserver?.detachAll()
-        appPendingCountsByWard.clear()
-        lockPendingCountsByWard.clear()
         synchronized(pendingCountLock) {
+            appPendingCountsByWard.clear()
+            lockPendingCountsByWard.clear()
             _pendingCountsByWard.value = emptyMap()
             _pendingApprovalsCount.value = 0
         }

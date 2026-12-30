@@ -503,7 +503,7 @@
                             android:layout_height="22dp"
                             android:layout_gravity="center"
                             android:contentDescription="@null"
-                            android:src="@drawable/ic_verified"
+                            android:src="@drawable/ic_approvals_hub"
                             app:tint="?attr/colorPrimary" />
                     </FrameLayout>
 

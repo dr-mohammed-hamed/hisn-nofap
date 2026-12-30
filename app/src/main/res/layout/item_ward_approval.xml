@@ -7,8 +7,10 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:layout_marginHorizontal="16dp"
-    android:layout_marginVertical="6dp"
-    app:cardCornerRadius="14dp">
+    android:layout_marginVertical="5dp"
+    android:clickable="true"
+    android:focusable="true"
+    android:foreground="?attr/selectableItemBackground">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -35,6 +37,7 @@
             <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_marginEnd="6dp"
                 android:layout_weight="1"
                 android:orientation="vertical">
 
@@ -43,119 +46,155 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:ellipsize="end"
-                    android:maxLines="2"
+                    android:maxLines="1"
+                    android:textAlignment="viewStart"
                     android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
                     android:textColor="?attr/colorOnSurface"
-                    tools:text="Tandem" />
+                    tools:text="MBC Shahid" />
 
                 <TextView
-                    android:id="@+id/tvPackageName"
+                    android:id="@+id/tvMetaLine"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
                     android:ellipsize="end"
                     android:maxLines="1"
-                    android:textAppearance="@style/TextAppearance.Hisn.Monospace"
-                    android:textColor="?attr/colorOutline"
-                    tools:text="net.tandem" />
-
-                <TextView
-                    android:id="@+id/tvWardName"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
-                    android:textColor="?attr/colorPrimary"
-                    tools:text="المكفول: هاتف محمد" />
-
-                <androidx.constraintlayout.widget.ConstraintLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp">
-
-                    <androidx.constraintlayout.helper.widget.Flow
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        app:constraint_referenced_ids="tvRiskBadge,tvStatusBadge"
-                        app:flow_horizontalBias="0"
-                        app:flow_horizontalGap="6dp"
-                        app:flow_horizontalStyle="packed"
-                        app:flow_verticalGap="4dp"
-                        app:flow_wrapMode="chain"
-                        app:layout_constraintBottom_toBottomOf="parent"
-                        app:layout_constraintEnd_toEndOf="parent"
-                        app:layout_constraintStart_toStartOf="parent"
-                        app:layout_constraintTop_toTopOf="parent" />
-
-                    <TextView
-                        android:id="@+id/tvRiskBadge"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:background="@drawable/bg_badge_high_risk"
-                        android:text="@string/badge_high_risk"
-                        android:textAppearance="@style/TextAppearance.Hisn.Overline"
-                        android:textColor="@color/status_red"
-                        android:visibility="gone"
-                        tools:visibility="visible" />
-
-                    <TextView
-                        android:id="@+id/tvStatusBadge"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:paddingHorizontal="8dp"
-                        android:paddingVertical="4dp"
-                        android:textAppearance="@style/TextAppearance.Hisn.Overline"
-                        tools:text="معلق" />
-                </androidx.constraintlayout.widget.ConstraintLayout>
+                    android:textAlignment="viewStart"
+                    android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                    android:textColor="?attr/colorOnSurfaceVariant"
+                    tools:text="محمد عبد المؤمن • قبل ساعتين" />
             </LinearLayout>
 
-            <ImageButton
-                android:id="@+id/btnOpenPlayStore"
-                android:layout_width="48dp"
-                android:layout_height="48dp"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="@string/cd_open_play_store"
-                android:padding="12dp"
-                android:scaleType="centerInside"
-                android:src="@drawable/ic_open_in_new"
-                app:tint="?attr/colorOutline" />
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <ImageButton
+                    android:id="@+id/btnOpenPlayStore"
+                    android:layout_width="@dimen/hisn_touch_min"
+                    android:layout_height="@dimen/hisn_touch_min"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="@string/cd_open_play_store"
+                    android:padding="12dp"
+                    android:scaleType="centerInside"
+                    android:src="@drawable/ic_google_play"
+                    app:tint="@null" />
+
+                <ImageView
+                    android:id="@+id/ivOpenAppChevron"
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:layout_marginStart="2dp"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_chevron_forward"
+                    app:tint="?attr/colorOutline" />
+            </LinearLayout>
         </LinearLayout>
 
-        <TextView
-            android:id="@+id/tvTimestamp"
+        <androidx.constraintlayout.widget.ConstraintLayout
+            android:id="@+id/layoutBadgesRow"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:textAppearance="@style/TextAppearance.Hisn.Micro"
-            android:textColor="?attr/colorOutline"
-            tools:text="وقت الطلب: منذ 15 دقيقة" />
+            android:visibility="gone"
+            tools:visibility="visible">
+
+            <TextView
+                android:id="@+id/tvRiskBadge"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_badge_high_risk"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="@string/badge_high_risk"
+                android:textAppearance="@style/TextAppearance.Hisn.Overline"
+                android:textColor="?attr/colorDanger"
+                android:visibility="gone"
+                app:layout_constrainedWidth="true"
+                tools:visibility="visible" />
+
+            <TextView
+                android:id="@+id/tvAppStatusBadge"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_app_badge_primary"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:paddingHorizontal="8dp"
+                android:paddingVertical="3dp"
+                android:textAppearance="@style/TextAppearance.Hisn.Overline"
+                android:textColor="?attr/colorOnSurfaceVariant"
+                android:visibility="gone"
+                app:layout_constrainedWidth="true"
+                tools:text="ملغى"
+                tools:visibility="visible" />
+
+            <LinearLayout
+                android:id="@+id/layoutSyncStatus"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:visibility="gone"
+                app:layout_constrainedWidth="true"
+                tools:visibility="visible">
+
+                <View
+                    android:id="@+id/viewSyncDot"
+                    android:layout_width="8dp"
+                    android:layout_height="8dp"
+                    android:layout_marginEnd="6dp"
+                    android:background="@drawable/bg_status_dot" />
+
+                <TextView
+                    android:id="@+id/tvEnforcementStatus"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:textAlignment="viewStart"
+                    android:textAppearance="@style/TextAppearance.Hisn.Micro"
+                    android:textColor="?attr/colorOnSurfaceVariant"
+                    tools:text="مفتوح على الجهاز" />
+            </LinearLayout>
+
+            <androidx.constraintlayout.helper.widget.Flow
+                android:id="@+id/flowBadges"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                app:constraint_referenced_ids="tvRiskBadge,tvAppStatusBadge,layoutSyncStatus"
+                app:flow_horizontalBias="0"
+                app:flow_horizontalGap="8dp"
+                app:flow_horizontalStyle="packed"
+                app:flow_verticalGap="4dp"
+                app:flow_wrapMode="chain"
+                app:layout_constraintBottom_toBottomOf="parent"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toTopOf="parent" />
+        </androidx.constraintlayout.widget.ConstraintLayout>
 
         <TextView
             android:id="@+id/tvDecisionSource"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:textAppearance="@style/TextAppearance.Hisn.Overline"
-            android:visibility="gone"
-            tools:visibility="visible"
-            tools:text="تمت الموافقة ذاتياً عبر QR" />
-
-        <TextView
-            android:id="@+id/tvEnforcementStatus"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
+            android:layout_marginTop="6dp"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textAlignment="viewStart"
             android:textAppearance="@style/TextAppearance.Hisn.Micro"
+            android:textColor="?attr/colorOnSurfaceVariant"
             android:visibility="gone"
-            tools:visibility="visible"
-            tools:text="تم التنفيذ: التطبيق مفتوح على جهاز المكفول" />
+            tools:text="تمت الموافقة بواسطة: أحمد"
+            tools:visibility="visible" />
 
-        <!-- Actions Row for Pending items -->
         <LinearLayout
             android:id="@+id/layoutPendingActions"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
+            android:layout_marginTop="12dp"
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:visibility="visible">
@@ -165,38 +204,37 @@
                 style="@style/Widget.Hisn.Button.Primary"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
                 android:layout_marginEnd="6dp"
+                android:layout_weight="1"
                 android:insetTop="0dp"
                 android:insetBottom="0dp"
                 android:minHeight="@dimen/hisn_touch_min"
                 android:text="@string/btn_approve_app"
                 android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
-                app:cornerRadius="8dp" />
+                app:cornerRadius="@dimen/hisn_radius_sm" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnReject"
                 style="@style/Widget.Hisn.Button.Outlined"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
                 android:layout_marginStart="6dp"
+                android:layout_weight="1"
                 android:insetTop="0dp"
                 android:insetBottom="0dp"
                 android:minHeight="@dimen/hisn_touch_min"
                 android:text="@string/btn_reject_app"
                 android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
-                android:textColor="@color/status_red"
-                app:cornerRadius="8dp"
-                app:strokeColor="@color/status_red" />
+                android:textColor="?attr/colorDanger"
+                app:cornerRadius="@dimen/hisn_radius_sm"
+                app:strokeColor="?attr/colorDanger" />
         </LinearLayout>
 
-        <!-- Actions Row for Resolved items (Undo / Change decision) -->
         <LinearLayout
             android:id="@+id/layoutResolvedActions"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
+            android:layout_marginTop="10dp"
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:visibility="gone">
@@ -204,13 +242,13 @@
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnChangeDecision"
                 style="@style/Widget.Hisn.Button.Tonal"
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:insetTop="0dp"
                 android:insetBottom="0dp"
                 android:minHeight="@dimen/hisn_touch_min"
                 android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
-                app:cornerRadius="8dp"
+                app:cornerRadius="@dimen/hisn_radius_sm"
                 tools:text="إلغاء الموافقة وحظر" />
         </LinearLayout>
 

@@ -7,11 +7,7 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:layout_marginHorizontal="16dp"
-    android:layout_marginVertical="6dp"
-    app:cardBackgroundColor="?attr/colorSurfaceContainer"
-    app:cardCornerRadius="16dp"
-    app:strokeColor="?attr/colorOutlineVariant"
-    app:strokeWidth="1dp">
+    android:layout_marginVertical="5dp">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -50,14 +46,50 @@
                 android:layout_weight="1"
                 android:orientation="vertical">
 
-                <TextView
-                    android:id="@+id/tvLockTypeBadge"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:background="@drawable/bg_app_badge_primary"
-                    android:text="@string/approvals_lock_badge_type"
-                    android:textAppearance="@style/TextAppearance.Hisn.Overline"
-                    android:textColor="?attr/colorPrimary" />
+                <androidx.constraintlayout.widget.ConstraintLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content">
+
+                    <androidx.constraintlayout.helper.widget.Flow
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        app:constraint_referenced_ids="tvLockTypeBadge,tvLockStatusBadge"
+                        app:flow_horizontalBias="0"
+                        app:flow_horizontalGap="6dp"
+                        app:flow_horizontalStyle="packed"
+                        app:flow_verticalGap="4dp"
+                        app:flow_wrapMode="chain"
+                        app:layout_constraintBottom_toBottomOf="parent"
+                        app:layout_constraintEnd_toEndOf="parent"
+                        app:layout_constraintStart_toStartOf="parent"
+                        app:layout_constraintTop_toTopOf="parent" />
+
+                    <TextView
+                        android:id="@+id/tvLockTypeBadge"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:background="@drawable/bg_app_badge_primary"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:text="@string/approvals_lock_badge_type"
+                        android:textAppearance="@style/TextAppearance.Hisn.Overline"
+                        android:textColor="?attr/colorPrimary"
+                        app:layout_constrainedWidth="true" />
+
+                    <TextView
+                        android:id="@+id/tvLockStatusBadge"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:paddingHorizontal="8dp"
+                        android:paddingVertical="3dp"
+                        android:textAppearance="@style/TextAppearance.Hisn.Overline"
+                        android:visibility="gone"
+                        app:layout_constrainedWidth="true"
+                        tools:text="ملغى"
+                        tools:visibility="visible" />
+                </androidx.constraintlayout.widget.ConstraintLayout>
 
                 <TextView
                     android:id="@+id/tvLockActionSummary"
@@ -66,6 +98,7 @@
                     android:layout_marginTop="6dp"
                     android:ellipsize="end"
                     android:maxLines="2"
+                    android:textAlignment="viewStart"
                     android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
                     android:textColor="?attr/colorOnSurface"
                     tools:text="إيقاف منع التصفح المتخفي" />
@@ -77,46 +110,32 @@
                     android:layout_marginTop="2dp"
                     android:ellipsize="end"
                     android:maxLines="2"
+                    android:textAlignment="viewStart"
                     android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
                     android:textColor="?attr/colorOnSurfaceVariant"
                     tools:text="منع التصفح المتخفي" />
 
                 <TextView
-                    android:id="@+id/tvLockWardName"
-                    android:layout_width="wrap_content"
+                    android:id="@+id/tvLockMetaLine"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
-                    android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
-                    android:textColor="?attr/colorPrimary"
-                    tools:text="المكفول: هاتف محمد" />
-
-                <TextView
-                    android:id="@+id/tvLockStatusBadge"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:paddingHorizontal="8dp"
-                    android:paddingVertical="4dp"
-                    android:textAppearance="@style/TextAppearance.Hisn.Overline"
-                    tools:text="معلق" />
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:textAlignment="viewStart"
+                    android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                    android:textColor="?attr/colorOnSurfaceVariant"
+                    tools:text="هاتف محمد • منذ 5 دقائق" />
             </LinearLayout>
         </LinearLayout>
-
-        <TextView
-            android:id="@+id/tvLockTimestamp"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:textAppearance="@style/TextAppearance.Hisn.Micro"
-            android:textColor="?attr/colorOnSurfaceVariant"
-            tools:text="وقت الطلب: منذ 5 دقائق" />
 
         <TextView
             android:id="@+id/tvLockResolution"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:textAppearance="@style/TextAppearance.Hisn.Overline"
+            android:layout_marginTop="6dp"
+            android:textAlignment="viewStart"
+            android:textAppearance="@style/TextAppearance.Hisn.Micro"
             android:textColor="?attr/colorOnSurfaceVariant"
             android:visibility="gone"
             tools:text="تمت الموافقة (تعديل لمرة واحدة)"
@@ -126,7 +145,7 @@
             android:id="@+id/layoutLockPendingActions"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
+            android:layout_marginTop="12dp"
             android:orientation="vertical"
             android:visibility="visible">
 
@@ -149,7 +168,7 @@
                     android:minHeight="@dimen/hisn_touch_min"
                     android:text="@string/approvals_lock_btn_approve_once"
                     android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
-                    app:cornerRadius="8dp" />
+                    app:cornerRadius="@dimen/hisn_radius_sm" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnLockReject"
@@ -164,9 +183,9 @@
                     android:minHeight="@dimen/hisn_touch_min"
                     android:text="@string/btn_reject_app"
                     android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
-                    android:textColor="@color/status_red"
-                    app:cornerRadius="8dp"
-                    app:strokeColor="@color/status_red" />
+                    android:textColor="?attr/colorDanger"
+                    app:cornerRadius="@dimen/hisn_radius_sm"
+                    app:strokeColor="?attr/colorDanger" />
             </LinearLayout>
 
             <com.google.android.material.button.MaterialButton
@@ -180,8 +199,8 @@
                 android:minHeight="@dimen/hisn_touch_min"
                 android:text="@string/approvals_lock_btn_remove_lock"
                 android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
-                android:textColor="@color/status_red"
-                app:cornerRadius="8dp" />
+                android:textColor="?attr/colorDanger"
+                app:cornerRadius="@dimen/hisn_radius_sm" />
         </LinearLayout>
 
     </LinearLayout>

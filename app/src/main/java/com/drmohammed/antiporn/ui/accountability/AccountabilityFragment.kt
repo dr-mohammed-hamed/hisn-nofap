@@ -1,7 +1,5 @@
 package com.drmohammed.antiporn.ui.accountability
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -9,40 +7,37 @@ import android.os.SystemClock
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.LinearLayout
-import android.widget.TextView
-import androidx.core.content.ContextCompat
-import androidx.core.os.bundleOf
+import androidx.appcompat.widget.PopupMenu
+import androidx.core.view.isVisible
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.recyclerview.widget.LinearLayoutManager
 import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.cloud.CloudSyncManager
 import com.drmohammed.antiporn.cloud.auth.GoogleAuthManager
 import com.drmohammed.antiporn.core.locale.HisnNumberFormatter
-import com.drmohammed.antiporn.core.model.DevicePolicyBundle
-import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.data.local.db.entity.PartnerEntity
 import com.drmohammed.antiporn.data.repository.AccountabilityRepository
 import com.drmohammed.antiporn.databinding.FragmentAccountabilityBinding
-import com.drmohammed.antiporn.databinding.ItemAccountabilityGuardianCardBinding
-import com.drmohammed.antiporn.databinding.ItemAccountabilityWardCardBinding
+import com.drmohammed.antiporn.ui.accountability.AccountabilityDialogsHelper.KEY_ORIGINAL_NAME
+import com.drmohammed.antiporn.ui.accountability.AccountabilityDialogsHelper.KEY_PARTNER_ID
+import com.drmohammed.antiporn.ui.accountability.AccountabilityDialogsHelper.REQ_ADD_PARTNER
+import com.drmohammed.antiporn.ui.accountability.AccountabilityDialogsHelper.REQ_EDIT_WARD_NAME
+import com.drmohammed.antiporn.ui.accountability.AccountabilityDialogsHelper.REQ_EMERGENCY_BREAKOUT
+import com.drmohammed.antiporn.ui.accountability.AccountabilityDialogsHelper.REQ_PROMPT_ACCOUNT_SECURITY
+import com.drmohammed.antiporn.ui.accountability.AccountabilityDialogsHelper.REQ_REVOKE_WARD
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
 import com.drmohammed.antiporn.ui.common.FloatingNavInsets
 import com.drmohammed.antiporn.ui.common.HisnFeedback
 import com.drmohammed.antiporn.ui.common.TextInputDialogFragment
-import com.drmohammed.antiporn.ui.common.showSafely
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.color.MaterialColors
 import kotlinx.coroutines.launch
 import org.koin.androidx.viewmodel.ext.android.viewModel
 import timber.log.Timber
-import java.util.Locale
 
-/**
- * Clean & uncluttered Accountability Hub Fragment.
- * Organizes supervisor connection, ward management, and conditional cloud linking.
- */
 class AccountabilityFragment : Fragment() {
 
     interface AccountabilityNavigationListener {
@@ -50,79 +45,93 @@ class AccountabilityFragment : Fragment() {
     }
 
     private var navListener: AccountabilityNavigationListener? = null
-
     private var _binding: FragmentAccountabilityBinding? = null
-    private val binding get() = _binding ?: throw IllegalStateException("Binding is only valid between onCreateView and onDestroyView")
-
-    private val accountabilityViewModel: AccountabilityViewModel by viewModel()
-    private val viewModel get() = accountabilityViewModel
+    private val binding get() = _binding ?: throw IllegalStateException("Binding invalid outside view lifecycle")
+    private val viewModel: AccountabilityViewModel by viewModel()
     private lateinit var googleAuthManager: GoogleAuthManager
+    private lateinit var wardsAdapter: AccountabilityWardsAdapter
+    private var guardianBinder: AccountabilityGuardianCardBinder? = null
+    private var activeWardMenu: PopupMenu? = null
+    private var isLinkingGoogle = false
+    private var lastOpenedControlWardId: String? = null
+    private val clickTimestamps = mutableMapOf<String, Long>()
 
-    private var lastAddPartnerClickTime = 0L
-    private var lastManageClickTime = 0L
-    private var lastEditNameClickTime = 0L
-    private var lastBreakoutClickTime = 0L
-    private var lastApprovalsHubClickTime = 0L
-    private var lastSecureAccountClickTime = 0L
-    private var lastCancelBreakoutClickTime = 0L
-    private var lastCompleteBreakoutClickTime = 0L
-    private var lastGenerateCodeClickTime = 0L
-
-    // Smooth ticker references to avoid full-tree re-render jitter
-    private var breakoutCountdownTextView: TextView? = null
-    private var breakoutCompleteBtn: MaterialButton? = null
-    private var lastRenderedGuardians: List<PartnerEntity> = emptyList()
-    private var lastRenderedWards: List<PartnerEntity> = emptyList()
-    private var lastRenderedGuardianPlusBadge: Boolean = false
-    private var lastRenderedWardPlusBadges: Map<String, Boolean> = emptyMap()
-    private var lastBreakoutPendingState: Boolean? = null
-
-    override fun onAttach(context: Context) {
-        super.onAttach(context)
-        if (context is AccountabilityNavigationListener) {
-            navListener = context
-        }
+    override fun onAttach(context: Context) { super.onAttach(context); if (context is AccountabilityNavigationListener) navListener = context }
+    override fun onDetach() { super.onDetach(); navListener = null }
+    override fun onResume() {
+        super.onResume()
+        val editedWardId = lastOpenedControlWardId; lastOpenedControlWardId = null
+        if (!editedWardId.isNullOrBlank()) viewModel.invalidateWardPolicy(editedWardId)
+        viewModel.refreshAll()
     }
 
-    override fun onDetach() {
-        super.onDetach()
-        navListener = null
-    }
-
-    override fun onCreateView(
-        inflater: LayoutInflater,
-        container: ViewGroup?,
-        savedInstanceState: Bundle?
-    ): View {
+    override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
         _binding = FragmentAccountabilityBinding.inflate(inflater, container, false)
-        val ctx = requireContext().applicationContext
-        googleAuthManager = GoogleAuthManager.getInstance(ctx)
+        googleAuthManager = GoogleAuthManager.getInstance(requireContext().applicationContext)
         return binding.root
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         FloatingNavInsets.bindScrollClearance(this, binding.scrollAccountabilityHub)
+        guardianBinder = AccountabilityGuardianCardBinder(
+            layoutInflater = layoutInflater,
+            onPlusBadgeClick = { if (isAdded && _binding != null) AccountabilityDialogsHelper.showPlusSubscriberDialog(childFragmentManager, requireContext(), it) },
+            onInitiateBreakout = { if (isAdded && _binding != null && allowClick("breakout", 1000L)) AccountabilityDialogsHelper.showEmergencyBreakoutDialog(childFragmentManager) },
+            onCancelBreakout = { if (isAdded && _binding != null && allowClick("cancel_breakout", 1000L)) handleBreakoutAction(it, complete = false) },
+            onCompleteBreakout = { if (isAdded && _binding != null && allowClick("complete_breakout", 1000L)) handleBreakoutAction(it, complete = true) }
+        )
+        setupWardsList()
+        setupSwipeRefresh()
         setupFragmentResultListeners()
         setupListeners()
         observeViewModel()
+    }
+
+    private fun setupWardsList() {
+        wardsAdapter = AccountabilityWardsAdapter(
+            onOpenControl = { partner ->
+                if (!isAdded || _binding == null || !allowClick("manage", 800L)) return@AccountabilityWardsAdapter
+                lastOpenedControlWardId = partner.id
+                startActivity(Intent(requireContext(), GuardianControlActivity::class.java).apply {
+                    putExtra(GuardianControlActivity.EXTRA_WARD_ID, partner.id)
+                    putExtra(GuardianControlActivity.EXTRA_WARD_NAME, partner.displayName)
+                })
+            },
+            onOpenPendingApprovals = { if (isAdded && _binding != null && allowClick("approvals", 800L)) openApprovalsHub(it.id) },
+            onPlusBadgeClick = { if (isAdded && _binding != null) AccountabilityDialogsHelper.showPlusSubscriberDialog(childFragmentManager, requireContext(), it) },
+            onOverflowClick = { anchor, partner ->
+                if (!isAdded || _binding == null) return@AccountabilityWardsAdapter
+                activeWardMenu?.dismiss()
+                activeWardMenu = AccountabilityWardMenuHelper.showWardOverflowMenu(
+                    anchor = anchor, partner = partner,
+                    onRename = { if (isAdded && _binding != null && allowClick("edit_name", 800L)) AccountabilityDialogsHelper.showEditWardNameDialog(childFragmentManager, it) },
+                    onCopyCode = ::copyToClipboard,
+                    onRevoke = { if (isAdded && _binding != null) AccountabilityDialogsHelper.showRevokeWardDialog(childFragmentManager, requireContext(), it) }
+                )
+            }
+        )
+        binding.rvWardsList.layoutManager = LinearLayoutManager(requireContext())
+        binding.rvWardsList.itemAnimator = null
+        binding.rvWardsList.adapter = wardsAdapter
+    }
+
+    private fun setupSwipeRefresh() {
+        val sr = binding.swipeRefreshAccountability
+        sr.setColorSchemeColors(MaterialColors.getColor(sr, androidx.appcompat.R.attr.colorPrimary))
+        sr.setProgressBackgroundColorSchemeColor(MaterialColors.getColor(sr, com.google.android.material.R.attr.colorSurfaceContainer))
+        sr.setOnRefreshListener { viewModel.onPullToRefresh() }
     }
 
     private fun setupFragmentResultListeners() {
         childFragmentManager.setFragmentResultListener(REQ_ADD_PARTNER, viewLifecycleOwner) { _, bundle ->
             if (bundle.getBoolean(TextInputDialogFragment.RESULT_CONFIRMED, false)) {
                 val code = bundle.getString(TextInputDialogFragment.RESULT_TEXT)?.trim().orEmpty()
-                if (code.isNotEmpty()) {
-                    performPairing(code, PartnerEntity.ROLE_WARD)
-                }
+                if (code.isNotEmpty()) performPairing(code, PartnerEntity.ROLE_WARD)
             } else if (bundle.getBoolean(TextInputDialogFragment.RESULT_CANCELLED, false) && !viewModel.uiState.value.isPairingInProgress) {
-                val app = activity?.application ?: context?.applicationContext
-                if (app != null) {
-                    com.drmohammed.antiporn.cloud.CloudSyncManager.checkAndAutoRollbackIfUnsupervised(app)
-                }
+                (activity?.application ?: context?.applicationContext)?.let { CloudSyncManager.checkAndAutoRollbackIfUnsupervised(it) }
             }
         }
-
         childFragmentManager.setFragmentResultListener(REQ_EDIT_WARD_NAME, viewLifecycleOwner) { _, bundle ->
             if (!bundle.getBoolean(TextInputDialogFragment.RESULT_CONFIRMED, false)) return@setFragmentResultListener
             val payload = bundle.getBundle(TextInputDialogFragment.RESULT_PAYLOAD) ?: return@setFragmentResultListener
@@ -132,82 +141,45 @@ class AccountabilityFragment : Fragment() {
             if (partnerId.isNotBlank() && newName.isNotBlank() && newName != originalName) {
                 viewModel.renamePartner(partnerId, newName, PartnerEntity.ROLE_WARD) { result ->
                     if (!isAdded || _binding == null) return@renamePartner
-                    result.onSuccess {
-                        showFeedback(R.string.toast_name_saved, HisnFeedback.Severity.SUCCESS)
-                    }.onFailure { e ->
-                        Timber.tag(TAG).e(e, "Failed to rename partner")
-                        showFeedback(
-                            getString(R.string.toast_partner_failed, e.localizedMessage ?: getString(R.string.error_unknown)),
-                            HisnFeedback.Severity.ERROR
-                        )
-                    }
-                }
-            }
-        }
-
-        childFragmentManager.setFragmentResultListener(REQ_EMERGENCY_BREAKOUT, viewLifecycleOwner) { _, bundle ->
-            if (bundle.getString(ConfirmActionDialogFragment.RESULT_BUTTON) == ConfirmActionDialogFragment.BUTTON_POSITIVE) {
-                viewModel.requestEmergencyBreakout { result ->
-                    if (!isAdded || _binding == null) return@requestEmergencyBreakout
-                    result.fold(
-                        onSuccess = {
-                            showFeedback(R.string.toast_breakout_requested, HisnFeedback.Severity.INFO)
-                        },
-                        onFailure = { err ->
-                            showFeedback(
-                                err.localizedMessage ?: getString(R.string.error_unknown),
-                                HisnFeedback.Severity.ERROR
-                            )
+                    result.onSuccess { showFeedback(R.string.toast_name_saved, HisnFeedback.Severity.SUCCESS) }
+                        .onFailure { e ->
+                            Timber.tag(TAG).e(e, "Failed to rename partner")
+                            showFeedback(getString(R.string.toast_partner_failed, getString(R.string.error_unknown)), HisnFeedback.Severity.ERROR)
                         }
-                    )
                 }
             }
         }
-
-        childFragmentManager.setFragmentResultListener(REQ_REVOKE_WARD, viewLifecycleOwner) { _, bundle ->
-            if (bundle.getString(ConfirmActionDialogFragment.RESULT_BUTTON) != ConfirmActionDialogFragment.BUTTON_POSITIVE) {
-                return@setFragmentResultListener
+        childFragmentManager.setFragmentResultListener(REQ_EMERGENCY_BREAKOUT, viewLifecycleOwner) { _, bundle ->
+            if (bundle.getString(ConfirmActionDialogFragment.RESULT_BUTTON) != ConfirmActionDialogFragment.BUTTON_POSITIVE) return@setFragmentResultListener
+            viewModel.requestEmergencyBreakout { result ->
+                if (!isAdded || _binding == null) return@requestEmergencyBreakout
+                result.fold(
+                    onSuccess = { showFeedback(R.string.toast_breakout_requested, HisnFeedback.Severity.INFO) },
+                    onFailure = { err -> Timber.tag(TAG).w(err, "Breakout request failed"); showFeedback(R.string.error_unknown, HisnFeedback.Severity.ERROR) }
+                )
             }
-            val partnerId = bundle.getBundle(ConfirmActionDialogFragment.RESULT_PAYLOAD)
-                ?.getString(KEY_PARTNER_ID)
-                .orEmpty()
+        }
+        childFragmentManager.setFragmentResultListener(REQ_REVOKE_WARD, viewLifecycleOwner) { _, bundle ->
+            if (bundle.getString(ConfirmActionDialogFragment.RESULT_BUTTON) != ConfirmActionDialogFragment.BUTTON_POSITIVE) return@setFragmentResultListener
+            val partnerId = bundle.getBundle(ConfirmActionDialogFragment.RESULT_PAYLOAD)?.getString(KEY_PARTNER_ID).orEmpty()
             if (partnerId.isBlank()) return@setFragmentResultListener
             viewModel.revokeSupervision(partnerId) { result ->
                 if (!isAdded || _binding == null) return@revokeSupervision
                 result.fold(
-                    onSuccess = {
-                        showFeedback(R.string.toast_supervision_revoked, HisnFeedback.Severity.SUCCESS)
-                    },
-                    onFailure = { err ->
-                        showFeedback(
-                            getString(R.string.toast_partner_delete_failed, err.localizedMessage ?: getString(R.string.error_unknown)),
-                            HisnFeedback.Severity.ERROR
-                        )
-                    }
+                    onSuccess = { showFeedback(R.string.toast_supervision_revoked, HisnFeedback.Severity.SUCCESS) },
+                    onFailure = { err -> Timber.tag(TAG).w(err, "Revoke failed"); showFeedback(getString(R.string.toast_partner_delete_failed, getString(R.string.error_unknown)), HisnFeedback.Severity.ERROR) }
                 )
             }
         }
-
         childFragmentManager.setFragmentResultListener(REQ_PROMPT_ACCOUNT_SECURITY, viewLifecycleOwner) { _, bundle ->
-            if (bundle.getString(ConfirmActionDialogFragment.RESULT_BUTTON) == ConfirmActionDialogFragment.BUTTON_POSITIVE) {
-                handleGoogleSecurityLinking()
-            }
+            if (bundle.getString(ConfirmActionDialogFragment.RESULT_BUTTON) == ConfirmActionDialogFragment.BUTTON_POSITIVE) handleGoogleSecurityLinking()
         }
-    }
-
-    override fun onResume() {
-        super.onResume()
-        accountabilityViewModel.refreshAll()
     }
 
     private fun observeViewModel() {
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                launch {
-                    viewModel.uiState.collect { state ->
-                        render(state)
-                    }
-                }
+                launch { viewModel.uiState.collect(::render) }
                 launch {
                     viewModel.pairingCodeAutoRefreshedPending.collect { pending ->
                         if (pending && isAdded && _binding != null) {
@@ -222,600 +194,201 @@ class AccountabilityFragment : Fragment() {
 
     private fun render(state: AccountabilityUiState) {
         if (_binding == null) return
+        binding.swipeRefreshAccountability.isRefreshing = state.isRefreshing
 
-        // 1. Conditional Google Account Security (Only if user has wards AND has not linked Google yet)
-        if (state.wards.isNotEmpty() && !state.isGoogleLinked) {
-            binding.cardAccountSecurity.visibility = View.VISIBLE
+        val showSecurity = state.wards.isNotEmpty() && !state.isGoogleLinked
+        binding.cardAccountSecurity.isVisible = showSecurity
+        if (showSecurity) {
             binding.tvAccountSecurityStatus.text = getString(R.string.account_unsecured_warning)
             binding.btnSecureAccount.text = getString(R.string.btn_secure_with_google)
-            binding.btnSecureAccount.isEnabled = true
-        } else {
-            binding.cardAccountSecurity.visibility = View.GONE
+            binding.btnSecureAccount.isEnabled = !isLinkingGoogle
         }
+        binding.btnAddPartner.isEnabled = !state.isPairingInProgress
+        binding.btnAddPartnerHeader.isEnabled = !state.isPairingInProgress
 
-        // 2. Supervisors / Guardians Section
-        renderGuardians(state.guardians, state)
-
-        // 3. Pairing Code / Offline Local Mode handling (Shown only if NOT supervised)
-        val pairingButtonEnabled = !state.isGeneratingPairingCode
-        binding.btnGeneratePairingCodeForMe.isEnabled = pairingButtonEnabled
-        binding.btnGeneratePairingCodeForMe.text = getString(
-            if (state.isGeneratingPairingCode) R.string.btn_generating_pairing_code
-            else R.string.btn_generate_pairing_code_for_me
-        )
-        binding.btnEnableSupervisionWard.isEnabled = pairingButtonEnabled
-        binding.btnEnableSupervisionWard.text = getString(
-            if (state.isGeneratingPairingCode) R.string.btn_generating_pairing_code
-            else R.string.btn_enable_supervision_ward
-        )
-
-        if (state.isSupervised || state.isPairingCodeLocked || state.myPairingCode == AccountabilityRepository.CODE_LOCKED) {
-            binding.cardMyPairingCode.visibility = View.GONE
-            binding.cardOfflineLocalMode.visibility = View.GONE
-            binding.btnGeneratePairingCodeForMe.visibility = View.GONE
-        } else if (!state.isCloudSyncEnabled && !state.isTemporaryPairingActive) {
-            // Full Local Offline Mode: Cloud is 100% dormant
-            binding.cardOfflineLocalMode.visibility = View.VISIBLE
-            binding.cardMyPairingCode.visibility = View.GONE
-            binding.btnGeneratePairingCodeForMe.visibility = View.GONE
-        } else if (state.wards.isNotEmpty() && !state.isTemporaryPairingActive) {
-            // Active Guardian with wards: show explicit button to generate pairing code for own device
-            binding.cardOfflineLocalMode.visibility = View.GONE
-            binding.cardMyPairingCode.visibility = View.GONE
-            binding.btnGeneratePairingCodeForMe.visibility = View.VISIBLE
-        } else {
-            // Cloud Sync Enabled or Temporary Pairing Session Active
-            binding.cardOfflineLocalMode.visibility = View.GONE
-            binding.btnGeneratePairingCodeForMe.visibility = View.GONE
-            binding.cardMyPairingCode.visibility = View.VISIBLE
-            binding.tvMyPairingCode.text = state.myPairingCode.ifEmpty { "------" }
-            binding.btnCopyCode.visibility = if (state.myPairingCode.isNotEmpty()) View.VISIBLE else View.GONE
-
-            if (state.isTemporaryPairingActive && state.pairingRemainingMs > 0L) {
-                binding.tvPairingCountdown.visibility = View.VISIBLE
-                val minutes = (state.pairingRemainingMs / 1000L) / 60L
-                val seconds = (state.pairingRemainingMs / 1000L) % 60L
-                val formattedTime = String.format(Locale.US, "%02d:%02d", minutes, seconds)
-                binding.tvPairingCountdown.text = getString(R.string.label_pairing_countdown, formattedTime)
-                binding.btnCancelPairingSession.visibility = View.VISIBLE
-            } else {
-                binding.tvPairingCountdown.visibility = View.GONE
-                binding.btnCancelPairingSession.visibility = View.GONE
-            }
-        }
-
-        // 4. Wards Section
-        renderWards(state.wards, state.wardPlusBadgeVisibility)
-
-        // 5. Approvals Hub Badge
-        if (state.pendingApprovalsCount > 0) {
-            binding.tvApprovalsBadge.visibility = View.VISIBLE
-            binding.tvApprovalsBadge.text = HisnNumberFormatter.formatBadgeCount(
-                binding.root.context,
-                state.pendingApprovalsCount
+        val hasPending = state.pendingApprovalsCount > 0
+        binding.tvApprovalsBadge.isVisible = hasPending
+        binding.cardPendingApprovalsBanner.isVisible = hasPending
+        if (hasPending) {
+            binding.tvApprovalsBadge.text = HisnNumberFormatter.formatBadgeCount(binding.root.context, state.pendingApprovalsCount)
+            binding.tvPendingBannerTitle.text = resources.getQuantityString(
+                R.plurals.hub_pending_banner_title, state.pendingApprovalsCount, state.pendingApprovalsCount
             )
-        } else {
-            binding.tvApprovalsBadge.visibility = View.GONE
         }
+
+        applySmartSectionOrdering(state)
+        guardianBinder?.bind(binding.layoutGuardiansList, binding.tvEmptyGuardians, state.guardians, state)
+        AccountabilityProtectionCardBinder.bind(binding, state)
+        renderWardsSection(state)
+    }
+
+    private fun applySmartSectionOrdering(state: AccountabilityUiState) =
+        AccountabilityProtectionCardBinder.applySmartSectionOrdering(binding, state)
+
+    private fun renderWardsSection(state: AccountabilityUiState) {
+        val ctx = binding.root.context; val hasWards = state.wards.isNotEmpty()
+        binding.tvSectionWards.text = if (hasWards) {
+            getString(R.string.section_my_wards_with_count, HisnNumberFormatter.formatInteger(ctx, state.wards.size))
+        } else getString(R.string.section_my_wards)
+        binding.btnAddPartnerHeader.isVisible = hasWards
+        binding.btnAddPartner.isVisible = !hasWards
+        binding.tvEmptyWards.isVisible = !hasWards
+        binding.rvWardsList.isVisible = hasWards
+        wardsAdapter.submitList(state.wards.map { ward ->
+            val canonicalUid = state.wardCanonicalUidById[ward.id]
+            WardCardUiModel(
+                partner = ward,
+                isPlusBadgeVisible = state.wardPlusBadgeVisibility[ward.id] == true,
+                policySummary = state.wardPolicySummaries[ward.id] ?: WardPolicySummary(),
+                pendingRequestsCount = state.pendingCountsByWard[ward.id] ?: canonicalUid?.let { state.pendingCountsByWard[it] } ?: 0
+            )
+        })
     }
 
     private fun setupListeners() {
-        binding.btnApprovalsHub.setOnClickListener {
-            val now = SystemClock.elapsedRealtime()
-            if (now - lastApprovalsHubClickTime < 800L) return@setOnClickListener
-            lastApprovalsHubClickTime = now
-            val intent = Intent(requireContext(), GuardianApprovalsHubActivity::class.java)
-            startActivity(intent)
-        }
-
-        binding.btnSecureAccount.setOnClickListener {
-            val now = SystemClock.elapsedRealtime()
-            if (now - lastSecureAccountClickTime < 1000L) return@setOnClickListener
-            lastSecureAccountClickTime = now
-            binding.btnSecureAccount.isEnabled = false
-            handleGoogleSecurityLinking()
-        }
-
-        binding.btnCopyCode.setOnClickListener {
-            val code = binding.tvMyPairingCode.text?.toString().orEmpty()
-            if (code.isNotBlank()) {
-                val clipboard = context?.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                val clip = ClipData.newPlainText("Pairing Code", code)
-                clipboard?.setPrimaryClip(clip)
-                showFeedback(R.string.toast_code_copied, HisnFeedback.Severity.SUCCESS)
-            }
-        }
-
-        binding.btnAddPartner.setOnClickListener {
-            val now = SystemClock.elapsedRealtime()
-            if (now - lastAddPartnerClickTime < 800L) return@setOnClickListener
-            lastAddPartnerClickTime = now
+        val openApprovals = View.OnClickListener { if (allowClick("approvals", 800L)) openApprovalsHub(null) }
+        binding.btnApprovalsHub.setOnClickListener(openApprovals)
+        binding.cardPendingApprovalsBanner.setOnClickListener(openApprovals)
+        val addWard = View.OnClickListener {
+            if (!allowClick("add_partner", 800L)) return@OnClickListener
             viewModel.enableCloudAsGuardian()
-            showAddPartnerDialog()
+            AccountabilityDialogsHelper.showAddPartnerDialog(childFragmentManager)
         }
-
-        binding.btnEnableSupervisionWard.setOnClickListener {
-            startPairingCodeGeneration(
-                button = binding.btnEnableSupervisionWard,
-                fallbackErrorRes = R.string.error_unknown
-            )
+        binding.btnAddPartner.setOnClickListener(addWard)
+        binding.btnAddPartnerHeader.setOnClickListener(addWard)
+        binding.btnSecureAccount.setOnClickListener {
+            if (allowClick("secure", 1000L)) { binding.btnSecureAccount.isEnabled = false; handleGoogleSecurityLinking() }
         }
-
-        binding.btnGeneratePairingCodeForMe.setOnClickListener {
-            startPairingCodeGeneration(
-                button = binding.btnGeneratePairingCodeForMe,
-                fallbackErrorRes = R.string.error_pairing_code_publish_failed
-            )
-        }
-
+        binding.btnCopyCode.setOnClickListener { copyToClipboard(binding.tvMyPairingCode.text?.toString().orEmpty()) }
+        binding.btnShareCode.setOnClickListener { sharePairingCode(binding.tvMyPairingCode.text?.toString().orEmpty()) }
+        binding.btnEnableSupervisionWard.setOnClickListener { startPairingCodeGeneration(binding.btnEnableSupervisionWard, R.string.error_unknown) }
+        binding.btnGeneratePairingCodeForMe.setOnClickListener { startPairingCodeGeneration(binding.btnGeneratePairingCodeForMe, R.string.error_pairing_code_publish_failed) }
         binding.btnCancelPairingSession.setOnClickListener {
             binding.btnCancelPairingSession.isEnabled = false
-            viewModel.cancelTemporaryPairingSession {
-                if (!isAdded || _binding == null) return@cancelTemporaryPairingSession
-                binding.btnCancelPairingSession.isEnabled = true
-                showFeedback(R.string.pairing_session_cancelled, HisnFeedback.Severity.INFO)
+            viewModel.cancelTemporaryPairingSession { cancelledOk ->
+                if (isAdded && _binding != null) {
+                    binding.btnCancelPairingSession.isEnabled = true
+                    if (cancelledOk) showFeedback(R.string.pairing_session_cancelled, HisnFeedback.Severity.INFO)
+                    else showFeedback(R.string.error_unknown, HisnFeedback.Severity.ERROR)
+                }
             }
+        }
+    }
+
+    private fun openApprovalsHub(initialWardId: String?) {
+        val ctx = context ?: return
+        startActivity(Intent(ctx, GuardianApprovalsHubActivity::class.java).apply {
+            if (!initialWardId.isNullOrBlank()) putExtra(GuardianApprovalsHubActivity.EXTRA_INITIAL_WARD_ID, initialWardId)
+        })
+    }
+
+    private fun copyToClipboard(code: String) {
+        val ctx = context ?: return
+        if (AccountabilityDialogsHelper.copyPairingCode(ctx, code, PLACEHOLDER_CODE)) {
+            showFeedback(R.string.toast_code_copied, HisnFeedback.Severity.SUCCESS)
+        }
+    }
+
+    private fun sharePairingCode(code: String) {
+        val ctx = context ?: return
+        if (code.isBlank() || code == PLACEHOLDER_CODE || code == AccountabilityRepository.CODE_LOCKED) return
+        if (!AccountabilityDialogsHelper.sharePairingCode(ctx, code, PLACEHOLDER_CODE, TAG)) {
+            showFeedback(R.string.error_unknown, HisnFeedback.Severity.WARNING)
         }
     }
 
     private fun startPairingCodeGeneration(button: MaterialButton, fallbackErrorRes: Int) {
-        if (viewModel.uiState.value.isGeneratingPairingCode) return
-        val now = SystemClock.elapsedRealtime()
-        if (now - lastGenerateCodeClickTime < 800L) return
-        lastGenerateCodeClickTime = now
+        if (viewModel.uiState.value.isGeneratingPairingCode || !allowClick("gen_code", 800L)) return
         button.isEnabled = false
         viewModel.startTemporaryPairingSession { result ->
             if (!isAdded || _binding == null) return@startTemporaryPairingSession
-            if (!viewModel.uiState.value.isGeneratingPairingCode && !button.isEnabled) {
-                render(viewModel.uiState.value)
-            }
-            if (result.isFailure) {
-                val msg = result.exceptionOrNull()?.message ?: getString(fallbackErrorRes)
-                showFeedback(msg, HisnFeedback.Severity.ERROR)
-            }
+            if (!viewModel.uiState.value.isGeneratingPairingCode && !button.isEnabled) render(viewModel.uiState.value)
+            result.exceptionOrNull()?.let { showFeedback(it.message ?: getString(fallbackErrorRes), HisnFeedback.Severity.ERROR) }
         }
     }
 
     private fun handleGoogleSecurityLinking() {
-        val act = activity ?: return
+        val act = activity ?: run { isLinkingGoogle = false; _binding?.btnSecureAccount?.isEnabled = true; return }
+        isLinkingGoogle = true
         viewLifecycleOwner.lifecycleScope.launch {
             try {
-                binding.btnSecureAccount.isEnabled = false
-                val result = googleAuthManager.signInOrLinkWithGoogle(act)
-                if (!isAdded || _binding == null) return@launch
-                result.fold(
-                    onSuccess = {
-                        showFeedback(R.string.toast_account_secured_success, HisnFeedback.Severity.SUCCESS)
-                        viewModel.refreshAll()
-                    },
+                _binding?.btnSecureAccount?.isEnabled = false
+                googleAuthManager.signInOrLinkWithGoogle(act).fold(
+                    onSuccess = { if (isAdded && _binding != null) { showFeedback(R.string.toast_account_secured_success, HisnFeedback.Severity.SUCCESS); viewModel.refreshAll() } },
                     onFailure = { err ->
-                        if (err !is androidx.credentials.exceptions.GetCredentialCancellationException) {
-                            showFeedback(
-                                getString(R.string.toast_account_secured_failed, err.localizedMessage ?: ""),
-                                HisnFeedback.Severity.ERROR
-                            )
+                        Timber.tag(TAG).w(err, "Google security linking failed")
+                        if (isAdded && _binding != null && err !is androidx.credentials.exceptions.GetCredentialCancellationException) {
+                            showFeedback(getString(R.string.toast_account_secured_failed, getString(R.string.error_unknown)), HisnFeedback.Severity.ERROR)
                         }
                     }
                 )
             } finally {
-                if (isAdded && _binding != null) {
-                    viewModel.updateGoogleSecurityState()
-                }
+                isLinkingGoogle = false; _binding?.btnSecureAccount?.isEnabled = true
+                if (isAdded && _binding != null) viewModel.updateGoogleSecurityState()
             }
         }
     }
 
-    private fun showEmergencyBreakoutDialog() {
-        childFragmentManager.showSafely(TAG_EMERGENCY_BREAKOUT) {
-            ConfirmActionDialogFragment.newInstance(
-                requestKey = REQ_EMERGENCY_BREAKOUT,
-                titleRes = R.string.dialog_breakout_title,
-                messageRes = R.string.dialog_breakout_msg,
-                positiveRes = R.string.dialog_breakout_confirm,
-                negativeRes = R.string.dialog_btn_cancel
-            )
-        }
-    }
-
-    private fun handleCancelBreakout(cancelBtn: View? = null) {
-        cancelBtn?.isEnabled = false
-        viewModel.cancelEmergencyBreakout { result ->
-            if (!isAdded || _binding == null) return@cancelEmergencyBreakout
-            cancelBtn?.isEnabled = true
-            result.fold(
-                onSuccess = {
-                    showFeedback(R.string.toast_breakout_cancelled, HisnFeedback.Severity.SUCCESS)
-                },
-                onFailure = { err ->
-                    showFeedback(
-                        err.localizedMessage ?: getString(R.string.error_unknown),
-                        HisnFeedback.Severity.ERROR
-                    )
-                }
-            )
-        }
-    }
-
-    private fun handleCompleteBreakout(completeBtn: View? = null) {
-        completeBtn?.isEnabled = false
-        viewModel.executeEmergencyBreakout { result ->
-            if (!isAdded || _binding == null) return@executeEmergencyBreakout
-            completeBtn?.isEnabled = true
-            result.fold(
-                onSuccess = {
-                    showFeedback(R.string.toast_breakout_completed, HisnFeedback.Severity.SUCCESS)
-                },
-                onFailure = { err ->
-                    showFeedback(
-                        err.localizedMessage ?: getString(R.string.error_unknown),
-                        HisnFeedback.Severity.ERROR
-                    )
-                }
-            )
-        }
-    }
-
-    private fun renderGuardians(guardians: List<PartnerEntity>, state: AccountabilityUiState) {
-        val container = _binding?.layoutGuardiansList ?: return
-        val emptyText = _binding?.tvEmptyGuardians ?: return
-
-        val isBreakoutPending = (state.breakoutStatus == DevicePolicyBundle.BREAKOUT_STATUS_PENDING && state.breakoutUnlockAt != null)
-        val guardiansUnchanged = (lastRenderedGuardians == guardians) &&
-            (lastRenderedGuardianPlusBadge == state.isGuardianPlusBadgeVisible)
-        val breakoutStateUnchanged = (lastBreakoutPendingState == isBreakoutPending)
-
-        // Fast-path 1: Active breakout live countdown tick - smoothly update text without rebuilding
-        if (guardiansUnchanged && breakoutStateUnchanged && breakoutCountdownTextView != null && isBreakoutPending) {
-            val remainingMs = state.breakoutRemainingMs
-            val hours = remainingMs / (1000 * 3600)
-            val mins = (remainingMs % (1000 * 3600)) / (1000 * 60)
-            val secs = (remainingMs % (1000 * 60)) / 1000
-            val formatted = String.format(Locale.US, "%02d:%02d:%02d", hours, mins, secs)
-            breakoutCountdownTextView?.text = getString(R.string.breakout_pending_time_remaining, formatted)
-            breakoutCompleteBtn?.visibility = if (remainingMs <= 0L) View.VISIBLE else View.GONE
-            return
-        }
-
-        // Fast-path 2: Guardians and breakout state are unchanged and views are already populated
-        if (guardiansUnchanged && breakoutStateUnchanged && !isBreakoutPending && container.childCount > 0) {
-            return
-        }
-
-        lastRenderedGuardians = guardians
-        lastRenderedGuardianPlusBadge = state.isGuardianPlusBadgeVisible
-        lastBreakoutPendingState = isBreakoutPending
-        breakoutCountdownTextView = null
-        breakoutCompleteBtn = null
-
-        container.removeAllViews()
-        if (guardians.isEmpty()) {
-            container.addView(emptyText)
-        } else {
-            for (guardian in guardians) {
-                val card = createGuardianCard(container, guardian, state) ?: continue
-                container.addView(card)
-            }
-        }
-    }
-
-    private fun createGuardianCard(
-        container: ViewGroup,
-        guardian: PartnerEntity,
-        state: AccountabilityUiState
-    ): View? {
-        if (context == null) return null
-        val itemBinding = ItemAccountabilityGuardianCardBinding.inflate(layoutInflater, container, false)
-        itemBinding.tvGuardianName.text = guardian.displayName
-        itemBinding.ivGuardianPlusStar.visibility = if (state.isGuardianPlusBadgeVisible) View.VISIBLE else View.GONE
-
-        val isBreakoutPending = (
-            state.breakoutStatus == DevicePolicyBundle.BREAKOUT_STATUS_PENDING &&
-                state.breakoutUnlockAt != null
-            )
-
-        if (isBreakoutPending) {
-            itemBinding.layoutBreakoutBox.visibility = View.VISIBLE
-            itemBinding.btnInitiateBreakout.visibility = View.GONE
-
-            val remainingMs = state.breakoutRemainingMs
-            val hours = remainingMs / (1000 * 3600)
-            val mins = (remainingMs % (1000 * 3600)) / (1000 * 60)
-            val secs = (remainingMs % (1000 * 60)) / 1000
-            val formatted = String.format(Locale.US, "%02d:%02d:%02d", hours, mins, secs)
-
-            itemBinding.tvBreakoutCountdown.text = getString(R.string.breakout_pending_time_remaining, formatted)
-            breakoutCountdownTextView = itemBinding.tvBreakoutCountdown
-
-            itemBinding.btnCancelBreakout.setOnClickListener {
-                val now = SystemClock.elapsedRealtime()
-                if (now - lastCancelBreakoutClickTime < 1000L) return@setOnClickListener
-                lastCancelBreakoutClickTime = now
-                handleCancelBreakout(it)
-            }
-
-            itemBinding.btnCompleteBreakout.visibility = if (remainingMs <= 0L) View.VISIBLE else View.GONE
-            itemBinding.btnCompleteBreakout.setOnClickListener {
-                val now = SystemClock.elapsedRealtime()
-                if (now - lastCompleteBreakoutClickTime < 1000L) return@setOnClickListener
-                lastCompleteBreakoutClickTime = now
-                handleCompleteBreakout(it)
-            }
-            breakoutCompleteBtn = itemBinding.btnCompleteBreakout
-        } else {
-            itemBinding.layoutBreakoutBox.visibility = View.GONE
-            itemBinding.btnInitiateBreakout.visibility = View.VISIBLE
-            itemBinding.btnInitiateBreakout.setOnClickListener {
-                val now = SystemClock.elapsedRealtime()
-                if (now - lastBreakoutClickTime < 1000L) return@setOnClickListener
-                lastBreakoutClickTime = now
-                showEmergencyBreakoutDialog()
-            }
-        }
-
-        return itemBinding.root
-    }
-
-    private fun renderWards(wards: List<PartnerEntity>, wardPlusBadges: Map<String, Boolean>) {
-        val container = _binding?.layoutWardsList ?: return
-        val emptyText = _binding?.tvEmptyWards ?: return
-
-        // Fast-path: Avoid destroying and recreating cards on every 1-second state tick
-        if (lastRenderedWards == wards &&
-            lastRenderedWardPlusBadges == wardPlusBadges &&
-            container.childCount > 0
-        ) {
-            return
-        }
-        lastRenderedWards = wards
-        lastRenderedWardPlusBadges = wardPlusBadges
-
-        container.removeAllViews()
-        if (wards.isEmpty()) {
-            container.addView(emptyText)
-        } else {
-            for (ward in wards) {
-                val isPlusBadgeVisible = wardPlusBadges[ward.id] == true
-                val card = createWardCard(container, ward, isPlusBadgeVisible) ?: continue
-                container.addView(card)
-            }
-        }
-    }
-
-    private fun createWardCard(
-        container: ViewGroup,
-        partner: PartnerEntity,
-        isPlusBadgeVisible: Boolean
-    ): View? {
-        val ctx = context ?: return null
-        val density = resources.displayMetrics.density
-        val itemBinding = ItemAccountabilityWardCardBinding.inflate(layoutInflater, container, false)
-
-        val openEditName = View.OnClickListener {
-            val now = SystemClock.elapsedRealtime()
-            if (now - lastEditNameClickTime < 800L) return@OnClickListener
-            lastEditNameClickTime = now
-            showEditWardNameDialog(partner)
-        }
-        itemBinding.layoutWardNameRow.setOnClickListener(openEditName)
-        itemBinding.tvWardCardName.text = partner.displayName
-        itemBinding.ivWardPlusStar.visibility = if (isPlusBadgeVisible) View.VISIBLE else View.GONE
-
-        if (partner.pairingCode.isNotBlank() && partner.pairingCode != AccountabilityRepository.CODE_LOCKED) {
-            itemBinding.tvWardCardCode.visibility = View.VISIBLE
-            itemBinding.tvWardCardCode.text = getString(R.string.partner_pairing_code_label, partner.pairingCode)
-        } else {
-            itemBinding.tvWardCardCode.visibility = View.GONE
-        }
-
-        itemBinding.tvWardCardStatusPill.visibility = View.GONE
-        viewLifecycleOwner.lifecycleScope.launch {
-            val wardPolicy = viewModel.fetchWardPolicy(partner.id)
-            val currentCtx = context ?: return@launch
-            if (!isAdded || _binding == null || wardPolicy == null) return@launch
-            itemBinding.tvWardCardStatusPill.visibility = View.VISIBLE
-            if (wardPolicy.breakoutStatus == DevicePolicyBundle.BREAKOUT_STATUS_PENDING) {
-                itemBinding.tvWardCardStatusPill.text = getString(R.string.guardian_breakout_alert_title)
-                itemBinding.tvWardCardStatusPill.setTextColor(
-                    MaterialColors.getColor(
-                        itemBinding.tvWardCardStatusPill,
-                        R.attr.colorCaution,
-                        ContextCompat.getColor(currentCtx, R.color.status_orange)
-                    )
-                )
-            } else if (wardPolicy.lastHeartbeat > 0L) {
-                val diff = TrustedTimeProvider.currentTimeMillis(currentCtx) - wardPolicy.lastHeartbeat
-                if (diff < 24 * 3600 * 1000L) {
-                    itemBinding.tvWardCardStatusPill.text = getString(R.string.status_online_recently)
-                    itemBinding.tvWardCardStatusPill.setTextColor(
-                        MaterialColors.getColor(
-                            itemBinding.tvWardCardStatusPill,
-                            R.attr.colorSuccess,
-                            ContextCompat.getColor(currentCtx, R.color.status_green)
-                        )
-                    )
-                } else {
-                    val days = (diff / (24 * 3600 * 1000L)).toInt().coerceAtLeast(1)
-                    itemBinding.tvWardCardStatusPill.text = getString(R.string.status_offline_days, days)
-                    itemBinding.tvWardCardStatusPill.setTextColor(
-                        MaterialColors.getColor(
-                            itemBinding.tvWardCardStatusPill,
-                            com.google.android.material.R.attr.colorOnSurfaceVariant
-                        )
-                    )
-                }
-            } else {
-                itemBinding.tvWardCardStatusPill.text = getString(R.string.guardian_status_active)
-                itemBinding.tvWardCardStatusPill.setTextColor(
-                    MaterialColors.getColor(
-                        itemBinding.tvWardCardStatusPill,
-                        R.attr.colorSuccess,
-                        ContextCompat.getColor(currentCtx, R.color.status_green)
-                    )
+    private fun handleBreakoutAction(btn: View, complete: Boolean) {
+        btn.isEnabled = false
+        val btnRef = java.lang.ref.WeakReference(btn)
+        val cb: (Result<Unit>) -> Unit = { result ->
+            btnRef.get()?.isEnabled = true
+            if (isAdded && _binding != null) {
+                result.fold(
+                    onSuccess = { showFeedback(if (complete) R.string.toast_breakout_completed else R.string.toast_breakout_cancelled, HisnFeedback.Severity.SUCCESS) },
+                    onFailure = { err -> Timber.tag(TAG).w(err, "Breakout action failed"); showFeedback(R.string.error_unknown, HisnFeedback.Severity.ERROR) }
                 )
             }
         }
-
-        val stackButtons = resources.configuration.fontScale >= 1.3f ||
-            resources.configuration.screenWidthDp < 360
-        if (stackButtons) {
-            itemBinding.layoutWardActionRow.orientation = LinearLayout.VERTICAL
-            itemBinding.btnManageWard.layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            )
-            itemBinding.btnDeleteWard.layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                topMargin = (6 * density).toInt()
-            }
-        }
-
-        itemBinding.btnManageWard.setOnClickListener {
-            val now = SystemClock.elapsedRealtime()
-            if (now - lastManageClickTime < 800L) return@setOnClickListener
-            lastManageClickTime = now
-            val intent = Intent(ctx, GuardianControlActivity::class.java).apply {
-                putExtra(GuardianControlActivity.EXTRA_WARD_ID, partner.id)
-                putExtra(GuardianControlActivity.EXTRA_WARD_NAME, partner.displayName)
-            }
-            startActivity(intent)
-        }
-
-        itemBinding.btnDeleteWard.setOnClickListener {
-            val wardIdentity = WardIdentityFormatter.formatWardIdentity(
-                name = partner.displayName,
-                wardId = partner.id,
-                pairingCode = partner.pairingCode,
-                fallbackName = getString(R.string.status_ward_badge)
-            )
-            childFragmentManager.showSafely(TAG_REVOKE_WARD) {
-                ConfirmActionDialogFragment.newInstance(
-                    requestKey = REQ_REVOKE_WARD,
-                    titleRes = R.string.dialog_revoke_ward_title,
-                    messageText = getString(R.string.dialog_revoke_ward_msg, wardIdentity),
-                    positiveRes = R.string.btn_end_supervision,
-                    negativeRes = R.string.dialog_btn_cancel,
-                    payload = bundleOf(KEY_PARTNER_ID to partner.id)
-                )
-            }
-        }
-
-        return itemBinding.root
+        if (complete) viewModel.executeEmergencyBreakout(cb) else viewModel.cancelEmergencyBreakout(cb)
     }
-
-    private fun showAddPartnerDialog(initialCode: String? = null, initialError: String? = null): Boolean =
-        childFragmentManager.showSafely(TAG_ADD_PARTNER) {
-            TextInputDialogFragment.newInstance(
-                requestKey = REQ_ADD_PARTNER,
-                titleRes = R.string.dialog_add_partner_title,
-                initialText = initialCode,
-                initialErrorText = initialError,
-                positiveRes = R.string.dialog_btn_connect,
-                negativeRes = R.string.dialog_btn_cancel,
-                customLayoutMode = TextInputDialogFragment.CUSTOM_LAYOUT_PARTNER_CODE,
-                validationMode = TextInputDialogFragment.VALIDATION_PARTNER_CODE_6
-            )
-        }
 
     private fun performPairing(code: String, role: String) {
         if (viewModel.uiState.value.isPairingInProgress) return
         binding.btnAddPartner.isEnabled = false
+        binding.btnAddPartnerHeader.isEnabled = false
         viewModel.pairWithCode(code, role) { result ->
             if (!isAdded || _binding == null) return@pairWithCode
             binding.btnAddPartner.isEnabled = true
+            binding.btnAddPartnerHeader.isEnabled = true
             result.fold(
                 onSuccess = {
                     showFeedback(R.string.toast_partner_added, HisnFeedback.Severity.SUCCESS)
-                    if (!googleAuthManager.isLinkedWithGoogle()) {
-                        promptAccountSecurityAfterPairing()
-                    }
+                    if (!googleAuthManager.isLinkedWithGoogle()) AccountabilityDialogsHelper.showAccountSecurityPrompt(childFragmentManager)
                 },
                 onFailure = { err ->
-                    val app = activity?.application ?: context?.applicationContext
-                    if (app != null) {
-                        com.drmohammed.antiporn.cloud.CloudSyncManager.checkAndAutoRollbackIfUnsupervised(app)
-                    }
-                    val localizedError = err.localizedMessage?.takeIf { it.isNotBlank() }
-                        ?: getString(R.string.error_unknown)
-                    val shown = showAddPartnerDialog(initialCode = code, initialError = localizedError)
-                    if (!shown) {
-                        showFeedback(
-                            getString(R.string.toast_partner_failed, localizedError),
-                            HisnFeedback.Severity.ERROR
-                        )
+                    (activity?.application ?: context?.applicationContext)?.let { CloudSyncManager.checkAndAutoRollbackIfUnsupervised(it) }
+                    Timber.tag(TAG).w(err, "Pairing failed")
+                    val msg = getString(R.string.error_unknown)
+                    if (!AccountabilityDialogsHelper.showAddPartnerDialog(childFragmentManager, code, msg)) {
+                        showFeedback(getString(R.string.toast_partner_failed, msg), HisnFeedback.Severity.ERROR)
                     }
                 }
             )
         }
     }
 
-    private fun promptAccountSecurityAfterPairing() {
-        childFragmentManager.showSafely(TAG_PROMPT_ACCOUNT_SECURITY) {
-            ConfirmActionDialogFragment.newInstance(
-                requestKey = REQ_PROMPT_ACCOUNT_SECURITY,
-                titleRes = R.string.title_account_security,
-                messageRes = R.string.account_unsecured_warning,
-                positiveRes = R.string.btn_secure_with_google,
-                negativeRes = R.string.dialog_btn_cancel
-            )
-        }
+    private fun allowClick(key: String, minGapMs: Long): Boolean {
+        val now = SystemClock.elapsedRealtime()
+        if (now - (clickTimestamps[key] ?: 0L) < minGapMs) return false
+        clickTimestamps[key] = now
+        return true
     }
 
-    private fun showEditWardNameDialog(partner: PartnerEntity) {
-        childFragmentManager.showSafely(TAG_EDIT_WARD_NAME) {
-            TextInputDialogFragment.newInstance(
-                requestKey = REQ_EDIT_WARD_NAME,
-                titleRes = R.string.dialog_edit_ward_name_title,
-                hintRes = R.string.dialog_edit_ward_name_hint,
-                initialText = partner.displayName,
-                positiveRes = R.string.btn_save,
-                negativeRes = R.string.dialog_btn_cancel,
-                maxLength = 28,
-                singleLine = true,
-                payload = bundleOf(
-                    KEY_PARTNER_ID to partner.id,
-                    KEY_ORIGINAL_NAME to partner.displayName
-                )
-            )
-        }
-    }
-
-    private fun showFeedback(messageRes: Int, severity: HisnFeedback.Severity = HisnFeedback.Severity.INFO) {
-        val root = _binding?.root ?: return
-        HisnFeedback.show(root, messageRes, severity)
-    }
-
-    private fun showFeedback(message: CharSequence, severity: HisnFeedback.Severity = HisnFeedback.Severity.INFO) {
-        val root = _binding?.root ?: return
-        HisnFeedback.show(root, message, severity)
-    }
+    private fun showFeedback(messageRes: Int, severity: HisnFeedback.Severity = HisnFeedback.Severity.INFO) { _binding?.root?.let { HisnFeedback.show(it, messageRes, severity) } }
+    private fun showFeedback(message: CharSequence, severity: HisnFeedback.Severity = HisnFeedback.Severity.INFO) { _binding?.root?.let { HisnFeedback.show(it, message, severity) } }
 
     override fun onDestroyView() {
+        activeWardMenu?.dismiss(); activeWardMenu = null
+        _binding?.rvWardsList?.adapter = null
         super.onDestroyView()
-        breakoutCountdownTextView = null
-        breakoutCompleteBtn = null
-        lastRenderedGuardians = emptyList()
-        lastRenderedWards = emptyList()
-        lastRenderedGuardianPlusBadge = false
-        lastRenderedWardPlusBadges = emptyMap()
-        lastBreakoutPendingState = null
+        guardianBinder?.clear(); guardianBinder = null
         _binding = null
     }
 
     companion object {
         private const val TAG = "AntiPorn_AccFrag"
-        private const val REQ_ADD_PARTNER = "req_acc_add_partner"
-        private const val TAG_ADD_PARTNER = "tag_acc_add_partner"
-        private const val REQ_EDIT_WARD_NAME = "req_acc_edit_ward_name"
-        private const val TAG_EDIT_WARD_NAME = "tag_acc_edit_ward_name"
-        private const val REQ_EMERGENCY_BREAKOUT = "req_acc_emergency_breakout"
-        private const val TAG_EMERGENCY_BREAKOUT = "tag_acc_emergency_breakout"
-        private const val REQ_REVOKE_WARD = "req_acc_revoke_ward"
-        private const val TAG_REVOKE_WARD = "tag_acc_revoke_ward"
-        private const val REQ_PROMPT_ACCOUNT_SECURITY = "req_acc_prompt_security"
-        private const val TAG_PROMPT_ACCOUNT_SECURITY = "tag_acc_prompt_security"
-        private const val KEY_PARTNER_ID = "key_partner_id"
-        private const val KEY_ORIGINAL_NAME = "key_original_name"
+        private const val PLACEHOLDER_CODE = "------"
     }
 }

@@ -113,7 +113,7 @@ class GuardianApprovalsHubViewModelTest {
 
             assertTrue(vm.uiState.value.hasAutoSelectedTargetTab)
             assertEquals(1, vm.uiState.value.selectedTabIndex)
-            assertEquals(1, vm.uiState.value.filteredApprovalsForSelectedTab().size)
+            assertEquals(1, vm.uiState.value.filteredItemsForSelectedTab().size)
 
             // User switches to Pending tab; subsequent snapshot must not hijack tab back
             vm.selectTab(0)
@@ -441,7 +441,7 @@ class GuardianApprovalsHubViewModelTest {
     }
 
     @Test
-    fun `filteredApprovalsForSelectedTab sorts descending by requestedAt and filters REJECTED`() {
+    fun `filteredItemsForSelectedTab sorts descending by requestedAt and filters REJECTED`() {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         try {
             val vm = createViewModel(scope = scope)
@@ -453,10 +453,20 @@ class GuardianApprovalsHubViewModelTest {
                     WardApprovalModel("com.r", "R", "ward-1", "W", "REJECTED", 200L)
                 )
             )
-            assertEquals(listOf("com.b", "com.a"), vm.uiState.value.filteredApprovalsForSelectedTab().map { it.packageName })
+            assertEquals(
+                listOf("com.b", "com.a"),
+                vm.uiState.value.filteredItemsForSelectedTab()
+                    .filterIsInstance<GuardianApprovalHubItem.AppApprovalItem>()
+                    .map { it.model.packageName }
+            )
 
             vm.selectTab(2)
-            assertEquals(listOf("com.r"), vm.uiState.value.filteredApprovalsForSelectedTab().map { it.packageName })
+            assertEquals(
+                listOf("com.r"),
+                vm.uiState.value.filteredItemsForSelectedTab()
+                    .filterIsInstance<GuardianApprovalHubItem.AppApprovalItem>()
+                    .map { it.model.packageName }
+            )
         } finally {
             scope.cancel()
         }
@@ -524,17 +534,22 @@ class GuardianApprovalsHubViewModelTest {
             )
 
             assertEquals(2, vm.uiState.value.countForStatus("PENDING"))
-            assertEquals(2, vm.uiState.value.filteredApprovalsForSelectedTab().size)
+            assertEquals(2, vm.uiState.value.filteredItemsForSelectedTab().size)
 
             vm.selectWardFilter("ward-1")
             assertEquals(1, vm.uiState.value.countForStatus("PENDING"))
             assertEquals(1, vm.uiState.value.countForStatus("APPROVED"))
             assertEquals(0, vm.uiState.value.countForStatus("REJECTED"))
-            assertEquals(listOf("com.w1.a"), vm.uiState.value.filteredApprovalsForSelectedTab().map { it.packageName })
+            assertEquals(
+                listOf("com.w1.a"),
+                vm.uiState.value.filteredItemsForSelectedTab()
+                    .filterIsInstance<GuardianApprovalHubItem.AppApprovalItem>()
+                    .map { it.model.packageName }
+            )
 
             vm.selectWardFilter(null)
             assertEquals(2, vm.uiState.value.countForStatus("PENDING"))
-            assertEquals(2, vm.uiState.value.filteredApprovalsForSelectedTab().size)
+            assertEquals(2, vm.uiState.value.filteredItemsForSelectedTab().size)
         } finally {
             scope.cancel()
         }
@@ -564,10 +579,10 @@ class GuardianApprovalsHubViewModelTest {
                 )
             )
 
-            // ALL filter
+            // ALL filter: REJECTED tab now includes CANCELLED lock requests
             assertEquals(2, vm.uiState.value.countForStatus("PENDING"))
             assertEquals(3, vm.uiState.value.countForStatus("APPROVED")) // APPROVED app + APPROVED lock + CONSUMED lock
-            assertEquals(2, vm.uiState.value.countForStatus("REJECTED"))
+            assertEquals(3, vm.uiState.value.countForStatus("REJECTED")) // REJECTED app + REJECTED lock + CANCELLED lock
             assertEquals(
                 listOf("lock_ward-1_t_pending", "app_ward-1_com.app.pending"),
                 vm.uiState.value.filteredItemsForSelectedTab().map { it.stableKey }
@@ -579,11 +594,11 @@ class GuardianApprovalsHubViewModelTest {
                 vm.uiState.value.filteredItemsForSelectedTab().map { it.stableKey }
             )
 
-            // LOCKS filter excludes app approvals and CANCELLED
+            // LOCKS filter excludes app approvals and keeps CANCELLED in REJECTED bucket
             vm.selectTypeFilter(ApprovalsHubTypeFilter.LOCKS)
             assertEquals(1, vm.uiState.value.countForStatus("PENDING"))
             assertEquals(2, vm.uiState.value.countForStatus("APPROVED"))
-            assertEquals(1, vm.uiState.value.countForStatus("REJECTED"))
+            assertEquals(2, vm.uiState.value.countForStatus("REJECTED"))
             assertEquals(
                 listOf("lock_ward-1_t_consumed", "lock_ward-1_t_approved"),
                 vm.uiState.value.filteredItemsForSelectedTab().map { it.stableKey }
@@ -637,7 +652,7 @@ class GuardianApprovalsHubViewModelTest {
     }
 
     @Test
-    fun `initialize with targetLockId matching CANCELLED request does not switch tab to pending`() {
+    fun `initialize with targetLockId matching CANCELLED request selects rejected tab`() {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         try {
             val vm = createViewModel(scope = scope)
@@ -647,13 +662,88 @@ class GuardianApprovalsHubViewModelTest {
                 forceReset = true,
                 targetLockId = "setting:incognito"
             )
-            vm.selectTab(2)
 
             val cancelled = lockItem("setting:incognito", "ward-1", UnlockRequestStatus.CANCELLED, 900L)
             vm.processWardUnlockRequests("ward-1", listOf(cancelled))
 
             assertEquals(2, vm.uiState.value.selectedTabIndex)
-            assertFalse(vm.uiState.value.hasAutoSelectedTargetTab)
+            assertTrue(vm.uiState.value.hasAutoSelectedTargetTab)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `filteredItemsForSelectedTab_resolvedTab_sortsByDecidedAtDescending`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val vm = createViewModel(scope = scope)
+            vm.processWardApprovals(
+                "ward-1",
+                listOf(
+                    WardApprovalModel("com.older.req", "Older Req", "ward-1", "Ward 1", "APPROVED", requestedAt = 100L, decidedAt = 900L),
+                    WardApprovalModel("com.newer.req", "Newer Req", "ward-1", "Ward 1", "APPROVED", requestedAt = 500L, decidedAt = 600L)
+                )
+            )
+            vm.selectTab(1)
+
+            assertEquals(
+                listOf("app_ward-1_com.older.req", "app_ward-1_com.newer.req"),
+                vm.uiState.value.filteredItemsForSelectedTab().map { it.stableKey }
+            )
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `setSearchQuery_filtersByAppNamePackageAndWardName`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val vm = createViewModel(scope = scope)
+            vm.processWardApprovals(
+                "ward-1",
+                listOf(
+                    WardApprovalModel("org.hisngram.messenger", "HisnGram", "ward-1", "أحمد", "PENDING", requestedAt = 100L),
+                    WardApprovalModel("net.mbc.shahid", "MBC Shahid", "ward-1", "أحمد", "PENDING", requestedAt = 200L)
+                )
+            )
+            vm.processWardApprovals(
+                "ward-2",
+                listOf(
+                    WardApprovalModel("com.example.calc", "Calculator", "ward-2", "محمد", "PENDING", requestedAt = 300L)
+                )
+            )
+
+            vm.setSearchQuery("hisngram")
+            assertEquals(listOf("app_ward-1_org.hisngram.messenger"), vm.uiState.value.filteredItemsForSelectedTab().map { it.stableKey })
+            assertEquals(1, vm.uiState.value.countForStatus("PENDING"))
+
+            vm.setSearchQuery("net.mbc")
+            assertEquals(listOf("app_ward-1_net.mbc.shahid"), vm.uiState.value.filteredItemsForSelectedTab().map { it.stableKey })
+
+            vm.setSearchQuery("محمد")
+            assertEquals(listOf("app_ward-2_com.example.calc"), vm.uiState.value.filteredItemsForSelectedTab().map { it.stableKey })
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `clearAllFilters_resetsTypeWardAndSearchQuery`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val vm = createViewModel(scope = scope)
+            vm.selectTypeFilter(ApprovalsHubTypeFilter.LOCKS)
+            vm.selectWardFilter("ward-1")
+            vm.setSearchQuery("shahid")
+            assertTrue(vm.uiState.value.hasActiveFilters())
+
+            vm.clearAllFilters()
+            assertEquals(ApprovalsHubTypeFilter.ALL, vm.uiState.value.selectedTypeFilter)
+            assertEquals(null, vm.uiState.value.selectedWardFilterId)
+            assertEquals("", vm.uiState.value.searchQuery)
+            assertFalse(vm.uiState.value.hasActiveFilters())
         } finally {
             scope.cancel()
         }
@@ -724,7 +814,12 @@ class GuardianApprovalsHubViewModelTest {
                 listOf(WardApprovalModel("com.w2.app", "W2 App", "ward-2", "Ward 2", "PENDING", 200L))
             )
             assertEquals(1, vm.uiState.value.countForStatus("PENDING"))
-            assertEquals(listOf("com.w2.app"), vm.uiState.value.filteredApprovalsForSelectedTab().map { it.packageName })
+            assertEquals(
+                listOf("com.w2.app"),
+                vm.uiState.value.filteredItemsForSelectedTab()
+                    .filterIsInstance<GuardianApprovalHubItem.AppApprovalItem>()
+                    .map { it.model.packageName }
+            )
 
             // Blank initialWardFilterId resets cleanly to All
             vm.initialize(
@@ -803,6 +898,72 @@ class GuardianApprovalsHubViewModelTest {
         ),
         wardName = "Ward"
     )
+
+    @Test
+    fun `pendingCountForWard hasActiveFilters selectWardFilter and docId validation behave correctly`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val vm = createViewModel(scope = scope)
+            vm.processWardApprovals(
+                "ward-1",
+                listOf(
+                    WardApprovalModel("com.a", "A", "ward-1", "Ward 1", "PENDING", 100L),
+                    WardApprovalModel("com.b", "B", "ward-1", "Ward 1", "APPROVED", 200L)
+                )
+            )
+            vm.processWardApprovals(
+                "ward-2",
+                listOf(WardApprovalModel("com.c", "C", "ward-2", "Ward 2", "PENDING", 300L))
+            )
+            assertEquals(2, vm.uiState.value.pendingCountForWard(null))
+            assertEquals(1, vm.uiState.value.pendingCountForWard("ward-1"))
+            assertEquals(1, vm.uiState.value.pendingCountForWard("ward-2"))
+            assertEquals(0, vm.uiState.value.pendingCountForWard("ward-missing"))
+
+            vm.setSearchQuery("   ")
+            assertFalse(vm.uiState.value.hasActiveFilters())
+
+            vm.selectWardFilter("   ")
+            assertEquals(null, vm.uiState.value.selectedWardFilterId)
+
+            assertTrue(GuardianApprovalsHubFirestoreDelegate.isValidFirestoreDocId("ward-1"))
+            assertFalse(GuardianApprovalsHubFirestoreDelegate.isValidFirestoreDocId(""))
+            assertFalse(GuardianApprovalsHubFirestoreDelegate.isValidFirestoreDocId("   "))
+            assertFalse(GuardianApprovalsHubFirestoreDelegate.isValidFirestoreDocId("."))
+            assertFalse(GuardianApprovalsHubFirestoreDelegate.isValidFirestoreDocId(".."))
+            assertFalse(GuardianApprovalsHubFirestoreDelegate.isValidFirestoreDocId("a/b"))
+            assertFalse(GuardianApprovalsHubFirestoreDelegate.isValidFirestoreDocId("__reserved__"))
+            assertFalse(GuardianApprovalsHubFirestoreDelegate.isValidFirestoreDocId("a".repeat(1501)))
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `initialize with targetWardId pointing to REVOKED ward does not re-add it`() = runBlocking {
+        val revokedWard = PartnerEntity(
+            id = "ward-revoked",
+            pairingCode = "",
+            displayName = "Revoked",
+            role = PartnerEntity.ROLE_WARD,
+            status = PartnerEntity.STATUS_REVOKED,
+            createdAt = 100L
+        )
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val attached = mutableListOf<PartnerEntity>()
+            val vm = createViewModel(scope = scope, wards = listOf(revokedWard)).apply {
+                resolvePartnerUidAction = { uid, _ -> uid }
+                attachListenersOverride = { attached.addAll(it) }
+            }
+            vm.initialize(targetWardId = "ward-revoked", targetPackage = "com.example.app", forceReset = true)
+            assertTrue("Revoked ward must not attach listeners", attached.isEmpty())
+            assertTrue(vm.uiState.value.availableWards.isEmpty())
+            assertFalse(vm.uiState.value.isLoading)
+        } finally {
+            scope.cancel()
+        }
+    }
 
     private class FakePartnerDao(private val wards: List<PartnerEntity>) : PartnerDao {
         override fun getAllPartnersFlow(): Flow<List<PartnerEntity>> = MutableStateFlow(wards)

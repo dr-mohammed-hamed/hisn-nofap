@@ -1465,16 +1465,15 @@
     <string name="label_decision_source_guardian">تمت الموافقة بواسطة: %1$s</string>
     <string name="label_decision_source_rejected">تم الرفض بواسطة: %1$s</string>
     <string name="title_approvals_hub">مركز الطلبات والموافقات</string>
-    <string name="tab_approvals_pending">معلقة للمراجعة</string>
-    <string name="tab_approvals_approved">تمت الموافقة</string>
-    <string name="tab_approvals_rejected">مرفوضة / ملغية</string>
+    <string name="tab_approvals_pending">معلقة</string>
+    <string name="tab_approvals_approved">مقبولة</string>
+    <string name="tab_approvals_rejected">مرفوضة / ملغاة</string>
+    <string name="approvals_status_rejected_or_cancelled">مرفوضة / ملغاة</string>
     <string name="empty_approvals_pending">لا توجد طلبات معلّقة.</string>
     <string name="empty_approvals_approved">لا توجد تطبيقات تمت الموافقة عليها بعد</string>
     <string name="empty_approvals_rejected">لا توجد طلبات مرفوضة أو ملغاة.</string>
     <string name="btn_revoke_approval">إلغاء الموافقة وحظر</string>
     <string name="btn_reapprove">إعادة النظر والموافقة</string>
-    <string name="label_ward_prefix">المكفول: %1$s</string>
-    <string name="label_requested_time">وقت الطلب: %1$s</string>
     <string name="label_decided_time">وقت القرار: %1$s</string>
     <string name="filter_all_wards">جميع المكفولين</string>
     <string name="badge_high_risk">شديد الخطورة</string>
@@ -2960,11 +2959,6 @@
     <string name="dialog_confirm_reject_app_msg">سيتم رفض تطبيق %1$s وإبقاؤه مجمداً على جهاز %2$s حتى لو أعاد المكفول تثبيته.</string>
     <string name="dialog_confirm_revoke_app_title">إلغاء الموافقة وحظر التطبيق؟</string>
     <string name="dialog_confirm_revoke_app_msg">سيتم تجميد تطبيق %1$s فوراً على جهاز %2$s ومنع استخدامه.</string>
-    <string name="enforcement_status_unfrozen">تم التنفيذ: التطبيق مفتوح على جهاز المكفول</string>
-    <string name="enforcement_status_curfew_deferred">تمت الموافقة — مؤجّل حتى انتهاء الحظر الليلي</string>
-    <string name="enforcement_status_blacklisted">محظور بالقائمة السوداء المخصصة</string>
-    <string name="enforcement_status_frozen">تم التنفيذ: التطبيق مجمد على جهاز المكفول</string>
-    <string name="enforcement_status_pending_sync">بانتظار اتصال جهاز المكفول لتطبيق القرار…</string>
 
     <!-- Data Saver & Network Resilience Alerts -->
     <string name="notif_data_saver_blocked_title">تنبيه الاتصال</string>
@@ -3852,6 +3846,27 @@
     <string name="empty_approvals_locks_pending">لا توجد طلبات فتح أقفال معلقة</string>
     <string name="empty_approvals_locks_approved">لا توجد أقفال تمت الموافقة عليها بعد</string>
     <string name="empty_approvals_locks_rejected">لا توجد أقفال مرفوضة</string>
+    <!-- Guardian Approvals Hub V3.0 UX -->
+    <string name="approvals_search_hint">ابحث باسم التطبيق أو المكفول…</string>
+    <string name="cd_approvals_search">بحث في الطلبات</string>
+    <string name="cd_approvals_clear_search">مسح البحث</string>
+    <string name="approvals_ward_picker_title">اختر المكفول</string>
+    <string name="approvals_ward_pending_badge">%1$d معلق</string>
+    <string name="approvals_group_today">اليوم</string>
+    <string name="approvals_group_yesterday">أمس</string>
+    <string name="approvals_group_this_week">هذا الأسبوع</string>
+    <string name="approvals_group_older">أقدم</string>
+    <string name="approvals_meta_ward_time">%1$s • %2$s</string>
+    <string name="approvals_sync_unfrozen">مفتوح على الجهاز</string>
+    <string name="approvals_sync_frozen">مجمّد على الجهاز</string>
+    <string name="approvals_sync_curfew_deferred">مؤجّل حتى انتهاء الحظر الليلي</string>
+    <string name="approvals_sync_blacklisted">محظور بالقائمة السوداء</string>
+    <string name="approvals_sync_pending">بانتظار مزامنة الجهاز</string>
+    <string name="approvals_empty_pending_subtitle">كل المكفولين تحت السيطرة — ستظهر أي طلبات جديدة هنا فوراً.</string>
+    <string name="approvals_empty_filtered_title">لا توجد نتائج مطابقة</string>
+    <string name="approvals_empty_filtered_subtitle">جرّب تغيير البحث أو إزالة الفلاتر لعرض جميع الطلبات.</string>
+    <string name="approvals_btn_reset_filters">إعادة ضبط الفلاتر</string>
+    <string name="cd_open_app_management">فتح إدارة التطبيق</string>
     <!-- Guardian Remote Per-Option Lock Picker (Phase 2) -->
     <string name="guardian_lock_picker_title">قفل خيار على المكفول</string>
     <string name="guardian_lock_picker_mode_open">مفتوح (بدون قفل)</string>
@@ -4986,4 +5001,51 @@
     <string name="guardian_lock_picker_prompt_policy_weakening">يُسمح للمكفول بالتشديد دائماً، ويحكم هذا القفل تقليل الحماية:</string>
     <string name="guardian_lock_picker_prompt_early_unlock">يتحكم هذا القفل في قدرة المكفول على الفك المبكر:</string>
     <string name="guardian_lock_picker_prompt_new_installs">يتحكم هذا القفل في فتح التطبيقات الجديدة أو تخفيف قاعدتها:</string>
+
+    <!-- Supervision Hub UX V3 -->
+    <string name="dialog_plus_subscriber_title">مشترك في حِصْن بلس</string>
+    <string name="dialog_plus_subscriber_msg">«%1$s» مشترك فعّال في حِصْن بلس.</string>
+    <string name="btn_add_ward_short">إضافة</string>
+    <string name="btn_share_code">مشاركة الرمز</string>
+    <string name="share_pairing_code_message">رمز الاقتران الخاص بي في تطبيق حِصْن هو: %1$s</string>
+    <string name="compact_my_protection_title">حماية جهازي</string>
+    <string name="compact_my_protection_subtitle">غير مرتبط بمشرف بعد — شارك رمزك مع شخص موثوق</string>
+    <string name="btn_generate_short">توليد رمز</string>
+    <string name="hub_pending_banner_action">مراجعة</string>
+    <string name="status_checking_connection">جاري تحديث الحالة…</string>
+    <string name="menu_ward_rename">تعديل الاسم</string>
+    <string name="menu_ward_copy_code">نسخ رمز الربط</string>
+    <string name="label_pairing_code_clip">رمز الربط</string>
+    <string name="guardian_status_unavailable">تعذر تحديث الحالة</string>
+    <string name="avatar_unknown_initial">؟</string>
+    <string name="menu_ward_end_supervision">إنهاء الإشراف</string>
+    <string name="cd_ward_more_options">خيارات إضافية للمكفول</string>
+    <string name="section_my_wards_with_count">من أحميهم (%1$s)</string>
+
+    <plurals name="status_offline_days_plural">
+        <item quantity="zero">آخر ظهور: اليوم</item>
+        <item quantity="one">آخر ظهور: منذ يوم</item>
+        <item quantity="two">آخر ظهور: منذ يومين</item>
+        <item quantity="few">آخر ظهور: منذ %d أيام</item>
+        <item quantity="many">آخر ظهور: منذ %d يوماً</item>
+        <item quantity="other">آخر ظهور: منذ %d يوم</item>
+    </plurals>
+
+    <plurals name="ward_pending_requests_badge">
+        <item quantity="zero">لا توجد طلبات معلّقة</item>
+        <item quantity="one">طلب واحد معلّق</item>
+        <item quantity="two">طلبان معلّقان</item>
+        <item quantity="few">%d طلبات معلّقة</item>
+        <item quantity="many">%d طلباً معلّقاً</item>
+        <item quantity="other">%d طلب معلّق</item>
+    </plurals>
+
+    <plurals name="hub_pending_banner_title">
+        <item quantity="zero">لا توجد طلبات بانتظار المراجعة</item>
+        <item quantity="one">لديك طلب واحد بانتظار المراجعة</item>
+        <item quantity="two">لديك طلبان بانتظار المراجعة</item>
+        <item quantity="few">لديك %d طلبات بانتظار المراجعة</item>
+        <item quantity="many">لديك %d طلباً بانتظار المراجعة</item>
+        <item quantity="other">لديك %d طلب بانتظار المراجعة</item>
+    </plurals>
 </resources>

@@ -17,7 +17,6 @@ import com.drmohammed.antiporn.notification.manager.AppNotificationManager
 import com.drmohammed.antiporn.ui.control.gate.model.GuardianUnlockRequest
 import com.drmohammed.antiporn.ui.control.gate.model.UnlockRequestDocId
 import com.drmohammed.antiporn.ui.control.gate.model.UnlockRequestStatus
-import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -26,84 +25,27 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.isActive
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import timber.log.Timber
-
-data class GuardianApprovalsHubUiState(
-    val allApprovals: List<WardApprovalModel> = emptyList(),
-    val allLockRequests: List<GuardianApprovalHubItem.LockUnlockItem> = emptyList(),
-    val selectedTypeFilter: ApprovalsHubTypeFilter = ApprovalsHubTypeFilter.ALL,
-    val selectedTabIndex: Int = 0,
-    val hasAutoSelectedTargetTab: Boolean = false,
-    val hasScrolledToTarget: Boolean = false,
-    val inFlightApprovalKeys: Set<String> = emptySet(),
-    val isLoading: Boolean = true,
-    val targetWardId: String? = null,
-    val targetPackage: String? = null,
-    val targetLockId: String? = null,
-    val canonicalTargetWardId: String? = null,
-    val availableWards: List<Pair<String, String>> = emptyList(),
-    val selectedWardFilterId: String? = null
-) {
-    private fun targetStatusForSelectedTab(): String = when (selectedTabIndex) {
-        0 -> GuardianApprovalHubItem.STATUS_BUCKET_PENDING
-        1 -> GuardianApprovalHubItem.STATUS_BUCKET_APPROVED
-        2 -> GuardianApprovalHubItem.STATUS_BUCKET_REJECTED
-        else -> GuardianApprovalHubItem.STATUS_BUCKET_PENDING
-    }
-
-    private fun itemsForTypeFilter(): List<GuardianApprovalHubItem> = when (selectedTypeFilter) {
-        ApprovalsHubTypeFilter.ALL ->
-            allApprovals.map { GuardianApprovalHubItem.AppApprovalItem(it) } + allLockRequests
-        ApprovalsHubTypeFilter.APPS ->
-            allApprovals.map { GuardianApprovalHubItem.AppApprovalItem(it) }
-        ApprovalsHubTypeFilter.LOCKS -> allLockRequests
-    }
-
-    fun filteredItemsForSelectedTab(): List<GuardianApprovalHubItem> {
-        val targetStatus = targetStatusForSelectedTab()
-        return itemsForTypeFilter()
-            .filter { item ->
-                (selectedWardFilterId == null || item.wardId == selectedWardFilterId) &&
-                    item.statusBucket.equals(targetStatus, ignoreCase = true)
-            }
-            .sortedByDescending { it.requestedAt }
-    }
-
-    fun filteredApprovalsForSelectedTab(): List<WardApprovalModel> {
-        val targetStatus = targetStatusForSelectedTab()
-        return allApprovals
-            .filter {
-                (selectedWardFilterId == null || it.wardId == selectedWardFilterId) &&
-                    it.status.equals(targetStatus, ignoreCase = true)
-            }
-            .sortedByDescending { it.requestedAt }
-    }
-
-    fun countForStatus(status: String): Int =
-        itemsForTypeFilter().count { item ->
-            (selectedWardFilterId == null || item.wardId == selectedWardFilterId) &&
-                item.statusBucket.equals(status, ignoreCase = true)
-        }
-}
-
-sealed class ApprovalsHubEvent {
-    data class ShowToastRes(val resId: Int) : ApprovalsHubEvent()
-}
+import java.util.Locale
 
 /**
  * ViewModel for [GuardianApprovalsHubActivity] retaining approval lists, tab selection,
- * target scroll state, in-flight approval operations, and Firestore listeners across rotation.
+ * search/filter state, in-flight operations, and Firestore listeners across rotation.
  */
 class GuardianApprovalsHubViewModel(
     application: Application,
@@ -114,80 +56,45 @@ class GuardianApprovalsHubViewModel(
     private val unlockRequestRepository: UnlockRequestRepository? = null
 ) : AndroidViewModel(application) {
 
-    @VisibleForTesting
-    internal var ioDispatcher: CoroutineDispatcher = Dispatchers.IO
-
-    @VisibleForTesting
-    internal var defaultDispatcher: CoroutineDispatcher = Dispatchers.Default
-
-    @VisibleForTesting
-    internal var coroutineScopeOverride: CoroutineScope? = null
+    @VisibleForTesting internal var ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+    @VisibleForTesting internal var defaultDispatcher: CoroutineDispatcher = Dispatchers.Default
+    @VisibleForTesting internal var coroutineScopeOverride: CoroutineScope? = null
 
     @VisibleForTesting
     internal var resolveApprovalAction: suspend (WardApprovalModel, Boolean) -> Boolean = { item, approve ->
-        val guardianName = accountabilityRepository.getMyDisplayName()
-        approvalRepository.resolveWardApproval(
-            wardUid = item.wardId,
-            packageName = item.packageName,
-            approve = approve,
-            guardianName = guardianName
-        )
+        approvalRepository.resolveWardApproval(item.wardId, item.packageName, approve, accountabilityRepository.getMyDisplayName())
     }
-
     @VisibleForTesting
-    internal var resolveUnlockAction: suspend (GuardianUnlockRequest, Boolean, Boolean) -> Result<Unit> =
-        { request, approve, removeLock ->
-            val repo = unlockRequestRepository
-            if (repo == null) {
-                Result.failure(IllegalStateException("UnlockRequestRepository is not configured"))
-            } else {
-                repo.resolveUnlockRequest(
-                    wardUid = request.wardUid,
-                    targetId = request.targetId,
-                    approve = approve,
-                    removeLock = removeLock
-                )
-            }
-        }
-
-    @VisibleForTesting
-    internal var cancelSystemNotificationAction: (Int) -> Unit = { notifId ->
-        appNotificationManager.cancelSystemNotification(notifId)
+    internal var resolveUnlockAction: suspend (GuardianUnlockRequest, Boolean, Boolean) -> Result<Unit> = { req, approve, remove ->
+        unlockRequestRepository?.resolveUnlockRequest(req.wardUid, req.targetId, approve, remove)
+            ?: Result.failure(IllegalStateException("UnlockRequestRepository is not configured"))
     }
-
-    @VisibleForTesting
-    internal var nowProvider: () -> Long = {
-        TrustedTimeProvider.currentTimeMillis(getApplication())
-    }
-
-    @VisibleForTesting
-    internal var attachListenersOverride: ((List<PartnerEntity>) -> Unit)? = null
-
-    @VisibleForTesting
-    internal var resolvePartnerUidAction: suspend (String, String?) -> String = { uid, code ->
+    @VisibleForTesting internal var cancelSystemNotificationAction: (Int) -> Unit = { appNotificationManager.cancelSystemNotification(it) }
+    @VisibleForTesting internal var nowProvider: () -> Long = { TrustedTimeProvider.currentTimeMillis(getApplication()) }
+    @VisibleForTesting internal var attachListenersOverride: ((List<PartnerEntity>) -> Unit)? = null
+    @VisibleForTesting internal var resolvePartnerUidAction: suspend (String, String?) -> String = { uid, code ->
         accountabilityRepository.resolveActivePartnerUid(uid, code)
     }
 
-    private val workScope: CoroutineScope
-        get() = coroutineScopeOverride ?: viewModelScope
-
+    private val workScope: CoroutineScope get() = coroutineScopeOverride ?: viewModelScope
     private val _uiState = MutableStateFlow(GuardianApprovalsHubUiState())
     val uiState: StateFlow<GuardianApprovalsHubUiState> = _uiState.asStateFlow()
-
     private val _events = Channel<ApprovalsHubEvent>(Channel.BUFFERED)
     val events: Flow<ApprovalsHubEvent> = _events.receiveAsFlow()
-
-    private val firestoreListeners = mutableListOf<ListenerRegistration>()
-    private val wardSnapshotJobs = java.util.concurrent.ConcurrentHashMap<String, Job>()
-    private val wardPendingItems = java.util.concurrent.ConcurrentHashMap<String, List<WardApprovalModel>>()
-    private val wardHistoryItems = java.util.concurrent.ConcurrentHashMap<String, List<WardApprovalModel>>()
-    private val listenerGeneration = java.util.concurrent.atomic.AtomicLong(0L)
-    private var loadingTimeoutJob: Job? = null
     private val approvalsLock = Any()
     private var isInitialized = false
-    @Volatile
-    private var isCleared = false
+    @Volatile private var isCleared = false
     private var loadWardsJob: Job? = null
+
+    private val firestoreDelegate = GuardianApprovalsHubFirestoreDelegate(
+        workScopeProvider = { workScope },
+        defaultDispatcherProvider = { defaultDispatcher },
+        approvalsLock = approvalsLock,
+        isCleared = { isCleared },
+        currentState = { _uiState.value },
+        isTargetApp = { pkg, wId, s -> isTargetItem(pkg, wId, s.targetPackage, s.targetWardId, s.canonicalTargetWardId) },
+        isTargetLock = { tId, wId, s -> isTargetLockItem(tId, wId, s.targetLockId, s.targetWardId, s.canonicalTargetWardId) }
+    )
 
     fun initialize(
         targetWardId: String?,
@@ -200,15 +107,9 @@ class GuardianApprovalsHubViewModel(
         isInitialized = true
         loadWardsJob?.cancel()
         loadWardsJob = null
-        loadingTimeoutJob?.cancel()
-        loadingTimeoutJob = null
-        cancelSnapshotJobs()
-        if (forceReset) {
-            listenerGeneration.incrementAndGet()
-            wardPendingItems.clear()
-            wardHistoryItems.clear()
-        }
-        detachFirestoreListeners()
+        firestoreDelegate.cancelTimeoutAndJobs()
+        if (forceReset) firestoreDelegate.resetGenerationAndClearCaches()
+        firestoreDelegate.detachAll()
         val normalizedInitialFilter = initialWardFilterId?.trim()?.takeIf { it.isNotEmpty() }
         val initialTypeFilter = when {
             !targetLockId.isNullOrBlank() -> ApprovalsHubTypeFilter.LOCKS
@@ -231,7 +132,8 @@ class GuardianApprovalsHubViewModel(
                     canonicalTargetWardId = null,
                     availableWards = if (forceReset) emptyList() else current.availableWards,
                     selectedWardFilterId = normalizedInitialFilter
-                        ?: if (forceReset) null else current.selectedWardFilterId
+                        ?: if (forceReset) null else current.selectedWardFilterId,
+                    searchQuery = if (forceReset) "" else current.searchQuery
                 )
             }
         }
@@ -240,47 +142,43 @@ class GuardianApprovalsHubViewModel(
 
     fun selectTab(index: Int) {
         val clamped = index.coerceIn(0, 2)
-        _uiState.update { current ->
-            if (current.selectedTabIndex == clamped) current else current.copy(selectedTabIndex = clamped)
-        }
+        _uiState.update { if (it.selectedTabIndex == clamped) it else it.copy(selectedTabIndex = clamped) }
     }
-
-    fun selectTypeFilter(filter: ApprovalsHubTypeFilter) {
-        _uiState.update { current ->
-            if (current.selectedTypeFilter == filter) current else current.copy(selectedTypeFilter = filter)
-        }
-    }
-
+    fun selectTypeFilter(filter: ApprovalsHubTypeFilter) =
+        _uiState.update { if (it.selectedTypeFilter == filter) it else it.copy(selectedTypeFilter = filter) }
     fun selectWardFilter(wardId: String?) {
-        _uiState.update { current ->
-            if (current.selectedWardFilterId == wardId) current
-            else current.copy(selectedWardFilterId = wardId)
-        }
+        val normalized = wardId?.trim()?.takeIf { it.isNotEmpty() }
+        _uiState.update { if (it.selectedWardFilterId == normalized) it else it.copy(selectedWardFilterId = normalized) }
     }
-
-    fun markScrolledToTarget() {
-        _uiState.update { current ->
-            if (current.hasScrolledToTarget) current else current.copy(hasScrolledToTarget = true)
-        }
+    fun setSearchQuery(query: String) =
+        _uiState.update { if (it.searchQuery == query) it else it.copy(searchQuery = query) }
+    fun clearAllFilters() = _uiState.update {
+        if (!it.hasActiveFilters()) it
+        else it.copy(selectedTypeFilter = ApprovalsHubTypeFilter.ALL, selectedWardFilterId = null, searchQuery = "")
     }
+    fun markScrolledToTarget() =
+        _uiState.update { if (it.hasScrolledToTarget) it else it.copy(hasScrolledToTarget = true) }
 
     private fun loadWardsAndListenApprovals(targetWardId: String?) {
         val app = getApplication<Application>()
         loadWardsJob = workScope.launch(ioDispatcher) {
             try {
-                val localWards = partnerDao.getPartnersByRoleBlocking(PartnerEntity.ROLE_WARD).toMutableList()
-                targetWardId?.let { twId ->
-                    if (twId.isNotBlank() && localWards.none { it.id == twId }) {
-                        // main's composite-key fix: only accept a partner that is actually a ward.
-                        val specificPartner = partnerDao.getPartnerByIdAndRole(twId, PartnerEntity.ROLE_WARD)
-                        if (specificPartner != null) {
-                            localWards.add(specificPartner)
-                        } else {
+                val localWards = partnerDao.getPartnersByRoleBlocking(PartnerEntity.ROLE_WARD)
+                    .filter { it.status == PartnerEntity.STATUS_ACTIVE }.toMutableList()
+                targetWardId?.trim()
+                    ?.takeIf { GuardianApprovalsHubFirestoreDelegate.isValidFirestoreDocId(it) && localWards.none { w -> w.id == it } }
+                    ?.let { twId ->
+                        val specific = partnerDao.getPartnerByIdAndRole(twId, PartnerEntity.ROLE_WARD)
+                        if (specific != null && specific.status == PartnerEntity.STATUS_ACTIVE) {
+                            localWards.add(specific)
+                        } else if (specific == null) {
                             localWards.add(
                                 PartnerEntity(
                                     id = twId,
                                     pairingCode = "",
-                                    displayName = runCatching { app.getString(R.string.status_ward_badge) }.getOrDefault(twId),
+                                    displayName = runCatching { app.getString(R.string.status_ward_badge) }
+                                        .getOrDefault(twId)
+                                        .ifBlank { twId },
                                     role = PartnerEntity.ROLE_WARD,
                                     status = PartnerEntity.STATUS_ACTIVE,
                                     createdAt = nowProvider()
@@ -288,33 +186,29 @@ class GuardianApprovalsHubViewModel(
                             )
                         }
                     }
+
+                val resolvedTarget = targetWardId?.trim()
+                    ?.takeIf { GuardianApprovalsHubFirestoreDelegate.isValidFirestoreDocId(it) }
+                    ?.let { resolveValidCanonicalUid(it, null) }
+                val resolvedWards = coroutineScope {
+                    localWards.map { ward ->
+                        async {
+                            val canonicalUid = resolveValidCanonicalUid(ward.id, ward.pairingCode)
+                            if (canonicalUid != ward.id) ward.copy(id = canonicalUid) else ward
+                        }
+                    }.awaitAll().distinctBy { it.id }
                 }
 
-                val resolvedTarget = targetWardId?.let { twId ->
-                    if (twId.isNotBlank()) resolvePartnerUidAction(twId, null) else null
-                }
-
-                val resolvedWards = localWards.map { ward ->
-                    val canonicalUid = resolvePartnerUidAction(ward.id, ward.pairingCode)
-                    if (canonicalUid != ward.id) ward.copy(id = canonicalUid) else ward
-                }.distinctBy { it.id }
-
-                val nextAvailableWards = resolvedWards.map { ward -> ward.id to ward.displayName }
+                val nextAvailableWards = resolvedWards.map { it.id to it.displayName }
                 val currentFilter = _uiState.value.selectedWardFilterId
                 val resolvedFilter = currentFilter?.let { filterId ->
-                    val matchingCode = localWards.firstOrNull { it.id == filterId }?.pairingCode
-                    val canonical = resolvePartnerUidAction(filterId, matchingCode)
-                    canonical.takeIf { it.isNotBlank() } ?: filterId
+                    resolveValidCanonicalUid(filterId, localWards.firstOrNull { it.id == filterId }?.pairingCode)
                 }
+                coroutineContext.ensureActive()
+                if (isCleared) return@launch
                 _uiState.update { current ->
-                    val candidate = if (current.selectedWardFilterId == currentFilter) {
-                        resolvedFilter
-                    } else {
-                        current.selectedWardFilterId
-                    }
-                    val keepFilter = nextAvailableWards.size > 1 &&
-                        candidate != null &&
-                        nextAvailableWards.any { it.first == candidate }
+                    val candidate = if (current.selectedWardFilterId == currentFilter) resolvedFilter else current.selectedWardFilterId
+                    val keepFilter = nextAvailableWards.size > 1 && candidate != null && nextAvailableWards.any { it.first == candidate }
                     current.copy(
                         canonicalTargetWardId = resolvedTarget,
                         availableWards = nextAvailableWards,
@@ -323,588 +217,174 @@ class GuardianApprovalsHubViewModel(
                 }
 
                 if (resolvedWards.isEmpty()) {
+                    coroutineContext.ensureActive()
+                    if (isCleared) return@launch
                     _uiState.update { it.copy(isLoading = false) }
                     return@launch
                 }
 
                 coroutineContext.ensureActive()
+                if (isCleared) return@launch
                 val override = attachListenersOverride
                 if (override != null) {
                     override(resolvedWards)
                 } else {
-                    attachFirestoreListeners(resolvedWards)
+                    firestoreDelegate.attachListeners(
+                        wards = resolvedWards,
+                        onApprovalsUpdated = { wardId, merged -> processWardApprovals(wardId, merged) },
+                        onUnlocksUpdated = { wardId, items -> processWardUnlockRequests(wardId, items) },
+                        onAllBucketsLoaded = { _uiState.update { it.copy(isLoading = false) } }
+                    )
                 }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 Timber.tag(TAG).e(e, "Failed loading wards for approvals hub")
                 _uiState.update { it.copy(isLoading = false) }
+                _events.send(ApprovalsHubEvent.ShowToastRes(R.string.toast_approval_failed))
             }
         }
-    }
-
-    private fun attachFirestoreListeners(wards: List<PartnerEntity>) {
-        detachFirestoreListeners()
-        if (isCleared) return
-        val firestore = FirebaseFirestore.getInstance()
-        val remainingBuckets = java.util.Collections.synchronizedSet(
-            wards.flatMap {
-                listOf("${it.id}_$BUCKET_PENDING", "${it.id}_$BUCKET_HISTORY", "${it.id}_$BUCKET_UNLOCKS")
-            }.toMutableSet()
-        )
-
-        loadingTimeoutJob?.cancel()
-        loadingTimeoutJob = workScope.launch {
-            kotlinx.coroutines.delay(3_000L)
-            if (!isCleared) {
-                _uiState.update { if (it.isLoading) it.copy(isLoading = false) else it }
-            }
-        }
-
-        fun markBucketResponded(wardId: String, bucketKey: String) {
-            if (remainingBuckets.remove("${wardId}_$bucketKey") && remainingBuckets.isEmpty()) {
-                loadingTimeoutJob?.cancel()
-                loadingTimeoutJob = null
-                _uiState.update { it.copy(isLoading = false) }
-            }
-        }
-
-        for (ward in wards) {
-            if (isCleared) break
-            val wardId = ward.id
-            val wardDisplayName = ward.displayName
-            attachBucketListener(
-                query = firestore.collection("policies").document(wardId)
-                    .collection("approvals")
-                    .whereEqualTo("status", "PENDING")
-                    .limit(100),
-                wardId = wardId,
-                wardDisplayName = wardDisplayName,
-                bucketKey = BUCKET_PENDING,
-                onEmptyCache = { /* Wait for server snapshot or timeout to avoid empty-state flash */ },
-                onErrorOrNull = { markBucketResponded(wardId, BUCKET_PENDING) },
-                onCompleted = { markBucketResponded(wardId, BUCKET_PENDING) }
-            )
-            attachBucketListener(
-                query = firestore.collection("policies").document(wardId)
-                    .collection("approvals")
-                    .orderBy("requestedAt", com.google.firebase.firestore.Query.Direction.DESCENDING)
-                    .limit(200),
-                wardId = wardId,
-                wardDisplayName = wardDisplayName,
-                bucketKey = BUCKET_HISTORY,
-                onEmptyCache = { /* Wait for server snapshot or timeout to avoid empty-state flash */ },
-                onErrorOrNull = { markBucketResponded(wardId, BUCKET_HISTORY) },
-                onCompleted = { markBucketResponded(wardId, BUCKET_HISTORY) }
-            )
-            attachUnlockRequestListener(
-                query = firestore.collection(UnlockRequestRepository.COLLECTION_POLICIES)
-                    .document(wardId)
-                    .collection(UnlockRequestRepository.COLLECTION_UNLOCK_REQUESTS)
-                    .limit(UnlockRequestRepository.MAX_LIST_LIMIT),
-                wardId = wardId,
-                wardDisplayName = wardDisplayName,
-                onErrorOrNull = { markBucketResponded(wardId, BUCKET_UNLOCKS) },
-                onCompleted = { markBucketResponded(wardId, BUCKET_UNLOCKS) }
-            )
-        }
-    }
-
-    private fun attachUnlockRequestListener(
-        query: com.google.firebase.firestore.Query,
-        wardId: String,
-        wardDisplayName: String,
-        onErrorOrNull: () -> Unit,
-        onCompleted: () -> Unit
-    ) {
-        val gen = listenerGeneration.get()
-        try {
-            val listener = query.addSnapshotListener { snapshot, error ->
-                if (isCleared || listenerGeneration.get() != gen) return@addSnapshotListener
-                if (error != null) {
-                    Timber.tag(TAG).w(error, "Error in unlock_requests listener for ward %s", wardId)
-                    onErrorOrNull()
-                    return@addSnapshotListener
-                }
-                if (snapshot == null) {
-                    onErrorOrNull()
-                    return@addSnapshotListener
-                }
-                if (snapshot.metadata.isFromCache && snapshot.isEmpty) {
-                    return@addSnapshotListener
-                }
-                val jobKey = "${wardId}_$BUCKET_UNLOCKS"
-                wardSnapshotJobs[jobKey]?.cancel()
-                wardSnapshotJobs[jobKey] = workScope.launch(defaultDispatcher) {
-                    var completedNormally = false
-                    try {
-                        if (isCleared || listenerGeneration.get() != gen) return@launch
-                        val currentState = _uiState.value
-                        val parsed = parseUnlockRequestDocuments(
-                            documents = snapshot.documents,
-                            wardId = wardId,
-                            wardDisplayName = wardDisplayName,
-                            currentState = currentState
-                        )
-                        coroutineContext.ensureActive()
-                        var isStale = false
-                        synchronized(approvalsLock) {
-                            if (isCleared || listenerGeneration.get() != gen) {
-                                isStale = true
-                            } else {
-                                processWardUnlockRequests(wardId, parsed)
-                            }
-                        }
-                        completedNormally = !isStale
-                    } catch (e: Exception) {
-                        if (e is CancellationException) throw e
-                        Timber.tag(TAG).e(e, "Failed parsing unlock_requests snapshot for ward %s", wardId)
-                        completedNormally = true
-                    } finally {
-                        if (completedNormally) onCompleted()
-                    }
-                }
-            }
-            registerListener(listener)
-        } catch (e: Exception) {
-            Timber.tag(TAG).e(e, "Failed attaching unlock_requests listener for %s", wardId)
-            onErrorOrNull()
-        }
-    }
-
-    private fun registerListener(listener: ListenerRegistration) {
-        synchronized(firestoreListeners) {
-            if (isCleared) {
-                listener.remove()
-            } else {
-                firestoreListeners.add(listener)
-            }
-        }
-    }
-
-    private fun parseUnlockRequestDocuments(
-        documents: List<com.google.firebase.firestore.DocumentSnapshot>,
-        wardId: String,
-        wardDisplayName: String,
-        currentState: GuardianApprovalsHubUiState
-    ): List<GuardianApprovalHubItem.LockUnlockItem> {
-        val items = mutableListOf<GuardianApprovalHubItem.LockUnlockItem>()
-        for (doc in documents) {
-            try {
-                val data = doc.data ?: continue
-                val parsed = GuardianUnlockRequest.fromMap(data, fallbackId = doc.id) ?: continue
-                val normalized = if (parsed.wardUid != wardId) parsed.copy(wardUid = wardId) else parsed
-                val isHighlighted = isTargetLockItem(
-                    targetId = normalized.targetId,
-                    wardId = wardId,
-                    targetLockId = currentState.targetLockId,
-                    targetWardId = currentState.targetWardId,
-                    canonicalTargetWardId = currentState.canonicalTargetWardId
-                )
-                items.add(
-                    GuardianApprovalHubItem.LockUnlockItem(
-                        request = normalized,
-                        wardName = wardDisplayName,
-                        isHighlighted = isHighlighted
-                    )
-                )
-            } catch (e: Exception) {
-                Timber.tag(TAG).w(e, "Skipping malformed unlock request doc %s for ward %s", doc.id, wardId)
-            }
-        }
-        return items
-    }
-
-    private fun attachBucketListener(
-        query: com.google.firebase.firestore.Query,
-        wardId: String,
-        wardDisplayName: String,
-        bucketKey: String,
-        onEmptyCache: () -> Unit,
-        onErrorOrNull: () -> Unit,
-        onCompleted: () -> Unit
-    ) {
-        try {
-            val listener = query.addSnapshotListener { snapshot, error ->
-                if (isCleared) return@addSnapshotListener
-                if (error != null) {
-                    Timber.tag(TAG).w(error, "Error in %s listener for ward %s", bucketKey, wardId)
-                    onErrorOrNull()
-                    return@addSnapshotListener
-                }
-                if (snapshot == null) {
-                    onErrorOrNull()
-                    return@addSnapshotListener
-                }
-                if (snapshot.metadata.isFromCache && snapshot.isEmpty) {
-                    onEmptyCache()
-                    return@addSnapshotListener
-                }
-
-                val jobKey = "${wardId}_$bucketKey"
-                wardSnapshotJobs[jobKey]?.cancel()
-                wardSnapshotJobs[jobKey] = workScope.launch(defaultDispatcher) {
-                    var completedNormally = false
-                    try {
-                        if (isCleared) return@launch
-                        val currentState = _uiState.value
-                        val parsed = parseApprovalDocuments(
-                            documents = snapshot.documents,
-                            wardId = wardId,
-                            wardDisplayName = wardDisplayName,
-                            currentState = currentState
-                        )
-                        coroutineContext.ensureActive()
-                        synchronized(approvalsLock) {
-                            if (bucketKey == BUCKET_PENDING) {
-                                wardPendingItems[wardId] = parsed
-                            } else {
-                                wardHistoryItems[wardId] = parsed
-                            }
-                            val merged = mergeWardBuckets(
-                                pending = wardPendingItems[wardId].orEmpty(),
-                                history = wardHistoryItems[wardId].orEmpty()
-                            )
-                            processWardApprovals(wardId, merged)
-                        }
-                        completedNormally = true
-                    } catch (e: Exception) {
-                        if (e is CancellationException) throw e
-                        Timber.tag(TAG).e(e, "Failed parsing %s snapshot for ward %s", bucketKey, wardId)
-                        completedNormally = true
-                    } finally {
-                        if (completedNormally) onCompleted()
-                    }
-                }
-            }
-            registerListener(listener)
-        } catch (e: Exception) {
-            Timber.tag(TAG).e(e, "Failed attaching %s listener for %s", bucketKey, wardId)
-            onErrorOrNull()
-        }
-    }
-
-    private fun parseApprovalDocuments(
-        documents: List<com.google.firebase.firestore.DocumentSnapshot>,
-        wardId: String,
-        wardDisplayName: String,
-        currentState: GuardianApprovalsHubUiState
-    ): List<WardApprovalModel> {
-        val items = mutableListOf<WardApprovalModel>()
-        for (doc in documents) {
-            try {
-                val pkg = doc.getString("packageName") ?: doc.id
-                if (pkg.isBlank()) continue
-                val name = doc.getString("appName") ?: pkg
-                val status = doc.getString("status") ?: "PENDING"
-                val requestedAt = doc.getLong("requestedAt") ?: doc.getLong("decidedAt") ?: 0L
-                val decidedBy = doc.getString("decidedBy")
-                val decidedAt = doc.getLong("decidedAt")
-                val enforcedStatus = doc.getString("enforcedStatus")
-                val enforcedAt = doc.getLong("enforcedAt")
-                val isHighlighted = isTargetItem(
-                    pkg = pkg,
-                    wardId = wardId,
-                    targetPackage = currentState.targetPackage,
-                    targetWardId = currentState.targetWardId,
-                    canonicalTargetWardId = currentState.canonicalTargetWardId
-                )
-                items.add(
-                    WardApprovalModel(
-                        packageName = pkg,
-                        appName = name,
-                        wardId = wardId,
-                        wardName = wardDisplayName,
-                        status = status,
-                        requestedAt = requestedAt,
-                        decidedBy = decidedBy,
-                        decidedAt = decidedAt,
-                        isHighlighted = isHighlighted,
-                        enforcedStatus = enforcedStatus,
-                        enforcedAt = enforcedAt
-                    )
-                )
-            } catch (e: Exception) {
-                Timber.tag(TAG).w(e, "Skipping malformed approval doc %s for ward %s", doc.id, wardId)
-            }
-        }
-        return items
     }
 
     @VisibleForTesting
-    internal fun mergeWardBuckets(
-        pending: List<WardApprovalModel>,
-        history: List<WardApprovalModel>
-    ): List<WardApprovalModel> {
-        val byPackage = LinkedHashMap<String, WardApprovalModel>(pending.size + history.size)
-        for (item in history) {
-            byPackage[item.packageName] = item
-        }
-        for (item in pending) {
-            val existing = byPackage[item.packageName]
-            if (existing == null || existing.status.equals("PENDING", ignoreCase = true)) {
-                byPackage[item.packageName] = item
-            }
-        }
-        return byPackage.values.toList()
-    }
+    internal fun mergeWardBuckets(pending: List<WardApprovalModel>, history: List<WardApprovalModel>): List<WardApprovalModel> =
+        firestoreDelegate.mergeWardBuckets(pending, history)
 
     @VisibleForTesting
-    internal fun processWardApprovals(
-        wardId: String,
-        itemsForWard: List<WardApprovalModel>,
-        markLoaded: Boolean = false
-    ) {
+    internal fun processWardApprovals(wardId: String, itemsForWard: List<WardApprovalModel>, markLoaded: Boolean = false) {
         synchronized(approvalsLock) {
             _uiState.update { current ->
                 val merged = current.allApprovals.filterNot { it.wardId == wardId } + itemsForWard
-                var nextTabIndex = current.selectedTabIndex
-                var nextAutoSelected = current.hasAutoSelectedTargetTab
-
+                var nextTab = current.selectedTabIndex
+                var nextAuto = current.hasAutoSelectedTargetTab
                 if (!current.hasAutoSelectedTargetTab && !current.targetPackage.isNullOrBlank()) {
-                    val targetItem = merged.firstOrNull {
-                        isTargetItem(
-                            pkg = it.packageName,
-                            wardId = it.wardId,
-                            targetPackage = current.targetPackage,
-                            targetWardId = current.targetWardId,
-                            canonicalTargetWardId = current.canonicalTargetWardId
-                        )
-                    }
-                    if (targetItem != null) {
-                        nextAutoSelected = true
-                        nextTabIndex = when (targetItem.status.uppercase()) {
-                            "PENDING" -> 0
-                            "APPROVED" -> 1
-                            "REJECTED" -> 2
-                            else -> 0
-                        }
+                    val target = merged.firstOrNull { isTargetItem(it.packageName, it.wardId, current.targetPackage, current.targetWardId, current.canonicalTargetWardId) }
+                    if (target != null) {
+                        nextAuto = true
+                        nextTab = when (target.status.uppercase(Locale.ROOT)) { "PENDING" -> 0; "APPROVED" -> 1; "REJECTED", "CANCELLED" -> 2; else -> 0 }
                     }
                 }
-
-                val nextIsLoading = if (markLoaded || itemsForWard.isNotEmpty()) false else current.isLoading
-
                 current.copy(
                     allApprovals = merged,
-                    selectedTabIndex = nextTabIndex,
-                    hasAutoSelectedTargetTab = nextAutoSelected,
-                    isLoading = nextIsLoading
+                    selectedTabIndex = nextTab,
+                    hasAutoSelectedTargetTab = nextAuto,
+                    isLoading = if (markLoaded || itemsForWard.isNotEmpty()) false else current.isLoading
                 )
             }
         }
     }
 
     @VisibleForTesting
-    internal fun processWardUnlockRequests(
-        wardId: String,
-        itemsForWard: List<GuardianApprovalHubItem.LockUnlockItem>,
-        markLoaded: Boolean = false
-    ) {
+    internal fun processWardUnlockRequests(wardId: String, itemsForWard: List<GuardianApprovalHubItem.LockUnlockItem>, markLoaded: Boolean = false) {
         synchronized(approvalsLock) {
             _uiState.update { current ->
                 val merged = current.allLockRequests.filterNot { it.wardId == wardId } + itemsForWard
-                var nextTabIndex = current.selectedTabIndex
-                var nextAutoSelected = current.hasAutoSelectedTargetTab
+                var nextTab = current.selectedTabIndex
+                var nextAuto = current.hasAutoSelectedTargetTab
                 if (!current.hasAutoSelectedTargetTab && !current.targetLockId.isNullOrBlank()) {
-                    val targetItem = merged.firstOrNull {
-                        isTargetLockItem(
-                            targetId = it.request.targetId,
-                            wardId = it.wardId,
-                            targetLockId = current.targetLockId,
-                            targetWardId = current.targetWardId,
-                            canonicalTargetWardId = current.canonicalTargetWardId
-                        )
-                    }
-                    if (targetItem != null && targetItem.request.status != UnlockRequestStatus.CANCELLED) {
-                        nextAutoSelected = true
-                        nextTabIndex = when (targetItem.request.status) {
+                    val target = merged.firstOrNull { isTargetLockItem(it.request.targetId, it.wardId, current.targetLockId, current.targetWardId, current.canonicalTargetWardId) }
+                    if (target != null) {
+                        nextAuto = true
+                        nextTab = when (target.request.status) {
                             UnlockRequestStatus.PENDING -> 0
-                            UnlockRequestStatus.APPROVED,
-                            UnlockRequestStatus.CONSUMED -> 1
-                            UnlockRequestStatus.REJECTED -> 2
-                            UnlockRequestStatus.CANCELLED -> current.selectedTabIndex
+                            UnlockRequestStatus.APPROVED, UnlockRequestStatus.CONSUMED -> 1
+                            UnlockRequestStatus.REJECTED, UnlockRequestStatus.CANCELLED -> 2
                         }
                     }
                 }
-                val nextIsLoading = if (markLoaded || itemsForWard.isNotEmpty()) false else current.isLoading
                 current.copy(
                     allLockRequests = merged,
-                    selectedTabIndex = nextTabIndex,
-                    hasAutoSelectedTargetTab = nextAutoSelected,
-                    isLoading = nextIsLoading
+                    selectedTabIndex = nextTab,
+                    hasAutoSelectedTargetTab = nextAuto,
+                    isLoading = if (markLoaded || itemsForWard.isNotEmpty()) false else current.isLoading
                 )
             }
         }
     }
 
-    fun resolveLockUnlockRequest(
-        item: GuardianApprovalHubItem.LockUnlockItem,
-        approve: Boolean,
-        removeLock: Boolean = false
-    ) {
-        if (!workScope.isActive) return
-        val itemKey = lockKey(item.wardId, item.request.targetId)
-        if (!tryAcquireInFlightKey(itemKey)) return
+    fun resolveLockUnlockRequest(item: GuardianApprovalHubItem.LockUnlockItem, approve: Boolean, removeLock: Boolean = false) =
+        executeResolution(lockKey(item.wardId, item.request.targetId), "lock_unlock", R.string.toast_lock_unlock_failed) {
+            val result = withTimeout(RESOLUTION_TIMEOUT_MS) { resolveUnlockAction(item.request, approve, removeLock) }
+            result.exceptionOrNull()?.let { Timber.tag(TAG).e(it, "Failed resolving lock unlock request") }
+            if (result.isSuccess) {
+                cancelSystemNotificationAction(
+                    GuardianUnlockRequestObserver.computeSystemNotificationId(item.wardId, UnlockRequestDocId.forTarget(item.request.targetId))
+                )
+            }
+            when {
+                !result.isSuccess -> R.string.toast_lock_unlock_failed
+                approve && removeLock -> R.string.toast_lock_unlock_removed
+                approve -> R.string.toast_lock_unlock_approved_once
+                else -> R.string.toast_lock_unlock_rejected
+            }
+        }
 
+    fun resolveApproval(item: WardApprovalModel, approve: Boolean) =
+        executeResolution(approvalKey(item.wardId, item.packageName), "app_approval", R.string.toast_approval_failed) {
+            if (resolveApprovalAction(item, approve)) {
+                cancelSystemNotificationAction(GuardianSupervisionCoordinator.computeSystemNotificationId(item.wardId, item.packageName))
+                if (approve) R.string.toast_approval_granted else R.string.toast_approval_rejected
+            } else R.string.toast_approval_failed
+        }
+
+    private fun executeResolution(itemKey: String, actionLabel: String, failureToastRes: Int, action: suspend () -> Int) {
+        if (!workScope.isActive || !tryAcquireInFlightKey(itemKey)) return
         val job = workScope.launch(ioDispatcher) {
             try {
-                val success = try {
-                    withContext(NonCancellable) {
-                        val result = resolveUnlockAction(item.request, approve, removeLock)
-                        if (result.isSuccess) {
-                            val docId = UnlockRequestDocId.forTarget(item.request.targetId)
-                            val systemNotifId = GuardianUnlockRequestObserver
-                                .computeSystemNotificationId(item.wardId, docId)
-                            cancelSystemNotificationAction(systemNotifId)
-                        }
-                        result.isSuccess
-                    }
-                } catch (e: Exception) {
+                val toastRes = try { withContext(NonCancellable) { action() } } catch (e: Exception) {
                     if (e is CancellationException && e !is TimeoutCancellationException) throw e
-                    Timber.tag(TAG).e(e, "Error resolving unlock request for %s", item.request.targetId)
-                    false
-                }
-                val toastRes = when {
-                    !success -> R.string.toast_lock_unlock_failed
-                    approve && removeLock -> R.string.toast_lock_unlock_removed
-                    approve -> R.string.toast_lock_unlock_approved_once
-                    else -> R.string.toast_lock_unlock_rejected
+                    Timber.tag(TAG).e(e, "Error resolving %s", actionLabel)
+                    failureToastRes
                 }
                 _events.send(ApprovalsHubEvent.ShowToastRes(toastRes))
-            } finally {
-                releaseInFlightKey(itemKey)
-            }
+            } finally { releaseInFlightKey(itemKey) }
         }
-        job.invokeOnCompletion { cause ->
-            if (cause != null) releaseInFlightKey(itemKey)
-        }
-    }
-
-    fun resolveApproval(item: WardApprovalModel, approve: Boolean) {
-        if (!workScope.isActive) return
-        val itemKey = approvalKey(item.wardId, item.packageName)
-        if (!tryAcquireInFlightKey(itemKey)) return
-
-        val job = workScope.launch(ioDispatcher) {
-            try {
-                val success = try {
-                    withContext(NonCancellable) {
-                        val resolved = resolveApprovalAction(item, approve)
-                        if (resolved) {
-                            val systemNotifId = GuardianSupervisionCoordinator
-                                .computeSystemNotificationId(item.wardId, item.packageName)
-                            cancelSystemNotificationAction(systemNotifId)
-                        }
-                        resolved
-                    }
-                } catch (e: Exception) {
-                    if (e is CancellationException && e !is TimeoutCancellationException) throw e
-                    Timber.tag(TAG).e(e, "Error resolving approval for %s", item.packageName)
-                    false
-                }
-
-                if (success) {
-                    val toastRes = if (approve) {
-                        R.string.toast_approval_granted
-                    } else {
-                        R.string.toast_approval_rejected
-                    }
-                    _events.send(ApprovalsHubEvent.ShowToastRes(toastRes))
-                } else {
-                    _events.send(ApprovalsHubEvent.ShowToastRes(R.string.toast_approval_failed))
-                }
-            } finally {
-                releaseInFlightKey(itemKey)
-            }
-        }
-        job.invokeOnCompletion { cause ->
-            if (cause != null) releaseInFlightKey(itemKey)
-        }
+        job.invokeOnCompletion { if (it != null) releaseInFlightKey(itemKey) }
     }
 
     private fun tryAcquireInFlightKey(itemKey: String): Boolean {
         var added = false
         _uiState.update { current ->
-            if (current.inFlightApprovalKeys.contains(itemKey)) {
-                current
-            } else {
-                added = true
-                current.copy(inFlightApprovalKeys = current.inFlightApprovalKeys + itemKey)
-            }
+            if (current.inFlightApprovalKeys.contains(itemKey)) { added = false; current }
+            else { added = true; current.copy(inFlightApprovalKeys = current.inFlightApprovalKeys + itemKey) }
         }
         return added
     }
+
+    private suspend fun resolveValidCanonicalUid(rawUid: String, pairingCode: String?): String =
+        runCatching { resolvePartnerUidAction(rawUid, pairingCode) }.getOrElse { e ->
+            if (e is CancellationException) throw e
+            Timber.tag(TAG).w(e, "Failed resolving canonical UID"); rawUid
+        }.takeIf { GuardianApprovalsHubFirestoreDelegate.isValidFirestoreDocId(it) } ?: rawUid
 
     private fun releaseInFlightKey(itemKey: String) {
         _uiState.update { it.copy(inFlightApprovalKeys = it.inFlightApprovalKeys - itemKey) }
     }
 
-    private fun isTargetItem(
-        pkg: String,
-        wardId: String,
-        targetPackage: String?,
-        targetWardId: String?,
-        canonicalTargetWardId: String?
-    ): Boolean = pkg == targetPackage && matchesTargetWard(wardId, targetWardId, canonicalTargetWardId)
+    private fun isTargetItem(pkg: String, wardId: String, targetPkg: String?, targetWardId: String?, canonicalWardId: String?): Boolean =
+        pkg == targetPkg && matchesTargetWard(wardId, targetWardId, canonicalWardId)
 
-    private fun isTargetLockItem(
-        targetId: String,
-        wardId: String,
-        targetLockId: String?,
-        targetWardId: String?,
-        canonicalTargetWardId: String?
-    ): Boolean = targetId == targetLockId && matchesTargetWard(wardId, targetWardId, canonicalTargetWardId)
+    private fun isTargetLockItem(targetId: String, wardId: String, targetLockId: String?, targetWardId: String?, canonicalWardId: String?): Boolean =
+        targetId == targetLockId && matchesTargetWard(wardId, targetWardId, canonicalWardId)
 
-    private fun matchesTargetWard(
-        wardId: String,
-        targetWardId: String?,
-        canonicalTargetWardId: String?
-    ): Boolean = targetWardId.isNullOrBlank() || wardId == targetWardId || wardId == canonicalTargetWardId
+    private fun matchesTargetWard(wardId: String, targetWardId: String?, canonicalWardId: String?): Boolean =
+        targetWardId.isNullOrBlank() || wardId == targetWardId || wardId == canonicalWardId
 
-    @VisibleForTesting
-    internal fun addListenerForTesting(registration: ListenerRegistration) {
-        synchronized(firestoreListeners) {
-            if (isCleared) {
-                registration.remove()
-            } else {
-                firestoreListeners.add(registration)
-            }
-        }
-    }
-
-    private fun detachFirestoreListeners() {
-        synchronized(firestoreListeners) {
-            for (listener in firestoreListeners) {
-                listener.remove()
-            }
-            firestoreListeners.clear()
-        }
-    }
-
-    private fun cancelSnapshotJobs() {
-        wardSnapshotJobs.values.forEach { it.cancel() }
-        wardSnapshotJobs.clear()
-    }
+    @VisibleForTesting internal fun addListenerForTesting(registration: ListenerRegistration) =
+        firestoreDelegate.addListenerForTesting(registration)
 
     public override fun onCleared() {
         isCleared = true
-        listenerGeneration.incrementAndGet()
         loadWardsJob?.cancel()
         loadWardsJob = null
-        loadingTimeoutJob?.cancel()
-        loadingTimeoutJob = null
-        cancelSnapshotJobs()
-        wardPendingItems.clear()
-        wardHistoryItems.clear()
-        detachFirestoreListeners()
+        firestoreDelegate.resetGenerationAndClearCaches()
+        firestoreDelegate.cancelTimeoutAndJobs()
+        firestoreDelegate.detachAll()
         super.onCleared()
     }
 
     companion object {
         private const val TAG = "ApprovalsHubViewModel"
-        private const val BUCKET_PENDING = "pending"
-        private const val BUCKET_HISTORY = "history"
-        private const val BUCKET_UNLOCKS = "unlock_requests"
-
+        private const val RESOLUTION_TIMEOUT_MS = 15_000L
         fun approvalKey(wardId: String, packageName: String): String = "${wardId}_$packageName"
         fun lockKey(wardId: String, targetId: String): String = "lock_${wardId}_$targetId"
     }

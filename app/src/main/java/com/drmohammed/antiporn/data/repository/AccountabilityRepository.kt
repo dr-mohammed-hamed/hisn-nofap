@@ -967,7 +967,7 @@ open class AccountabilityRepository(
 
     suspend fun executeEmergencyBreakout(): Result<Unit> = executeEmergencyBreakoutInternal()
 
-    suspend fun fetchWardPolicy(wardUid: String): DevicePolicyBundle? = fetchWardPolicyInternal(wardUid)
+    open suspend fun fetchWardPolicy(wardUid: String): DevicePolicyBundle? = fetchWardPolicyInternal(wardUid)
 
     suspend fun syncPartnersFromCloud(): Result<List<PartnerEntity>> = syncPartnersFromCloudInternal()
 

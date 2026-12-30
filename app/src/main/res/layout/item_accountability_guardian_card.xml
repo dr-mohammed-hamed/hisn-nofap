@@ -50,27 +50,56 @@
                         android:textColor="?attr/colorOnSurface"
                         app:layout_constrainedWidth="true"
                         app:layout_constraintBottom_toBottomOf="parent"
-                        app:layout_constraintEnd_toStartOf="@id/ivGuardianPlusStar"
+                        app:layout_constraintEnd_toStartOf="@id/pillGuardianPlusBadge"
                         app:layout_constraintHorizontal_bias="0"
                         app:layout_constraintHorizontal_chainStyle="packed"
                         app:layout_constraintStart_toStartOf="parent"
                         app:layout_constraintTop_toTopOf="parent"
                         tools:text="Supervisor" />
 
-                    <ImageView
-                        android:id="@+id/ivGuardianPlusStar"
-                        android:layout_width="16dp"
-                        android:layout_height="16dp"
+                    <FrameLayout
+                        android:id="@+id/pillGuardianPlusBadge"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
                         android:layout_marginStart="6dp"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:clickable="true"
                         android:contentDescription="@string/plus_accountability_star_cd"
-                        android:src="@drawable/ic_plus_star"
+                        android:focusable="true"
                         android:visibility="gone"
                         app:layout_constraintBottom_toBottomOf="@id/tvGuardianName"
                         app:layout_constraintEnd_toEndOf="parent"
                         app:layout_constraintStart_toEndOf="@id/tvGuardianName"
                         app:layout_constraintTop_toTopOf="@id/tvGuardianName"
-                        app:tint="?attr/colorPlusGold"
-                        tools:visibility="visible" />
+                        tools:visibility="visible">
+
+                        <LinearLayout
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_gravity="center"
+                            android:background="@drawable/bg_plus_gold_badge"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal"
+                            android:paddingHorizontal="8dp"
+                            android:paddingVertical="3dp">
+
+                            <ImageView
+                                android:layout_width="14dp"
+                                android:layout_height="14dp"
+                                android:contentDescription="@null"
+                                android:src="@drawable/ic_plus_star"
+                                app:tint="?attr/colorPlusGold" />
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="3dp"
+                                android:text="@string/plus_badge_short"
+                                android:textAppearance="@style/TextAppearance.Hisn.Overline"
+                                android:textColor="?attr/colorPlusGold"
+                                android:textStyle="bold" />
+                        </LinearLayout>
+                    </FrameLayout>
                 </androidx.constraintlayout.widget.ConstraintLayout>
 
                 <TextView
@@ -126,7 +155,7 @@
                 android:minHeight="@dimen/hisn_control_height"
                 android:text="@string/btn_cancel_breakout"
                 android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
-                app:cornerRadius="10dp" />
+                app:cornerRadius="@dimen/hisn_radius_sm" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnCompleteBreakout"
@@ -138,7 +167,7 @@
                 android:text="@string/btn_complete_breakout"
                 android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
                 android:visibility="gone"
-                app:cornerRadius="10dp"
+                app:cornerRadius="@dimen/hisn_radius_sm"
                 tools:visibility="visible" />
         </LinearLayout>
 
@@ -152,7 +181,7 @@
             android:minHeight="@dimen/hisn_control_height"
             android:text="@string/btn_request_unlink"
             android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
-            app:cornerRadius="10dp"
+            app:cornerRadius="@dimen/hisn_radius_sm"
             app:icon="@drawable/ic_lock"
             app:iconGravity="textStart"
             app:iconSize="16dp" />

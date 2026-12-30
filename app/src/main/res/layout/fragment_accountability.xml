@@ -1,365 +1,557 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<androidx.swiperefreshlayout.widget.SwipeRefreshLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
-    android:id="@+id/scrollAccountabilityHub"
+    android:id="@+id/swipeRefreshAccountability"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:clipToPadding="false"
-    android:fillViewport="true"
-    android:paddingBottom="40dp">
+    android:layout_height="match_parent">
 
-    <LinearLayout
+    <androidx.core.widget.NestedScrollView
+        android:id="@+id/scrollAccountabilityHub"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:paddingHorizontal="20dp"
-        android:paddingTop="20dp"
-        android:paddingBottom="32dp">
+        android:layout_height="match_parent"
+        android:clipToPadding="false"
+        android:fillViewport="true"
+        android:paddingBottom="40dp">
 
-        <!-- Header Row with Approvals Hub Button -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
+            android:orientation="vertical"
+            android:paddingHorizontal="@dimen/hisn_space_lg"
+            android:paddingTop="@dimen/hisn_space_lg"
+            android:paddingBottom="@dimen/hisn_space_xxl">
+
+            <!-- Header Row with Approvals Hub Button -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/tvHubTitle"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/title_accountability_hub"
+                    android:textAppearance="@style/TextAppearance.Hisn.DisplayMedium"
+                    android:textColor="?attr/colorOnSurface" />
+
+                <FrameLayout
+                    android:id="@+id/btnApprovalsHub"
+                    android:layout_width="@dimen/hisn_touch_min"
+                    android:layout_height="@dimen/hisn_touch_min"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:clickable="true"
+                    android:contentDescription="@string/title_approvals_hub"
+                    android:focusable="true">
+
+                    <ImageView
+                        android:layout_width="@dimen/hisn_icon_lg"
+                        android:layout_height="@dimen/hisn_icon_lg"
+                        android:layout_gravity="center"
+                        android:contentDescription="@null"
+                        android:src="@drawable/ic_approvals_hub"
+                        app:tint="?attr/colorPrimary" />
+
+                    <TextView
+                        android:id="@+id/tvApprovalsBadge"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="top|end"
+                        android:layout_marginTop="4dp"
+                        android:layout_marginEnd="4dp"
+                        android:background="@drawable/bg_notification_badge"
+                        android:gravity="center"
+                        android:minWidth="18dp"
+                        android:minHeight="18dp"
+                        android:paddingHorizontal="4dp"
+                        android:textAppearance="@style/TextAppearance.Hisn.Overline"
+                        android:textColor="@android:color/white"
+                        android:textDirection="ltr"
+                        android:visibility="gone"
+                        tools:text="3"
+                        tools:visibility="visible" />
+                </FrameLayout>
+            </LinearLayout>
 
             <TextView
-                android:id="@+id/tvHubTitle"
-                android:layout_width="0dp"
+                android:id="@+id/tvHubSubtitle"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="@string/title_accountability_hub"
-                android:textAppearance="@style/TextAppearance.Hisn.DisplayMedium"
-                android:textColor="?attr/colorOnSurface" />
+                android:layout_marginTop="2dp"
+                android:text="@string/subtitle_accountability_hub"
+                android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+                android:textColor="?attr/colorOnSurfaceVariant"
+                android:visibility="gone" />
 
-            <FrameLayout
-                android:id="@+id/btnApprovalsHub"
-                android:layout_width="48dp"
-                android:layout_height="48dp"
-                android:background="?attr/selectableItemBackgroundBorderless"
+            <!-- Pending Approvals Action Banner -->
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/cardPendingApprovalsBanner"
+                style="@style/Widget.Hisn.Card.Subtle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/hisn_space_md"
+                android:minHeight="@dimen/hisn_touch_min"
                 android:clickable="true"
                 android:focusable="true"
-                android:contentDescription="@string/title_approvals_hub">
-
-                <ImageView
-                    android:layout_width="24dp"
-                    android:layout_height="24dp"
-                    android:layout_gravity="center"
-                    android:src="@drawable/ic_verified"
-                    app:tint="?attr/colorPrimary" />
-
-                <TextView
-                    android:id="@+id/tvApprovalsBadge"
-                    android:layout_width="wrap_content"
-                    android:minWidth="18dp"
-                    android:layout_height="wrap_content"
-                    android:minHeight="18dp"
-                    android:paddingHorizontal="4dp"
-                    android:layout_gravity="top|end"
-                    android:layout_marginTop="4dp"
-                    android:layout_marginEnd="4dp"
-                    android:gravity="center"
-                    android:textAppearance="@style/TextAppearance.Hisn.Overline"
-                    android:textColor="@android:color/white"
-                    android:textDirection="ltr"
-                    android:background="@drawable/bg_notification_badge"
-                    android:visibility="gone"
-                    tools:text="3"
-                    tools:visibility="visible" />
-            </FrameLayout>
-        </LinearLayout>
-
-        <TextView
-            android:id="@+id/tvHubSubtitle"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
-            android:text="@string/subtitle_accountability_hub"
-            android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
-            android:textColor="?attr/colorOnSurfaceVariant"
-            android:visibility="gone" />
-
-        <!-- 1. Section: Guardian (Supervisor on this device) -->
-        <TextView
-            android:id="@+id/tvSectionGuardians"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
-            android:layout_marginBottom="8dp"
-            android:text="@string/section_my_guardians"
-            android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
-            android:textColor="?attr/colorOnSurface" />
-
-        <LinearLayout
-            android:id="@+id/layoutGuardiansList"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical">
-
-            <TextView
-                android:id="@+id/tvEmptyGuardians"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:paddingVertical="8dp"
-                android:text="@string/empty_guardians_msg"
-                android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
-                android:textColor="?attr/colorOnSurfaceVariant" />
-        </LinearLayout>
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnGeneratePairingCodeForMe"
-            style="@style/Widget.Hisn.Button.Tonal"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="@string/btn_generate_pairing_code_for_me"
-            android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
-            android:visibility="gone" />
-
-        <!-- Card: Offline Local Mode (Shown when cloud sync is disabled and not in temporary pairing) -->
-        <com.google.android.material.card.MaterialCardView
-            android:id="@+id/cardOfflineLocalMode"
-            style="@style/Widget.Hisn.Card.Surface"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:visibility="gone"
-            app:cardCornerRadius="20dp">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:padding="20dp">
-
-                <TextView
-                    android:id="@+id/tvOfflineTitle"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/status_offline_full_title"
-                    android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
-                    android:textColor="?attr/colorOnSurface" />
-
-                <TextView
-                    android:id="@+id/tvOfflineDesc"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:text="@string/status_offline_full_desc"
-                    android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
-                    android:textColor="?attr/colorOnSurfaceVariant"
-                    android:lineSpacingExtra="3dp" />
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="16dp"
-                    android:orientation="vertical">
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnEnableSupervisionWard"
-                        style="@style/Widget.Hisn.Button.Tonal"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:text="@string/btn_enable_supervision_ward"
-                        android:textAppearance="@style/TextAppearance.Hisn.LabelMedium" />
-                </LinearLayout>
-            </LinearLayout>
-        </com.google.android.material.card.MaterialCardView>
-
-        <!-- Card: My Pairing Code (Shown only when NOT supervised) -->
-        <com.google.android.material.card.MaterialCardView
-            android:id="@+id/cardMyPairingCode"
-            style="@style/Widget.Hisn.Card.Surface"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            app:cardCornerRadius="20dp"
-            app:strokeColor="?attr/colorPrimary"
-            app:strokeWidth="1.2dp">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:padding="20dp">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/my_pairing_code_label"
-                    android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
-                    android:textColor="?attr/colorOnSurface" />
-
-                <TextView
-                    android:id="@+id/tvMyPairingCode"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_gravity="center_horizontal"
-                    android:layout_marginTop="14dp"
-                    android:layout_marginBottom="8dp"
-                    android:fontFamily="monospace"
-                    android:gravity="center"
-                    android:letterSpacing="0.2"
-                    android:maxLines="1"
-                    android:textAppearance="@style/TextAppearance.Hisn.DisplayLarge"
-                    android:textColor="?attr/colorPrimary"
-                    android:textStyle="bold"
-                    app:autoSizeMaxTextSize="32sp"
-                    app:autoSizeMinTextSize="18sp"
-                    app:autoSizeStepGranularity="2sp"
-                    app:autoSizeTextType="uniform"
-                    tools:text="ALH742" />
-
-                <TextView
-                    android:id="@+id/tvPairingCountdown"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_gravity="center_horizontal"
-                    android:layout_marginTop="2dp"
-                    android:layout_marginBottom="8dp"
-                    android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
-                    android:textColor="?attr/colorError"
-                    android:visibility="gone"
-                    tools:text="صالح لمدة: 14:32 دقيقة"
-                    tools:visibility="visible" />
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="@string/my_pairing_code_hint"
-                    android:textAlignment="center"
-                    android:textAppearance="@style/TextAppearance.Hisn.Caption"
-                    android:textColor="?attr/colorOnSurfaceVariant" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnCopyCode"
-                    style="@style/Widget.Hisn.Button.Tonal"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_gravity="center_horizontal"
-                    android:layout_marginTop="14dp"
-                    android:text="@string/btn_copy_code"
-                    android:textAppearance="@style/TextAppearance.Hisn.LabelMedium" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnCancelPairingSession"
-                    style="@style/Widget.Hisn.Button.Outlined"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_gravity="center_horizontal"
-                    android:layout_marginTop="8dp"
-                    android:textColor="?attr/colorError"
-                    app:strokeColor="?attr/colorError"
-                    android:text="@string/btn_cancel_pairing_session"
-                    android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
-                    android:visibility="gone"
-                    tools:visibility="visible" />
-            </LinearLayout>
-        </com.google.android.material.card.MaterialCardView>
-
-        <!-- 2. Conditional Account Security & Cloud Identity Card (Only when user has wards & not linked yet) -->
-        <com.google.android.material.card.MaterialCardView
-            android:id="@+id/cardAccountSecurity"
-            style="@style/Widget.Hisn.Card.Subtle"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:visibility="gone"
-            app:cardCornerRadius="18dp">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:paddingHorizontal="16dp"
-                android:paddingVertical="14dp">
+                android:foreground="?attr/selectableItemBackground"
+                android:visibility="gone"
+                app:cardBackgroundColor="?attr/colorPrimaryContainer"
+                app:cardCornerRadius="@dimen/hisn_radius_md"
+                app:strokeWidth="0dp"
+                tools:visibility="visible">
 
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:gravity="center_vertical"
-                    android:orientation="horizontal">
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="@dimen/hisn_space_md"
+                    android:paddingVertical="@dimen/hisn_space_sm">
 
                     <ImageView
-                        android:id="@+id/ivAccountSecurityIcon"
-                        android:layout_width="22dp"
-                        android:layout_height="22dp"
+                        android:layout_width="@dimen/hisn_icon_md"
+                        android:layout_height="@dimen/hisn_icon_md"
                         android:contentDescription="@null"
-                        android:src="@drawable/ic_verified"
+                        android:src="@drawable/ic_approvals_hub"
                         app:tint="?attr/colorPrimary" />
 
                     <TextView
-                        android:id="@+id/tvAccountSecurityTitle"
+                        android:id="@+id/tvPendingBannerTitle"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="10dp"
+                        android:layout_marginHorizontal="@dimen/hisn_space_sm"
                         android:layout_weight="1"
-                        android:text="@string/title_account_security"
+                        android:textAlignment="viewStart"
                         android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
-                        android:textColor="?attr/colorOnSurface" />
+                        android:textColor="?attr/colorOnPrimaryContainer"
+                        tools:text="لديك طلبان بانتظار المراجعة" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/hub_pending_banner_action"
+                        android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
+                        android:textColor="?attr/colorPrimary" />
+
+                    <ImageView
+                        android:layout_width="16dp"
+                        android:layout_height="16dp"
+                        android:contentDescription="@null"
+                        android:src="@drawable/ic_chevron_forward"
+                        app:tint="?attr/colorPrimary" />
                 </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
 
-                <TextView
-                    android:id="@+id/tvAccountSecurityStatus"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:text="@string/account_unsecured_warning"
-                    android:textAppearance="@style/TextAppearance.Hisn.Caption"
-                    android:textColor="?attr/colorOnSurfaceVariant" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnSecureAccount"
-                    style="@style/Widget.Hisn.Button.Tonal"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:minWidth="0dp"
-                    android:paddingHorizontal="14dp"
-                    android:text="@string/btn_secure_with_google"
-                    android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
-                    app:cornerRadius="10dp" />
-            </LinearLayout>
-        </com.google.android.material.card.MaterialCardView>
-
-        <!-- 3. Section: Wards (People I Protect) -->
-        <TextView
-            android:id="@+id/tvSectionWards"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="24dp"
-            android:layout_marginBottom="8dp"
-            android:text="@string/section_my_wards"
-            android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
-            android:textColor="?attr/colorOnSurface" />
-
-        <LinearLayout
-            android:id="@+id/layoutWardsList"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical">
-
-            <TextView
-                android:id="@+id/tvEmptyWards"
+            <!-- Conditional Account Security Card (Only when user has wards & not linked yet) -->
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/cardAccountSecurity"
+                style="@style/Widget.Hisn.Card.Subtle"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:paddingVertical="8dp"
-                android:text="@string/empty_wards_msg"
-                android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
-                android:textColor="?attr/colorOnSurfaceVariant" />
+                android:layout_marginTop="@dimen/hisn_space_md"
+                android:visibility="gone"
+                app:cardCornerRadius="@dimen/hisn_radius_lg">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:paddingHorizontal="@dimen/hisn_space_md"
+                    android:paddingVertical="14dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <ImageView
+                            android:id="@+id/ivAccountSecurityIcon"
+                            android:layout_width="22dp"
+                            android:layout_height="22dp"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_verified"
+                            app:tint="?attr/colorPrimary" />
+
+                        <TextView
+                            android:id="@+id/tvAccountSecurityTitle"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="10dp"
+                            android:layout_weight="1"
+                            android:text="@string/title_account_security"
+                            android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
+                            android:textColor="?attr/colorOnSurface" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/tvAccountSecurityStatus"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:text="@string/account_unsecured_warning"
+                        android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                        android:textColor="?attr/colorOnSurfaceVariant" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnSecureAccount"
+                        style="@style/Widget.Hisn.Button.Tonal"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:minWidth="0dp"
+                        android:paddingHorizontal="14dp"
+                        android:text="@string/btn_secure_with_google"
+                        android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
+                        app:cornerRadius="@dimen/hisn_radius_sm" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <!-- Smart Priority Host: exactly 2 direct children reordered dynamically -->
+            <LinearLayout
+                android:id="@+id/layoutHubSectionsHost"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+                <!-- Child A: Guardians / My Device Protection -->
+                <LinearLayout
+                    android:id="@+id/sectionGuardiansContainer"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/tvSectionGuardians"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/hisn_space_lg"
+                        android:layout_marginBottom="@dimen/hisn_space_xs"
+                        android:text="@string/section_my_guardians"
+                        android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
+                        android:textColor="?attr/colorOnSurface" />
+
+                    <LinearLayout
+                        android:id="@+id/layoutGuardiansList"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:id="@+id/tvEmptyGuardians"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:paddingVertical="@dimen/hisn_space_xs"
+                            android:text="@string/empty_guardians_msg"
+                            android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+                            android:textColor="?attr/colorOnSurfaceVariant" />
+                    </LinearLayout>
+
+                    <!-- Compact Unprotected Card (Shown for guardian-only users below wards) -->
+                    <com.google.android.material.card.MaterialCardView
+                        android:id="@+id/cardCompactMyProtection"
+                        style="@style/Widget.Hisn.Card.Subtle"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/hisn_space_lg"
+                        android:visibility="gone"
+                        app:cardCornerRadius="@dimen/hisn_radius_md"
+                        tools:visibility="visible">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal"
+                            android:padding="@dimen/hisn_space_md">
+
+                            <ImageView
+                                android:layout_width="@dimen/hisn_icon_lg"
+                                android:layout_height="@dimen/hisn_icon_lg"
+                                android:contentDescription="@null"
+                                android:src="@drawable/ic_shield_device_owner"
+                                app:tint="?attr/colorPrimary" />
+
+                            <LinearLayout
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginHorizontal="@dimen/hisn_space_sm"
+                                android:layout_weight="1"
+                                android:orientation="vertical">
+
+                                <TextView
+                                    android:id="@+id/tvCompactProtectionTitle"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:text="@string/compact_my_protection_title"
+                                    android:textAlignment="viewStart"
+                                    android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                                    android:textColor="?attr/colorOnSurface" />
+
+                                <TextView
+                                    android:id="@+id/tvCompactProtectionSubtitle"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="2dp"
+                                    android:text="@string/compact_my_protection_subtitle"
+                                    android:textAlignment="viewStart"
+                                    android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                                    android:textColor="?attr/colorOnSurfaceVariant" />
+                            </LinearLayout>
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btnGeneratePairingCodeForMe"
+                                style="@style/Widget.Hisn.Button.Tonal"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:minWidth="0dp"
+                                android:paddingHorizontal="@dimen/hisn_space_sm"
+                                android:text="@string/btn_generate_short"
+                                android:textAppearance="@style/TextAppearance.Hisn.LabelMedium" />
+                        </LinearLayout>
+                    </com.google.android.material.card.MaterialCardView>
+
+                    <!-- Card: Offline Local Mode (Shown when cloud sync is disabled and not in temporary pairing) -->
+                    <com.google.android.material.card.MaterialCardView
+                        android:id="@+id/cardOfflineLocalMode"
+                        style="@style/Widget.Hisn.Card.Surface"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/hisn_space_sm"
+                        android:visibility="gone"
+                        app:cardCornerRadius="@dimen/hisn_radius_lg">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical"
+                            android:padding="@dimen/hisn_space_lg">
+
+                            <TextView
+                                android:id="@+id/tvOfflineTitle"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/status_offline_full_title"
+                                android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                                android:textColor="?attr/colorOnSurface" />
+
+                            <TextView
+                                android:id="@+id/tvOfflineDesc"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="@dimen/hisn_space_xs"
+                                android:lineSpacingExtra="3dp"
+                                android:text="@string/status_offline_full_desc"
+                                android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+                                android:textColor="?attr/colorOnSurfaceVariant" />
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btnEnableSupervisionWard"
+                                style="@style/Widget.Hisn.Button.Tonal"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="@dimen/hisn_space_md"
+                                android:text="@string/btn_enable_supervision_ward"
+                                android:textAppearance="@style/TextAppearance.Hisn.LabelMedium" />
+                        </LinearLayout>
+                    </com.google.android.material.card.MaterialCardView>
+
+                    <!-- Card: My Pairing Code (Shown only when NOT supervised) -->
+                    <com.google.android.material.card.MaterialCardView
+                        android:id="@+id/cardMyPairingCode"
+                        style="@style/Widget.Hisn.Card.Surface"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/hisn_space_sm"
+                        app:cardCornerRadius="@dimen/hisn_radius_lg"
+                        app:strokeColor="?attr/colorPrimary"
+                        app:strokeWidth="1.2dp">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical"
+                            android:padding="@dimen/hisn_space_lg">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/my_pairing_code_label"
+                                android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                                android:textColor="?attr/colorOnSurface" />
+
+                            <TextView
+                                android:id="@+id/tvMyPairingCode"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_gravity="center_horizontal"
+                                android:layout_marginTop="14dp"
+                                android:layout_marginBottom="@dimen/hisn_space_xs"
+                                android:fontFamily="monospace"
+                                android:gravity="center"
+                                android:letterSpacing="0.2"
+                                android:maxLines="1"
+                                android:textAppearance="@style/TextAppearance.Hisn.DisplayLarge"
+                                android:textColor="?attr/colorPrimary"
+                                android:textDirection="ltr"
+                                android:textStyle="bold"
+                                app:autoSizeMaxTextSize="32sp"
+                                app:autoSizeMinTextSize="18sp"
+                                app:autoSizeStepGranularity="2sp"
+                                app:autoSizeTextType="uniform"
+                                tools:text="ALH742" />
+
+                            <TextView
+                                android:id="@+id/tvPairingCountdown"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_gravity="center_horizontal"
+                                android:layout_marginTop="2dp"
+                                android:layout_marginBottom="@dimen/hisn_space_xs"
+                                android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
+                                android:textColor="?attr/colorError"
+                                android:visibility="gone"
+                                tools:text="صالح لمدة: 14:32 دقيقة"
+                                tools:visibility="visible" />
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="@string/my_pairing_code_hint"
+                                android:textAlignment="center"
+                                android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                                android:textColor="?attr/colorOnSurfaceVariant" />
+
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="14dp"
+                                android:gravity="center"
+                                android:orientation="horizontal">
+
+                                <com.google.android.material.button.MaterialButton
+                                    android:id="@+id/btnShareCode"
+                                    style="@style/Widget.Hisn.Button.Primary"
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginEnd="@dimen/hisn_space_xs"
+                                    android:layout_weight="1"
+                                    android:ellipsize="end"
+                                    android:maxLines="1"
+                                    android:paddingHorizontal="@dimen/hisn_space_xs"
+                                    android:text="@string/btn_share_code"
+                                    android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
+                                    app:icon="@drawable/ic_share"
+                                    app:iconGravity="textStart"
+                                    app:iconPadding="6dp"
+                                    app:iconSize="@dimen/hisn_icon_sm" />
+
+                                <com.google.android.material.button.MaterialButton
+                                    android:id="@+id/btnCopyCode"
+                                    style="@style/Widget.Hisn.Button.Tonal"
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_weight="1"
+                                    android:ellipsize="end"
+                                    android:maxLines="1"
+                                    android:paddingHorizontal="@dimen/hisn_space_xs"
+                                    android:text="@string/btn_copy_code"
+                                    android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
+                                    app:icon="@drawable/ic_copy"
+                                    app:iconGravity="textStart"
+                                    app:iconPadding="6dp"
+                                    app:iconSize="@dimen/hisn_icon_sm" />
+                            </LinearLayout>
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btnCancelPairingSession"
+                                style="@style/Widget.Hisn.Button.Outlined"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_gravity="center_horizontal"
+                                android:layout_marginTop="@dimen/hisn_space_xs"
+                                android:text="@string/btn_cancel_pairing_session"
+                                android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
+                                android:textColor="?attr/colorError"
+                                android:visibility="gone"
+                                app:strokeColor="?attr/colorError"
+                                tools:visibility="visible" />
+                        </LinearLayout>
+                    </com.google.android.material.card.MaterialCardView>
+                </LinearLayout>
+
+                <!-- Child B: Wards (People I Protect) -->
+                <LinearLayout
+                    android:id="@+id/sectionWardsContainer"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/hisn_space_xl"
+                        android:layout_marginBottom="@dimen/hisn_space_xs"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:id="@+id/tvSectionWards"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="@string/section_my_wards"
+                            android:textAlignment="viewStart"
+                            android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
+                            android:textColor="?attr/colorOnSurface" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnAddPartnerHeader"
+                            style="@style/Widget.Hisn.Button.Tonal"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:minWidth="0dp"
+                            android:paddingHorizontal="@dimen/hisn_space_sm"
+                            android:text="@string/btn_add_ward_short"
+                            android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
+                            android:visibility="gone"
+                            app:icon="@drawable/ic_add_circle"
+                            app:iconGravity="textStart"
+                            app:iconSize="@dimen/hisn_icon_sm"
+                            tools:visibility="visible" />
+                    </LinearLayout>
+
+                    <androidx.recyclerview.widget.RecyclerView
+                        android:id="@+id/rvWardsList"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:nestedScrollingEnabled="false"
+                        android:overScrollMode="never" />
+
+                    <TextView
+                        android:id="@+id/tvEmptyWards"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:paddingVertical="@dimen/hisn_space_xs"
+                        android:text="@string/empty_wards_msg"
+                        android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+                        android:textColor="?attr/colorOnSurfaceVariant"
+                        android:visibility="gone" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnAddPartner"
+                        style="@style/Widget.Hisn.Button.Primary"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/hisn_space_xs"
+                        android:text="@string/btn_add_partner"
+                        android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
+                        android:visibility="gone" />
+                </LinearLayout>
+            </LinearLayout>
         </LinearLayout>
-
-        <!-- Add Ward / Partner Button -->
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnAddPartner"
-            style="@style/Widget.Hisn.Button.Primary"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:text="@string/btn_add_partner"
-            android:textAppearance="@style/TextAppearance.Hisn.LabelLarge" />
-
-    </LinearLayout>
-</ScrollView>
+    </androidx.core.widget.NestedScrollView>
+</androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
