@@ -602,6 +602,7 @@ class HisnAccessibilityService : AccessibilityService() {
             WordShieldAccessibilityModule.getInstance().onForegroundStateReset(packageName)
             HiddenBrowserShieldAccessibilityModule.getInstance().cancelPendingAndUpdateForeground(packageName)
             PageShieldAccessibilityHook.getInstance().onForegroundStateReset(packageName)
+            RecentsLockGuardModule.getInstance().invalidateForForegroundSwitch()
             backgroundDispatcher.scheduleEpochTask(0L, bankEpoch) { shouldAbort ->
                 if (shouldAbort() || currentForegroundPackage != packageName) return@scheduleEpochTask
                 AccessibilityCapabilitiesManager.withCapabilityLock {
@@ -653,16 +654,23 @@ class HisnAccessibilityService : AccessibilityService() {
                 return@scheduleEpochTask
             }
             // مزامنة القدرات أولاً لتفعيل FLAG_RETRIEVE_INTERACTIVE_WINDOWS قبل قراءة service.windows
+            var capsSynced = false
             AccessibilityCapabilitiesManager.withCapabilityLock {
                 if (!shouldAbort() &&
                     currentForegroundPackage == packageName &&
                     !BankingAppRegistry.isAllowed(packageName)
                 ) {
-                    AccessibilityCapabilitiesManager.syncServiceInfo(
+                    capsSynced = AccessibilityCapabilitiesManager.syncServiceInfo(
                         service = this,
                         foregroundPackageProvider = { resolveCapabilityPackage() },
                         visiblePackagesProvider = { visibleApplicationPackages }
                     )
+                }
+            }
+            if (capsSynced && !shouldAbort() && currentForegroundPackage == packageName) {
+                val guard = RecentsLockGuardModule.getInstance()
+                if (guard.isGuardActive()) {
+                    guard.onCapabilitiesSynced(this, packageName)
                 }
             }
             if (shouldAbort() ||
@@ -700,17 +708,24 @@ class HisnAccessibilityService : AccessibilityService() {
                     windowId = eventWindowId,
                     isImeWindow = isImeWindow
                 )
+                var visCapsSynced = false
                 AccessibilityCapabilitiesManager.withCapabilityLock {
                     if (!shouldAbort() &&
                         windowVisibilitySeq.get() == visSeq &&
                         currentForegroundPackage == packageName &&
                         !BankingAppRegistry.isAllowed(packageName)
                     ) {
-                        AccessibilityCapabilitiesManager.syncServiceInfo(
+                        visCapsSynced = AccessibilityCapabilitiesManager.syncServiceInfo(
                             service = this,
                             foregroundPackageProvider = { resolveCapabilityPackage() },
                             visiblePackagesProvider = { resolvedVisible }
                         )
+                    }
+                }
+                if (visCapsSynced && !shouldAbort() && currentForegroundPackage == packageName) {
+                    val guard = RecentsLockGuardModule.getInstance()
+                    if (guard.isGuardActive()) {
+                        guard.onCapabilitiesSynced(this, packageName)
                     }
                 }
             }

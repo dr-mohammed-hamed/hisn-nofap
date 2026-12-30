@@ -11,6 +11,7 @@ import com.drmohammed.antiporn.accessibility.filter.TransientWindowEventFilter
 import com.drmohammed.antiporn.accessibility.guard.RecentsLockGuardModule
 import com.drmohammed.antiporn.accessibility.guard.RecentsLockGuardPackages
 import com.drmohammed.antiporn.accessibility.util.AccessibilityTreeWalker
+import com.drmohammed.antiporn.banking.BankingAppRegistry
 import com.drmohammed.antiporn.hiddenbrowser.engine.HiddenBrowserDetector
 import com.drmohammed.antiporn.hiddenbrowser.engine.HiddenBrowserShieldAccessibilityModule
 import com.drmohammed.antiporn.pageshield.engine.PageShieldAccessibilityHook
@@ -239,10 +240,12 @@ internal object A11yWindowStateHandler {
                 onActivateTransientSystemUi()
                 dispatchToRecentsGuardSafely(guard, service, packageName, className, event)
             }
-        } else if (className?.contains("PopupWindow") == true) {
+        } else if (!BankingAppRegistry.isAllowed(currentForegroundPackage.orEmpty())) {
             val guard = RecentsLockGuardModule.getInstance()
-            if (guard.isGuardActive()) {
-                dispatchToRecentsGuardSafely(guard, service, packageName, className, event)
+            val isPopup = className?.contains("PopupWindow", ignoreCase = true) == true
+            val isToast = className?.contains("Toast", ignoreCase = true) == true
+            if (guard.isGuardActive() && (isPopup || (!isToast && guard.isMonitoredOverlayPackage(service, packageName)))) {
+                dispatchToRecentsGuardSafely(guard, service, packageName, className, event, isOverlayWindow = true)
             }
         }
     }
@@ -252,10 +255,15 @@ internal object A11yWindowStateHandler {
         service: AccessibilityService,
         packageName: String,
         className: String?,
-        event: AccessibilityEvent
+        event: AccessibilityEvent,
+        isOverlayWindow: Boolean = false
     ) {
         try {
-            guard.onForegroundChanged(service, packageName, className, event, alreadyBlockedByHigherPriority = false)
+            if (isOverlayWindow) {
+                guard.onMonitoredOverlayWindow(service, packageName, className, event)
+            } else {
+                guard.onForegroundChanged(service, packageName, className, event, alreadyBlockedByHigherPriority = false)
+            }
         } catch (e: Exception) {
             Timber.tag(TAG).d(e, "Failed dispatching transient window to RecentsLockGuardModule")
         }

@@ -31,14 +31,25 @@ internal data class TouchedNodeProbe(
  */
 internal object RecentsLockGuardCardClassifier {
     private const val TAG = "AntiPorn_RecentsCard"
-    private const val MAX_CLICK_ANCESTOR_HOPS = 3
-    private const val MAX_CLICK_HEADER_CHILDREN = 12
+    private const val MAX_CLICK_ANCESTOR_HOPS = 5
+    private const val MAX_CLICK_SUBTREE_DEPTH = 3
+    private const val MAX_CLICK_SUBTREE_NODES = 24
 
-    private val RECENTS_CARD_CONTAINER_MARKERS = listOf(
-        "task_view", "taskview", "task_item", "task_card", "recent_card", "card_view"
+    private val TASK_CONTAINER_MARKERS = listOf(
+        "task_view", "taskview", "task_item", "task_card", "recent_card", "card_view", "task_container"
+    )
+    private val TASK_CHILD_ID_MARKERS = listOf(
+        "thumbnail", "snapshot", "header", "_title", "title_", "_icon", "icon_",
+        "iv_lock", "lock_icon", "img_lock", "task_view_lock", "badge", "preview",
+        "dismiss", "btn_close", "menu_item", "menu_container"
+    )
+    private val TASK_CHILD_EXACT_IDS = setOf("title", "icon", "lock", "menu", "close")
+    private val TASK_CHILD_CLASS_MARKERS = listOf(
+        "thumbnail", "snapshot", "header", "title", "icon", "badge", "preview"
     )
     private val MULTI_CARD_LIST_MARKERS = listOf(
-        "recyclerview", "viewpager", "listview", "recents_view", "overview_panel", "task_list"
+        "recyclerview", "viewpager", "listview", "recents_view", "overview_panel",
+        "task_list", "taskstack", "task_stack", "recents_container", "recentscontainer"
     )
     private val GENERIC_RECENTS_CHROME_LABELS = listOf(
         "مسح الكل", "حذف الكل", "النوافذ المنبثقة", "المنظف", "فحص الحماية",
@@ -47,12 +58,17 @@ internal object RecentsLockGuardCardClassifier {
         "security scan", "deep clean", "games", "options", "more", "lock", "pin",
         "app info", "dismiss", "remove", "split"
     )
+    private val LOCKED_BADGE_LABELS = setOf(
+        "مقفل", "مقفول", "مؤمن", "محمي", "مثبت", "locked", "pinned", "protected"
+    )
 
     @VisibleForTesting
     internal fun classifyTouchedProbes(
         probes: List<TouchedNodeProbe>,
-        isInsideTaskContainer: Boolean
+        isInsideTaskContainer: Boolean,
+        directSourceIsMenuOrUnlock: Boolean = false
     ): Pair<TouchedCardKind, String> {
+        if (directSourceIsMenuOrUnlock) return TouchedCardKind.UNKNOWN to ""
         val snapshotProbes = probes.map {
             GuardNodeSnapshot(
                 text = it.text,
@@ -61,7 +77,7 @@ internal object RecentsLockGuardCardClassifier {
                 isClickable = it.isClickable
             )
         }
-        if (RecentsLockGuardMatcher.hasUnlockOrMenuSignal(snapshotProbes)) {
+        if (!isInsideTaskContainer && RecentsLockGuardMatcher.hasUnlockOrMenuSignal(snapshotProbes)) {
             return TouchedCardKind.UNKNOWN to ""
         }
         for (probe in probes) {
@@ -71,9 +87,14 @@ internal object RecentsLockGuardCardClassifier {
             }
         }
         if (!isInsideTaskContainer) return TouchedCardKind.UNKNOWN to ""
+        if (RecentsLockGuardMatcher.hasOpenRecentsMenuSignal(snapshotProbes)) {
+            return TouchedCardKind.UNKNOWN to ""
+        }
         for (probe in probes) {
             val normalized = RecentsLockGuardMatcher.buildNormalizedLabel(probe.text, probe.contentDescription)
+            val badgeNormalized = normalized.trim { !it.isLetterOrDigit() }
             if (normalized.length in 2..48 &&
+                badgeNormalized !in LOCKED_BADGE_LABELS &&
                 GENERIC_RECENTS_CHROME_LABELS.none { normalized.contains(it) }
             ) {
                 return TouchedCardKind.OTHER_APP to probe.text.ifBlank { probe.contentDescription }
@@ -107,7 +128,7 @@ internal object RecentsLockGuardCardClassifier {
             null
         } ?: return TouchedCardResult(null)
 
-        val probes = ArrayList<TouchedNodeProbe>(8)
+        val probes = ArrayList<TouchedNodeProbe>(12)
         var isInsideTaskContainer = false
         var directSnapshot: GuardNodeSnapshot? = null
 
@@ -119,7 +140,7 @@ internal object RecentsLockGuardCardClassifier {
             val srcDesc = safeNodeDesc(source)
             val srcViewId = safeNodeViewId(source)
             val srcClass = safeNodeClass(source)
-            val srcClickable = safeNodeClickable(source, defaultVal = true)
+            val srcClickable = safeNodeClickable(source, defaultVal = false)
             if (srcText.isNotBlank() || srcDesc.isNotBlank() || srcViewId.isNotBlank()) {
                 directSnapshot = GuardNodeSnapshot(
                     text = srcText,
@@ -131,14 +152,16 @@ internal object RecentsLockGuardCardClassifier {
                 )
                 probes.add(TouchedNodeProbe(srcText, srcDesc, srcViewId, srcClickable))
             }
+            val directSourceIsMenuOrUnlock = directSnapshot != null &&
+                RecentsLockGuardMatcher.hasOpenRecentsMenuSignal(listOf(directSnapshot))
             if (isMultiCardListContainer(srcViewId, srcClass)) {
-                val (kind, _) = classifyTouchedProbes(probes, isInsideTaskContainer = false)
+                val (kind, _) = classifyTouchedProbes(probes, isInsideTaskContainer = false, directSourceIsMenuOrUnlock)
                 return TouchedCardResult(directSnapshot, kind)
             }
             if (looksLikeTaskContainer(srcViewId, srcClass)) {
                 isInsideTaskContainer = true
-                collectDirectHeaderProbes(source, probes)
-                val (srcKind, srcLabel) = classifyTouchedProbes(probes, isInsideTaskContainer = true)
+                collectSubtreeHeaderProbes(source, probes)
+                val (srcKind, srcLabel) = classifyTouchedProbes(probes, isInsideTaskContainer = true, directSourceIsMenuOrUnlock)
                 val snap = if (srcKind == TouchedCardKind.HISN) {
                     directSnapshot ?: GuardNodeSnapshot(
                         text = srcLabel,
@@ -155,15 +178,17 @@ internal object RecentsLockGuardCardClassifier {
             var current: AccessibilityNodeInfo? = safeParent(source)
             var hops = 0
             while (current != null && hops < MAX_CLICK_ANCESTOR_HOPS) {
-                val nextParent: AccessibilityNodeInfo?
+                val nodeToInspect = current
+                current = null
+                var nextParent: AccessibilityNodeInfo? = null
                 try {
-                    if (AccessibilityTreeWalker.isSensitiveInputNode(current)) break
-                    val pText = safeNodeText(current)
-                    val pDesc = safeNodeDesc(current)
-                    val pViewId = safeNodeViewId(current)
-                    val pClass = safeNodeClass(current)
+                    if (AccessibilityTreeWalker.isSensitiveInputNode(nodeToInspect)) break
+                    val pText = safeNodeText(nodeToInspect)
+                    val pDesc = safeNodeDesc(nodeToInspect)
+                    val pViewId = safeNodeViewId(nodeToInspect)
+                    val pClass = safeNodeClass(nodeToInspect)
                     if (isMultiCardListContainer(pViewId, pClass)) break
-                    val pClickable = safeNodeClickable(current, defaultVal = false)
+                    val pClickable = safeNodeClickable(nodeToInspect, defaultVal = false)
                     val enteredContainer = looksLikeTaskContainer(pViewId, pClass)
                     if (enteredContainer) {
                         isInsideTaskContainer = true
@@ -172,33 +197,39 @@ internal object RecentsLockGuardCardClassifier {
                         probes.add(TouchedNodeProbe(pText, pDesc, pViewId, pClickable))
                     }
                     if (enteredContainer) {
-                        collectDirectHeaderProbes(current, probes)
+                        collectSubtreeHeaderProbes(nodeToInspect, probes)
+                        val (cardKind, cardLabel) = classifyTouchedProbes(probes, isInsideTaskContainer = true, directSourceIsMenuOrUnlock)
+                        val snap = if (cardKind == TouchedCardKind.HISN) {
+                            directSnapshot ?: GuardNodeSnapshot(
+                                text = cardLabel,
+                                className = pClass,
+                                viewIdResourceName = pViewId,
+                                isClickable = true,
+                                isInActiveWindow = true
+                            )
+                        } else directSnapshot
+                        return TouchedCardResult(snap, cardKind)
                     }
-                    val (earlyKind, earlyLabel) = classifyTouchedProbes(probes, isInsideTaskContainer)
-                    if (earlyKind == TouchedCardKind.HISN) {
-                        val hisnSnapshot = directSnapshot ?: GuardNodeSnapshot(
-                            text = earlyLabel,
-                            className = pClass,
-                            viewIdResourceName = pViewId,
-                            isClickable = true,
-                            isInActiveWindow = true
-                        )
-                        return TouchedCardResult(hisnSnapshot, TouchedCardKind.HISN)
-                    }
-                    if (enteredContainer) {
-                        return TouchedCardResult(directSnapshot, earlyKind)
-                    }
-                    nextParent = safeParent(current)
+                    nextParent = safeParent(nodeToInspect)
                 } finally {
-                    AccessibilityTreeWalker.safeRecycle(current)
+                    AccessibilityTreeWalker.safeRecycle(nodeToInspect)
                 }
                 current = nextParent
                 hops++
             }
             current?.let { AccessibilityTreeWalker.safeRecycle(it) }
 
-            val (finalKind, _) = classifyTouchedProbes(probes, isInsideTaskContainer)
-            return TouchedCardResult(directSnapshot, finalKind)
+            val (finalKind, finalLabel) = classifyTouchedProbes(probes, isInsideTaskContainer, directSourceIsMenuOrUnlock)
+            val snap = if (finalKind == TouchedCardKind.HISN) {
+                directSnapshot ?: GuardNodeSnapshot(
+                    text = finalLabel,
+                    className = srcClass,
+                    viewIdResourceName = srcViewId,
+                    isClickable = true,
+                    isInActiveWindow = true
+                )
+            } else directSnapshot
+            return TouchedCardResult(snap, finalKind)
         } finally {
             AccessibilityTreeWalker.safeRecycle(source)
         }
@@ -211,49 +242,49 @@ internal object RecentsLockGuardCardClassifier {
         return MULTI_CARD_LIST_MARKERS.any { lowerId.contains(it) || lowerClass.contains(it) }
     }
 
-    private fun looksLikeTaskContainer(viewId: String, className: String): Boolean {
+    @VisibleForTesting
+    internal fun looksLikeTaskContainer(viewId: String, className: String): Boolean {
         if (isMultiCardListContainer(viewId, className)) return false
         val lowerId = viewId.lowercase(Locale.ROOT)
-        val lowerClass = className.lowercase(Locale.ROOT)
-        return RECENTS_CARD_CONTAINER_MARKERS.any { lowerId.contains(it) || lowerClass.contains(it) }
+        val idName = lowerId.substringAfter(":id/", missingDelimiterValue = lowerId)
+        val simpleClass = className.lowercase(Locale.ROOT).substringAfterLast('.')
+        if (idName in TASK_CHILD_EXACT_IDS ||
+            TASK_CHILD_ID_MARKERS.any { idName.contains(it) } ||
+            TASK_CHILD_CLASS_MARKERS.any { simpleClass.contains(it) }
+        ) {
+            return false
+        }
+        return TASK_CONTAINER_MARKERS.any { idName.contains(it) || simpleClass.contains(it) }
     }
 
-    private fun collectDirectHeaderProbes(
+    private fun collectSubtreeHeaderProbes(
         container: AccessibilityNodeInfo,
         probes: MutableList<TouchedNodeProbe>
     ) {
-        val childCount = try {
-            container.childCount
-        } catch (e: Exception) {
-            Timber.tag(TAG).d(e, "Failed reading task container childCount")
-            0
-        }
-        val limit = childCount.coerceAtMost(MAX_CLICK_HEADER_CHILDREN)
-        for (i in 0 until limit) {
-            val child = try {
-                container.getChild(i)
-            } catch (e: Exception) {
-                Timber.tag(TAG).d(e, "Failed reading task container child at index %d", i)
-                null
-            } ?: continue
-            try {
-                if (AccessibilityTreeWalker.isSensitiveInputNode(child)) continue
-                val cText = safeNodeText(child)
-                val cDesc = safeNodeDesc(child)
-                val cViewId = safeNodeViewId(child)
-                if (cText.isNotBlank() || cDesc.isNotBlank()) {
-                    probes.add(
-                        TouchedNodeProbe(
-                            text = cText,
-                            contentDescription = cDesc,
-                            viewId = cViewId,
-                            isClickable = safeNodeClickable(child, defaultVal = false)
-                        )
-                    )
-                }
-            } finally {
-                AccessibilityTreeWalker.safeRecycle(child)
+        var isRoot = true
+        AccessibilityTreeWalker.traverse(
+            root = container,
+            maxDepth = MAX_CLICK_SUBTREE_DEPTH,
+            maxNodes = MAX_CLICK_SUBTREE_NODES,
+            skipSensitiveNodes = true
+        ) { node ->
+            if (isRoot) {
+                isRoot = false
+                return@traverse false
             }
+            val cText = safeNodeText(node)
+            val cDesc = safeNodeDesc(node)
+            if (cText.isBlank() && cDesc.isBlank()) return@traverse false
+            val cViewId = safeNodeViewId(node)
+            probes.add(
+                TouchedNodeProbe(
+                    text = cText,
+                    contentDescription = cDesc,
+                    viewId = cViewId,
+                    isClickable = safeNodeClickable(node, defaultVal = false)
+                )
+            )
+            RecentsLockGuardMatcher.isPotentialHisnAnchor(cText, cDesc)
         }
     }
 

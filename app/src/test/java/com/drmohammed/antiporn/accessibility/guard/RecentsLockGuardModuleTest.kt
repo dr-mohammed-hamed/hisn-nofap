@@ -16,6 +16,15 @@ class RecentsLockGuardModuleTest {
 
     private lateinit var module: RecentsLockGuardModule
 
+    private class FakeGuardService(
+        private val pkg: String = "com.drmohammed.antiporn"
+    ) : AccessibilityService() {
+        override fun getApplicationContext(): android.content.Context = this
+        override fun getPackageName(): String = pkg
+        override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+        override fun onInterrupt() {}
+    }
+
     @Before
     fun setUp() {
         module = RecentsLockGuardModule.getInstance()
@@ -92,8 +101,7 @@ class RecentsLockGuardModuleTest {
         module.onPolicyUpdated(DevicePolicyBundle.defaultPolicy().copy(isRecentsLockGuardEnabled = true))
         val expectedFlags = AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS or
             AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
-        val miuiFlags = module.requiredFlags("com.miui.securitycenter")
-        assertEquals(expectedFlags, miuiFlags)
+        assertEquals(expectedFlags, module.requiredFlags("com.miui.securitycenter"))
         assertEquals(expectedFlags, module.requiredFlags("com.android.launcher"))
         assertEquals(expectedFlags, module.requiredFlags("com.coloros.phonemanager"))
         assertEquals(expectedFlags, module.requiredFlags("com.android.systemui"))
@@ -130,7 +138,7 @@ class RecentsLockGuardModuleTest {
     fun hasRecentHisnAnchor_respectsTtlWindow() {
         assertFalse(module.hasRecentHisnAnchor())
 
-        val nowMs = System.nanoTime() / 1_000_000L
+        val nowMs = RecentsLockGuardScanScheduler.defaultMonotonicNowMs()
         module.setLastHisnAnchorElapsedForTesting(nowMs)
         assertTrue(module.hasRecentHisnAnchor())
 
@@ -143,12 +151,7 @@ class RecentsLockGuardModuleTest {
         module.onPolicyUpdated(DevicePolicyBundle.defaultPolicy().copy(isRecentsLockGuardEnabled = true))
         val capturedRunnables = mutableListOf<Runnable>()
         module.scanExecutorOverride = { runnable -> capturedRunnables.add(runnable) }
-
-        val fakeService = object : AccessibilityService() {
-            override fun getApplicationContext(): android.content.Context = this
-            override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
-            override fun onInterrupt() {}
-        }
+        val fakeService = FakeGuardService()
 
         val dispatchResult = module.onForegroundChanged(
             service = fakeService,
@@ -173,10 +176,8 @@ class RecentsLockGuardModuleTest {
         assertFalse(module.hasPendingScanForTesting())
         assertTrue(module.currentScanGenerationForTesting() > genBeforeBanking)
 
-        // Running the stale runnable from before banking app entered must safely no-op
         capturedRunnables.first().run()
 
-        // Schedule another scan and verify onServiceDisconnected increments scanGeneration and clears pending scan
         module.onForegroundChanged(
             service = fakeService,
             packageName = "com.miui.securitycenter",
@@ -197,13 +198,7 @@ class RecentsLockGuardModuleTest {
         module.onPolicyUpdated(DevicePolicyBundle.defaultPolicy().copy(isRecentsLockGuardEnabled = true))
         val capturedRunnables = mutableListOf<Runnable>()
         module.scanExecutorOverride = { runnable -> capturedRunnables.add(runnable) }
-
-        val fakeOwnService = object : AccessibilityService() {
-            override fun getApplicationContext(): android.content.Context = this
-            override fun getPackageName(): String = "com.drmohammed.antiporn"
-            override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
-            override fun onInterrupt() {}
-        }
+        val fakeOwnService = FakeGuardService()
 
         val ownPackageResult = module.onForegroundChanged(
             service = fakeOwnService,
@@ -232,19 +227,12 @@ class RecentsLockGuardModuleTest {
     @Test
     fun onForegroundChanged_clearsHisnAnchorWhenReturningToOwnPackage() {
         module.onPolicyUpdated(DevicePolicyBundle.defaultPolicy().copy(isRecentsLockGuardEnabled = true))
-        val nowMs = System.nanoTime() / 1_000_000L
+        val nowMs = RecentsLockGuardScanScheduler.defaultMonotonicNowMs()
         module.setLastHisnAnchorElapsedForTesting(nowMs)
         assertTrue(module.hasRecentHisnAnchor())
 
-        val fakeOwnService = object : AccessibilityService() {
-            override fun getApplicationContext(): android.content.Context = this
-            override fun getPackageName(): String = "com.drmohammed.antiporn"
-            override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
-            override fun onInterrupt() {}
-        }
-
         val result = module.onForegroundChanged(
-            service = fakeOwnService,
+            service = FakeGuardService(),
             packageName = "com.drmohammed.antiporn",
             className = "com.drmohammed.antiporn.ui.MainActivity",
             event = null,
@@ -259,13 +247,7 @@ class RecentsLockGuardModuleTest {
         module.onPolicyUpdated(DevicePolicyBundle.defaultPolicy().copy(isRecentsLockGuardEnabled = true))
         val capturedRunnables = mutableListOf<Runnable>()
         module.scanExecutorOverride = { runnable -> capturedRunnables.add(runnable) }
-
-        val fakeService = object : AccessibilityService() {
-            override fun getApplicationContext(): android.content.Context = this
-            override fun getPackageName(): String = "com.drmohammed.antiporn"
-            override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
-            override fun onInterrupt() {}
-        }
+        val fakeService = FakeGuardService()
 
         val clickResult = module.dispatchEventForTesting(
             service = fakeService,
@@ -282,28 +264,61 @@ class RecentsLockGuardModuleTest {
             eventType = AccessibilityEvent.TYPE_VIEW_SCROLLED
         )
         assertEquals(ModuleDispatchResult.OBSERVED, scrollResult)
-        assertEquals(2, capturedRunnables.size)
+        // MEDIUM scroll must NOT preempt pending HIGH click scan (preserves clickedNodeSnapshot & follow-ups)
+        assertEquals(1, capturedRunnables.size)
+        assertTrue(module.hasPendingScanForTesting())
+        assertEquals(genAfterClick, module.currentScanGenerationForTesting())
+
+        // Once the HIGH click scan finishes, a subsequent scroll schedules a settle scan cleanly
+        capturedRunnables.removeAt(0).run()
+        val settleScrollResult = module.dispatchEventForTesting(
+            service = fakeService,
+            packageName = "com.android.systemui",
+            eventType = AccessibilityEvent.TYPE_VIEW_SCROLLED
+        )
+        assertEquals(ModuleDispatchResult.OBSERVED, settleScrollResult)
+        assertEquals(1, capturedRunnables.size)
         assertTrue(module.hasPendingScanForTesting())
         assertTrue(module.currentScanGenerationForTesting() > genAfterClick)
     }
 
     @Test
-    fun launcherContentChange_doesNotPreemptPendingClickScanAndFiltersInvalidEvents() {
+    fun securityCenterScroll_schedulesSettleScan() {
+        module.onPolicyUpdated(DevicePolicyBundle.defaultPolicy().copy(isRecentsLockGuardEnabled = true))
+        val capturedRunnables = mutableListOf<Runnable>()
+        module.scanExecutorOverride = { runnable -> capturedRunnables.add(runnable) }
+
+        val scrollResult = module.dispatchEventForTesting(
+            service = FakeGuardService(),
+            packageName = "com.miui.securitycenter",
+            eventType = AccessibilityEvent.TYPE_VIEW_SCROLLED
+        )
+        assertEquals(ModuleDispatchResult.OBSERVED, scrollResult)
+        assertEquals(1, capturedRunnables.size)
+        assertTrue(module.hasPendingScanForTesting())
+    }
+
+    @Test
+    fun launcherContentChange_expandsAllowedChangeTypesAndDoesNotPreemptPendingClickScan() {
         module.onPolicyUpdated(DevicePolicyBundle.defaultPolicy().copy(isRecentsLockGuardEnabled = true))
         module.setCachedLauncherForTesting("com.miui.home")
         val capturedRunnables = mutableListOf<Runnable>()
         module.scanExecutorOverride = { runnable -> capturedRunnables.add(runnable) }
-
-        val fakeService = object : AccessibilityService() {
-            override fun getApplicationContext(): android.content.Context = this
-            override fun getPackageName(): String = "com.drmohammed.antiporn"
-            override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
-            override fun onInterrupt() {}
-        }
+        val fakeService = FakeGuardService()
 
         assertTrue(module.isLauncherContentChangeTarget(fakeService, "com.miui.home"))
         assertFalse(module.isLauncherContentChangeTarget(fakeService, "com.miui.securitycenter"))
         assertFalse(module.isLauncherContentChangeTarget(fakeService, "com.egyptianbanks.instapay"))
+
+        // Allowed contentChangeTypes mask covers UNDEFINED(0), SUBTREE(1), TEXT(2), CONTENT_DESC(4), PANE_APPEARED(16), PANE_DISAPPEARED(32), STATE_DESC(64)
+        assertTrue(module.isAllowedLauncherContentChangeTypeForTesting(0))
+        assertTrue(module.isAllowedLauncherContentChangeTypeForTesting(AccessibilityEvent.CONTENT_CHANGE_TYPE_SUBTREE))
+        assertTrue(module.isAllowedLauncherContentChangeTypeForTesting(AccessibilityEvent.CONTENT_CHANGE_TYPE_TEXT))
+        assertTrue(module.isAllowedLauncherContentChangeTypeForTesting(AccessibilityEvent.CONTENT_CHANGE_TYPE_CONTENT_DESCRIPTION))
+        assertTrue(module.isAllowedLauncherContentChangeTypeForTesting(AccessibilityEvent.CONTENT_CHANGE_TYPE_PANE_APPEARED))
+        assertTrue(module.isAllowedLauncherContentChangeTypeForTesting(AccessibilityEvent.CONTENT_CHANGE_TYPE_PANE_DISAPPEARED))
+        assertTrue(module.isAllowedLauncherContentChangeTypeForTesting(AccessibilityEvent.CONTENT_CHANGE_TYPE_STATE_DESCRIPTION))
+        assertFalse(module.isAllowedLauncherContentChangeTypeForTesting(1 shl 10))
 
         val clickResult = module.dispatchEventForTesting(
             service = fakeService,
@@ -312,20 +327,19 @@ class RecentsLockGuardModuleTest {
         )
         assertEquals(ModuleDispatchResult.OBSERVED, clickResult)
         assertEquals(1, capturedRunnables.size)
-        assertTrue(module.hasPendingScanForTesting())
         val genAfterClick = module.currentScanGenerationForTesting()
 
-        // Invoke content change directly while click scan is pending — must NOT preempt it
+        // Content change while click scan is pending must NOT preempt it
         module.onLauncherContentChangedForTesting(
             service = fakeService,
             packageName = "com.miui.home",
             className = "android.widget.FrameLayout",
-            changeTypes = AccessibilityEvent.CONTENT_CHANGE_TYPE_SUBTREE
+            changeTypes = AccessibilityEvent.CONTENT_CHANGE_TYPE_PANE_APPEARED
         )
         assertEquals(1, capturedRunnables.size)
         assertEquals(genAfterClick, module.currentScanGenerationForTesting())
 
-        // Clearing pending scan, non-subtree content change must be ignored
+        // Reset and verify unsupported change type bit is ignored when idle
         module.onPolicyUpdated(DevicePolicyBundle.defaultPolicy().copy(isRecentsLockGuardEnabled = false))
         module.onPolicyUpdated(DevicePolicyBundle.defaultPolicy().copy(isRecentsLockGuardEnabled = true))
         module.setCachedLauncherForTesting("com.miui.home")
@@ -333,16 +347,16 @@ class RecentsLockGuardModuleTest {
             service = fakeService,
             packageName = "com.miui.home",
             className = "android.widget.FrameLayout",
-            changeTypes = AccessibilityEvent.CONTENT_CHANGE_TYPE_TEXT
+            changeTypes = 1 shl 10
         )
         assertEquals(1, capturedRunnables.size)
 
-        // Subtree content change when idle schedules once, and rapid duplicate is debounced
+        // TEXT change type when idle schedules once, rapid duplicate is coalesced
         module.onLauncherContentChangedForTesting(
             service = fakeService,
             packageName = "com.miui.home",
             className = "android.widget.FrameLayout",
-            changeTypes = AccessibilityEvent.CONTENT_CHANGE_TYPE_SUBTREE
+            changeTypes = AccessibilityEvent.CONTENT_CHANGE_TYPE_TEXT
         )
         assertEquals(2, capturedRunnables.size)
         val genAfterContent = module.currentScanGenerationForTesting()
@@ -351,17 +365,75 @@ class RecentsLockGuardModuleTest {
             service = fakeService,
             packageName = "com.miui.home",
             className = "android.widget.FrameLayout",
-            changeTypes = AccessibilityEvent.CONTENT_CHANGE_TYPE_SUBTREE
+            changeTypes = AccessibilityEvent.CONTENT_CHANGE_TYPE_CONTENT_DESCRIPTION
         )
         assertEquals(2, capturedRunnables.size)
         assertEquals(genAfterContent, module.currentScanGenerationForTesting())
     }
 
     @Test
+    fun onCapabilitiesSynced_schedulesSettleScanForMonitoredPackagesOnly() {
+        val capturedRunnables = mutableListOf<Runnable>()
+        module.scanExecutorOverride = { runnable -> capturedRunnables.add(runnable) }
+        val fakeService = FakeGuardService()
+
+        // Disabled -> no-op
+        module.onCapabilitiesSynced(fakeService, "com.miui.home")
+        assertTrue(capturedRunnables.isEmpty())
+
+        module.onPolicyUpdated(DevicePolicyBundle.defaultPolicy().copy(isRecentsLockGuardEnabled = true))
+        module.onCapabilitiesSynced(fakeService, "com.android.chrome")
+        module.onCapabilitiesSynced(fakeService, "com.egyptianbanks.instapay")
+        module.onCapabilitiesSynced(fakeService, "com.drmohammed.antiporn")
+        assertTrue(capturedRunnables.isEmpty())
+
+        module.onCapabilitiesSynced(fakeService, "com.miui.home")
+        assertEquals(1, capturedRunnables.size)
+        assertTrue(module.hasPendingScanForTesting())
+
+        module.onCapabilitiesSynced(fakeService, "com.miui.securitycenter")
+        assertEquals(2, capturedRunnables.size)
+    }
+
+    @Test
+    fun isMonitoredOverlayPackage_matchesLauncherOnlyWhenEnabled() {
+        val fakeService = FakeGuardService()
+        assertFalse(module.isMonitoredOverlayPackage(fakeService, "com.miui.home"))
+
+        module.onPolicyUpdated(DevicePolicyBundle.defaultPolicy().copy(isRecentsLockGuardEnabled = true))
+        assertTrue(module.isMonitoredOverlayPackage(fakeService, "com.miui.home"))
+        assertTrue(module.isMonitoredOverlayPackage(fakeService, "com.android.launcher"))
+        assertFalse(module.isMonitoredOverlayPackage(fakeService, "com.miui.securitycenter"))
+        assertFalse(module.isMonitoredOverlayPackage(fakeService, "com.egyptianbanks.instapay"))
+        assertFalse(module.isMonitoredOverlayPackage(fakeService, "com.drmohammed.antiporn"))
+    }
+
+    @Test
+    fun clickAndLongClick_neverClearExistingHisnAnchor() {
+        module.onPolicyUpdated(DevicePolicyBundle.defaultPolicy().copy(isRecentsLockGuardEnabled = true))
+        val capturedRunnables = mutableListOf<Runnable>()
+        module.scanExecutorOverride = { runnable -> capturedRunnables.add(runnable) }
+        val nowMs = RecentsLockGuardScanScheduler.defaultMonotonicNowMs()
+        module.setLastHisnAnchorElapsedForTesting(nowMs)
+        assertTrue(module.hasRecentHisnAnchor())
+
+        val fakeService = FakeGuardService()
+        module.dispatchEventForTesting(fakeService, "com.miui.home", "android.widget.FrameLayout", AccessibilityEvent.TYPE_VIEW_CLICKED)
+        assertTrue(module.hasRecentHisnAnchor())
+        capturedRunnables.last().run()
+        assertTrue(module.hasRecentHisnAnchor())
+
+        module.dispatchEventForTesting(fakeService, "com.miui.home", "android.widget.FrameLayout", AccessibilityEvent.TYPE_VIEW_LONG_CLICKED)
+        assertTrue(module.hasRecentHisnAnchor())
+        capturedRunnables.last().run()
+        assertTrue(module.hasRecentHisnAnchor())
+    }
+
+    @Test
     fun onPolicyUpdated_falseClearsAnchorAndLauncherCache() {
         module.onPolicyUpdated(DevicePolicyBundle.defaultPolicy().copy(isRecentsLockGuardEnabled = true))
         module.setCachedLauncherForTesting("com.custom.launcher")
-        module.setLastHisnAnchorElapsedForTesting(System.nanoTime() / 1_000_000L)
+        module.setLastHisnAnchorElapsedForTesting(RecentsLockGuardScanScheduler.defaultMonotonicNowMs())
         assertTrue(module.hasRecentHisnAnchor())
         assertTrue(module.requiredEventTypes("com.custom.launcher") != 0)
 

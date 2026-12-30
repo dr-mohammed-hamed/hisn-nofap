@@ -1,10 +1,10 @@
 package com.drmohammed.antiporn.accessibility.guard
 
+import java.util.Locale
+
 /**
  * Pure snapshot of a single non-sensitive node extracted from an Accessibility tree or event.
  */
-import java.util.Locale
-
 data class GuardNodeSnapshot(
     val text: String = "",
     val contentDescription: String = "",
@@ -58,6 +58,9 @@ object RecentsLockGuardMatcher {
         "split screen", "floating window", "flexible windows", "app info"
     )
     private val LAUNCHER_LOCK_MENU_VIEW_IDS = listOf("menu_item_lock", "btn_lock", "action_lock")
+    private val RECENTS_MENU_SIBLING_VIEW_IDS = listOf(
+        "menu_item_multi_window", "menu_item_app_info", "menu_item_split", "menu_item_small_window"
+    )
     private val LAUNCHER_CLICKABLE_LOCK_VIEW_IDS = listOf(
         "iv_lock", "lock_icon", "img_lock", "icon_lock", "task_lock",
         "recents_lock", "keep_open", "lock_task", "task_view_lock"
@@ -214,6 +217,7 @@ object RecentsLockGuardMatcher {
             val viewId = node.viewIdResourceName.lowercase(Locale.ROOT)
             if (firstMatch(combinedText, UNLOCK_ACTION_TOKENS) != null ||
                 firstMatch(viewId, LAUNCHER_LOCK_MENU_VIEW_IDS) != null ||
+                firstMatch(viewId, RECENTS_MENU_SIBLING_VIEW_IDS) != null ||
                 (node.isClickable && firstMatch(viewId, LAUNCHER_CLICKABLE_LOCK_VIEW_IDS) != null) ||
                 firstMatch(combinedText, RECENTS_MANAGE_TOKENS) != null ||
                 firstMatch(combinedText, RECENTS_MENU_SIBLING_TOKENS) != null ||
@@ -225,12 +229,39 @@ object RecentsLockGuardMatcher {
         return false
     }
 
+    /**
+     * Returns true if [nodes] contain a Recents card action menu signal (unlock token, lock or
+     * sibling menu button ID, or menu sibling label), excluding always-visible card lock icons
+     * and generic OEM security screen markers.
+     */
+    fun hasOpenRecentsMenuSignal(nodes: List<GuardNodeSnapshot>): Boolean {
+        for (node in nodes) {
+            val combinedText = buildNormalizedLabel(node.text, node.contentDescription)
+            val viewId = node.viewIdResourceName.lowercase(Locale.ROOT)
+            if (firstMatch(combinedText, UNLOCK_ACTION_TOKENS) != null ||
+                firstMatch(viewId, LAUNCHER_LOCK_MENU_VIEW_IDS) != null ||
+                firstMatch(viewId, RECENTS_MENU_SIBLING_VIEW_IDS) != null ||
+                firstMatch(combinedText, RECENTS_MENU_SIBLING_TOKENS) != null
+            ) {
+                return true
+            }
+        }
+        return false
+    }
+
     private val RECENTS_CONTEXT_CLASS_MARKERS = listOf(
         "recents", "overview", "task", "popup", "menu", "dialog", "bottomsheet"
     )
-
     private val RECENTS_CONTEXT_VIEW_ID_MARKERS = listOf(
-        "overview_panel", "recents_view", "clear_all", "btn_clear", "task_view", "menu_button", "snapshot"
+        "overview_panel", "recents_view", "recents_container", "recents_panel",
+        "clear_all", "btn_clear", "clearanimview", "clear_anim_view",
+        "task_view", "task_stack", "small_window", "recent_menu", "recent_card", "recent_task",
+        "menu_item_lock", "menu_item_multi_window", "menu_item_app_info",
+        "menu_button", "snapshot"
+    )
+    private val RECENTS_CHROME_PAIR_MARKERS = listOf(
+        "النوافذ المنبثقة", "floating windows", "مسح الكل", "حذف الكل", "clear all",
+        "التنظيف العميق", "deep clean", "فحص الحماية", "security scan"
     )
 
     fun isRecentsOrPopupContext(
@@ -241,10 +272,22 @@ object RecentsLockGuardMatcher {
         if (packageName == RecentsLockGuardPackages.SYSTEM_UI_PACKAGE) return true
         val lowerClass = className.lowercase(Locale.ROOT)
         if (RECENTS_CONTEXT_CLASS_MARKERS.any { lowerClass.contains(it) }) return true
+        val matchedChrome = HashSet<String>(4)
         for (node in nodes) {
             val viewId = node.viewIdResourceName.lowercase(Locale.ROOT)
             if (viewId.isNotBlank() && RECENTS_CONTEXT_VIEW_ID_MARKERS.any { viewId.contains(it) }) {
                 return true
+            }
+            if (matchedChrome.size < 2) {
+                val normalized = buildNormalizedLabel(node.text, node.contentDescription)
+                if (normalized.isNotBlank()) {
+                    for (marker in RECENTS_CHROME_PAIR_MARKERS) {
+                        if (normalized.contains(marker)) {
+                            matchedChrome.add(marker)
+                            if (matchedChrome.size >= 2) return true
+                        }
+                    }
+                }
             }
         }
         return hasUnlockOrMenuSignal(nodes)

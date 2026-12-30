@@ -870,4 +870,125 @@ class RecentsLockGuardMatcherTest {
         assertFalse(result.shouldBlock)
         assertEquals(RecentsGuardMatchType.NONE, result.matchType)
     }
+
+    @Test
+    fun isRecentsOrPopupContext_recognizesMiuiHyperOsIdsClassesAndPairedChromeLabels() {
+        assertFalse(
+            RecentsLockGuardMatcher.isRecentsOrPopupContext(
+                packageName = "com.miui.home",
+                className = "com.miui.home.launcher.Workspace",
+                nodes = listOf(GuardNodeSnapshot(text = "حصن"))
+            )
+        )
+        assertTrue(
+            RecentsLockGuardMatcher.isRecentsOrPopupContext(
+                packageName = "com.miui.home",
+                className = "com.miui.home.recents.views.RecentMenuView",
+                nodes = emptyList()
+            )
+        )
+        assertTrue(
+            RecentsLockGuardMatcher.isRecentsOrPopupContext(
+                packageName = "com.miui.home",
+                className = "com.miui.home.recents.views.TaskStackView",
+                nodes = emptyList()
+            )
+        )
+        val miuiIds = listOf(
+            "com.miui.home:id/recents_container",
+            "com.miui.home:id/clearanimview",
+            "com.miui.home:id/clear_anim_view",
+            "com.miui.home:id/task_stack",
+            "com.miui.home:id/small_window",
+            "com.miui.home:id/recent_menu",
+            "com.miui.home:id/menu_item_lock",
+            "com.miui.home:id/menu_item_multi_window",
+            "com.miui.home:id/menu_item_app_info",
+            "com.miui.home:id/recent_card",
+            "com.miui.home:id/recents_panel"
+        )
+        for (id in miuiIds) {
+            assertTrue(
+                "Expected Recents context for id=$id",
+                RecentsLockGuardMatcher.isRecentsOrPopupContext(
+                    packageName = "com.miui.home",
+                    className = "android.widget.FrameLayout",
+                    nodes = listOf(GuardNodeSnapshot(viewIdResourceName = id))
+                )
+            )
+        }
+        assertTrue(
+            RecentsLockGuardMatcher.isRecentsOrPopupContext(
+                packageName = "com.miui.home",
+                className = "android.widget.FrameLayout",
+                nodes = listOf(
+                    GuardNodeSnapshot(text = "النوافذ المنبثقة"),
+                    GuardNodeSnapshot(text = "مسح الكل")
+                )
+            )
+        )
+        assertTrue(
+            RecentsLockGuardMatcher.isRecentsOrPopupContext(
+                packageName = "com.miui.home",
+                className = "android.widget.FrameLayout",
+                nodes = listOf(
+                    GuardNodeSnapshot(text = "Deep clean"),
+                    GuardNodeSnapshot(text = "Security scan")
+                )
+            )
+        )
+        for (singleLabel in listOf("فحص الحماية", "التنظيف العميق", "الألعاب", "المنظف", "clear all")) {
+            assertFalse(
+                "Single label '$singleLabel' must not trigger Recents context",
+                RecentsLockGuardMatcher.isRecentsOrPopupContext(
+                    packageName = "com.miui.home",
+                    className = "android.widget.FrameLayout",
+                    nodes = listOf(GuardNodeSnapshot(text = singleLabel))
+                )
+            )
+        }
+    }
+
+    @Test
+    fun recentsMenuSiblingIds_signalOpenMenuWithoutBlockingWithoutLockAction() {
+        val siblingOnly = listOf(
+            GuardNodeSnapshot(text = "حصن", centerX = 540),
+            GuardNodeSnapshot(viewIdResourceName = "com.miui.home:id/menu_item_multi_window"),
+            GuardNodeSnapshot(viewIdResourceName = "com.miui.home:id/menu_item_app_info")
+        )
+        assertTrue(RecentsLockGuardMatcher.hasUnlockOrMenuSignal(siblingOnly))
+        assertTrue(RecentsLockGuardMatcher.hasOpenRecentsMenuSignal(siblingOnly))
+        assertFalse(
+            RecentsLockGuardMatcher.evaluate(
+                packageName = "com.miui.home",
+                isDefaultLauncher = true,
+                nodes = siblingOnly,
+                screenWidthPx = 1080
+            ).shouldBlock
+        )
+
+        val withLockButton = siblingOnly + GuardNodeSnapshot(
+            text = "قفل",
+            viewIdResourceName = "com.miui.home:id/menu_item_lock"
+        )
+        assertTrue(
+            RecentsLockGuardMatcher.evaluate(
+                packageName = "com.miui.home",
+                isDefaultLauncher = true,
+                nodes = withLockButton,
+                screenWidthPx = 1080
+            ).shouldBlock
+        )
+
+        assertFalse(
+            RecentsLockGuardMatcher.hasOpenRecentsMenuSignal(
+                listOf(GuardNodeSnapshot(text = "حصن"), GuardNodeSnapshot(text = "تعزيز السرعة"))
+            )
+        )
+        assertFalse(
+            RecentsLockGuardMatcher.hasOpenRecentsMenuSignal(
+                listOf(GuardNodeSnapshot(text = "حصن"), GuardNodeSnapshot(text = "إدارة"))
+            )
+        )
+    }
 }
