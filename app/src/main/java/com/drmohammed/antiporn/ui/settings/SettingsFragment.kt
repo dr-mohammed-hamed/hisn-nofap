@@ -277,6 +277,9 @@ class SettingsFragment : Fragment() {
             SettingsRowAction.PLUS_ICONS -> startActivity(
                 PlusCustomizationActivity.createIntent(ctx, PlusCustomizationActivity.SECTION_ICONS)
             )
+            SettingsRowAction.PLUS_APP_LOCK -> startActivity(
+                PlusCustomizationActivity.createIntent(ctx, PlusCustomizationActivity.SECTION_APP_LOCK)
+            )
             SettingsRowAction.PLUS_HOME_LOCK -> startActivity(
                 PlusCustomizationActivity.createIntent(ctx, PlusCustomizationActivity.SECTION_HERO_DO)
             )

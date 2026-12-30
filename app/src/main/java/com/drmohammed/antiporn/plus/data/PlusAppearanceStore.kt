@@ -2,6 +2,7 @@ package com.drmohammed.antiporn.plus.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.drmohammed.antiporn.plus.model.PlusAppLockTimeout
 import com.drmohammed.antiporn.plus.model.PlusAppearancePrefs
 import com.drmohammed.antiporn.plus.model.PlusBackdropStyleId
 import com.drmohammed.antiporn.plus.model.PlusFontId
@@ -65,22 +66,32 @@ class PlusAppearanceStore(context: Context) {
             }
         }
 
-    private fun loadFromDisk(): PlusAppearancePrefs = PlusAppearancePrefs(
-        themeId = PlusThemeId.fromWire(prefs.getString(KEY_THEME_ID, null)),
-        fontId = PlusFontId.fromWire(prefs.getString(KEY_FONT_ID, null)),
-        iconId = PlusIconId.fromWire(prefs.getString(KEY_ICON_ID, null)),
-        heroStyleId = PlusHeroStyleId.fromWire(prefs.getString(KEY_HERO_STYLE_ID, null)),
-        heroCustomPledge = prefs.getString(KEY_HERO_CUSTOM_PLEDGE, null)?.takeIf { it.isNotBlank() },
-        showHomeRibbon = prefs.getBoolean(KEY_SHOW_HOME_RIBBON, true),
-        showAccountabilityStar = prefs.getBoolean(KEY_SHOW_ACCOUNTABILITY_STAR, true),
-        customDoOrgName = prefs.getString(KEY_CUSTOM_DO_ORG_NAME, null)?.takeIf { it.isNotBlank() },
-        customDoLockScreenInfo = prefs.getString(KEY_CUSTOM_DO_LOCK_INFO, null)?.takeIf { it.isNotBlank() },
-        hideDoLockScreenInfo = prefs.getBoolean(KEY_HIDE_DO_LOCK_INFO, false),
-        waqfaStyleId = PlusWaqfaStyleId.fromWire(prefs.getString(KEY_WAQFA_STYLE_ID, null)),
-        backdropStyleId = PlusBackdropStyleId.fromWire(prefs.getString(KEY_BACKDROP_STYLE_ID, null))
-    )
+    private fun loadFromDisk(): PlusAppearancePrefs = runCatching {
+        PlusAppearancePrefs(
+            themeId = PlusThemeId.fromWire(safeGetString(KEY_THEME_ID)),
+            fontId = PlusFontId.fromWire(safeGetString(KEY_FONT_ID)),
+            iconId = PlusIconId.fromWire(safeGetString(KEY_ICON_ID)),
+            heroStyleId = PlusHeroStyleId.fromWire(safeGetString(KEY_HERO_STYLE_ID)),
+            heroCustomPledge = safeGetString(KEY_HERO_CUSTOM_PLEDGE)?.takeIf { it.isNotBlank() },
+            showHomeRibbon = safeGetBoolean(KEY_SHOW_HOME_RIBBON, true),
+            showAccountabilityStar = safeGetBoolean(KEY_SHOW_ACCOUNTABILITY_STAR, true),
+            customDoOrgName = safeGetString(KEY_CUSTOM_DO_ORG_NAME)?.takeIf { it.isNotBlank() },
+            customDoLockScreenInfo = safeGetString(KEY_CUSTOM_DO_LOCK_INFO)?.takeIf { it.isNotBlank() },
+            hideDoLockScreenInfo = safeGetBoolean(KEY_HIDE_DO_LOCK_INFO, false),
+            waqfaStyleId = PlusWaqfaStyleId.fromWire(safeGetString(KEY_WAQFA_STYLE_ID)),
+            backdropStyleId = PlusBackdropStyleId.fromWire(safeGetString(KEY_BACKDROP_STYLE_ID)),
+            appBiometricLockEnabled = safeGetBoolean(KEY_APP_BIOMETRIC_LOCK_ENABLED, false),
+            appBiometricLockTimeout = PlusAppLockTimeout.fromWire(safeGetString(KEY_APP_BIOMETRIC_LOCK_TIMEOUT))
+        )
+    }.getOrDefault(PlusAppearancePrefs())
 
-    private fun persistToDisk(value: PlusAppearancePrefs): Boolean =
+    private fun safeGetString(key: String): String? =
+        runCatching { prefs.getString(key, null) }.getOrNull()
+
+    private fun safeGetBoolean(key: String, defaultValue: Boolean): Boolean =
+        runCatching { prefs.getBoolean(key, defaultValue) }.getOrDefault(defaultValue)
+
+    private fun persistToDisk(value: PlusAppearancePrefs): Boolean = runCatching {
         prefs.edit()
             .putString(KEY_THEME_ID, value.themeId.wireName)
             .putString(KEY_FONT_ID, value.fontId.wireName)
@@ -94,7 +105,10 @@ class PlusAppearanceStore(context: Context) {
             .putBoolean(KEY_HIDE_DO_LOCK_INFO, value.hideDoLockScreenInfo)
             .putString(KEY_WAQFA_STYLE_ID, value.waqfaStyleId.wireName)
             .putString(KEY_BACKDROP_STYLE_ID, value.backdropStyleId.wireName)
+            .putBoolean(KEY_APP_BIOMETRIC_LOCK_ENABLED, value.appBiometricLockEnabled)
+            .putString(KEY_APP_BIOMETRIC_LOCK_TIMEOUT, value.appBiometricLockTimeout.wireName)
             .commit()
+    }.getOrDefault(false)
 
     companion object {
         const val PREFS_NAME = "hisn_plus_appearance_prefs"
@@ -110,5 +124,7 @@ class PlusAppearanceStore(context: Context) {
         private const val KEY_HIDE_DO_LOCK_INFO = "hide_do_lock_info"
         private const val KEY_WAQFA_STYLE_ID = "waqfa_style_id"
         private const val KEY_BACKDROP_STYLE_ID = "backdrop_style_id"
+        private const val KEY_APP_BIOMETRIC_LOCK_ENABLED = "app_biometric_lock_enabled"
+        private const val KEY_APP_BIOMETRIC_LOCK_TIMEOUT = "app_biometric_lock_timeout"
     }
 }

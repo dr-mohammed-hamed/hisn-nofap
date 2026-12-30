@@ -21,9 +21,12 @@ data class SplashPresentationDecision(
 )
 
 /**
- * Pure-JVM policy determining whether the geometric AVD splash should run on cold start
- * and which accent palette it should use, respecting LowRamDeviceProfile, Hisn Plus
- * stealth icons, and active Plus themes.
+ * Pure-JVM policy determining whether the in-app geometric AVD splash overlay should run
+ * on cold start and which accent palette it should use.
+ *
+ * Skips on warm starts, restored state (rotation/theme change/`recreate()`), non-launcher
+ * launches (widgets, notifications, deep links), pending app-lock prompts, low-RAM devices,
+ * and stealth icons across all supported API levels so stealth icons never leak the shield.
  */
 object SplashPresentationPolicy {
 
@@ -43,12 +46,22 @@ object SplashPresentationPolicy {
         isLowRam: Boolean,
         isPlusActive: Boolean,
         activeIconId: PlusIconId,
-        activeThemeId: PlusThemeId
+        activeThemeId: PlusThemeId,
+        isRestoredState: Boolean = false,
+        isLauncherLaunch: Boolean = true,
+        isAppLockPending: Boolean = false
     ): SplashPresentationDecision {
         val effectiveIcon = if (isPlusActive) activeIconId else PlusIconId.DEFAULT
         val effectiveTheme = if (isPlusActive) activeThemeId else PlusThemeId.DEFAULT_EMERALD
 
-        if (hasShownColdSplash || isLowRam || isStealthIcon(effectiveIcon)) {
+        if (
+            hasShownColdSplash ||
+            isLowRam ||
+            isRestoredState ||
+            !isLauncherLaunch ||
+            isAppLockPending ||
+            isStealthIcon(effectiveIcon)
+        ) {
             return SplashPresentationDecision(
                 mode = SplashMode.SKIP,
                 accent = SplashAccentVariant.EMERALD

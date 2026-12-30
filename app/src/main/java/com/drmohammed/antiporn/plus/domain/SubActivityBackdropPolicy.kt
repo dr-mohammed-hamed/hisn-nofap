@@ -10,6 +10,7 @@ object SubActivityBackdropPolicy {
 
     private val EXCLUDED_SIMPLE_NAMES: Set<String> = setOf(
         "MainActivity",
+        "PlusAppLockActivity",
         "WaqfaGateActivity",
         "AppGuideActivity",
         "HisnKioskHostActivity",

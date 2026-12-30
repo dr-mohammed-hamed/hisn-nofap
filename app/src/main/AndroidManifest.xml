@@ -577,6 +577,13 @@
             android:launchMode="singleTop"
             android:label="@string/plus_studio_title" />
 
+        <!-- Hisn Plus Biometric App Lock Overlay -->
+        <activity
+            android:name=".plus.ui.PlusAppLockActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.Antiporn" />
+
         <!-- Hisn Plus Home Screen Widgets -->
         <activity
             android:name=".plus.widget.EmergencyFortressWidgetConfirmActivity"

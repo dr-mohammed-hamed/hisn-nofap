@@ -127,4 +127,46 @@ class SplashPresentationPolicyTest {
             assertEquals("Expected THEME_PRIMARY for $theme", SplashAccentVariant.THEME_PRIMARY, decision.accent)
         }
     }
+
+    @Test
+    fun skipsWhenRestoredState() {
+        val decision = SplashPresentationPolicy.resolve(
+            hasShownColdSplash = false,
+            isLowRam = false,
+            isPlusActive = false,
+            activeIconId = PlusIconId.DEFAULT,
+            activeThemeId = PlusThemeId.DEFAULT_EMERALD,
+            isRestoredState = true
+        )
+        assertEquals(SplashMode.SKIP, decision.mode)
+        assertEquals(SplashAccentVariant.EMERALD, decision.accent)
+    }
+
+    @Test
+    fun skipsOnNonLauncherLaunch() {
+        val decision = SplashPresentationPolicy.resolve(
+            hasShownColdSplash = false,
+            isLowRam = false,
+            isPlusActive = false,
+            activeIconId = PlusIconId.DEFAULT,
+            activeThemeId = PlusThemeId.DEFAULT_EMERALD,
+            isLauncherLaunch = false
+        )
+        assertEquals(SplashMode.SKIP, decision.mode)
+        assertEquals(SplashAccentVariant.EMERALD, decision.accent)
+    }
+
+    @Test
+    fun skipsWhenAppLockIsPending() {
+        val decision = SplashPresentationPolicy.resolve(
+            hasShownColdSplash = false,
+            isLowRam = false,
+            isPlusActive = false,
+            activeIconId = PlusIconId.DEFAULT,
+            activeThemeId = PlusThemeId.DEFAULT_EMERALD,
+            isAppLockPending = true
+        )
+        assertEquals(SplashMode.SKIP, decision.mode)
+        assertEquals(SplashAccentVariant.EMERALD, decision.accent)
+    }
 }

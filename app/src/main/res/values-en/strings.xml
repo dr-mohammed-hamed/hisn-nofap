@@ -4652,4 +4652,27 @@
     <string name="plus_studio_tab_home_waqfa">Home &amp; Waqfa</string>
     <string name="plus_studio_tab_badges">Badges</string>
     <string name="plus_studio_trial_to_apply">Try 48h free to apply your choice</string>
+
+    <string name="plus_app_lock_title">Biometric App Lock</string>
+    <string name="plus_app_lock_subtitle">Require fingerprint or device lock when opening Hisn</string>
+    <string name="plus_app_lock_timeout_label">Auto-lock timeout</string>
+    <string name="plus_app_lock_timeout_immediate">Immediately</string>
+    <string name="plus_app_lock_timeout_30s">After 30 seconds</string>
+    <string name="plus_app_lock_timeout_1m">After 1 minute</string>
+    <string name="plus_app_lock_screen_title_branded">Hisn is locked</string>
+    <string name="plus_app_lock_screen_title_stealth">App is locked</string>
+    <string name="plus_app_lock_screen_subtitle">Verify your identity to continue</string>
+    <string name="plus_app_lock_screen_retry_cta">Unlock</string>
+    <string name="plus_app_lock_prompt_title_branded">Unlock Hisn</string>
+    <string name="plus_app_lock_prompt_title_stealth">Verify identity</string>
+    <string name="plus_app_lock_prompt_subtitle">Use fingerprint or screen lock to continue</string>
+    <string name="plus_app_lock_enable_prompt_title">Enable app lock</string>
+    <string name="plus_app_lock_disable_prompt_title">Disable app lock</string>
+    <string name="plus_app_lock_enable_success">Biometric app lock enabled</string>
+    <string name="plus_app_lock_disable_success">Biometric app lock disabled</string>
+    <string name="plus_app_lock_auth_failed">Authentication failed, please try again</string>
+    <string name="plus_app_lock_unavailable_hint">Set up a fingerprint or screen lock in phone settings first</string>
+    <string name="plus_app_lock_settings_row_title">Biometric App Lock</string>
+    <string name="plus_app_lock_settings_row_subtitle">Protect app launch with fingerprint or screen lock</string>
+    <string name="plus_app_lock_honest_note">Works with stealth icons to protect the app when tapped, and locks immediately when the screen turns off.</string>
 </resources>

@@ -82,6 +82,7 @@ class SettingsHubListBuilderTest {
         assertEquals(
             listOf(
                 SettingsRowAction.PLUS_ICONS,
+                SettingsRowAction.PLUS_APP_LOCK,
                 SettingsRowAction.PLUS_THEMES,
                 SettingsRowAction.PLUS_FONTS,
                 SettingsRowAction.PLUS_HOME_LOCK,

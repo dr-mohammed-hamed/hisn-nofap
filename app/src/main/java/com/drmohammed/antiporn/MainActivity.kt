@@ -66,6 +66,7 @@ import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.viewModel
 import com.drmohammed.antiporn.plus.data.PlusAppearanceStore
 import com.drmohammed.antiporn.plus.data.PlusEntitlementStore
+import com.drmohammed.antiporn.plus.domain.PlusAppLockCoordinator
 import com.drmohammed.antiporn.plus.domain.PlusEntitlementManager
 import com.drmohammed.antiporn.plus.domain.PlusThemeApplier
 import com.drmohammed.antiporn.plus.model.PlusBackdropStyleId
@@ -103,6 +104,7 @@ class MainActivity : AppCompatActivity(),
     private val mainViewModel: MainViewModel by viewModel()
     private val plusEntitlementManager: PlusEntitlementManager by inject()
     private val plusAppearanceStore: PlusAppearanceStore by inject()
+    private val plusAppLockCoordinator: PlusAppLockCoordinator by inject()
     private var appliedBackdropThemeId: com.drmohammed.antiporn.plus.model.PlusThemeId? = null
     private var hasRequestedThemeRecreate: Boolean = false
     private var hasAppliedInitialBackdropVeil = false
@@ -256,12 +258,17 @@ class MainActivity : AppCompatActivity(),
 
         val isPlusActiveNow = plusEntitlementManager.isPlusActiveNow()
         val currentAppearancePrefs = plusAppearanceStore.currentPrefs()
+        val isLauncherLaunch = intent?.action == Intent.ACTION_MAIN
+        val isAppLockPending = plusAppLockCoordinator.isUnlockCurrentlyRequired(javaClass.name)
         splashController = SplashAnimationController(this).apply {
             showIfColdBoot(
                 isLowRam = isLowRam,
                 isPlusActive = isPlusActiveNow,
                 activeIconId = currentAppearancePrefs.iconId,
                 activeThemeId = currentAppearancePrefs.themeId,
+                isRestoredState = savedInstanceState != null,
+                isLauncherLaunch = isLauncherLaunch,
+                isAppLockPending = isAppLockPending,
                 onComplete = {
                     restoreOffscreenPageLimitIfNeeded()
                 }
@@ -367,6 +374,7 @@ class MainActivity : AppCompatActivity(),
                 hasMarkedStartupHealthy = true
             }
         }
+        val isLockedAtResume = plusAppLockCoordinator.isUnlockCurrentlyRequired(javaClass.name)
         resumeSyncJob?.cancel()
         resumeSyncJob = lifecycleScope.launch(Dispatchers.IO) {
             val appCtx = applicationContext
@@ -386,10 +394,12 @@ class MainActivity : AppCompatActivity(),
                 CurfewEnforcer.syncBlockStateAsync(appCtx)
                 com.drmohammed.antiporn.core.util.RecentsExclusionController
                     .syncTaskExclusionOffMain(appCtx, excludeFromRecents)
-                withContext(Dispatchers.Main) {
-                    if (!isFinishing && !isDestroyed && stillDeviceOwner) {
-                        BatteryExemptionHelper.consumePendingRemotePromptIfNeeded(this@MainActivity)
-                        checkAndShowColorOsOStopGuidanceIfNeeded()
+                if (!isLockedAtResume) {
+                    withContext(Dispatchers.Main) {
+                        if (!isFinishing && !isDestroyed && stillDeviceOwner && !plusAppLockCoordinator.isUnlockCurrentlyRequired(javaClass.name)) {
+                            BatteryExemptionHelper.consumePendingRemotePromptIfNeeded(this@MainActivity)
+                            checkAndShowColorOsOStopGuidanceIfNeeded()
+                        }
                     }
                 }
                 if (!stillDeviceOwner) {
@@ -420,7 +430,9 @@ class MainActivity : AppCompatActivity(),
                 delay(LOW_RAM_HOUSEKEEPING_DELAY_MS)
             }
             AppInventoryManager.getInstance(appCtx).syncInventoryToCloudAsync()
-            syncPendingPlusAndWelcomeIfNeeded()
+            if (!isLockedAtResume && !plusAppLockCoordinator.isUnlockCurrentlyRequired(javaClass.name)) {
+                syncPendingPlusAndWelcomeIfNeeded()
+            }
         }
     }
 
@@ -559,7 +571,9 @@ class MainActivity : AppCompatActivity(),
         colorOsGuidanceJob = null
         splashController?.cancel()
         splashController = null
-        restoreOffscreenPageLimitIfNeeded()
+        if (!plusAppLockCoordinator.isUnlockCurrentlyRequired(javaClass.name)) {
+            restoreOffscreenPageLimitIfNeeded()
+        }
     }
 
     private fun restoreOffscreenPageLimitIfNeeded() {

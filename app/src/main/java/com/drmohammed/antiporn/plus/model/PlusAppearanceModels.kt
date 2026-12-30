@@ -76,6 +76,17 @@ enum class PlusBackdropStyleId(val wireName: String) {
     }
 }
 
+enum class PlusAppLockTimeout(val wireName: String, val timeoutMs: Long) {
+    IMMEDIATE("IMMEDIATE", 0L),
+    SECONDS_30("SECONDS_30", 30_000L),
+    MINUTE_1("MINUTE_1", 60_000L);
+
+    companion object {
+        fun fromWire(value: String?): PlusAppLockTimeout =
+            entries.firstOrNull { it.wireName == value } ?: SECONDS_30
+    }
+}
+
 /**
  * User-configurable appearance preferences unlocked by Hisn Plus.
  * Both [showHomeRibbon] and [showAccountabilityStar] default to true when Plus is active.
@@ -92,5 +103,7 @@ data class PlusAppearancePrefs(
     val customDoLockScreenInfo: String? = null,
     val hideDoLockScreenInfo: Boolean = false,
     val waqfaStyleId: PlusWaqfaStyleId = PlusWaqfaStyleId.CLASSIC,
-    val backdropStyleId: PlusBackdropStyleId = PlusBackdropStyleId.SOFT_BLUR
+    val backdropStyleId: PlusBackdropStyleId = PlusBackdropStyleId.SOFT_BLUR,
+    val appBiometricLockEnabled: Boolean = false,
+    val appBiometricLockTimeout: PlusAppLockTimeout = PlusAppLockTimeout.SECONDS_30
 )

@@ -5,12 +5,12 @@ import androidx.annotation.VisibleForTesting
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.drmohammed.antiporn.R
-import com.drmohammed.antiporn.core.engine.DeviceOwnerBrandingManager
 import com.drmohammed.antiporn.plus.data.PlusAppearanceStore
 import com.drmohammed.antiporn.plus.domain.PlusAccountabilityBadgeSyncer
 import com.drmohammed.antiporn.plus.domain.PlusEntitlementManager
 import com.drmohammed.antiporn.plus.domain.PlusHomeAndWaqfaResolver
 import com.drmohammed.antiporn.plus.domain.PlusIconSwitcher
+import com.drmohammed.antiporn.plus.model.PlusAppLockTimeout
 import com.drmohammed.antiporn.plus.model.PlusBackdropStyleId
 import com.drmohammed.antiporn.plus.model.PlusFontId
 import com.drmohammed.antiporn.plus.model.PlusHeroStyleId
@@ -75,12 +75,18 @@ class PlusCustomizationViewModel(
     private val isApplyingIcon = AtomicBoolean(false)
     private val isStartingTrial = AtomicBoolean(false)
     private var appearanceMutationJob: Job? = null
-    private var doBrandingJob: Job? = null
     private var homeRibbonJob: Job? = null
     private var accountabilityStarJob: Job? = null
     private var heroMutationJob: Job? = null
     private var waqfaMutationJob: Job? = null
     private var hasRestoredFromBundle = false
+    private val settingsMutator = PlusCustomizationSettingsMutator(
+        application = application,
+        appearanceStore = appearanceStore,
+        entitlementManager = entitlementManager,
+        events = _events,
+        scopeProvider = { activeScope }
+    )
 
     init {
         activeScope.launch {
@@ -187,57 +193,10 @@ class PlusCustomizationViewModel(
         }
     }
 
-    fun onSaveDoBranding(orgName: String, lockInfo: String, hideLockInfo: Boolean) {
-        if (!entitlementManager.isPlusActiveNow()) {
-            _events.tryEmit(PlusCustomizationEvent.OpenPaywall)
-            return
-        }
-        val cleanOrg = orgName.trim().take(DeviceOwnerBrandingManager.MAX_CUSTOM_ORG_NAME_CHARS).ifBlank { null }
-        val cleanLock = lockInfo.trim().take(DeviceOwnerBrandingManager.MAX_CUSTOM_LOCK_INFO_CHARS).ifBlank { null }
-        doBrandingJob?.cancel()
-        doBrandingJob = activeScope.launch {
-            val saved = appearanceStore.update {
-                it.copy(
-                    customDoOrgName = cleanOrg,
-                    customDoLockScreenInfo = cleanLock,
-                    hideDoLockScreenInfo = hideLockInfo
-                )
-            }
-            if (!saved) {
-                _events.emit(PlusCustomizationEvent.ShowFeedback(R.string.plus_studio_save_failed, isError = true))
-                return@launch
-            }
-            withContext(Dispatchers.IO) {
-                DeviceOwnerBrandingManager.applyBrandingBlocking(getApplication())
-            }
-            _events.emit(PlusCustomizationEvent.ShowFeedback(R.string.plus_do_saved_ok))
-        }
-    }
+    fun onSaveDoBranding(orgName: String, lockInfo: String, hideLockInfo: Boolean) =
+        settingsMutator.saveDoBranding(orgName, lockInfo, hideLockInfo)
 
-    fun onResetDoBranding() {
-        if (!entitlementManager.isPlusActiveNow()) {
-            _events.tryEmit(PlusCustomizationEvent.OpenPaywall)
-            return
-        }
-        doBrandingJob?.cancel()
-        doBrandingJob = activeScope.launch {
-            val saved = appearanceStore.update {
-                it.copy(
-                    customDoOrgName = null,
-                    customDoLockScreenInfo = null,
-                    hideDoLockScreenInfo = false
-                )
-            }
-            if (!saved) {
-                _events.emit(PlusCustomizationEvent.ShowFeedback(R.string.plus_studio_save_failed, isError = true))
-                return@launch
-            }
-            withContext(Dispatchers.IO) {
-                DeviceOwnerBrandingManager.applyBrandingBlocking(getApplication())
-            }
-            _events.emit(PlusCustomizationEvent.ShowFeedback(R.string.plus_do_reset_ok))
-        }
-    }
+    fun onResetDoBranding() = settingsMutator.resetDoBranding()
 
     fun onApplyPreviewClicked() {
         val themeId = previewTheme.value
@@ -328,6 +287,10 @@ class PlusCustomizationViewModel(
             plusAccountabilityBadgeSyncer?.syncMyBadgeIfCloudEnabled()
         }
     }
+
+    fun onToggleAppBiometricLock(enabled: Boolean) = settingsMutator.toggleAppBiometricLock(enabled)
+
+    fun onAppLockTimeoutSelected(timeout: PlusAppLockTimeout) = settingsMutator.selectAppLockTimeout(timeout)
 
     fun onHeroStyleSelected(styleId: PlusHeroStyleId) {
         selectedHero.value = styleId

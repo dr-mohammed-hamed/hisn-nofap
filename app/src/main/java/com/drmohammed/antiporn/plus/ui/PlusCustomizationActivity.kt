@@ -17,6 +17,7 @@ import androidx.recyclerview.widget.PagerSnapHelper
 import androidx.recyclerview.widget.RecyclerView
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.databinding.ActivityPlusCustomizationBinding
+import com.drmohammed.antiporn.plus.domain.PlusAppLockCoordinator
 import com.drmohammed.antiporn.plus.domain.PlusThemeApplier
 import com.drmohammed.antiporn.plus.model.PlusBackdropStyleId
 import com.drmohammed.antiporn.plus.model.PlusFontId
@@ -36,6 +37,7 @@ import org.koin.androidx.viewmodel.ext.android.viewModel
 class PlusCustomizationActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityPlusCustomizationBinding
+    private lateinit var appLockBinder: PlusAppLockSectionBinder
     private lateinit var iconsAndBrandingBinder: PlusIconsAndBrandingSectionBinder
     private lateinit var homeAndWaqfaBinder: PlusHomeAndWaqfaSectionBinder
     private lateinit var fontOptionsBinder: PlusFontOptionsBinder
@@ -43,6 +45,7 @@ class PlusCustomizationActivity : AppCompatActivity() {
     private lateinit var themeClosetLayoutManager: LinearLayoutManager
     private val themeClosetSnapHelper = PagerSnapHelper()
     private val viewModel: PlusCustomizationViewModel by viewModel()
+    private val appLockCoordinator: PlusAppLockCoordinator by inject()
     private val plusThemeApplier: PlusThemeApplier by inject()
     private var lastSyncedHostBackdropKey: Triple<Boolean, PlusThemeId, PlusBackdropStyleId>? = null
     private var suppressSwitchCallbacks = false
@@ -94,6 +97,12 @@ class PlusCustomizationActivity : AppCompatActivity() {
         }
 
         setupThemeClosetCarousel()
+        appLockBinder = PlusAppLockSectionBinder(
+            this, binding, appLockCoordinator,
+            onOpenPaywall = { handleEvent(PlusCustomizationEvent.OpenPaywall) },
+            onToggleConfirmed = { viewModel.onToggleAppBiometricLock(it) },
+            onTimeoutSelected = { viewModel.onAppLockTimeoutSelected(it) }
+        ).also { it.restoreAndInitPrompt(savedInstanceState) }
         fontOptionsBinder = PlusFontOptionsBinder(this, binding) { viewModel.onFontSelected(it) }
         iconsAndBrandingBinder = PlusIconsAndBrandingSectionBinder(
             this, binding,
@@ -128,6 +137,7 @@ class PlusCustomizationActivity : AppCompatActivity() {
         super.onSaveInstanceState(outState)
         val state = viewModel.uiState.value
         if (::tabRouter.isInitialized) outState.putInt(KEY_SELECTED_TAB, tabRouter.selectedTabIndex)
+        if (::appLockBinder.isInitialized) appLockBinder.saveState(outState)
         outState.putString(KEY_PREVIEW_THEME, state.previewThemeId.name)
         outState.putString(KEY_PREVIEW_FONT, state.previewFontId.name)
         outState.putString(KEY_PREVIEW_BACKDROP_STYLE, state.previewBackdropStyleId.name)
@@ -233,6 +243,7 @@ class PlusCustomizationActivity : AppCompatActivity() {
             }
             viewModel.onToggleAccountabilityStar(isChecked)
         }
+        appLockBinder.bindListeners()
         iconsAndBrandingBinder.bindListeners()
         homeAndWaqfaBinder.bindListeners()
     }
@@ -304,6 +315,7 @@ class PlusCustomizationActivity : AppCompatActivity() {
         }
 
         fontOptionsBinder.renderIfChanged(state.previewFontId, state.savedPrefs.fontId)
+        appLockBinder.render(state)
         iconsAndBrandingBinder.render(state)
         homeAndWaqfaBinder.render(state)
     }
@@ -336,7 +348,9 @@ class PlusCustomizationActivity : AppCompatActivity() {
                 )
             }
             PlusCustomizationEvent.ResetTogglesFromSaved -> {
-                syncSavedSwitches(viewModel.uiState.value)
+                val current = viewModel.uiState.value
+                syncSavedSwitches(current)
+                if (::appLockBinder.isInitialized) appLockBinder.resetFromSaved(current)
             }
         }
     }
@@ -358,6 +372,7 @@ class PlusCustomizationActivity : AppCompatActivity() {
         const val SECTION_THEMES = "themes"
         const val SECTION_FONTS = "fonts"
         const val SECTION_ICONS = "icons"
+        const val SECTION_APP_LOCK = "app_lock"
         const val SECTION_HERO_DO = "hero_do"
         const val SECTION_HOME_HERO = "home_hero"
         const val SECTION_WAQFA = "waqfa"

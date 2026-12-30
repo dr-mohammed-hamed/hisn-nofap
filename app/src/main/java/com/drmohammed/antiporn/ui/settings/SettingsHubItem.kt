@@ -11,6 +11,7 @@ enum class SettingsRowAction {
     NOTIFICATIONS,
     PLUS_THEMES,
     PLUS_ICONS,
+    PLUS_APP_LOCK,
     PLUS_FONTS,
     PLUS_HOME_LOCK,
     PLUS_WAQFA_THEMES,

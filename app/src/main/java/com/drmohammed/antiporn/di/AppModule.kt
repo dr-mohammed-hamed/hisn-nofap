@@ -247,6 +247,7 @@ val appModule = module {
     }
     single { com.drmohammed.antiporn.plus.domain.PlusIconSwitcher(androidContext()) }
     single { com.drmohammed.antiporn.plus.domain.PlusThemeApplier(get(), get()) }
+    single { com.drmohammed.antiporn.plus.domain.PlusAppLockCoordinator(androidContext(), get(), get()) }
     single { com.drmohammed.antiporn.plus.domain.PlusAccountabilityBadgeSyncer(androidContext(), get(), get(), get()) }
 
     // ViewModels

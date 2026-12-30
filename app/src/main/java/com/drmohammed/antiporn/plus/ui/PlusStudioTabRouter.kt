@@ -1,5 +1,7 @@
 package com.drmohammed.antiporn.plus.ui
 
+import android.graphics.Rect
+import android.view.ViewGroup
 import androidx.core.view.isVisible
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.databinding.ActivityPlusCustomizationBinding
@@ -40,6 +42,7 @@ class PlusStudioTabRouter(
         applyTab(initialTab)
         if (savedTabIndex !in TAB_STEALTH..TAB_BADGES) {
             val targetView = when (initialSection) {
+                PlusCustomizationActivity.SECTION_APP_LOCK -> binding.sectionAppLock
                 PlusCustomizationActivity.SECTION_HERO_DO -> binding.sectionHeroDo
                 PlusCustomizationActivity.SECTION_FONTS -> binding.sectionFonts
                 PlusCustomizationActivity.SECTION_WAQFA -> binding.sectionWaqfa
@@ -47,7 +50,11 @@ class PlusStudioTabRouter(
             }
             targetView?.let { anchor ->
                 binding.scrollPlusStudio.post {
-                    binding.scrollPlusStudio.smoothScrollTo(0, anchor.top)
+                    val content = binding.scrollPlusStudio.getChildAt(0) as? ViewGroup ?: return@post
+                    val rect = Rect()
+                    anchor.getDrawingRect(rect)
+                    content.offsetDescendantRectToMyCoords(anchor, rect)
+                    binding.scrollPlusStudio.smoothScrollTo(0, rect.top)
                 }
             }
         }

@@ -5134,4 +5134,27 @@
     <string name="plus_studio_tab_home_waqfa">الرئيسية ووقفة</string>
     <string name="plus_studio_tab_badges">الشارات</string>
     <string name="plus_studio_trial_to_apply">جرّب 48 ساعة مجاناً لتطبيق اختيارك</string>
+
+    <string name="plus_app_lock_title">قفل التطبيق بالبصمة</string>
+    <string name="plus_app_lock_subtitle">اطلب البصمة أو قفل الهاتف عند فتح حصن</string>
+    <string name="plus_app_lock_timeout_label">إعادة القفل تلقائياً</string>
+    <string name="plus_app_lock_timeout_immediate">فوراً</string>
+    <string name="plus_app_lock_timeout_30s">بعد 30 ثانية</string>
+    <string name="plus_app_lock_timeout_1m">بعد دقيقة</string>
+    <string name="plus_app_lock_screen_title_branded">حِصْن مقفل</string>
+    <string name="plus_app_lock_screen_title_stealth">التطبيق مقفل</string>
+    <string name="plus_app_lock_screen_subtitle">تحقّق من هويتك للمتابعة</string>
+    <string name="plus_app_lock_screen_retry_cta">افتح القفل</string>
+    <string name="plus_app_lock_prompt_title_branded">فتح تطبيق حِصْن</string>
+    <string name="plus_app_lock_prompt_title_stealth">تأكيد الهوية</string>
+    <string name="plus_app_lock_prompt_subtitle">استخدم البصمة أو قفل الشاشة للمتابعة</string>
+    <string name="plus_app_lock_enable_prompt_title">تفعيل قفل التطبيق</string>
+    <string name="plus_app_lock_disable_prompt_title">تعطيل قفل التطبيق</string>
+    <string name="plus_app_lock_enable_success">تم تفعيل قفل التطبيق بالبصمة</string>
+    <string name="plus_app_lock_disable_success">تم تعطيل قفل التطبيق بالبصمة</string>
+    <string name="plus_app_lock_auth_failed">تعذّر التحقق من الهوية، حاول مرة أخرى</string>
+    <string name="plus_app_lock_unavailable_hint">أضف بصمة أو قفل شاشة من إعدادات الهاتف أولاً</string>
+    <string name="plus_app_lock_settings_row_title">قفل التطبيق بالبصمة</string>
+    <string name="plus_app_lock_settings_row_subtitle">حماية فتح التطبيق ببصمتك أو رمز الهاتف</string>
+    <string name="plus_app_lock_honest_note">يعمل مع أيقونات التمويه لحماية التطبيق حتى عند الضغط عليها، ويُقفل فوراً عند إطفاء الشاشة.</string>
 </resources>

@@ -98,6 +98,13 @@ class AntiPornApplication : Application(), Configuration.Provider {
                     registerActivityLifecycleCallbacks(themeApplier.createLifecycleCallbacks())
                 }
 
+            GlobalContext.getOrNull()
+                ?.getOrNull<com.drmohammed.antiporn.plus.domain.PlusAppLockCoordinator>()
+                ?.let { appLockCoordinator ->
+                    registerActivityLifecycleCallbacks(appLockCoordinator.createLifecycleCallbacks())
+                    appLockCoordinator.registerScreenOffReceiver()
+                }
+
             val plusEntitlementManager = GlobalContext.getOrNull()
                 ?.getOrNull<com.drmohammed.antiporn.plus.domain.PlusEntitlementManager>()
             val plusIconSwitcher = GlobalContext.getOrNull()

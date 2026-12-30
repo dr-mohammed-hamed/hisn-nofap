@@ -107,9 +107,10 @@
         <item name="fontFamily">?attr/hisnFontFamily</item>
     </style>
 
-    <!-- Splash Screen Starting Theme (Adapts to Day surface & active launcher alias icon) -->
+    <!-- Splash Screen Starting Theme (Day surface; transparent icon on API 24-30 so custom AVD draws cleanly) -->
     <style name="Theme.Antiporn.Starting" parent="Theme.SplashScreen">
         <item name="windowSplashScreenBackground">@color/md_theme_light_surface</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_transparent</item>
         <item name="postSplashScreenTheme">@style/Theme.Antiporn</item>
     </style>
 

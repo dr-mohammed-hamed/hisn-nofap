@@ -126,6 +126,128 @@
                     </com.google.android.material.card.MaterialCardView>
 
                     <com.google.android.material.card.MaterialCardView
+                        android:id="@+id/sectionAppLock"
+                        style="@style/Widget.Hisn.Card.Surface"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical"
+                            android:padding="16dp">
+
+                            <LinearLayout
+                                android:id="@+id/rowAppBiometricLock"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:background="?attr/selectableItemBackground"
+                                android:clickable="true"
+                                android:focusable="true"
+                                android:gravity="center_vertical"
+                                android:minHeight="@dimen/hisn_touch_min"
+                                android:orientation="horizontal">
+
+                                <LinearLayout
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_weight="1"
+                                    android:orientation="vertical">
+
+                                    <TextView
+                                        android:layout_width="match_parent"
+                                        android:layout_height="wrap_content"
+                                        android:labelFor="@id/switchAppBiometricLock"
+                                        android:text="@string/plus_app_lock_title"
+                                        android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
+                                        android:textColor="?attr/colorOnSurface" />
+
+                                    <TextView
+                                        android:layout_width="match_parent"
+                                        android:layout_height="wrap_content"
+                                        android:layout_marginTop="2dp"
+                                        android:text="@string/plus_app_lock_subtitle"
+                                        android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                                        android:textColor="?attr/colorOnSurfaceVariant" />
+                                </LinearLayout>
+
+                                <com.google.android.material.materialswitch.MaterialSwitch
+                                    android:id="@+id/switchAppBiometricLock"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginStart="12dp"
+                                    android:minWidth="@dimen/hisn_touch_min"
+                                    android:minHeight="@dimen/hisn_touch_min" />
+                            </LinearLayout>
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="8dp"
+                                android:text="@string/plus_app_lock_honest_note"
+                                android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                                android:textColor="?attr/colorOnSurfaceVariant" />
+
+                            <LinearLayout
+                                android:id="@+id/containerAppLockTimeout"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="12dp"
+                                android:orientation="vertical"
+                                android:visibility="gone">
+
+                                <TextView
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:text="@string/plus_app_lock_timeout_label"
+                                    android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
+                                    android:textColor="?attr/colorOnSurfaceVariant" />
+
+                                <HorizontalScrollView
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="6dp"
+                                    android:fadingEdgeLength="24dp"
+                                    android:requiresFadingEdge="horizontal"
+                                    android:scrollbars="none">
+
+                                    <com.google.android.material.chip.ChipGroup
+                                        android:id="@+id/chipGroupAppLockTimeout"
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        app:chipSpacingHorizontal="8dp"
+                                        app:selectionRequired="true"
+                                        app:singleLine="true"
+                                        app:singleSelection="true">
+
+                                        <com.google.android.material.chip.Chip
+                                            android:id="@+id/chipAppLockImmediate"
+                                            style="@style/Widget.Hisn.Chip.Filter"
+                                            android:layout_width="wrap_content"
+                                            android:layout_height="wrap_content"
+                                            android:text="@string/plus_app_lock_timeout_immediate" />
+
+                                        <com.google.android.material.chip.Chip
+                                            android:id="@+id/chipAppLock30s"
+                                            style="@style/Widget.Hisn.Chip.Filter"
+                                            android:layout_width="wrap_content"
+                                            android:layout_height="wrap_content"
+                                            android:text="@string/plus_app_lock_timeout_30s" />
+
+                                        <com.google.android.material.chip.Chip
+                                            android:id="@+id/chipAppLock1m"
+                                            style="@style/Widget.Hisn.Chip.Filter"
+                                            android:layout_width="wrap_content"
+                                            android:layout_height="wrap_content"
+                                            android:text="@string/plus_app_lock_timeout_1m" />
+                                    </com.google.android.material.chip.ChipGroup>
+                                </HorizontalScrollView>
+                            </LinearLayout>
+                        </LinearLayout>
+                    </com.google.android.material.card.MaterialCardView>
+
+                    <com.google.android.material.card.MaterialCardView
                         android:id="@+id/sectionHeroDo"
                         style="@style/Widget.Hisn.Card.Surface"
                         android:layout_width="match_parent"

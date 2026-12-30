@@ -61,6 +61,9 @@ class SplashAnimationController(private val activity: Activity) {
         isPlusActive: Boolean = false,
         activeIconId: PlusIconId = PlusIconId.DEFAULT,
         activeThemeId: PlusThemeId = PlusThemeId.DEFAULT_EMERALD,
+        isRestoredState: Boolean = false,
+        isLauncherLaunch: Boolean = true,
+        isAppLockPending: Boolean = false,
         onComplete: (() -> Unit)? = null
     ) {
         if (activity.isFinishing || activity.isDestroyed) {
@@ -73,11 +76,16 @@ class SplashAnimationController(private val activity: Activity) {
             isLowRam = isLowRam,
             isPlusActive = isPlusActive,
             activeIconId = activeIconId,
-            activeThemeId = activeThemeId
+            activeThemeId = activeThemeId,
+            isRestoredState = isRestoredState,
+            isLauncherLaunch = isLauncherLaunch,
+            isAppLockPending = isAppLockPending
         )
 
         if (decision.mode == SplashMode.SKIP) {
-            hasShownColdSplash = true
+            if (isRestoredState) {
+                hasShownColdSplash = true
+            }
             onComplete?.invoke()
             return
         }

@@ -21,6 +21,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -215,6 +216,35 @@ class PlusCustomizationViewModelTest {
 
         vm.onApplyPreviewClicked()
         withTimeout(5_000L) { openPaywall.await() }
+        collector.cancel()
+    }
+
+    @Test
+    fun rapidAppLockToggleAndTimeoutChange_persistBothWithoutCancelling() = withScopedVm(active = true) { vm, store, scope ->
+        val feedbackReceived = CompletableDeferred<Int>()
+        val collector = scope.launch(Dispatchers.Unconfined) {
+            vm.events.collect { event ->
+                if (event is PlusCustomizationEvent.ShowFeedback && !feedbackReceived.isCompleted) {
+                    feedbackReceived.complete(event.messageRes)
+                }
+            }
+        }
+
+        vm.onToggleAppBiometricLock(true)
+        vm.onAppLockTimeoutSelected(com.drmohammed.antiporn.plus.model.PlusAppLockTimeout.IMMEDIATE)
+
+        withTimeout(5_000L) {
+            store.prefsFlow.first {
+                it.appBiometricLockEnabled &&
+                    it.appBiometricLockTimeout == com.drmohammed.antiporn.plus.model.PlusAppLockTimeout.IMMEDIATE
+            }
+        }
+        withTimeout(5_000L) { feedbackReceived.await() }
+        assertTrue(store.currentPrefs().appBiometricLockEnabled)
+        assertEquals(
+            com.drmohammed.antiporn.plus.model.PlusAppLockTimeout.IMMEDIATE,
+            store.currentPrefs().appBiometricLockTimeout
+        )
         collector.cancel()
     }
 }

@@ -32,6 +32,7 @@ class SubActivityBackdropPolicyTest {
     fun `returns false for all excluded self-managed and utility activities`() {
         val excludedClassNames = listOf(
             "com.drmohammed.antiporn.MainActivity",
+            "com.drmohammed.antiporn.plus.ui.PlusAppLockActivity",
             "com.drmohammed.antiporn.waqfa.ui.gate.WaqfaGateActivity",
             "com.drmohammed.antiporn.ui.guide.AppGuideActivity",
             "com.drmohammed.antiporn.core.kiosk.HisnKioskHostActivity",

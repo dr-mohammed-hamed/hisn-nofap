@@ -71,6 +71,11 @@
 }
 
 # ====================================================================
+# AndroidX Biometric (R8 Full Mode callback safety on 1.1.0)
+# ====================================================================
+-keep class androidx.biometric.** { *; }
+
+# ====================================================================
 # Black Box & Crash Stack Trace Readability (SourceFile + Line Numbers)
 # ====================================================================
 -keepattributes SourceFile,LineNumberTable

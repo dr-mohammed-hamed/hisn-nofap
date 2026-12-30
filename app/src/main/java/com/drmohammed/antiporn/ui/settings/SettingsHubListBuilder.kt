@@ -66,6 +66,8 @@ data class SettingsHubStrings(
     val plusThemesSubtitle: String = "",
     val plusIconsTitle: String = "",
     val plusIconsSubtitle: String = "",
+    val plusAppLockTitle: String = "",
+    val plusAppLockSubtitle: String = "",
     val plusFontsTitle: String = "",
     val plusFontsSubtitle: String = "",
     val plusHomeLockTitle: String = "",
@@ -135,6 +137,8 @@ data class SettingsHubStrings(
             plusThemesSubtitle = context.getString(R.string.settings_plus_themes_subtitle),
             plusIconsTitle = context.getString(R.string.settings_plus_icons_title),
             plusIconsSubtitle = context.getString(R.string.settings_plus_icons_subtitle),
+            plusAppLockTitle = context.getString(R.string.plus_app_lock_settings_row_title),
+            plusAppLockSubtitle = context.getString(R.string.plus_app_lock_settings_row_subtitle),
             plusFontsTitle = context.getString(R.string.settings_plus_fonts_title),
             plusFontsSubtitle = context.getString(R.string.settings_plus_fonts_subtitle),
             plusHomeLockTitle = context.getString(R.string.settings_plus_home_lock_title),
@@ -293,6 +297,15 @@ object SettingsHubListBuilder {
                     badgeText = plusBadgeText,
                     badgeTone = plusBadgeTone,
                     searchKeywords = "plus icon cloak stealth privacy name ايقونة تمويه خصوصية اسم بلس"
+                ),
+                SettingsRowModel(
+                    action = SettingsRowAction.PLUS_APP_LOCK,
+                    iconRes = R.drawable.ic_lock_key,
+                    title = strings.plusAppLockTitle,
+                    subtitle = strings.plusAppLockSubtitle,
+                    badgeText = plusBadgeText,
+                    badgeTone = plusBadgeTone,
+                    searchKeywords = "plus fingerprint biometric lock app privacy بصمة قفل التطبيق خصوصية بلس"
                 ),
                 SettingsRowModel(
                     action = SettingsRowAction.PLUS_THEMES,
