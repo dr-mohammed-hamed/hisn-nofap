@@ -4,12 +4,13 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.os.Handler
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import com.drmohammed.antiporn.PackageChangeHandler
 import com.drmohammed.antiporn.accessibility.control.OnDemandA11yController
+import com.drmohammed.antiporn.banking.BankingAppRegistry
 import com.drmohammed.antiporn.cloud.CloudSyncManager
+import com.drmohammed.antiporn.core.network.PhysicalNetworkResolver
 import com.drmohammed.antiporn.core.network.dns.DnsResilienceManager
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.curfew.CurfewConfig
@@ -23,6 +24,8 @@ import com.drmohammed.antiporn.waqfa.engine.WaqfaForegroundWatcher
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import timber.log.Timber
@@ -63,24 +66,22 @@ internal class WatchdogSystemReceivers(
     private val lastOtaCheckElapsed = AtomicLong(0L)
     private val lastOtaCheckSucceeded = AtomicBoolean(true)
     private val otaCheckInFlight = AtomicBoolean(false)
+    @Volatile
+    private var heartbeatJob: Job? = null
 
-    fun registerAll(
-        appContext: Context,
-        scope: CoroutineScope,
-        heartbeatHandler: Handler,
-        gen: Long
-    ) {
+    fun registerAll(appContext: Context, scope: CoroutineScope, gen: Long) {
         registerNetworkWatchdog(appContext, scope)
         registerPackageReceiver(appContext)
         registerScreenReceiver(appContext, scope, gen)
-        startHeartbeat(appContext, scope, heartbeatHandler, gen)
+        startHeartbeat(appContext, scope, gen)
     }
 
-    fun unregisterAll(appContext: Context, heartbeatHandler: Handler?) {
+    fun unregisterAll(appContext: Context) {
         unregisterNetworkWatchdog()
         unregisterPackageReceiver(appContext)
         unregisterScreenReceiver(appContext)
-        heartbeatHandler?.removeCallbacksAndMessages(null)
+        heartbeatJob?.cancel()
+        heartbeatJob = null
         Timber.tag(TAG).i("Layer 3 - Periodic heartbeat cancelled")
     }
 
@@ -144,17 +145,20 @@ internal class WatchdogSystemReceivers(
                 if (intent == null) return
                 val action = intent.action ?: return
                 val packageName = intent.data?.schemeSpecificPart?.takeIf { it.isNotBlank() } ?: return
+                if (action == Intent.ACTION_PACKAGE_CHANGED) {
+                    invalidatePackageCaches()
+                    Timber.tag(TAG).d("[EVENT] [DYNAMIC_WATCHDOG_RECEIVER] onReceive: action=$action | package=$packageName; invalidated caches")
+                    return
+                }
                 Timber.tag(TAG).w("[EVENT] [DYNAMIC_WATCHDOG_RECEIVER] onReceive: action=$action | package=$packageName")
                 when (action) {
                     Intent.ACTION_PACKAGE_ADDED -> {
-                        com.drmohammed.antiporn.accessibility.filter.LauncherPackageCache.invalidate()
-                        com.drmohammed.antiporn.wordshield.engine.InstalledBrowsersCache.invalidate()
+                        invalidatePackageCaches()
                         val isReplacing = intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)
                         PackageChangeHandler.handlePackageAdded(appContext, packageName, isReplacing, "Dynamic_Watchdog")
                     }
                     Intent.ACTION_PACKAGE_REMOVED -> {
-                        com.drmohammed.antiporn.accessibility.filter.LauncherPackageCache.invalidate()
-                        com.drmohammed.antiporn.wordshield.engine.InstalledBrowsersCache.invalidate()
+                        invalidatePackageCaches()
                         val isReplacing = intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)
                         if (isReplacing) {
                             Timber.tag(TAG).i("[DYNAMIC_WATCHDOG_RECEIVER] Package $packageName is being replaced; ignoring removal.")
@@ -170,6 +174,7 @@ internal class WatchdogSystemReceivers(
             val filter = IntentFilter().apply {
                 addAction(Intent.ACTION_PACKAGE_ADDED)
                 addAction(Intent.ACTION_PACKAGE_REMOVED)
+                addAction(Intent.ACTION_PACKAGE_CHANGED)
                 addDataScheme("package")
             }
             ContextCompat.registerReceiver(appContext, receiver, filter, ContextCompat.RECEIVER_EXPORTED)
@@ -179,6 +184,12 @@ internal class WatchdogSystemReceivers(
         } catch (e: Exception) {
             Timber.tag(TAG).e(e, "Failed to register dynamic package receiver")
         }
+    }
+
+    private fun invalidatePackageCaches() {
+        com.drmohammed.antiporn.accessibility.filter.LauncherPackageCache.invalidate()
+        com.drmohammed.antiporn.wordshield.engine.InstalledBrowsersCache.invalidate()
+        BankingAppRegistry.invalidateCache()
     }
 
     private fun unregisterPackageReceiver(appContext: Context) {
@@ -221,7 +232,7 @@ internal class WatchdogSystemReceivers(
                     Timber.tag(TAG).d("Layer 2 - Screen event observed ($action). Debouncing scan...")
                     postDebouncedLocked(SCREEN_DEBOUNCE_DELAY_MS) {
                         if (isActiveGeneration(gen)) {
-                            ApprovalRepository.getInstance(appContext).syncZeroTrustBaselineAndReconcileAsync()
+                            // ProtectionAuditEngine.runAudit() invokes syncZeroTrustBaselineAndReconcileAsync() once past settle/DO guards.
                             enqueueImmediateCheck()
                         }
                     }
@@ -306,78 +317,81 @@ internal class WatchdogSystemReceivers(
     private fun startHeartbeat(
         appContext: Context,
         scope: CoroutineScope,
-        handler: Handler,
         gen: Long
     ) {
-        val runnable = object : Runnable {
-            override fun run() {
-                if (!isActiveGeneration(gen)) return
-                Timber.tag(TAG).d("Layer 3 - Periodic heartbeat (15m): verifying shields")
-                try {
-                    if (OnDemandA11yController.isStandbyDormant(appContext) &&
-                        !OnDemandA11yController.isStandbyHealthy(appContext)
-                    ) {
-                        OnDemandA11yController.ensureStandbyWatcherAlive(appContext)
-                    }
-                } catch (e: Exception) {
-                    Timber.tag(TAG).w(e, "Error recovering OnDemand standby watcher during heartbeat")
-                }
-                enqueueImmediateCheck()
-                TrustedTimeProvider.syncNowAsync(appContext)
+        heartbeatJob?.cancel()
+        heartbeatJob = scope.launch(Dispatchers.IO) {
+            while (isActive && isActiveGeneration(gen)) {
+                delay(HEARTBEAT_INTERVAL_MS)
+                if (!isActive || !isActiveGeneration(gen)) break
+                runHeartbeatTick(appContext, scope)
+            }
+        }
+        Timber.tag(TAG).i("Layer 3 - Periodic heartbeat scheduled on IO coroutine (every ${HEARTBEAT_INTERVAL_MS / 1000}s)")
+    }
 
-                val nowRealtime = SystemClock.elapsedRealtime()
-                val lastCloud = lastCloudHeartbeatElapsed.get()
-                if (CloudSyncManager.isCloudSyncEnabled(appContext)) {
-                    val isSupervised = PolicyRepository.getInstance(appContext).getCurrentPolicy().isSupervised
-                    if (isSupervised && (nowRealtime - lastCloud >= CLOUD_HEARTBEAT_INTERVAL_MS || lastCloud == 0L)) {
-                        scope.launch {
-                            try {
-                                if (AccountabilityRepository.getInstance(appContext).updateHeartbeat().isSuccess) {
-                                    lastCloudHeartbeatElapsed.set(nowRealtime)
-                                }
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (e: Exception) {
-                                Timber.tag(TAG).w(e, "Watchdog cloud heartbeat update error")
-                            }
+    private fun runHeartbeatTick(appContext: Context, scope: CoroutineScope) {
+        Timber.tag(TAG).d("Layer 3 - Periodic heartbeat (15m): verifying shields")
+        try {
+            if (OnDemandA11yController.isStandbyDormant(appContext) &&
+                !OnDemandA11yController.isStandbyHealthy(appContext)
+            ) {
+                OnDemandA11yController.ensureStandbyWatcherAlive(appContext)
+            }
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Error recovering OnDemand standby watcher during heartbeat")
+        }
+        enqueueImmediateCheck()
+        if (!PhysicalNetworkResolver.isDevicePhysicallyOffline(appContext)) {
+            TrustedTimeProvider.syncNowAsync(appContext)
+        } else {
+            Timber.tag(TAG).d("Layer 3 - Skipping TrustedTime sync during heartbeat: device is physically offline")
+        }
+
+        val nowRealtime = SystemClock.elapsedRealtime()
+        val lastCloud = lastCloudHeartbeatElapsed.get()
+        if (CloudSyncManager.isCloudSyncEnabled(appContext)) {
+            val isSupervised = PolicyRepository.getInstance(appContext).getCurrentPolicy().isSupervised
+            if (isSupervised && (nowRealtime - lastCloud >= CLOUD_HEARTBEAT_INTERVAL_MS || lastCloud == 0L)) {
+                scope.launch {
+                    try {
+                        if (AccountabilityRepository.getInstance(appContext).updateHeartbeat().isSuccess) {
+                            lastCloudHeartbeatElapsed.set(nowRealtime)
                         }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Timber.tag(TAG).w(e, "Watchdog cloud heartbeat update error")
                     }
-                }
-
-                val lastOta = lastOtaCheckElapsed.get()
-                val requiredOtaInterval = if (lastOtaCheckSucceeded.get()) {
-                    OTA_UPDATE_CHECK_INTERVAL_MS
-                } else {
-                    OTA_FAILURE_RETRY_INTERVAL_MS
-                }
-                if ((nowRealtime - lastOta >= requiredOtaInterval || lastOta == 0L) &&
-                    otaCheckInFlight.compareAndSet(false, true)
-                ) {
-                    scope.launch {
-                        try {
-                            val otaResult = OtaRepository.getInstance(appContext)
-                                .checkForUpdatesAndAutoInstall(appContext)
-                            lastOtaCheckSucceeded.set(otaResult.isSuccess)
-                            lastOtaCheckElapsed.set(SystemClock.elapsedRealtime())
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            lastOtaCheckSucceeded.set(false)
-                            lastOtaCheckElapsed.set(SystemClock.elapsedRealtime())
-                            Timber.tag(TAG).w(e, "Watchdog periodic OTA update error")
-                        } finally {
-                            otaCheckInFlight.set(false)
-                        }
-                    }
-                }
-
-                if (isActiveGeneration(gen)) {
-                    handler.postDelayed(this, HEARTBEAT_INTERVAL_MS)
                 }
             }
         }
-        handler.removeCallbacksAndMessages(null)
-        handler.postDelayed(runnable, HEARTBEAT_INTERVAL_MS)
-        Timber.tag(TAG).i("Layer 3 - Periodic heartbeat scheduled (every ${HEARTBEAT_INTERVAL_MS / 1000}s)")
+
+        val lastOta = lastOtaCheckElapsed.get()
+        val requiredOtaInterval = if (lastOtaCheckSucceeded.get()) {
+            OTA_UPDATE_CHECK_INTERVAL_MS
+        } else {
+            OTA_FAILURE_RETRY_INTERVAL_MS
+        }
+        if ((nowRealtime - lastOta >= requiredOtaInterval || lastOta == 0L) &&
+            otaCheckInFlight.compareAndSet(false, true)
+        ) {
+            scope.launch {
+                try {
+                    val otaResult = OtaRepository.getInstance(appContext)
+                        .checkForUpdatesAndAutoInstall(appContext)
+                    lastOtaCheckSucceeded.set(otaResult.isSuccess)
+                    lastOtaCheckElapsed.set(SystemClock.elapsedRealtime())
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    lastOtaCheckSucceeded.set(false)
+                    lastOtaCheckElapsed.set(SystemClock.elapsedRealtime())
+                    Timber.tag(TAG).w(e, "Watchdog periodic OTA update error")
+                } finally {
+                    otaCheckInFlight.set(false)
+                }
+            }
+        }
     }
 }

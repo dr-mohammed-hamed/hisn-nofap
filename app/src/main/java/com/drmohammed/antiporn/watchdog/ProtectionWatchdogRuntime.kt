@@ -111,7 +111,6 @@ object ProtectionWatchdogRuntime {
     private var protectionCheckChannel: Channel<Unit>? = null
     private var appContextRef: Context? = null
     private var debounceHandler: Handler? = null
-    private var heartbeatHandler: Handler? = null
 
     internal val externalDnsDriftTracker = ExternalDnsDriftTracker()
 
@@ -227,8 +226,6 @@ object ProtectionWatchdogRuntime {
         val channel = Channel<Unit>(Channel.CONFLATED)
         protectionCheckChannel = channel
         debounceHandler = Handler(Looper.getMainLooper())
-        val heartbeater = Handler(Looper.getMainLooper())
-        heartbeatHandler = heartbeater
 
         scope.launch {
             try {
@@ -326,7 +323,7 @@ object ProtectionWatchdogRuntime {
         isRunning = true
         driftWatcher.register(appContext, currentGen)
         a11yDriftWatcher.register(appContext, currentGen)
-        systemReceivers.registerAll(appContext, scope, heartbeater, currentGen)
+        systemReceivers.registerAll(appContext, scope, currentGen)
 
         val shouldDefer = shouldDeferInitialAudit(appContext)
         if (shouldDefer) {
@@ -360,7 +357,7 @@ object ProtectionWatchdogRuntime {
 
         val appContext = appContextRef
         if (appContext != null) {
-            systemReceivers.unregisterAll(appContext, heartbeatHandler)
+            systemReceivers.unregisterAll(appContext)
             driftWatcher.unregister(appContext)
             a11yDriftWatcher.unregister(appContext)
             try {
@@ -368,14 +365,11 @@ object ProtectionWatchdogRuntime {
             } catch (e: Exception) {
                 Timber.tag(TAG).w(e, "Error stopping WaqfaForegroundWatcher")
             }
-        } else {
-            heartbeatHandler?.removeCallbacksAndMessages(null)
         }
 
         externalDnsDriftTracker.reset()
         debounceHandler?.removeCallbacksAndMessages(null)
         debounceHandler = null
-        heartbeatHandler = null
 
         try {
             protectionCheckChannel?.close()

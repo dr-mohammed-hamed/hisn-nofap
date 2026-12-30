@@ -96,10 +96,17 @@ object TrustedTimeProvider {
     @Volatile var elapsedRealtimeProvider: () -> Long = { SystemClock.elapsedRealtime() }
     @Volatile var wallTimeProvider: () -> Long = { System.currentTimeMillis() }
     private val defaultSntpRequester: () -> SntpResult? = { SntpClient.requestTime() }
+    private val defaultOfflineChecker: (Context) -> Boolean = { ctx ->
+        com.drmohammed.antiporn.core.network.PhysicalNetworkResolver.isDevicePhysicallyOffline(ctx)
+    }
 
     @VisibleForTesting
     @Volatile
     internal var sntpRequester: () -> SntpResult? = defaultSntpRequester
+
+    @VisibleForTesting
+    @Volatile
+    internal var offlineChecker: (Context) -> Boolean = defaultOfflineChecker
 
     /** Notification listener for significant time drift corrections (e.g. to reschedule alarms). */
     @Volatile
@@ -203,6 +210,10 @@ object TrustedTimeProvider {
         if (!force && isCurrentAnchorTrusted && (nowElapsed - lastSyncElapsedRealtime < MIN_SYNC_INTERVAL_MS)) {
             safeLog(Log.DEBUG, "syncNow skipped: already synchronized within debounce interval (${(nowElapsed - lastSyncElapsedRealtime) / 1000}s ago)")
             return true
+        }
+        if (!force && offlineChecker(appContext)) {
+            safeLog(Log.DEBUG, "syncNow skipped: device is physically offline")
+            return false
         }
 
         val requester = sntpRequester
@@ -700,6 +711,7 @@ object TrustedTimeProvider {
             onTimeDriftCorrected = null
             isSyncInProgress.set(false)
             sntpRequester = defaultSntpRequester
+            offlineChecker = defaultOfflineChecker
         }
     }
 

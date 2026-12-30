@@ -62,6 +62,7 @@ internal object ProtectionAuditEngine {
             val results = ProtectionEngine.applyAllSync(appContext)
             if (results.any { it.success }) {
                 ProtectionTransitionGuard.markInitialEnforcementCompleted(appContext)
+                ApprovalRepository.getInstance(appContext).syncZeroTrustBaselineAndReconcileAsync()
             }
             return
         }
