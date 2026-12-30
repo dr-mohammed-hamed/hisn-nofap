@@ -8,6 +8,87 @@ import { WALLET_ENABLED_INSTRUCTIONS_AR, WALLET_ENABLED_INSTRUCTIONS_EN } from "
 const TELEGRAM_API_BASE = "https://api.telegram.org";
 const MAX_TELEGRAM_BODY_BYTES = 64 * 1024;
 const ACTIVE_PAGE_SIZE = 5;
+const MAX_COPY_TEXT_LENGTH = 256;
+const MAX_CAPTION_NOTE_LENGTH = 240;
+const MAX_CAPTION_REF_LENGTH = 140;
+const MAX_CAPTION_LENGTH = 1024;
+const CODE_OPEN_TAG = "<code>";
+const CODE_CLOSE_TAG = "</code>";
+
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
+}
+
+function codeHtml(value) {
+  return `${CODE_OPEN_TAG}${escapeHtml(value)}${CODE_CLOSE_TAG}`;
+}
+
+function copyTextButton(label, value) {
+  const text = String(value ?? "").trim();
+  if (!text || text.length > MAX_COPY_TEXT_LENGTH) return null;
+  return { text: label, copy_text: { text } };
+}
+
+function trimForHtmlCaption(value, maxRawLen, maxEscapedLen = maxRawLen) {
+  let rawCount = 0;
+  let escapedCount = 0;
+  let out = "";
+  for (const ch of String(value ?? "").trim()) {
+    const escapedLen = ch === "&" ? 5 : ch === "<" || ch === ">" ? 4 : ch.length;
+    if (rawCount + 1 > maxRawLen || escapedCount + escapedLen > maxEscapedLen) break;
+    out += ch;
+    rawCount += 1;
+    escapedCount += escapedLen;
+  }
+  return out;
+}
+
+function fitHtmlCaption(html, maxLen = MAX_CAPTION_LENGTH) {
+  const input = String(html ?? "");
+  if (input.length <= maxLen) return input;
+
+  let out = "";
+  let inCode = false;
+  let i = 0;
+  const reserveClose = () => (inCode ? CODE_CLOSE_TAG.length : 0);
+
+  while (i < input.length) {
+    if (input.startsWith(CODE_OPEN_TAG, i)) {
+      if (out.length + CODE_OPEN_TAG.length + CODE_CLOSE_TAG.length > maxLen) break;
+      out += CODE_OPEN_TAG;
+      inCode = true;
+      i += CODE_OPEN_TAG.length;
+      continue;
+    }
+    if (input.startsWith(CODE_CLOSE_TAG, i)) {
+      if (out.length + CODE_CLOSE_TAG.length > maxLen) break;
+      out += CODE_CLOSE_TAG;
+      inCode = false;
+      i += CODE_CLOSE_TAG.length;
+      continue;
+    }
+    if (input[i] === "&") {
+      const semi = input.indexOf(";", i + 1);
+      if (semi > i && semi - i <= 8) {
+        const entity = input.slice(i, semi + 1);
+        if (out.length + entity.length + reserveClose() > maxLen) break;
+        out += entity;
+        i = semi + 1;
+        continue;
+      }
+    }
+    const cp = input.codePointAt(i);
+    const ch = String.fromCodePoint(cp);
+    if (out.length + ch.length + reserveClose() > maxLen) break;
+    out += ch;
+    i += ch.length;
+  }
+
+  return inCode ? `${out}${CODE_CLOSE_TAG}` : out;
+}
 
 async function readTelegramBodyWithLimit(request, maxBytes = MAX_TELEGRAM_BODY_BYTES) {
   const cl = Number(request.headers.get("Content-Length") || 0);
@@ -66,19 +147,22 @@ function shortChannelLabelAr(channel) {
   return title.length > 18 ? `${title.slice(0, 18)}…` : title;
 }
 
-function buildInlineKeyboard(requestId) {
-  return {
-    inline_keyboard: [
-      [
-        { text: "✅ تفعيل 3 شهور", callback_data: `apr:${requestId}:90` },
-        { text: "✅ تفعيل شهر", callback_data: `apr:${requestId}:30` },
-      ],
-      [
-        { text: "✅ تفعيل سنة (365 يوم)", callback_data: `apr:${requestId}:365` },
-        { text: "❌ رفض", callback_data: `rej:${requestId}` },
-      ],
+function buildInlineKeyboard(requestId, installId = null) {
+  const rows = [
+    [
+      { text: "✅ تفعيل 3 شهور", callback_data: `apr:${requestId}:90` },
+      { text: "✅ تفعيل شهر", callback_data: `apr:${requestId}:30` },
     ],
-  };
+    [
+      { text: "✅ تفعيل سنة (365 يوم)", callback_data: `apr:${requestId}:365` },
+      { text: "❌ رفض", callback_data: `rej:${requestId}` },
+    ],
+  ];
+  const copyDeviceBtn = copyTextButton("📋 نسخ رقم الجهاز", installId);
+  if (copyDeviceBtn) {
+    rows.push([copyDeviceBtn]);
+  }
+  return { inline_keyboard: rows };
 }
 
 function buildMainMenuView() {
@@ -118,20 +202,26 @@ function homeButtonRow(refreshCallback = null) {
 }
 
 function formatPaymentMessage(reqRecord) {
+  const safeSenderRef = trimForHtmlCaption(reqRecord.senderRef, MAX_CAPTION_REF_LENGTH, MAX_CAPTION_REF_LENGTH);
   const lines = [
     `🔔 طلب تفعيل حصن بلس جديد`,
-    `• الطلب: ${reqRecord.requestId}`,
-    `• النوع: ${giftModeLabelAr(reqRecord.giftMode)}`,
-    `• الباقة: ${planLabelAr(reqRecord.planId)} (${reqRecord.amountEgp} ج.م)`,
-    `• القناة: ${reqRecord.channelId}`,
-    `• مرجع المرسل: ${reqRecord.senderRef}`,
-    `• الجهاز: ${reqRecord.installId}`,
+    `• الطلب: ${codeHtml(reqRecord.requestId)}`,
+    `• النوع: ${escapeHtml(giftModeLabelAr(reqRecord.giftMode))}`,
+    `• الباقة: ${escapeHtml(planLabelAr(reqRecord.planId))} (${escapeHtml(reqRecord.amountEgp)} ج.م)`,
+    `• القناة: ${escapeHtml(reqRecord.channelId)}`,
+    `• مرجع المرسل: ${codeHtml(safeSenderRef)}`,
+    `• الجهاز: ${codeHtml(reqRecord.installId)}`,
   ];
   if (reqRecord.aliasedFromPlan) {
-    lines.push(`• تنبيه: الطلب من نسخة قديمة (${reqRecord.aliasedFromPlan} ← ${reqRecord.planId})`);
+    lines.push(
+      `• تنبيه: الطلب من نسخة قديمة (${escapeHtml(reqRecord.aliasedFromPlan)} ← ${escapeHtml(reqRecord.planId)})`
+    );
   }
   if (reqRecord.note) {
-    lines.push(`• ملاحظة: ${reqRecord.note}`);
+    const safeNote = trimForHtmlCaption(reqRecord.note, MAX_CAPTION_NOTE_LENGTH, MAX_CAPTION_NOTE_LENGTH);
+    if (safeNote) {
+      lines.push(`• ملاحظة: ${escapeHtml(safeNote)}`);
+    }
   }
   return lines.join("\n");
 }
@@ -152,11 +242,19 @@ async function tgCallJson(env, method, payload) {
   return data;
 }
 
-async function tgSendPhoto(env, chatId, caption, replyMarkup, receiptImage) {
+async function tgSendPhoto(env, chatId, caption, replyMarkup, receiptImage, parseMode = null) {
   const url = `${TELEGRAM_API_BASE}/bot${env.TELEGRAM_BOT_TOKEN}/sendPhoto`;
   const form = new FormData();
   form.append("chat_id", String(chatId));
-  form.append("caption", String(caption || "").slice(0, 1024));
+  form.append(
+    "caption",
+    parseMode === "HTML"
+      ? fitHtmlCaption(caption, MAX_CAPTION_LENGTH)
+      : String(caption || "").slice(0, MAX_CAPTION_LENGTH)
+  );
+  if (parseMode) {
+    form.append("parse_mode", parseMode);
+  }
   form.append("reply_markup", JSON.stringify(replyMarkup));
   const ext =
     receiptImage.mimeType === "image/png"
@@ -183,33 +281,37 @@ export async function sendPaymentRequestToAdmin(env, reqRecord, receiptImage = n
     return { ok: false, skipped: true };
   }
   const text = formatPaymentMessage(reqRecord);
-  const replyMarkup = buildInlineKeyboard(reqRecord.requestId);
+  const replyMarkup = buildInlineKeyboard(reqRecord.requestId, reqRecord.installId);
   if (receiptImage?.bytes && receiptImage?.mimeType) {
-    return await tgSendPhoto(env, env.TELEGRAM_ADMIN_CHAT_ID, text, replyMarkup, receiptImage);
+    return await tgSendPhoto(env, env.TELEGRAM_ADMIN_CHAT_ID, text, replyMarkup, receiptImage, "HTML");
   }
   return await tgCallJson(env, "sendMessage", {
     chat_id: env.TELEGRAM_ADMIN_CHAT_ID,
     text,
+    parse_mode: "HTML",
     reply_markup: replyMarkup,
   });
 }
 
-async function replyText(env, chatId, text, replyMarkup = null) {
+async function replyText(env, chatId, text, replyMarkup = null, parseMode = null) {
   const payload = { chat_id: chatId, text };
+  if (parseMode) payload.parse_mode = parseMode;
   if (replyMarkup) payload.reply_markup = replyMarkup;
   return await tgCallJson(env, "sendMessage", payload);
 }
 
 async function sendOrEditView(env, chatId, messageId, hasMedia, view) {
   if (chatId && messageId && !hasMedia) {
-    return await tgCallJson(env, "editMessageText", {
+    const payload = {
       chat_id: chatId,
       message_id: messageId,
       text: view.text,
       reply_markup: view.replyMarkup || { inline_keyboard: [] },
-    });
+    };
+    if (view.parseMode) payload.parse_mode = view.parseMode;
+    return await tgCallJson(env, "editMessageText", payload);
   }
-  return await replyText(env, chatId, view.text, view.replyMarkup || null);
+  return await replyText(env, chatId, view.text, view.replyMarkup || null, view.parseMode || null);
 }
 
 async function callStore(storeStub, path, options = {}) {
@@ -256,7 +358,8 @@ async function buildPendingView(storeStub) {
   const res = await callStore(storeStub, "/admin/pending");
   if (!res.ok) {
     return {
-      text: `⚠️ تعذر جلب الطلبات المعلقة: ${res.data?.error || res.status}`,
+      text: `⚠️ تعذر جلب الطلبات المعلقة: ${escapeHtml(res.data?.error || res.status)}`,
+      parseMode: "HTML",
       replyMarkup: { inline_keyboard: [homeButtonRow("menu:pending")] },
     };
   }
@@ -270,7 +373,7 @@ async function buildPendingView(storeStub) {
   const shown = list.slice(0, 5);
   const lines = shown.map(
     (r, idx) =>
-      `${idx + 1}) ${planLabelAr(r.planId)} (${r.amountEgp} ج.م) — ${giftModeLabelAr(r.giftMode)}\n   المرسل: ${r.senderRef}\n   الطلب: ${r.requestId}`
+      `${idx + 1}) ${escapeHtml(planLabelAr(r.planId))} (${escapeHtml(r.amountEgp)} ج.م) — ${escapeHtml(giftModeLabelAr(r.giftMode))}\n   المرسل: ${codeHtml(r.senderRef)}\n   الطلب: ${codeHtml(r.requestId)}`
   );
   const keyboard = shown.flatMap((r, idx) => [
     [
@@ -289,6 +392,7 @@ async function buildPendingView(storeStub) {
       : `🔔 الطلبات المعلقة (${list.length}):`;
   return {
     text: `${header}\n\n${lines.join("\n\n")}`,
+    parseMode: "HTML",
     replyMarkup: { inline_keyboard: keyboard },
   };
 }
@@ -297,7 +401,8 @@ async function buildActiveView(storeStub, page = 0) {
   const res = await callStore(storeStub, "/admin/active");
   if (!res.ok) {
     return {
-      text: `⚠️ تعذر جلب الاشتراكات النشطة: ${res.data?.error || res.status}`,
+      text: `⚠️ تعذر جلب الاشتراكات النشطة: ${escapeHtml(res.data?.error || res.status)}`,
+      parseMode: "HTML",
       replyMarkup: { inline_keyboard: [homeButtonRow("menu:active:0")] },
     };
   }
@@ -316,7 +421,7 @@ async function buildActiveView(storeStub, page = 0) {
 
   const lines = slice.map((l, idx) => {
     const num = start + idx + 1;
-    return `${num}) ${planLabelAr(l.planId)} • متبقٍ ${l.daysRemaining} يوم\n   الكود: ${l.licenseId}\n   الجهاز: ${l.installId}`;
+    return `${num}) ${escapeHtml(planLabelAr(l.planId))} • متبقٍ ${escapeHtml(l.daysRemaining)} يوم\n   الكود: ${codeHtml(l.licenseId)}\n   الجهاز: ${codeHtml(l.installId)}`;
   });
 
   const keyboard = slice.map((l, idx) => {
@@ -350,6 +455,7 @@ async function buildActiveView(storeStub, page = 0) {
 
   return {
     text: `${header}\n\n${lines.join("\n\n")}\n\nاضغط على أي مشترك بالأسفل لإلغاء اشتراكه:`,
+    parseMode: "HTML",
     replyMarkup: { inline_keyboard: keyboard },
   };
 }
@@ -377,7 +483,8 @@ async function buildChannelsView(storeStub) {
   const res = await callStore(storeStub, "/config");
   if (!res.ok) {
     return {
-      text: `⚠️ تعذر جلب قنوات الدفع: ${res.data?.error || res.status}`,
+      text: `⚠️ تعذر جلب قنوات الدفع: ${escapeHtml(res.data?.error || res.status)}`,
+      parseMode: "HTML",
       replyMarkup: { inline_keyboard: [homeButtonRow("menu:channels")] },
     };
   }
@@ -385,13 +492,14 @@ async function buildChannelsView(storeStub) {
   if (channels.length === 0) {
     return {
       text: "لا توجد قنوات دفع مضافة.",
+      parseMode: "HTML",
       replyMarkup: { inline_keyboard: [homeButtonRow("menu:channels")] },
     };
   }
   const lines = channels.map((c) => {
     const status = c.enabled ? "🟢 مفعّلة" : "🔴 متوقفة";
-    const val = c.displayValue || "غير محدد";
-    return `• ${c.titleAr || c.id} (${status})\n  البيانات: ${val}`;
+    const val = c.displayValue ? codeHtml(c.displayValue) : "غير محدد";
+    return `• ${escapeHtml(c.titleAr || c.id)} (${status})\n  البيانات: ${val}`;
   });
   const keyboard = channels.map((c) => {
     const shortName = shortChannelLabelAr(c);
@@ -409,6 +517,7 @@ async function buildChannelsView(storeStub) {
   keyboard.push(homeButtonRow("menu:channels"));
   return {
     text: `💳 قنوات الدفع:\n\n${lines.join("\n\n")}\n\n💡 لتفعيل المحفظة الإلكترونية (فودافون كاش)، اضغط «✏️ تعديل المحفظة» ثم أرسل الرقم وسيتم تفعيلها فوراً.`,
+    parseMode: "HTML",
     replyMarkup: { inline_keyboard: keyboard },
   };
 }
@@ -460,20 +569,22 @@ async function executeRevoke(storeStub, target) {
           ? "هذا الطلب قسيمة إهداء أو رصيد لبنك القسائم وليس اشتراكاً مباشراً لصاحب الطلب. استخدم كود الاشتراك (lic_...) أو رقم الجهاز بدلاً من ذلك."
           : errCode === "invalid_target"
             ? "صيغة المعرّف غير صالحة."
-            : `فشل الإلغاء: ${errCode || res.status}`;
-    return { ok: false, text: `⚠️ ${errMsg}` };
+            : `فشل الإلغاء: ${escapeHtml(errCode || res.status)}`;
+    return { ok: false, text: `⚠️ ${errMsg}`, parseMode: "HTML" };
   }
   const lines = [
-    `🚫 تم إلغاء الاشتراك بنجاح (${res.data.revokedCount}).`,
-    `• الجهاز: ${res.data.installId || target}`,
+    `🚫 تم إلغاء الاشتراك بنجاح (${escapeHtml(res.data.revokedCount)}).`,
+    `• الجهاز: ${codeHtml(res.data.installId || target)}`,
   ];
   if (res.data.bonusGiftRevoked && res.data.bonusGiftCode) {
-    lines.push(`• تم إلغاء كود القسيمة الإضافي: ${res.data.bonusGiftCode}`);
+    lines.push(`• تم إلغاء كود القسيمة الإضافي: ${codeHtml(res.data.bonusGiftCode)}`);
   } else if (res.data.bonusGiftRedeemedBy && res.data.bonusGiftCode) {
-    lines.push(`⚠️ تنبيه: تم استبدال القسيمة الإضافية (${res.data.bonusGiftCode}) مسبقاً من الجهاز: ${res.data.bonusGiftRedeemedBy}`);
+    lines.push(
+      `⚠️ تنبيه: تم استبدال القسيمة الإضافية (${codeHtml(res.data.bonusGiftCode)}) مسبقاً من الجهاز:\n${codeHtml(res.data.bonusGiftRedeemedBy)}`
+    );
   }
   lines.push("سيعود التطبيق تلقائياً للوضع المجاني عند أول مزامنة.");
-  return { ok: true, text: lines.join("\n") };
+  return { ok: true, text: lines.join("\n"), parseMode: "HTML" };
 }
 
 async function processCallbackQuery(env, storeStub, cq) {
@@ -530,9 +641,10 @@ async function processCallbackQuery(env, storeStub, cq) {
       text: [
         "⚠️ تأكيد إلغاء الاشتراك",
         "",
-        `هل أنت متأكد من إلغاء الاشتراك (${licenseId})؟`,
+        `هل أنت متأكد من إلغاء الاشتراك (${codeHtml(licenseId)})؟`,
         "سيعود التطبيق للوضع المجاني تلقائياً عند أول اتصال بالإنترنت.",
       ].join("\n"),
+      parseMode: "HTML",
       replyMarkup: {
         inline_keyboard: [
           [{ text: "✅ نعم، إلغاء الاشتراك", callback_data: `rev_yes:${licenseId}` }],
@@ -548,6 +660,7 @@ async function processCallbackQuery(env, storeStub, cq) {
     const outcome = await executeRevoke(storeStub, licenseId);
     return await sendOrEditView(env, chatId, messageId, hasMedia, {
       text: outcome.text,
+      parseMode: outcome.parseMode,
       replyMarkup: {
         inline_keyboard: [
           [
@@ -582,19 +695,21 @@ async function processCallbackQuery(env, storeStub, cq) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ durationDays: days }),
     });
-    const text = res.ok && res.data?.giftCode
-      ? `🎁 تم إصدار كود هدية (${res.data.durationDays} يوم):\n\n${res.data.giftCode}\n\nانسخ الكود وأرسله لمن تريد.`
-      : `⚠️ فشل إصدار الكود: ${res.data?.error || res.status}`;
+    const issuedCode = res.ok && res.data?.giftCode ? res.data.giftCode : null;
+    const text = issuedCode
+      ? `🎁 تم إصدار كود هدية (${escapeHtml(res.data.durationDays)} يوم):\n\n${codeHtml(issuedCode)}\n\nانسخ الكود وأرسله لمن تريد.`
+      : `⚠️ فشل إصدار الكود: ${escapeHtml(res.data?.error || res.status)}`;
+    const keyboard = [];
+    const copyBtn = issuedCode ? copyTextButton("📋 نسخ الكود", issuedCode) : null;
+    if (copyBtn) keyboard.push([copyBtn]);
+    keyboard.push([
+      { text: "🎁 إصدار كود آخر", callback_data: "menu:gift" },
+      { text: "🏠 القائمة الرئيسية", callback_data: "menu:home" },
+    ]);
     return await sendOrEditView(env, chatId, messageId, hasMedia, {
       text,
-      replyMarkup: {
-        inline_keyboard: [
-          [
-            { text: "🎁 إصدار كود آخر", callback_data: "menu:gift" },
-            { text: "🏠 القائمة الرئيسية", callback_data: "menu:home" },
-          ],
-        ],
-      },
+      parseMode: "HTML",
+      replyMarkup: { inline_keyboard: keyboard },
     });
   }
 
@@ -672,6 +787,7 @@ async function processCallbackQuery(env, storeStub, cq) {
 
   // --- Payment request approval / rejection ---
   let statusText = "";
+  let replyMarkup = { inline_keyboard: [] };
   const approveMatch = /^apr:([A-Za-z0-9_-]+):(\d+)$/.exec(data);
   const rejectMatch = /^rej:([A-Za-z0-9_-]+)$/.exec(data);
 
@@ -684,19 +800,54 @@ async function processCallbackQuery(env, storeStub, cq) {
       body: JSON.stringify({ requestId, durationDays }),
     });
     if (!result.ok) {
-      statusText = `⚠️ تعذر التفعيل (${requestId}): ${result.data?.error || result.status}`;
+      statusText = `⚠️ تعذر التفعيل (${codeHtml(requestId)}): ${escapeHtml(result.data?.error || result.status)}`;
     } else if (result.data.license && result.data.giftCode) {
       const bonusDays = result.data.giftDurationDays ?? durationDays;
       const bonusLabel = bonusDays >= 365 ? "سنة" : `${bonusDays} يوم`;
-      statusText = `✅ تم تفعيل حزمة الراعي للطلب ${requestId} لمدة ${durationDays} يوم.\n🎁 كود القسيمة الإضافي (${bonusLabel}): ${result.data.giftCode}`;
+      const lines = [
+        `✅ تم تفعيل حزمة الراعي لمدة ${durationDays} يوم`,
+        `• الطلب: ${codeHtml(requestId)}`,
+      ];
+      if (result.data.license.licenseId) {
+        lines.push(`• كود الاشتراك: ${codeHtml(result.data.license.licenseId)}`);
+      }
+      lines.push(`🎁 كود القسيمة الإضافي (${bonusLabel}): ${codeHtml(result.data.giftCode)}`);
+      statusText = lines.join("\n");
+      const copyBtn = copyTextButton("📋 نسخ الكود", result.data.giftCode);
+      if (copyBtn) replyMarkup = { inline_keyboard: [[copyBtn]] };
     } else if (result.data.license && result.data.vaultId) {
-      statusText = `✅ تم تفعيل حزمة الراعي للطلب ${requestId} لمدة ${durationDays} يوم.\n🤝 تم إيداع قسيمة إضافية في بنك القسائم: ${result.data.vaultId}`;
+      const lines = [
+        `✅ تم تفعيل حزمة الراعي لمدة ${durationDays} يوم`,
+        `• الطلب: ${codeHtml(requestId)}`,
+      ];
+      if (result.data.license.licenseId) {
+        lines.push(`• كود الاشتراك: ${codeHtml(result.data.license.licenseId)}`);
+      }
+      lines.push(`🤝 قسيمة إضافية في بنك القسائم: ${codeHtml(result.data.vaultId)}`);
+      statusText = lines.join("\n");
     } else if (result.data.giftCode) {
-      statusText = `✅ تم إصدار كود الهدية للطلب ${requestId} (${durationDays} يوم)\n🎁 الكود: ${result.data.giftCode}`;
+      statusText = [
+        `✅ تم إصدار كود الهدية (${durationDays} يوم)`,
+        `• الطلب: ${codeHtml(requestId)}`,
+        `🎁 الكود: ${codeHtml(result.data.giftCode)}`,
+      ].join("\n");
+      const copyBtn = copyTextButton("📋 نسخ الكود", result.data.giftCode);
+      if (copyBtn) replyMarkup = { inline_keyboard: [[copyBtn]] };
     } else if (result.data.vaultId) {
-      statusText = `✅ تم إيداع قسيمة في بنك القسائم (${requestId} • ${durationDays} يوم)\n🤝 المعرف: ${result.data.vaultId}`;
+      statusText = [
+        `✅ تم إيداع قسيمة في بنك القسائم (${durationDays} يوم)`,
+        `• الطلب: ${codeHtml(requestId)}`,
+        `🤝 المعرف: ${codeHtml(result.data.vaultId)}`,
+      ].join("\n");
     } else {
-      statusText = `✅ تم تفعيل حصن بلس للطلب ${requestId} لمدة ${durationDays} يوم.`;
+      const lines = [
+        `✅ تم تفعيل حصن بلس لمدة ${durationDays} يوم`,
+        `• الطلب: ${codeHtml(requestId)}`,
+      ];
+      if (result.data.license?.licenseId) {
+        lines.push(`• كود الاشتراك: ${codeHtml(result.data.license.licenseId)}`);
+      }
+      statusText = lines.join("\n");
     }
   } else if (rejectMatch) {
     const [, requestId] = rejectMatch;
@@ -706,8 +857,8 @@ async function processCallbackQuery(env, storeStub, cq) {
       body: JSON.stringify({ requestId }),
     });
     statusText = result.ok
-      ? `❌ تم رفض الطلب ${requestId}.`
-      : `⚠️ تعذر الرفض (${requestId}): ${result.data?.error || result.status}`;
+      ? [`❌ تم رفض الطلب`, `• الطلب: ${codeHtml(requestId)}`].join("\n")
+      : `⚠️ تعذر الرفض (${codeHtml(requestId)}): ${escapeHtml(result.data?.error || result.status)}`;
   } else {
     statusText = "⚠️ أمر غير معروف.";
   }
@@ -718,8 +869,9 @@ async function processCallbackQuery(env, storeStub, cq) {
     await tgCallJson(env, method, {
       chat_id: chatId,
       message_id: messageId,
-      [field]: statusText,
-      reply_markup: { inline_keyboard: [] },
+      [field]: hasMedia ? fitHtmlCaption(statusText, MAX_CAPTION_LENGTH) : statusText,
+      parse_mode: "HTML",
+      reply_markup: replyMarkup,
     });
   }
 }
@@ -751,9 +903,15 @@ async function handlePendingPromptReply(env, storeStub, chatId, text, prompt) {
     });
     const channelsView = await buildChannelsView(storeStub);
     const prefix = res.ok
-      ? `✅ تم تحديث القناة (${prompt.channelId}) إلى: ${displayValue}\n\n`
-      : `⚠️ فشل التحديث: ${res.data?.error || res.status}\n\n`;
-    return await replyText(env, chatId, `${prefix}${channelsView.text}`, channelsView.replyMarkup);
+      ? `✅ تم تحديث القناة (${escapeHtml(prompt.channelId)}) إلى: ${codeHtml(displayValue)}\n\n`
+      : `⚠️ فشل التحديث: ${escapeHtml(res.data?.error || res.status)}\n\n`;
+    return await replyText(
+      env,
+      chatId,
+      `${prefix}${channelsView.text}`,
+      channelsView.replyMarkup,
+      "HTML"
+    );
   }
 
   if (prompt.action === "edit_meter") {
@@ -778,14 +936,20 @@ async function handlePendingPromptReply(env, storeStub, chatId, text, prompt) {
   if (prompt.action === "revoke_manual") {
     const target = parts[0] || "";
     const outcome = await executeRevoke(storeStub, target);
-    return await replyText(env, chatId, outcome.text, {
-      inline_keyboard: [
-        [
-          { text: "👥 المشتركون النشطون", callback_data: "menu:active:0" },
-          { text: "🏠 القائمة الرئيسية", callback_data: "menu:home" },
+    return await replyText(
+      env,
+      chatId,
+      outcome.text,
+      {
+        inline_keyboard: [
+          [
+            { text: "👥 المشتركون النشطون", callback_data: "menu:active:0" },
+            { text: "🏠 القائمة الرئيسية", callback_data: "menu:home" },
+          ],
         ],
-      ],
-    });
+      },
+      outcome.parseMode || null
+    );
   }
 
   if (prompt.action === "grant_direct") {
@@ -808,10 +972,13 @@ async function handlePendingPromptReply(env, storeStub, chatId, text, prompt) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ durationDays: Math.round(days), installId }),
     });
+    const licLine = res.data?.license?.licenseId
+      ? `\n• كود الاشتراك: ${codeHtml(res.data.license.licenseId)}`
+      : "";
     const msg = res.ok
-      ? `✅ تم تفعيل الجهاز (${installId}) لمدة ${res.data.durationDays ?? Math.round(days)} يوم.`
-      : `⚠️ فشل التفعيل: ${res.data?.error || res.status}`;
-    return await replyText(env, chatId, msg, { inline_keyboard: [homeButtonRow()] });
+      ? `✅ تم تفعيل الجهاز (${codeHtml(installId)}) لمدة ${escapeHtml(res.data.durationDays ?? Math.round(days))} يوم.${licLine}`
+      : `⚠️ فشل التفعيل: ${escapeHtml(res.data?.error || res.status)}`;
+    return await replyText(env, chatId, msg, { inline_keyboard: [homeButtonRow()] }, "HTML");
   }
 
   const menu = buildMainMenuView();
@@ -843,7 +1010,7 @@ async function processCommand(env, storeStub, chatId, text) {
 
   if (cmd === "/pending") {
     const view = await buildPendingView(storeStub);
-    return await replyText(env, chatId, view.text, view.replyMarkup);
+    return await replyText(env, chatId, view.text, view.replyMarkup, view.parseMode || null);
   }
 
   if (cmd === "/stats") {
@@ -878,7 +1045,7 @@ async function processCommand(env, storeStub, chatId, text) {
 
   if (cmd === "/channels") {
     const view = await buildChannelsView(storeStub);
-    return await replyText(env, chatId, view.text, view.replyMarkup);
+    return await replyText(env, chatId, view.text, view.replyMarkup, view.parseMode || null);
   }
 
   if (cmd === "/setchannel") {
@@ -958,18 +1125,33 @@ async function processCommand(env, storeStub, chatId, text) {
     if (!res.ok) return await replyText(env, chatId, `⚠️ فشل المنح: ${res.data?.error}`);
     const effectiveDays = res.data.durationDays ?? Math.min(3660, Math.round(days));
     if (res.data.giftCode) {
-      return await replyText(env, chatId, `🎁 تم إصدار كود هدية (${effectiveDays} يوم):\n${res.data.giftCode}`, {
-        inline_keyboard: [homeButtonRow()],
-      });
+      const keyboard = [];
+      const copyBtn = copyTextButton("📋 نسخ الكود", res.data.giftCode);
+      if (copyBtn) keyboard.push([copyBtn]);
+      keyboard.push(homeButtonRow());
+      return await replyText(
+        env,
+        chatId,
+        `🎁 تم إصدار كود هدية (${escapeHtml(effectiveDays)} يوم):\n${codeHtml(res.data.giftCode)}`,
+        { inline_keyboard: keyboard },
+        "HTML"
+      );
     }
-    return await replyText(env, chatId, `✅ تم تفعيل ${installId} لمدة ${effectiveDays} يوم.`, {
-      inline_keyboard: [homeButtonRow()],
-    });
+    const licLine = res.data.license?.licenseId
+      ? `\n• كود الاشتراك: ${codeHtml(res.data.license.licenseId)}`
+      : "";
+    return await replyText(
+      env,
+      chatId,
+      `✅ تم تفعيل ${codeHtml(installId)} لمدة ${escapeHtml(effectiveDays)} يوم.${licLine}`,
+      { inline_keyboard: [homeButtonRow()] },
+      "HTML"
+    );
   }
 
   if (cmd === "/active") {
     const view = await buildActiveView(storeStub, 0);
-    return await replyText(env, chatId, view.text, view.replyMarkup);
+    return await replyText(env, chatId, view.text, view.replyMarkup, view.parseMode || null);
   }
 
   if (cmd === "/revoke") {
@@ -982,7 +1164,7 @@ async function processCommand(env, storeStub, chatId, text) {
       );
     }
     const outcome = await executeRevoke(storeStub, target);
-    return await replyText(env, chatId, outcome.text, { inline_keyboard: [homeButtonRow()] });
+    return await replyText(env, chatId, outcome.text, { inline_keyboard: [homeButtonRow()] }, outcome.parseMode || null);
   }
 }
 

@@ -1359,4 +1359,237 @@ describe("Hisn Plus Worker", () => {
     assert.equal(repaired.config.supportTelegramUrl, "https://t.me/hisn_org");
     assert.equal(repaired.config.plans.find((p) => p.id === "partner_500").priceEgp, 777);
   });
+
+  test("Telegram copy_text buttons, HTML tap-to-copy escaping, licenseId display, and bidi-safe lines", async () => {
+    const { env } = createTestEnv();
+    const adminChat = Number(env.TELEGRAM_ADMIN_CHAT_ID);
+    const clickBtn = (data, id = "cq_copy", messageId = 90, extraMessage = {}) =>
+      postTg(env, {
+        callback_query: {
+          id,
+          from: { id: adminChat },
+          message: { chat: { id: adminChat }, message_id: messageId, ...extraMessage },
+          data,
+        },
+      });
+    const sendAdminText = (text) =>
+      postTg(env, { message: { chat: { id: adminChat }, from: { id: adminChat }, text } });
+
+    // 1. New request escapes HTML in senderRef, uses parse_mode HTML, and adds copy_text button for installId
+    tgCalls.length = 0;
+    const reqRes = await postJson(env, "/v1/requests", {
+      installId: "dev_html_copy_00001",
+      planId: "monthly_60",
+      channelId: "instapay_eg",
+      senderRef: "<b>Alice</b>",
+      giftMode: "SELF",
+    }, "14.0.0.1");
+    assert.equal(reqRes.status, 201);
+    const selfReqId = (await reqRes.json()).request.requestId;
+    const reqSend = JSON.parse(tgCalls.find((c) => c.url.endsWith("/sendMessage")).body);
+    assert.equal(reqSend.parse_mode, "HTML");
+    assert.ok(reqSend.text.includes("<code>&lt;b&gt;Alice&lt;/b&gt;</code>"));
+    assert.ok(reqSend.text.includes(`<code>${selfReqId}</code>`));
+    assert.ok(reqSend.text.includes("<code>dev_html_copy_00001</code>"));
+    const flatReqBtns = reqSend.reply_markup.inline_keyboard.flat();
+    assert.ok(flatReqBtns.some((b) => b.copy_text?.text === "dev_html_copy_00001"));
+
+    // 2. SELF approval displays licenseId in its own line with <code>
+    tgCalls.length = 0;
+    await clickBtn(`apr:${selfReqId}:30`, "cq_self_apr");
+    const selfEdit = JSON.parse(tgCalls.find((c) => c.url.endsWith("/editMessageText")).body);
+    assert.equal(selfEdit.parse_mode, "HTML");
+    assert.match(selfEdit.text, /• كود الاشتراك: <code>lic_[A-Za-z0-9]+<\/code>/);
+    assert.ok(selfEdit.text.includes(`• الطلب: <code>${selfReqId}</code>`));
+    assert.deepEqual(selfEdit.reply_markup.inline_keyboard, []);
+
+    // 3. gift_new:30 and /grant 30 return HTML code + copy_text button for exact gift code
+    tgCalls.length = 0;
+    await clickBtn("gift_new:30", "cq_gift_copy");
+    const giftBtnEdit = JSON.parse(tgCalls.find((c) => c.url.endsWith("/editMessageText")).body);
+    assert.equal(giftBtnEdit.parse_mode, "HTML");
+    const giftBtnCode = giftBtnEdit.reply_markup.inline_keyboard.flat().find((b) => b.copy_text)?.copy_text?.text;
+    assert.match(giftBtnCode, /^GIFT-[A-Z0-9]{4}-[A-Z0-9]{4}$/);
+    assert.ok(giftBtnEdit.text.includes(`<code>${giftBtnCode}</code>`));
+
+    tgCalls.length = 0;
+    await sendAdminText("/grant 30");
+    const grantCodeMsg = JSON.parse(tgCalls.find((c) => c.url.endsWith("/sendMessage")).body);
+    assert.equal(grantCodeMsg.parse_mode, "HTML");
+    const grantGiftCode = grantCodeMsg.reply_markup.inline_keyboard.flat().find((b) => b.copy_text)?.copy_text?.text;
+    assert.match(grantGiftCode, /^GIFT-[A-Z0-9]{4}-[A-Z0-9]{4}$/);
+    assert.ok(grantCodeMsg.text.includes(`<code>${grantGiftCode}</code>`));
+
+    // Direct /grant includes licenseId
+    tgCalls.length = 0;
+    await sendAdminText("/grant 30 dev_grant_lic_00001");
+    const grantDirectMsg = JSON.parse(tgCalls.find((c) => c.url.endsWith("/sendMessage")).body);
+    assert.equal(grantDirectMsg.parse_mode, "HTML");
+    assert.ok(grantDirectMsg.text.includes("<code>dev_grant_lic_00001</code>"));
+    assert.match(grantDirectMsg.text, /• كود الاشتراك: <code>lic_[A-Za-z0-9]+<\/code>/);
+
+    // 4. DIRECT_CODE photo approval keeps copy_text button on editMessageCaption
+    const dirRes = await postJson(env, "/v1/requests", {
+      installId: "dev_dir_photo_00001",
+      planId: "monthly_60",
+      channelId: "instapay_eg",
+      senderRef: "donor@instapay",
+      giftMode: "DIRECT_CODE",
+    }, "14.0.0.2");
+    const dirReqId = (await dirRes.json()).request.requestId;
+    tgCalls.length = 0;
+    await clickBtn(`apr:${dirReqId}:30`, "cq_dir_cap", 95, { photo: [{ file_id: "x" }], caption: "req" });
+    const dirCapEdit = JSON.parse(tgCalls.find((c) => c.url.endsWith("/editMessageCaption")).body);
+    assert.equal(dirCapEdit.parse_mode, "HTML");
+    const dirCode = dirCapEdit.reply_markup.inline_keyboard.flat().find((b) => b.copy_text)?.copy_text?.text;
+    assert.match(dirCode, /^GIFT-[A-Z0-9]{4}-[A-Z0-9]{4}$/);
+    assert.ok(dirCapEdit.caption.includes(`<code>${dirCode}</code>`));
+    assert.ok(dirCapEdit.caption.includes(`\n• الطلب: <code>${dirReqId}</code>`));
+
+    // 5. partner_1000 SELF approval shows BOTH licenseId and bonus gift copy_text button
+    const patRes = await postJson(env, "/v1/requests", {
+      installId: "dev_pat_copy_000001",
+      planId: "partner_1000",
+      channelId: "instapay_eg",
+      senderRef: "patron@instapay",
+      giftMode: "SELF",
+    }, "14.0.0.3");
+    const patReqId = (await patRes.json()).request.requestId;
+    tgCalls.length = 0;
+    await clickBtn(`apr:${patReqId}:365`, "cq_pat_apr");
+    const patEdit = JSON.parse(tgCalls.find((c) => c.url.endsWith("/editMessageText")).body);
+    assert.equal(patEdit.parse_mode, "HTML");
+    assert.match(patEdit.text, /• كود الاشتراك: <code>lic_[A-Za-z0-9]+<\/code>/);
+    const patCode = patEdit.reply_markup.inline_keyboard.flat().find((b) => b.copy_text)?.copy_text?.text;
+    assert.match(patCode, /^GIFT-[A-Z0-9]{4}-[A-Z0-9]{4}$/);
+
+    // 6. VAULT approval separates req_ and vlt_ onto dedicated lines (bidi-safe)
+    const vltRes = await postJson(env, "/v1/requests", {
+      installId: "dev_vlt_bidi_000001",
+      planId: "partner_500",
+      channelId: "instapay_eg",
+      senderRef: "sadaqa@instapay",
+      giftMode: "VAULT",
+    }, "14.0.0.4");
+    const vltReqId = (await vltRes.json()).request.requestId;
+    tgCalls.length = 0;
+    await clickBtn(`apr:${vltReqId}:365`, "cq_vlt_apr");
+    const vltEdit = JSON.parse(tgCalls.find((c) => c.url.endsWith("/editMessageText")).body);
+    assert.equal(vltEdit.parse_mode, "HTML");
+    assert.match(vltEdit.text, new RegExp(`\\n• الطلب: <code>${vltReqId}</code>\\n🤝 المعرف: <code>vlt_[A-Za-z0-9]+</code>`));
+
+    // 7. menu:active:0 and menu:channels use HTML <code> without adding copy_text buttons
+    tgCalls.length = 0;
+    await clickBtn("menu:active:0", "cq_act_html");
+    const activeViewEdit = JSON.parse(tgCalls.find((c) => c.url.endsWith("/editMessageText")).body);
+    assert.equal(activeViewEdit.parse_mode, "HTML");
+    assert.match(activeViewEdit.text, /الكود: <code>lic_[A-Za-z0-9]+<\/code>/);
+    assert.match(activeViewEdit.text, /الجهاز: <code>dev_html_copy_00001<\/code>/);
+    assert.ok(!activeViewEdit.reply_markup.inline_keyboard.flat().some((b) => b.copy_text));
+
+    tgCalls.length = 0;
+    await clickBtn("menu:channels", "cq_ch_html");
+    const chViewEdit = JSON.parse(tgCalls.find((c) => c.url.endsWith("/editMessageText")).body);
+    assert.equal(chViewEdit.parse_mode, "HTML");
+    assert.ok(chViewEdit.text.includes("البيانات: <code>mh22887565@instapay</code>"));
+    assert.ok(!chViewEdit.reply_markup.inline_keyboard.flat().some((b) => b.copy_text));
+
+    // 8. sendPhoto with very long note full of '<' stays <= 1024 chars with balanced HTML tags
+    tgCalls.length = 0;
+    const form = new FormData();
+    form.append("installId", "dev_long_note_00001");
+    form.append("planId", "monthly_60");
+    form.append("channelId", "instapay_eg");
+    form.append("senderRef", "<".repeat(140));
+    form.append("note", "<".repeat(240));
+    form.append("receipt", new Blob([makePngBytes()], { type: "image/png" }), "r.png");
+    const longRes = await worker.fetch(
+      new Request("https://plus.test/v1/requests", {
+        method: "POST",
+        headers: auth(env, { "CF-Connecting-IP": "14.0.0.5" }),
+        body: form,
+      }),
+      env
+    );
+    assert.equal(longRes.status, 201);
+    const photoCall = tgCalls.find((c) => c.url.endsWith("/sendPhoto"));
+    assert.ok(photoCall && photoCall.body instanceof FormData);
+    assert.equal(photoCall.body.get("parse_mode"), "HTML");
+    const caption = String(photoCall.body.get("caption"));
+    assert.ok(caption.length <= 1024, `caption too long: ${caption.length}`);
+    assert.equal((caption.match(/<code>/g) || []).length, (caption.match(/<\/code>/g) || []).length);
+
+    // 9. Emoji surrogate pairs in senderRef/note are never split on truncation
+    tgCalls.length = 0;
+    const emojiRes = await postJson(env, "/v1/requests", {
+      installId: "dev_emoji_note_0001",
+      planId: "monthly_60",
+      channelId: "instapay_eg",
+      senderRef: "🎉".repeat(80),
+      note: "💪".repeat(130),
+      giftMode: "SELF",
+    }, "14.0.0.6");
+    assert.equal(emojiRes.status, 201);
+    const emojiSend = JSON.parse(tgCalls.find((c) => c.url.endsWith("/sendMessage")).body);
+    assert.equal(emojiSend.parse_mode, "HTML");
+    assert.ok(!/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(emojiSend.text));
+
+    // 10. edit_channel stays valid HTML with escaped error text when /config fails
+    tgCalls.length = 0;
+    await clickBtn("ch_edit:wallet_eg", "cq_ch_err_edit");
+    const origDoGet = env.PLUS_STORE_DO.get;
+    const failingEnv = {
+      ...env,
+      PLUS_STORE_DO: {
+        idFromName: (name) => env.PLUS_STORE_DO.idFromName(name),
+        get: (id) => {
+          const stub = origDoGet.call(env.PLUS_STORE_DO, id);
+          return {
+            fetch: async (url, init) => {
+              if (String(url).endsWith("/config")) {
+                return new Response(JSON.stringify({ ok: false, error: "<bad_cfg>" }), {
+                  status: 500,
+                  headers: { "Content-Type": "application/json" },
+                });
+              }
+              return await stub.fetch(url, init);
+            },
+          };
+        },
+      },
+    };
+    tgCalls.length = 0;
+    await postTg(failingEnv, {
+      message: { chat: { id: adminChat }, from: { id: adminChat }, text: "01012345678" },
+    });
+    const chErrReply = JSON.parse(tgCalls.find((c) => c.url.endsWith("/sendMessage")).body);
+    assert.equal(chErrReply.parse_mode, "HTML");
+    assert.ok(chErrReply.text.includes("<code>01012345678</code>"));
+    assert.ok(chErrReply.text.includes("&lt;bad_cfg&gt;"));
+    assert.ok(!chErrReply.text.includes("<bad_cfg>"));
+
+    // 11. sendPaymentRequestToAdmin enforces <= 1024 HTML caption even with oversized channelId
+    const { sendPaymentRequestToAdmin } = await import("../src/telegram_admin.js");
+    tgCalls.length = 0;
+    await sendPaymentRequestToAdmin(
+      env,
+      {
+        requestId: "req_cap_overflow_01",
+        giftMode: "SELF",
+        planId: "partner_1000",
+        amountEgp: 1000,
+        channelId: "<x>".repeat(400),
+        senderRef: "alice@instapay",
+        installId: "dev_cap_overflow_01",
+        note: "note " + "🎉".repeat(120),
+      },
+      { bytes: makePngBytes(), mimeType: "image/png" }
+    );
+    const overflowPhoto = tgCalls.find((c) => c.url.endsWith("/sendPhoto"));
+    const overflowCaption = String(overflowPhoto.body.get("caption"));
+    assert.ok(overflowCaption.length <= 1024, `overflow caption too long: ${overflowCaption.length}`);
+    assert.equal((overflowCaption.match(/<code>/g) || []).length, (overflowCaption.match(/<\/code>/g) || []).length);
+    assert.ok(!/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(overflowCaption));
+    assert.ok(!/&(?:[a-z]+)?$/i.test(overflowCaption.replace(/<\/code>$/, "")));
+  });
 });
