@@ -241,7 +241,7 @@ internal class DnsResilienceNetworkRouter(
             return false
         }
         val cm = DnsResilienceManager.getConnectivityManager(context)
-        if (DnsResilienceManager.isNetworkValidated(cm, network) ||
+        if (DnsResilienceEvaluationRunner.isNetworkValidatedUnderStrictPrivateDns(context, cm, network) ||
             !isTargetNetworkPrimaryOrSolePhysical(context, network)
         ) {
             return false
@@ -254,7 +254,7 @@ internal class DnsResilienceNetworkRouter(
                 val freshTransport = DnsResilienceManager.resolvePhysicalTransportLabel(context, freshCm, network)
                     ?: if (DnsResilienceManager.physicalTransportProvider == null && freshCm != null) return@schedulePendingEvaluation else transport
                 if (freshTransport in DnsResilienceManager.SUPPORTED_TRANSPORTS &&
-                    !DnsResilienceManager.isNetworkValidated(freshCm, network) &&
+                    !DnsResilienceEvaluationRunner.isNetworkValidatedUnderStrictPrivateDns(context, freshCm, network) &&
                     isTargetNetworkPrimaryOrSolePhysical(context, network)
                 ) {
                     DnsResilienceManager.evaluateNetworkUnvalidatedOrDotError(
@@ -428,7 +428,7 @@ internal class DnsResilienceNetworkRouter(
                 val cm = DnsResilienceManager.getConnectivityManager(context)
                 val currentTransport = DnsResilienceManager.resolvePhysicalTransportLabel(context, cm, network)
                     ?: if (DnsResilienceManager.physicalTransportProvider == null && cm != null) return@schedulePendingEvaluation else transport
-                if (DnsResilienceManager.isNetworkValidated(cm, network)) {
+                if (DnsResilienceEvaluationRunner.isNetworkValidatedUnderStrictPrivateDns(context, cm, network)) {
                     WifiRecoveryNotice.clear(key)
                     return@schedulePendingEvaluation
                 }
@@ -473,7 +473,7 @@ internal class DnsResilienceNetworkRouter(
             val currentTransport = DnsResilienceManager.resolvePhysicalTransportLabel(context, cm, network)
                 ?: if (DnsResilienceManager.physicalTransportProvider == null && cm != null) return@schedulePendingEvaluation else transport
             if (currentTransport in DnsResilienceManager.SUPPORTED_TRANSPORTS &&
-                !DnsResilienceManager.isNetworkValidated(cm, network) &&
+                !DnsResilienceEvaluationRunner.isNetworkValidatedUnderStrictPrivateDns(context, cm, network) &&
                 isTargetNetworkPrimaryOrSolePhysical(context, network)
             ) {
                 DnsResilienceManager.evaluateNetworkUnvalidatedOrDotError(

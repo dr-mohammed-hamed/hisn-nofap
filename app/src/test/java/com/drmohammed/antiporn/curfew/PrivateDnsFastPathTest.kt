@@ -5,6 +5,7 @@ import android.content.ContextWrapper
 import android.os.Build
 import com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard
 import com.drmohammed.antiporn.core.network.dns.DnsResilienceManager
+import com.drmohammed.antiporn.core.network.dns.PhysicalDnsResolutionProbe
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -1324,5 +1325,84 @@ class PrivateDnsFastPathTest {
                 isTeardownInProgress = false
             )
         )
+    }
+
+    @Test
+    fun testStandaloneDotEnforcer_twoStepRouterProbeGate_blocksOnlyOnUnresolved() {
+        assertTrue(
+            StandaloneDotEnforcer.shouldProceedWithTwoStepAfterRouterProbe(
+                PhysicalDnsResolutionProbe.ResolutionStatus.RESOLVED
+            )
+        )
+        assertTrue(
+            StandaloneDotEnforcer.shouldProceedWithTwoStepAfterRouterProbe(
+                PhysicalDnsResolutionProbe.ResolutionStatus.INCONCLUSIVE
+            )
+        )
+        assertFalse(
+            StandaloneDotEnforcer.shouldProceedWithTwoStepAfterRouterProbe(
+                PhysicalDnsResolutionProbe.ResolutionStatus.UNRESOLVED
+            )
+        )
+    }
+
+    @Test
+    fun testStandaloneDotEnforcer_executeTwoStepSwitch_abortsBeforeTargetDpmAndRollsBack() {
+        var nowMs = 1_000L
+        val dpmCalls = mutableListOf<String>()
+        val appliedHosts = mutableListOf<String>()
+        val code = StandaloneDotEnforcer.executeTwoStepSwitchSequence(
+            previousHost = "family.cloudflare-dns.com",
+            targetHost = "family.adguard-dns.com",
+            setOpportunistic = { true },
+            resolveTarget = { false },
+            applyDpmHost = { host ->
+                dpmCalls.add(host)
+                true to CurfewVpnDnsBridge.COMPAT_PRIVATE_DNS_SET_NO_ERROR
+            },
+            onApplied = { appliedHosts.add(it) },
+            isTeardown = { false },
+            clockMs = { nowMs },
+            sleepMs = { ms -> nowMs += ms },
+            markMutation = { }
+        )
+
+        assertEquals(CurfewVpnDnsBridge.COMPAT_PRIVATE_DNS_SET_ERROR_HOST_NOT_SERVING, code)
+        assertEquals(listOf("family.cloudflare-dns.com"), dpmCalls)
+        assertEquals(listOf("family.cloudflare-dns.com"), appliedHosts)
+        assertEquals(2_500L, nowMs)
+    }
+
+    @Test
+    fun testStandaloneDotEnforcer_executeTwoStepSwitch_restoresInterruptFlagAfterRollback() {
+        val dpmCalls = mutableListOf<String>()
+        var interruptFlagDuringRollback = true
+        var rollbackFailedCode: Int? = null
+        try {
+            StandaloneDotEnforcer.executeTwoStepSwitchSequence(
+                previousHost = "family.cloudflare-dns.com",
+                targetHost = "family.adguard-dns.com",
+                setOpportunistic = { true },
+                resolveTarget = { false },
+                applyDpmHost = { host ->
+                    interruptFlagDuringRollback = Thread.currentThread().isInterrupted
+                    dpmCalls.add(host)
+                    false to CurfewVpnDnsBridge.COMPAT_PRIVATE_DNS_SET_ERROR_FAILURE_SETTING
+                },
+                onApplied = { },
+                onRollbackFailed = { rollbackFailedCode = it },
+                isTeardown = { false },
+                clockMs = { 0L },
+                sleepMs = { throw InterruptedException("simulated interrupt") },
+                markMutation = { }
+            )
+
+            assertFalse("Rollback must run before interrupt flag is restored", interruptFlagDuringRollback)
+            assertTrue("Thread interrupt flag must be restored in finally", Thread.currentThread().isInterrupted)
+            assertEquals(listOf("family.cloudflare-dns.com"), dpmCalls)
+            assertEquals(CurfewVpnDnsBridge.COMPAT_PRIVATE_DNS_SET_ERROR_FAILURE_SETTING, rollbackFailedCode)
+        } finally {
+            Thread.interrupted()
+        }
     }
 }

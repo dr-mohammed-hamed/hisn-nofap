@@ -69,8 +69,11 @@ internal object DnsIpPolicy {
             val b0 = b[0].toInt() and 0xFF
             val b1 = b[1].toInt() and 0xFF
             if (b0 == 100 && b1 in 64..127) return true // RFC 6598 CGNAT 100.64.0.0/10
+            if (b0 == 192 && b1 == 0 && (b[2].toInt() and 0xFF) == 0) return true // RFC 6890 IETF Protocol Assignments
             if (b0 == 192 && b1 == 0 && (b[2].toInt() and 0xFF) == 2) return true // TEST-NET-1
             if (b0 == 198 && (b1 == 18 || b1 == 19)) return true // Benchmark 198.18.0.0/15
+            if (b0 == 198 && b1 == 51 && (b[2].toInt() and 0xFF) == 100) return true // TEST-NET-2
+            if (b0 == 203 && b1 == 0 && (b[2].toInt() and 0xFF) == 113) return true // TEST-NET-3
         } else if (b.size == 16) {
             val b0 = b[0].toInt() and 0xFF
             if ((b0 and 0xFE) == 0xFC) return true // RFC 4193 IPv6 ULA fc00::/7

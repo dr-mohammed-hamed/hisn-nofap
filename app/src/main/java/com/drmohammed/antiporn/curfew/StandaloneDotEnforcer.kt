@@ -11,6 +11,7 @@ import com.drmohammed.antiporn.core.network.PhysicalNetworkResolver
 import com.drmohammed.antiporn.core.network.dns.DnsIpPolicy
 import com.drmohammed.antiporn.core.network.dns.DnsResilienceManager
 import com.drmohammed.antiporn.core.network.dns.DnsResilienceProbeClient
+import com.drmohammed.antiporn.core.network.dns.PhysicalDnsResolutionProbe
 import com.drmohammed.antiporn.shields.DnsShield
 import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
 import com.drmohammed.antiporn.telemetry.DpmExecutionResult
@@ -28,9 +29,22 @@ internal object StandaloneDotEnforcer {
 
     private const val TAG = "AntiPorn_StandaloneDot"
     private const val UNAFFILIATED_REPROBE_INTERVAL_MS = 5 * 60 * 1_000L
+    private const val TWO_STEP_FLUSH_DEADLINE_MS = 1_500L
+    private const val TWO_STEP_FLUSH_POLL_MS = 150L
+    private const val TWO_STEP_LOOKUP_TIMEOUT_MS = 600L
 
     private val lastUnaffiliatedDpmRetryElapsedMs = AtomicLong(0L)
     private val clockFallbackLogged = AtomicBoolean(false)
+    private val twoStepSwitchInProgress = AtomicBoolean(false)
+    private val flushLookupExecutor = java.util.concurrent.ThreadPoolExecutor(
+        0,
+        2,
+        15L,
+        java.util.concurrent.TimeUnit.SECONDS,
+        java.util.concurrent.SynchronousQueue()
+    ) { task ->
+        Thread(task, "AntiPorn-TwoStepDnsFlush").apply { isDaemon = true }
+    }
 
     fun resetUnaffiliatedRetryForTest() {
         lastUnaffiliatedDpmRetryElapsedMs.set(0L)
@@ -111,6 +125,11 @@ internal object StandaloneDotEnforcer {
         return true
     }
 
+    @VisibleForTesting
+    internal fun shouldProceedWithTwoStepAfterRouterProbe(
+        status: PhysicalDnsResolutionProbe.ResolutionStatus
+    ): Boolean = status != PhysicalDnsResolutionProbe.ResolutionStatus.UNRESOLVED
+
     @RequiresApi(Build.VERSION_CODES.Q)
     fun applyStandaloneDot(
         context: Context,
@@ -182,17 +201,140 @@ internal object StandaloneDotEnforcer {
                 details = "setGlobalPrivateDns returned error code=$dnsSetResult host=$targetHost offline=$isOffline usedFallback=$usedFallback"
             )
         }
-        if (shouldNotifyResilienceOnHostNotServing(dnsSetResult, isOffline, suppressResilienceNotify, evalInProgress)) {
+        val shouldNotifyEvalInProgress = DnsResilienceManager.isEvaluationInProgress()
+        if (shouldNotifyResilienceOnHostNotServing(dnsSetResult, isOffline, suppressResilienceNotify, shouldNotifyEvalInProgress)) {
             Timber.tag(TAG).w("applyStandaloneDot: host $targetHost NOT serving while online; notifying DnsResilienceManager")
             DnsResilienceManager.onDpmHostNotServing(context, targetHost)
         } else if (dnsSetResult == CurfewVpnDnsBridge.COMPAT_PRIVATE_DNS_SET_ERROR_HOST_NOT_SERVING && !isOffline) {
             Timber.tag(TAG).d(
                 "applyStandaloneDot: skipping DnsResilienceManager notify (suppress=%b, evalInProgress=%b)",
                 suppressResilienceNotify,
-                evalInProgress
+                shouldNotifyEvalInProgress
             )
         }
         return dnsSetResult to usedFallback
+    }
+
+    @VisibleForTesting
+    internal fun executeTwoStepSwitchSequence(
+        previousHost: String,
+        targetHost: String,
+        setOpportunistic: () -> Boolean,
+        resolveTarget: () -> Boolean,
+        applyDpmHost: (String) -> Pair<Boolean, Int>,
+        onApplied: (String) -> Unit,
+        onRollbackFailed: (Int) -> Unit = {},
+        isTeardown: () -> Boolean = { ProtectionTransitionGuard.isTeardownInProgress },
+        clockMs: () -> Long = ::safeElapsedRealtimeMs,
+        sleepMs: (Long) -> Unit = { Thread.sleep(it) },
+        markMutation: () -> Unit = { ProtectionTransitionGuard.markInternalDnsMutation() }
+    ): Int? {
+        if (!twoStepSwitchInProgress.compareAndSet(false, true)) {
+            Timber.tag(TAG).d("Skipping concurrent 2-step Private DNS switch to %s", targetHost)
+            return null
+        }
+        var wasInterrupted = false
+        try {
+            return ProtectionTransitionGuard.runInternalTransition {
+                if (isTeardown()) {
+                    return@runInternalTransition null
+                }
+                markMutation()
+                if (!setOpportunistic()) {
+                    return@runInternalTransition null
+                }
+
+                // Wait up to TWO_STEP_FLUSH_DEADLINE_MS wall-clock for Android's resolver cache to flush
+                val deadlineMs = clockMs() + TWO_STEP_FLUSH_DEADLINE_MS
+                var resolvedAfterFlush = false
+                while (!isTeardown()) {
+                    try {
+                        if (resolveTarget()) {
+                            resolvedAfterFlush = true
+                            break
+                        }
+                        val remainingMs = deadlineMs - clockMs()
+                        if (remainingMs <= 0L) break
+                        sleepMs(remainingMs.coerceAtMost(TWO_STEP_FLUSH_POLL_MS))
+                    } catch (_: InterruptedException) {
+                        wasInterrupted = true
+                        break
+                    }
+                }
+
+                if (isTeardown()) {
+                    return@runInternalTransition null
+                }
+
+                val secondCode = if (!resolvedAfterFlush) {
+                    Timber.tag(TAG).w(
+                        "2-step Private DNS switch to %s aborted before DPM: target remained unresolved after opportunistic flush; rolling back to %s",
+                        targetHost,
+                        previousHost
+                    )
+                    CurfewVpnDnsBridge.COMPAT_PRIVATE_DNS_SET_ERROR_HOST_NOT_SERVING
+                } else {
+                    val (dpmOk, code) = applyDpmHost(targetHost)
+                    markMutation()
+                    if (dpmOk && code == CurfewVpnDnsBridge.COMPAT_PRIVATE_DNS_SET_NO_ERROR) {
+                        onApplied(targetHost)
+                        Timber.tag(TAG).i("2-step Private DNS switch succeeded: %s -> %s", previousHost, targetHost)
+                        return@runInternalTransition CurfewVpnDnsBridge.COMPAT_PRIVATE_DNS_SET_NO_ERROR
+                    }
+                    code
+                }
+
+                // Immediate safe rollback to previousHost BEFORE restoring thread interrupt flag
+                Timber.tag(TAG).w("2-step Private DNS switch to %s failed (code=%d); rolling back to %s", targetHost, secondCode, previousHost)
+                val (rollbackOk, rollbackCode) = applyDpmHost(previousHost)
+                markMutation()
+                if (rollbackOk && rollbackCode == CurfewVpnDnsBridge.COMPAT_PRIVATE_DNS_SET_NO_ERROR) {
+                    onApplied(previousHost)
+                } else {
+                    Timber.tag(TAG).e("2-step rollback to %s failed (code=%d); marking pending DPM sync", previousHost, rollbackCode)
+                    onRollbackFailed(rollbackCode)
+                }
+                secondCode
+            }
+        } finally {
+            twoStepSwitchInProgress.set(false)
+            if (wasInterrupted) {
+                Thread.currentThread().interrupt()
+            }
+        }
+    }
+
+    private fun resolveTargetBounded(
+        network: android.net.Network,
+        targetHost: String,
+        families: com.drmohammed.antiporn.core.network.dns.LinkIpFamilies,
+        timeoutMs: Long
+    ): Boolean {
+        val knownBootstrap = DnsResilienceProbeClient.resolveBootstrapAddresses(targetHost, families).toSet()
+        val future = try {
+            flushLookupExecutor.submit<Boolean> {
+                runCatching {
+                    val addrs = network.getAllByName(targetHost).orEmpty().filterNotNull()
+                        .filterNot { DnsIpPolicy.isNonPublicOrReservedIp(it) }
+                    if (knownBootstrap.isNotEmpty()) {
+                        addrs.any { it in knownBootstrap }
+                    } else {
+                        addrs.isNotEmpty()
+                    }
+                }.getOrDefault(false)
+            }
+        } catch (_: Exception) {
+            return false
+        }
+        return try {
+            future.get(timeoutMs.coerceAtLeast(50L), java.util.concurrent.TimeUnit.MILLISECONDS)
+        } catch (_: InterruptedException) {
+            future.cancel(true)
+            throw InterruptedException("2-step DNS flush lookup interrupted")
+        } catch (_: Exception) {
+            future.cancel(true)
+            false
+        }
     }
 
     @RequiresApi(Build.VERSION_CODES.Q)
@@ -204,13 +346,36 @@ internal object StandaloneDotEnforcer {
         val activeNetwork = PhysicalNetworkResolver.resolveActivePhysicalNetwork(context) ?: return null
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
         val families = DnsResilienceProbeClient.detectLinkFamilies(cm, activeNetwork)
-        val probe = DnsResilienceProbeClient.probeDotHostDetailed(
+        val probe = DnsResilienceManager.dotProbeDetailedOverride?.invoke(activeNetwork, targetHost, false)
+            ?: DnsResilienceProbeClient.probeDotHostDetailed(
+                network = activeNetwork,
+                host = targetHost,
+                families = families,
+                dotProbeOverride = DnsResilienceManager.dotProbeOverride
+            )
+        // Execute guarded transition only when targetHost works via Bootstrap while current DNS blocks it
+        if (!probe.reachable || probe.systemDnsResolved || !probe.usedBootstrapFallback) {
+            return null
+        }
+
+        val routerDnsProbe = PhysicalDnsResolutionProbe.probeHostOnPhysicalDns(
+            cm = cm,
             network = activeNetwork,
             host = targetHost,
             families = families
         )
-        // Execute guarded transition only when targetHost works via Bootstrap while current DNS blocks it
-        if (!probe.reachable || probe.systemDnsResolved || !probe.usedBootstrapFallback) {
+        if (!shouldProceedWithTwoStepAfterRouterProbe(routerDnsProbe.status)) {
+            Timber.tag(TAG).w(
+                "Skipping 2-step Private DNS switch to %s: physical router DNS cannot resolve target (%s)",
+                targetHost,
+                routerDnsProbe.detail
+            )
+            BlackBoxRecorder.recordNetwork(
+                context = context,
+                action = "DNS_TWO_STEP_SKIPPED_ROUTER_DNS",
+                isSuccess = false,
+                details = "previous=$previousHost, target=$targetHost, detail=${routerDnsProbe.detail}"
+            )
             return null
         }
 
@@ -219,63 +384,36 @@ internal object StandaloneDotEnforcer {
             previousHost,
             targetHost
         )
-        return ProtectionTransitionGuard.runInternalTransition {
-            if (ProtectionTransitionGuard.isTeardownInProgress) {
-                return@runInternalTransition null
-            }
-            ProtectionTransitionGuard.markInternalDnsMutation()
-            val opportunisticRes = SafeDpmGateway.setGlobalPrivateDnsOpportunisticBlocking(
-                context,
-                BlackBoxRecorder.TAG_SHIELD
-            )
-            if (!opportunisticRes.isSuccess) {
-                return@runInternalTransition null
-            }
-
-            // Brief wait (max 450ms) for Android's resolver cache to flush
-            for (attempt in 0 until 3) {
-                if (ProtectionTransitionGuard.isTeardownInProgress) {
-                    return@runInternalTransition null
+        return executeTwoStepSwitchSequence(
+            previousHost = previousHost,
+            targetHost = targetHost,
+            setOpportunistic = {
+                SafeDpmGateway.setGlobalPrivateDnsOpportunisticBlocking(
+                    context,
+                    BlackBoxRecorder.TAG_SHIELD
+                ).isSuccess
+            },
+            resolveTarget = {
+                resolveTargetBounded(activeNetwork, targetHost, families, TWO_STEP_LOOKUP_TIMEOUT_MS)
+            },
+            applyDpmHost = { host -> invokeDpmSetGlobalPrivateDns(context, host) },
+            onApplied = { host ->
+                PrivateDnsSettingsBridge.writePrivateDnsAtomic(context, "hostname", host)
+                CurfewConfig.setPendingDpmPrivateDnsSync(context, false, host)
+                if (host == targetHost && CurfewConfig.isDnsRestorePending(context)) {
+                    CurfewConfig.setDnsRestorePending(context, false)
                 }
-                val resolved = runCatching {
-                    activeNetwork.getAllByName(targetHost).any { !DnsIpPolicy.isNonPublicOrReservedIp(it) }
-                }.getOrDefault(false)
-                if (resolved) break
-                try {
-                    Thread.sleep(150L)
-                } catch (_: InterruptedException) {
-                    Thread.currentThread().interrupt()
-                    break
-                }
-            }
-
-            if (ProtectionTransitionGuard.isTeardownInProgress) {
-                return@runInternalTransition null
-            }
-
-            val (dpmOk, secondCode) = invokeDpmSetGlobalPrivateDns(context, targetHost)
-            ProtectionTransitionGuard.markInternalDnsMutation()
-            if (dpmOk && secondCode == CurfewVpnDnsBridge.COMPAT_PRIVATE_DNS_SET_NO_ERROR) {
-                PrivateDnsSettingsBridge.writePrivateDnsAtomic(context, "hostname", targetHost)
-                CurfewConfig.setPendingDpmPrivateDnsSync(context, false, targetHost)
-                if (CurfewConfig.isDnsRestorePending(context)) CurfewConfig.setDnsRestorePending(context, false)
-                Timber.tag(TAG).i("2-step Private DNS switch succeeded: %s -> %s", previousHost, targetHost)
-                return@runInternalTransition CurfewVpnDnsBridge.COMPAT_PRIVATE_DNS_SET_NO_ERROR
-            }
-
-            // Immediate safe rollback to previousHost so device is never left in opportunistic mode
-            Timber.tag(TAG).w("2-step Private DNS switch to %s failed (code=%d); rolling back to %s", targetHost, secondCode, previousHost)
-            val (rollbackOk, rollbackCode) = invokeDpmSetGlobalPrivateDns(context, previousHost)
-            ProtectionTransitionGuard.markInternalDnsMutation()
-            if (rollbackOk && rollbackCode == CurfewVpnDnsBridge.COMPAT_PRIVATE_DNS_SET_NO_ERROR) {
-                PrivateDnsSettingsBridge.writePrivateDnsAtomic(context, "hostname", previousHost)
-                CurfewConfig.setPendingDpmPrivateDnsSync(context, false, previousHost)
-            } else {
-                Timber.tag(TAG).e("2-step rollback to %s failed (code=%d); marking pending DPM sync", previousHost, rollbackCode)
+            },
+            onRollbackFailed = { rollbackCode ->
                 CurfewConfig.setPendingDpmPrivateDnsSync(context, true, previousHost)
+                BlackBoxRecorder.recordShield(
+                    context = context,
+                    shieldId = DnsShield.id,
+                    isSuccess = false,
+                    details = "2-step Private DNS rollback failed previous=$previousHost target=$targetHost code=$rollbackCode"
+                )
             }
-            secondCode
-        }
+        )
     }
 
     private fun invokeDpmSetGlobalPrivateDns(context: Context, host: String): Pair<Boolean, Int> {

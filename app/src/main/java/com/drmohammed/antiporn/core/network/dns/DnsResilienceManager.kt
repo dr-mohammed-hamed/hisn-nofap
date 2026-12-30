@@ -344,6 +344,8 @@ object DnsResilienceManager {
             consentNotifierOverride = null
             dotProbeDetailedOverride = null
             manualVpnConsentRequiredChecker = null
+            DnsResilienceEvaluationRunner.privateDnsModeProviderForTest = null
+            PhysicalDnsResolutionProbe.resetForTest()
             if (context != null) {
                 DnsResilienceStore.clearPersistedState(context)
                 DnsFallbackConsentNotifier.cancelNotification(context)

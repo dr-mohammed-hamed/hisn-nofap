@@ -58,6 +58,8 @@ class DnsResilienceManagerTest {
     @After
     fun tearDown() {
         DnsResilienceEvaluationRunner.tls443DetailedProbeOverride = null
+        DnsResilienceEvaluationRunner.privateDnsModeProviderForTest = null
+        PhysicalDnsResolutionProbe.resetForTest()
         DnsResilienceManager.resetStateSync()
         com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard.resetForTest()
     }
@@ -852,6 +854,7 @@ class DnsResilienceManagerTest {
         DnsResilienceManager.policyHostProvider = { "family.cloudflare-dns.com" }
         DnsResilienceManager.curfewOrVpnActiveChecker = { false }
         DnsResilienceManager.isWifiValidatedChecker = { true } // Initial validated is TRUE!
+        DnsResilienceEvaluationRunner.privateDnsModeProviderForTest = { "hostname" }
         DnsResilienceManager.internetProbeOverride = { true }
         DnsResilienceManager.dotProbeOverride = { _, _ -> false } // Primary and alternates fail
         DnsResilienceManager.localVpnFallbackEnabledChecker = { true }
@@ -892,6 +895,7 @@ class DnsResilienceManagerTest {
             validatedChecks++
             validatedChecks > 2
         }
+        DnsResilienceEvaluationRunner.privateDnsModeProviderForTest = { "hostname" }
         DnsResilienceManager.internetProbeOverride = { true }
         DnsResilienceManager.dotProbeOverride = { _, _ -> true }
         DnsResilienceManager.delayOverride = { } // Instant grace delay
@@ -1745,5 +1749,254 @@ class DnsResilienceManagerTest {
         assertTrue(DnsResilienceManager.isExhaustedDotOnNetwork(fakeContext, netId))
         assertTrue(DnsResilienceManager.isAwaitingManualVpnConsentOnActiveNetwork(fakeContext))
         assertEquals(1, notifyCount)
+    }
+
+    @Test
+    fun testDnsResilience_escalateToLevel3_doesNotAbortWhenValidatedUnderOpportunisticMode() = kotlinx.coroutines.runBlocking {
+        val wifiNet = createMockNetwork(310)
+        var level3Activated = false
+
+        DnsResilienceManager.resetStateSync()
+        DnsResilienceManager.policyHostProvider = { "family.cloudflare-dns.com" }
+        DnsResilienceManager.curfewOrVpnActiveChecker = { false }
+        DnsResilienceManager.physicalTransportProvider = { _, _ -> "WIFI" }
+        DnsResilienceManager.activeNetworkProvider = { wifiNet }
+        DnsResilienceManager.allPhysicalNetworksProvider = { listOf(wifiNet) }
+        DnsResilienceManager.isNetworkValidatedChecker = { true }
+        DnsResilienceEvaluationRunner.privateDnsModeProviderForTest = { "opportunistic" }
+        DnsResilienceManager.internetProbeOverride = { true }
+        DnsResilienceManager.dotProbeOverride = { _, _ -> false }
+        DnsResilienceManager.localVpnFallbackEnabledChecker = { true }
+        DnsResilienceManager.isDeviceOwnerChecker = { true }
+        DnsResilienceManager.binaryFilterInitOverride = { true }
+        DnsResilienceManager.level3ActivationOverride = { _, _ ->
+            level3Activated = true
+            true
+        }
+
+        DnsResilienceManager.evaluateNetworkUnvalidatedOrDotErrorDirect(
+            context = fakeContext,
+            network = wifiNet,
+            transport = "WIFI",
+            triggerReason = "wifi_unvalidated_timeout_10s"
+        )
+
+        assertTrue("Level 3 MUST activate when NET_VALIDATED occurs under opportunistic mode", level3Activated)
+        assertEquals(
+            DnsResilienceManager.DnsResilienceMode.FALLBACK_LOCAL_VPN_DOH,
+            DnsResilienceManager.getActiveMode()
+        )
+    }
+
+    @Test
+    fun testDnsResilience_escalateToLevel3_abortsWhenValidatedUnderStrictHostnameMode() = kotlinx.coroutines.runBlocking {
+        val wifiNet = createMockNetwork(311)
+        var level3Activated = false
+        var validated = false
+        var probeCount = 0
+
+        DnsResilienceManager.resetStateSync()
+        DnsResilienceManager.policyHostProvider = { "family.cloudflare-dns.com" }
+        DnsResilienceManager.curfewOrVpnActiveChecker = { false }
+        DnsResilienceManager.physicalTransportProvider = { _, _ -> "WIFI" }
+        DnsResilienceManager.activeNetworkProvider = { wifiNet }
+        DnsResilienceManager.allPhysicalNetworksProvider = { listOf(wifiNet) }
+        DnsResilienceManager.isNetworkValidatedChecker = { validated }
+        DnsResilienceEvaluationRunner.privateDnsModeProviderForTest = { "hostname" }
+        DnsResilienceManager.internetProbeOverride = { true }
+        DnsResilienceManager.dotProbeOverride = { _, _ ->
+            probeCount++
+            validated = true
+            false
+        }
+        DnsResilienceManager.localVpnFallbackEnabledChecker = { true }
+        DnsResilienceManager.isDeviceOwnerChecker = { true }
+        DnsResilienceManager.binaryFilterInitOverride = { true }
+        DnsResilienceManager.level3ActivationOverride = { _, _ ->
+            level3Activated = true
+            true
+        }
+
+        DnsResilienceManager.evaluateNetworkUnvalidatedOrDotErrorDirect(
+            context = fakeContext,
+            network = wifiNet,
+            transport = "WIFI",
+            triggerReason = "wifi_unvalidated_timeout_10s"
+        )
+
+        assertTrue("Probe should have executed before validation arrived", probeCount > 0)
+        assertFalse("Level 3 MUST abort when NET_VALIDATED occurs under strict hostname mode", level3Activated)
+        assertEquals(
+            DnsResilienceManager.DnsResilienceMode.PRIMARY_STRICT_DOT,
+            DnsResilienceManager.getActiveMode()
+        )
+    }
+
+    @Test
+    fun testDnsResilience_stageA_skipsBootstrapOnlyCandidateWhenPhysicalRouterDnsUnresolved() = kotlinx.coroutines.runBlocking {
+        val wifiNet = createMockNetwork(312)
+        var applyShieldCalls = 0
+        var level3Activated = false
+
+        DnsResilienceManager.resetStateSync()
+        DnsResilienceManager.policyHostProvider = { "family.cloudflare-dns.com" }
+        DnsResilienceManager.curfewOrVpnActiveChecker = { false }
+        DnsResilienceManager.physicalTransportProvider = { _, _ -> "WIFI" }
+        DnsResilienceManager.activeNetworkProvider = { wifiNet }
+        DnsResilienceManager.allPhysicalNetworksProvider = { listOf(wifiNet) }
+        DnsResilienceManager.isNetworkValidatedChecker = { false }
+        DnsResilienceManager.internetProbeOverride = { true }
+        DnsResilienceManager.dotProbeDetailedOverride = { _, host, _ ->
+            if (host == "family.cloudflare-dns.com") {
+                DnsResilienceProbeClient.DotProbeResult(
+                    reachable = false,
+                    systemDnsResolved = false,
+                    usedBootstrapFallback = false
+                )
+            } else {
+                DnsResilienceProbeClient.DotProbeResult(
+                    reachable = true,
+                    systemDnsResolved = false,
+                    usedBootstrapFallback = true
+                )
+            }
+        }
+        PhysicalDnsResolutionProbe.probeOverride = { _, _ ->
+            PhysicalDnsResolutionProbe.ProbeResult(
+                status = PhysicalDnsResolutionProbe.ResolutionStatus.UNRESOLVED,
+                detail = "udp_timeout"
+            )
+        }
+        DnsResilienceManager.applyDnsShieldOverride = { applyShieldCalls++ }
+        DnsResilienceManager.delayOverride = { }
+        DnsResilienceManager.localVpnFallbackEnabledChecker = { true }
+        DnsResilienceManager.isDeviceOwnerChecker = { true }
+        DnsResilienceManager.binaryFilterInitOverride = { true }
+        DnsResilienceManager.level3ActivationOverride = { _, _ ->
+            level3Activated = true
+            true
+        }
+
+        DnsResilienceManager.evaluateNetworkUnvalidatedOrDotErrorDirect(
+            context = fakeContext,
+            network = wifiNet,
+            transport = "WIFI",
+            triggerReason = "wifi_unvalidated_timeout_10s"
+        )
+
+        assertEquals("Level 2 must NOT be applied when router DNS is UNRESOLVED", 0, applyShieldCalls)
+        assertTrue("Runner must proceed cleanly to Level 3", level3Activated)
+        assertEquals(
+            DnsResilienceManager.DnsResilienceMode.FALLBACK_LOCAL_VPN_DOH,
+            DnsResilienceManager.getActiveMode()
+        )
+    }
+
+    @Test
+    fun testDnsResilience_stageA_preservesLevel2AttemptWhenPhysicalRouterDnsInconclusive() = kotlinx.coroutines.runBlocking {
+        val wifiNet = createMockNetwork(313)
+        var applyShieldCalls = 0
+        var level2SeenDuringApply = false
+
+        DnsResilienceManager.resetStateSync()
+        DnsResilienceManager.policyHostProvider = { "family.cloudflare-dns.com" }
+        DnsResilienceManager.curfewOrVpnActiveChecker = { false }
+        DnsResilienceManager.physicalTransportProvider = { _, _ -> "WIFI" }
+        DnsResilienceManager.activeNetworkProvider = { wifiNet }
+        DnsResilienceManager.allPhysicalNetworksProvider = { listOf(wifiNet) }
+        DnsResilienceManager.isNetworkValidatedChecker = { false }
+        DnsResilienceManager.internetProbeOverride = { true }
+        DnsResilienceManager.dotProbeDetailedOverride = { _, host, _ ->
+            if (host == "family.cloudflare-dns.com") {
+                DnsResilienceProbeClient.DotProbeResult(
+                    reachable = false,
+                    systemDnsResolved = false,
+                    usedBootstrapFallback = false
+                )
+            } else {
+                DnsResilienceProbeClient.DotProbeResult(
+                    reachable = true,
+                    systemDnsResolved = false,
+                    usedBootstrapFallback = true
+                )
+            }
+        }
+        PhysicalDnsResolutionProbe.probeOverride = { _, _ ->
+            PhysicalDnsResolutionProbe.ProbeResult(
+                status = PhysicalDnsResolutionProbe.ResolutionStatus.INCONCLUSIVE,
+                detail = "socket_eacces"
+            )
+        }
+        DnsResilienceManager.applyDnsShieldOverride = {
+            applyShieldCalls++
+            if (DnsResilienceManager.getActiveMode() == DnsResilienceManager.DnsResilienceMode.FALLBACK_STRICT_DOT) {
+                level2SeenDuringApply = true
+            }
+        }
+        DnsResilienceManager.delayOverride = { }
+        DnsResilienceManager.localVpnFallbackEnabledChecker = { true }
+        DnsResilienceManager.isDeviceOwnerChecker = { true }
+        DnsResilienceManager.binaryFilterInitOverride = { true }
+        DnsResilienceManager.level3ActivationOverride = { _, _ -> true }
+
+        DnsResilienceManager.evaluateNetworkUnvalidatedOrDotErrorDirect(
+            context = fakeContext,
+            network = wifiNet,
+            transport = "WIFI",
+            triggerReason = "wifi_unvalidated_timeout_10s"
+        )
+
+        assertTrue("Stage A MUST still attempt Level 2 when router DNS is INCONCLUSIVE", applyShieldCalls > 0)
+        assertTrue("Level 2 mode must have been activated during Stage A attempt", level2SeenDuringApply)
+    }
+
+    @Test
+    fun testDnsResilience_isNetworkValidatedUnderStrictPrivateDns_allowlistAndTransitionGuard() {
+        val wifiNet = createMockNetwork(314)
+        DnsResilienceManager.resetStateSync()
+        DnsResilienceManager.isNetworkValidatedChecker = { true }
+        DnsResilienceManager.isDeviceOwnerChecker = { true }
+
+        DnsResilienceEvaluationRunner.privateDnsModeProviderForTest = { "hostname" }
+        assertTrue(DnsResilienceEvaluationRunner.isNetworkValidatedUnderStrictPrivateDns(fakeContext, null, wifiNet))
+
+        DnsResilienceEvaluationRunner.privateDnsModeProviderForTest = { "OPPORTUNISTIC" }
+        assertFalse(DnsResilienceEvaluationRunner.isNetworkValidatedUnderStrictPrivateDns(fakeContext, null, wifiNet))
+
+        DnsResilienceEvaluationRunner.privateDnsModeProviderForTest = { "off" }
+        assertFalse(DnsResilienceEvaluationRunner.isNetworkValidatedUnderStrictPrivateDns(fakeContext, null, wifiNet))
+
+        DnsResilienceEvaluationRunner.privateDnsModeProviderForTest = { null }
+        assertFalse(DnsResilienceEvaluationRunner.isNetworkValidatedUnderStrictPrivateDns(fakeContext, null, wifiNet))
+
+        // During an active internal transition (e.g., 2-step opportunistic flush), treat as transient validated
+        val token = com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard.acquireTransitionToken("test")
+        try {
+            assertTrue(DnsResilienceEvaluationRunner.isNetworkValidatedUnderStrictPrivateDns(fakeContext, null, wifiNet))
+        } finally {
+            com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard.releaseTransitionToken(token)
+        }
+
+        // Non-DO devices cannot enforce strict Private DNS; preserve OS validation
+        DnsResilienceManager.isDeviceOwnerChecker = { false }
+        assertTrue(DnsResilienceEvaluationRunner.isNetworkValidatedUnderStrictPrivateDns(fakeContext, null, wifiNet))
+    }
+
+    @Test
+    fun testDnsResilience_resetStateSync_clearsNewTestOverrides() {
+        val wifiNet = createMockNetwork(315)
+        DnsResilienceEvaluationRunner.privateDnsModeProviderForTest = { "off" }
+        PhysicalDnsResolutionProbe.probeOverride = { _, _ ->
+            PhysicalDnsResolutionProbe.ProbeResult(PhysicalDnsResolutionProbe.ResolutionStatus.UNRESOLVED, "test")
+        }
+
+        DnsResilienceManager.resetStateSync()
+
+        assertNull(DnsResilienceEvaluationRunner.privateDnsModeProviderForTest)
+        assertNull(PhysicalDnsResolutionProbe.probeOverride)
+        assertEquals(
+            PhysicalDnsResolutionProbe.ResolutionStatus.INCONCLUSIVE,
+            PhysicalDnsResolutionProbe.probeHostOnPhysicalDns(null, wifiNet, "family.adguard-dns.com").status
+        )
     }
 }

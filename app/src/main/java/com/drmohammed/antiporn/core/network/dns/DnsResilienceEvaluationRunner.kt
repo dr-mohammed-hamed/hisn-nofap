@@ -3,10 +3,12 @@ package com.drmohammed.antiporn.core.network.dns
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
+import androidx.annotation.VisibleForTesting
 import com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard
 import com.drmohammed.antiporn.curfew.CurfewBlackholeVpnService
 import com.drmohammed.antiporn.curfew.CurfewEnforcer
 import com.drmohammed.antiporn.curfew.CurfewVpnDnsBridge
+import com.drmohammed.antiporn.curfew.PrivateDnsSettingsBridge
 import com.drmohammed.antiporn.shields.DnsShield
 import com.drmohammed.antiporn.core.network.DataSaverGuard
 import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
@@ -23,9 +25,13 @@ internal object DnsResilienceEvaluationRunner {
 
     private const val TAG = "AntiPorn_DnsResEval"
 
-    @androidx.annotation.VisibleForTesting
+    @VisibleForTesting
     @Volatile
     internal var tls443DetailedProbeOverride: ((Network) -> DnsResilienceProbeClient.Tls443ProbeResult)? = null
+
+    @VisibleForTesting
+    @Volatile
+    internal var privateDnsModeProviderForTest: ((Context) -> String?)? = null
     private const val PROBE_COOLDOWN_MS = 15_000L
     private const val STAGE_A_PROBE_BUDGET_MS = 8_000L
     private const val LEVEL2_VALIDATION_GRACE_MS = 6_000L
@@ -133,7 +139,7 @@ internal object DnsResilienceEvaluationRunner {
             return
         }
 
-        if (!isDpmHostNotServingTrigger && DnsResilienceManager.isNetworkValidated(cm, network)) {
+        if (!isDpmHostNotServingTrigger && isNetworkValidatedUnderStrictPrivateDns(context, cm, network)) {
             Timber.tag(TAG).d("Network $netId ($resolvedTransport) is already validated; skipping resilience intervention.")
             return
         }
@@ -181,7 +187,7 @@ internal object DnsResilienceEvaluationRunner {
         if (!hasInternet) {
             fun stale() = isAbortedByStateOrDisconnect(host, entryEpoch, cm, network) ||
                 !DnsResilienceManager.isTargetNetworkPrimaryOrSolePhysical(context, network) ||
-                (!isDpmHostNotServingTrigger && DnsResilienceManager.isNetworkValidated(cm, network)) ||
+                (!isDpmHostNotServingTrigger && isNetworkValidatedUnderStrictPrivateDns(context, cm, network)) ||
                 protectionBusy(context)
             if (stale()) return
             val supportsDiagnostics = resolvedTransport == "WIFI" || resolvedTransport == "CELLULAR"
@@ -265,18 +271,18 @@ internal object DnsResilienceEvaluationRunner {
                 usedBootstrapFallback = false
             )
         } else {
-            DnsResilienceProbeClient.probeDotHostDetailed(
+            probeDotDetailed(
                 network = network,
                 host = targetPolicyHost,
                 families = families,
-                dotProbeOverride = DnsResilienceManager.dotProbeOverride
+                requireSystemDnsResolution = false
             )
         }
         val isPrimaryWorking = primaryProbeResult.reachable
         recordProbeTelemetry(context, netId, resolvedTransport, triggerReason, isCaptive, families, primaryProbeResult)
 
         if (isAbortedByStateOrDisconnect(host, entryEpoch, cm, network)) return
-        if (!isDpmHostNotServingTrigger && DnsResilienceManager.isNetworkValidated(cm, network)) {
+        if (!isDpmHostNotServingTrigger && isNetworkValidatedUnderStrictPrivateDns(context, cm, network)) {
             Timber.tag(TAG).i("Primary DoT host $targetPolicyHost validated on $netId ($resolvedTransport)")
             return
         }
@@ -287,6 +293,7 @@ internal object DnsResilienceEvaluationRunner {
                 if (!isDpmHostNotServingTrigger) {
                     when (
                         awaitValidationDuringGrace(
+                            context = context,
                             graceMs = OS_QUIRK_RECHECK_GRACE_MS,
                             pollMs = OS_QUIRK_RECHECK_POLL_MS,
                             host = host,
@@ -374,11 +381,11 @@ internal object DnsResilienceEvaluationRunner {
             }
             val probeStartMs = DnsResilienceManager.getElapsedRealtime()
             val candidateProbe = if (checked != null) checked[candidate] ?: continue
-            else DnsResilienceProbeClient.probeDotHostDetailed(
+            else probeDotDetailed(
                 network = network,
                 host = candidate,
                 families = families,
-                dotProbeOverride = DnsResilienceManager.dotProbeOverride
+                requireSystemDnsResolution = false
             )
             totalProbeElapsedMs += (DnsResilienceManager.getElapsedRealtime() - probeStartMs).coerceAtLeast(0L)
             if (candidateProbe.reachable) {
@@ -390,7 +397,42 @@ internal object DnsResilienceEvaluationRunner {
                     (protectionBusy(context) || DnsResilienceNetworkRouter.isBlocked(netId) ||
                         !DnsResilienceManager.isTargetNetworkPrimaryOrSolePhysical(context, network) ||
                         (!triggerReason.startsWith("dpm_host_not_serving:") &&
-                            DnsResilienceManager.isNetworkValidated(cm, network)))) break
+                            isNetworkValidatedUnderStrictPrivateDns(context, cm, network)))) break
+                if (!candidateProbe.systemDnsResolved && candidateProbe.usedBootstrapFallback) {
+                    val remainingStageABudgetMs = (STAGE_A_PROBE_BUDGET_MS - totalProbeElapsedMs).coerceAtLeast(0L)
+                    val routerProbeStartMs = DnsResilienceManager.getElapsedRealtime()
+                    val routerDnsProbe = PhysicalDnsResolutionProbe.probeHostOnPhysicalDns(
+                        cm = cm,
+                        network = network,
+                        host = candidate,
+                        families = families,
+                        maxBudgetMs = remainingStageABudgetMs
+                    )
+                    totalProbeElapsedMs += (DnsResilienceManager.getElapsedRealtime() - routerProbeStartMs).coerceAtLeast(0L)
+                    if (isAbortedByStateOrDisconnect(host, entryEpoch, cm, network)) {
+                        return StageAResult(handled = true, attemptedLevel2Override = attemptedLevel2Override)
+                    }
+                    if (routerDnsProbe.status == PhysicalDnsResolutionProbe.ResolutionStatus.UNRESOLVED) {
+                        Timber.tag(TAG).w(
+                            "Skipping Level 2 alternate DoT %s on %s: physical router DNS cannot resolve host (%s)",
+                            candidate,
+                            netId,
+                            routerDnsProbe.detail
+                        )
+                        recordNetworkSafe(
+                            context = context,
+                            action = "DNS_RESILIENCE_STAGE_A_SKIPPED_ROUTER_DNS",
+                            isSuccess = false,
+                            details = "net=$netId, transport=$resolvedTransport, candidate=$candidate, detail=${routerDnsProbe.detail}"
+                        )
+                        continue
+                    }
+                    if (protectionBusy(context) || DnsResilienceNetworkRouter.isBlocked(netId) ||
+                        !DnsResilienceManager.isTargetNetworkPrimaryOrSolePhysical(context, network) ||
+                        (!triggerReason.startsWith("dpm_host_not_serving:") &&
+                            isNetworkValidatedUnderStrictPrivateDns(context, cm, network))
+                    ) break
+                }
                 Timber.tag(TAG).i("Alternate Family DoT $candidate works on $resolvedTransport $netId; activating Level 2")
                 host.activateLevel2(context, candidate, netId, resolvedTransport)
                 attemptedLevel2Override = true
@@ -405,6 +447,7 @@ internal object DnsResilienceEvaluationRunner {
 
                 when (
                     awaitValidationDuringGrace(
+                        context = context,
                         graceMs = LEVEL2_VALIDATION_GRACE_MS,
                         pollMs = LEVEL2_VALIDATION_POLL_MS,
                         host = host,
@@ -463,7 +506,9 @@ internal object DnsResilienceEvaluationRunner {
             }
             return
         }
-        if (!triggerReason.startsWith("dpm_host_not_serving") && DnsResilienceManager.isNetworkValidated(cm, network)) {
+        if (!triggerReason.startsWith("dpm_host_not_serving:") &&
+            isNetworkValidatedUnderStrictPrivateDns(context, cm, network)
+        ) {
             Timber.tag(TAG).i("Network $netId ($resolvedTransport) validated before Level 3 escalation; aborting escalation")
             if (attemptedLevel2Override && !ProtectionTransitionGuard.isTeardownInProgress) {
                 host.applyDnsShieldSafely(context)
@@ -596,7 +641,9 @@ internal object DnsResilienceEvaluationRunner {
             action = "DNS_FAILOVER_LOCAL_VPN_DOH",
             isSuccess = result,
             details = "net=$netId, transport=$resolvedTransport, triggerClass=$resolvedTriggerClass, " +
-                "reason=$triggerReason, dohPort=443, applied=$result, validated=${DnsResilienceManager.isNetworkValidated(cm, network)}"
+                "reason=$triggerReason, dohPort=443, applied=$result, " +
+                "validated=${isNetworkValidatedUnderStrictPrivateDns(context, cm, network)}, " +
+                "osValidated=${DnsResilienceManager.isNetworkValidated(cm, network)}"
         )
         if (!result) {
             if (DnsResilienceManager.requiresManualVpnConsentForLevel3(context)) {
@@ -710,6 +757,7 @@ internal object DnsResilienceEvaluationRunner {
     }
 
     private suspend fun awaitValidationDuringGrace(
+        context: Context,
         graceMs: Long,
         pollMs: Long,
         host: HostCallbacks,
@@ -727,7 +775,7 @@ internal object DnsResilienceEvaluationRunner {
                 if (isAbortedByStateOrDisconnect(host, entryEpoch, cm, network)) {
                     return GraceWaitOutcome.ABORTED
                 }
-                if (DnsResilienceManager.isNetworkValidated(cm, network)) {
+                if (isNetworkValidatedUnderStrictPrivateDns(context, cm, network)) {
                     return GraceWaitOutcome.VALIDATED
                 }
             }
@@ -735,11 +783,74 @@ internal object DnsResilienceEvaluationRunner {
         if (isAbortedByStateOrDisconnect(host, entryEpoch, cm, network)) {
             return GraceWaitOutcome.ABORTED
         }
-        return if (DnsResilienceManager.isNetworkValidated(cm, network)) {
+        return if (isNetworkValidatedUnderStrictPrivateDns(context, cm, network)) {
             GraceWaitOutcome.VALIDATED
         } else {
             GraceWaitOutcome.TIMED_OUT
         }
+    }
+
+    private fun probeDotDetailed(
+        network: Network,
+        host: String,
+        families: LinkIpFamilies,
+        requireSystemDnsResolution: Boolean
+    ): DnsResilienceProbeClient.DotProbeResult =
+        DnsResilienceManager.dotProbeDetailedOverride?.invoke(network, host, requireSystemDnsResolution)
+            ?: DnsResilienceProbeClient.probeDotHostDetailed(
+                network = network,
+                host = host,
+                families = families,
+                requireSystemDnsResolution = requireSystemDnsResolution,
+                dotProbeOverride = DnsResilienceManager.dotProbeOverride
+            )
+
+    /**
+     * Returns true only when [network] is OS-validated AND either strict Private DNS cannot
+     * be enforced on this device (non-DO or unaffiliated users), an internal transition is
+     * actively flushing Private DNS, or system Private DNS is confirmed in strict "hostname"
+     * mode with a non-blank specifier.
+     */
+    internal fun isNetworkValidatedUnderStrictPrivateDns(
+        context: Context,
+        cm: ConnectivityManager?,
+        network: Network
+    ): Boolean {
+        if (!DnsResilienceManager.isNetworkValidated(cm, network)) return false
+        val isDeviceOwner = DnsResilienceManager.isDeviceOwnerChecker?.invoke(context)
+            ?: SafeDpmGateway.isDeviceOwner(context)
+        val unaffiliatedBlocked = try {
+            PrivateDnsSettingsBridge.isPrivateDnsBlockedByUnaffiliatedUsers(context)
+        } catch (_: RuntimeException) {
+            false
+        }
+        if (!isDeviceOwner || unaffiliatedBlocked) {
+            return true
+        }
+        if (ProtectionTransitionGuard.hasActiveTransitions()) {
+            return true
+        }
+        val testProvider = privateDnsModeProviderForTest
+        val mode = if (testProvider != null) {
+            testProvider.invoke(context)
+        } else {
+            PrivateDnsSettingsBridge.readGlobalSetting(context, "private_dns_mode")
+        }
+        if (!mode.equals("hostname", ignoreCase = true)) {
+            Timber.tag(TAG).w(
+                "Ignoring NET_VALIDATED because system private_dns_mode=%s (not strict hostname)",
+                mode ?: "null"
+            )
+            return false
+        }
+        if (testProvider == null) {
+            val specifier = PrivateDnsSettingsBridge.readGlobalSetting(context, "private_dns_specifier")
+            if (specifier.isNullOrBlank()) {
+                Timber.tag(TAG).w("Ignoring NET_VALIDATED because system private_dns_specifier is blank")
+                return false
+            }
+        }
+        return true
     }
 
     private fun isAbortedByStateOrDisconnect(

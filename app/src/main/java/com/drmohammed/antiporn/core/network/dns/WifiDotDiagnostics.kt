@@ -31,9 +31,11 @@ internal object WifiDotDiagnostics {
         if (cellularRound != null) return probeCellular(network, primary, families, cellularRound)
         val hosts = (listOf(primary) + DnsResilienceProbeClient.ALTERNATE_FAMILY_PRESETS).distinct()
         val override = DnsResilienceManager.dotProbeOverride
+        val detailedOverride = DnsResilienceManager.dotProbeDetailedOverride
         val tasks = hosts.map { host ->
             Callable {
-                DnsResilienceProbeClient.probeDotHostDetailed(network, host, families, dotProbeOverride = override)
+                detailedOverride?.invoke(network, host, false)
+                    ?: DnsResilienceProbeClient.probeDotHostDetailed(network, host, families, dotProbeOverride = override)
             }
         }
         val results = try {
@@ -74,13 +76,15 @@ internal object WifiDotDiagnostics {
             }
         }
         val override = DnsResilienceManager.dotProbeOverride
+        val detailedOverride = DnsResilienceManager.dotProbeDetailedOverride
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(8)
         val checked = mutableMapOf<String, DnsResilienceProbeClient.DotProbeResult>()
         for (host in hosts) {
             if (deadline <= System.nanoTime()) break
             val task = try {
                 workers.submit(Callable {
-                    DnsResilienceProbeClient.probeDotHostDetailed(network, host, families, dotProbeOverride = override)
+                    detailedOverride?.invoke(network, host, false)
+                        ?: DnsResilienceProbeClient.probeDotHostDetailed(network, host, families, dotProbeOverride = override)
                 })
             } catch (_: RejectedExecutionException) {
                 break
