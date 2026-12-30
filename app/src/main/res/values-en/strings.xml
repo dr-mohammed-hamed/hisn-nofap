@@ -1716,6 +1716,8 @@
     <string name="banking_mode_hint_a11y_on_adb">Protection will pause momentarily when opening your bank and automatically resume as soon as you leave.</string>
     <string name="banking_mode_hint_a11y_on_qr">Accessibility will turn off cleanly to open your bank, and you will need one tap from the notification to re-enable the shield afterwards.</string>
     <string name="banking_mode_hint_vision_ai_active">Vision Guard AI is currently active and may conflict with direct banking launch; opening from here will pause it temporarily.</string>
+    <string name="banking_mode_hint_word_shield_all_apps">Word Shield All Apps mode is active — open banking apps from here or their safe shortcut; protection pauses momentarily and resumes automatically when you leave.</string>
+    <string name="banking_mode_hint_word_shield_all_apps_qr">Word Shield All Apps mode is active — open banking apps from here or their safe shortcut, then tap the notification once to restore the shield afterwards.</string>
 
     <!-- Universal Private Space & Secure Folder Danger Modal -->
     <string name="dialog_danger_private_space_title">Critical Warning: Permanent Data Loss Risk</string>
@@ -2181,6 +2183,7 @@
     <string name="word_shield_scope_smart_auto_desc">Browsers + selected apps (keeps device fast and banking apps working)</string>
     <string name="word_shield_scope_all_apps">All Apps</string>
     <string name="word_shield_scope_all_apps_desc">Monitors all apps except excluded ones</string>
+    <string name="word_shield_all_apps_banking_hint">In All Apps mode, open banking apps from Safe Banking or their safe shortcut so they work without conflicts.</string>
     <string name="word_shield_scope_all_apps_desc_with_excluded">Excluded (%2$d): %1$s</string>
     <string name="word_shield_scope_all_apps_excluded_loading">Excluded: %1$d</string>
     <string name="word_shield_list_separator">", "</string>

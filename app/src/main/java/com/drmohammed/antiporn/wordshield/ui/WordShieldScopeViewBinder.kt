@@ -52,6 +52,7 @@ internal class WordShieldScopeViewBinder(
         }
 
         val isAllApps = config.scopeMode == WordShieldScopeMode.ALL_APPS
+        binding.cardScopeAllAppsBankingHint.visibility = if (isAllApps) View.VISIBLE else View.GONE
         val previews = state.selectedAppPreviews
         if (isAllApps) {
             binding.tvScopeAppsTitle.text = context.getString(R.string.word_shield_scope_all_apps)

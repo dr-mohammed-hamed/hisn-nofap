@@ -6,7 +6,6 @@ import android.os.SystemClock
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
@@ -21,13 +20,16 @@ import com.drmohammed.antiporn.banking.BankingAppRegistry
 import com.drmohammed.antiporn.banking.BankingCloakManager
 import com.drmohammed.antiporn.banking.BankingShortcutHelper
 import com.drmohammed.antiporn.banking.DeveloperOptionsDisabler
+import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.databinding.BottomSheetBankingAppsBinding
 import com.drmohammed.antiporn.provisioning.ui.SilentActivationUpgradeActivity
+import com.drmohammed.antiporn.ui.common.HisnFeedback
 import com.drmohammed.antiporn.ui.common.HisnSheetDismissGuard
 import com.drmohammed.antiporn.ui.common.HisnSheetDismissPolicy
 import com.drmohammed.antiporn.ui.common.applyBottomSheetInsets
 import com.drmohammed.antiporn.ui.common.configureLandscapeFriendlySheet
+import com.drmohammed.antiporn.wordshield.model.WordShieldScopeMode
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import com.google.android.material.color.MaterialColors
 import kotlinx.coroutines.CancellationException
@@ -127,7 +129,7 @@ class BankingAppsBottomSheet : BottomSheetDialogFragment() {
                     if (launched) {
                         dismissGuard?.markCompletedAndDismiss()
                     } else if (wasInstalled) {
-                        Toast.makeText(appCtx, R.string.toast_open_app_failed, Toast.LENGTH_SHORT).show()
+                        HisnFeedback.show(binding.root, R.string.toast_open_app_failed, HisnFeedback.Severity.ERROR)
                     }
                 }
             },
@@ -178,25 +180,15 @@ class BankingAppsBottomSheet : BottomSheetDialogFragment() {
                 try {
                     val result = withContext(Dispatchers.IO) {
                         val silentOutcome = DeveloperOptionsDisabler.tryDisableSilently(currentAppCtx)
-                        val stillEnabled = BankingCloakManager.isDeveloperOptionsEnabled(currentAppCtx)
-                        val isA11yActiveOrEnabled = HisnAccessibilityService.instance != null ||
-                            AccessibilitySelfActivator.isServiceEnabledInSettings(currentAppCtx)
-                        val canWriteSecure = AccessibilitySelfActivator.canWriteSecureSettings(currentAppCtx)
-                        val isSilentEligible = SilentActivationEligibility.isEligible(currentAppCtx)
-                        val isVisionAiRunning = isVisionAiActiveOrStandby(currentAppCtx)
-                        Pair(silentOutcome, listOf(stillEnabled, isA11yActiveOrEnabled, canWriteSecure, isSilentEligible, isVisionAiRunning))
+                        val bannerStatus = readBannerStatus(currentAppCtx)
+                        silentOutcome to bannerStatus
                     }
                     if (!isAdded || _binding == null) return@launch
                     val hostCtx = context ?: return@launch
                     val (silentOutcome, status) = result
-                    val stillEnabled = status[0]
-                    val isA11yActiveOrEnabled = status[1]
-                    val canWriteSecure = status[2]
-                    val isSilentEligible = status[3]
-                    val isVisionAiRunning = status[4]
-                    updateWarningBanners(stillEnabled, isA11yActiveOrEnabled, canWriteSecure, isSilentEligible, isVisionAiRunning)
-                    if (!stillEnabled || silentOutcome == DeveloperOptionsDisabler.DisableOutcome.DISABLED_SILENTLY) {
-                        Toast.makeText(currentAppCtx, R.string.toast_dev_options_disabled_success, Toast.LENGTH_SHORT).show()
+                    updateWarningBanners(status)
+                    if (!status.devOptsEnabled || silentOutcome == DeveloperOptionsDisabler.DisableOutcome.DISABLED_SILENTLY) {
+                        HisnFeedback.show(binding.root, R.string.toast_dev_options_disabled_success, HisnFeedback.Severity.SUCCESS)
                     } else {
                         val opened = DeveloperOptionsDisabler.openDeveloperSettings(hostCtx)
                         com.drmohammed.antiporn.telemetry.BlackBoxRecorder.recordBanking(
@@ -206,7 +198,7 @@ class BankingAppsBottomSheet : BottomSheetDialogFragment() {
                             details = "opened=$opened"
                         )
                         if (!opened) {
-                            Toast.makeText(currentAppCtx, R.string.toast_open_app_failed, Toast.LENGTH_SHORT).show()
+                            HisnFeedback.show(binding.root, R.string.toast_open_app_failed, HisnFeedback.Severity.ERROR)
                         }
                     }
                 } catch (e: CancellationException) {
@@ -214,7 +206,9 @@ class BankingAppsBottomSheet : BottomSheetDialogFragment() {
                 } catch (e: Exception) {
                     Timber.tag(TAG).e(e, "Failed disabling Developer Options")
                     if (isAdded) {
-                        Toast.makeText(currentAppCtx, R.string.toast_open_app_failed, Toast.LENGTH_SHORT).show()
+                        _binding?.root?.let {
+                            HisnFeedback.show(it, R.string.toast_open_app_failed, HisnFeedback.Severity.ERROR)
+                        }
                     }
                 } finally {
                     if (isAdded && _binding != null) {
@@ -259,19 +253,35 @@ class BankingAppsBottomSheet : BottomSheetDialogFragment() {
         }
     }
 
+    private data class BannerStatus(
+        val devOptsEnabled: Boolean,
+        val isA11yActiveOrEnabled: Boolean,
+        val canWriteSecure: Boolean,
+        val isSilentEligible: Boolean,
+        val isVisionAiRunning: Boolean,
+        val isWordShieldAllAppsActive: Boolean
+    )
+
+    private fun readBannerStatus(appCtx: android.content.Context): BannerStatus {
+        val policy = runCatching { PolicyRepository.getInstance(appCtx).getCurrentPolicy() }.getOrNull()
+        return BannerStatus(
+            devOptsEnabled = BankingCloakManager.isDeveloperOptionsEnabled(appCtx),
+            isA11yActiveOrEnabled = HisnAccessibilityService.instance != null ||
+                AccessibilitySelfActivator.isServiceEnabledInSettings(appCtx),
+            canWriteSecure = AccessibilitySelfActivator.canWriteSecureSettings(appCtx),
+            isSilentEligible = SilentActivationEligibility.isEligible(appCtx),
+            isVisionAiRunning = isVisionAiActiveOrStandby(appCtx, policy),
+            isWordShieldAllAppsActive = policy?.wordShieldConfig?.let {
+                it.isEffectivelyActive() && it.scopeMode == WordShieldScopeMode.ALL_APPS
+            } ?: false
+        )
+    }
+
     private fun refreshWarningBanners(appCtx: android.content.Context) {
         bannerRefreshJob?.cancel()
         bannerRefreshJob = viewLifecycleOwner.lifecycleScope.launch {
             val status = try {
-                withContext(Dispatchers.IO) {
-                    val devOptsEnabled = BankingCloakManager.isDeveloperOptionsEnabled(appCtx)
-                    val isA11yActiveOrEnabled = HisnAccessibilityService.instance != null ||
-                        AccessibilitySelfActivator.isServiceEnabledInSettings(appCtx)
-                    val canWriteSecure = AccessibilitySelfActivator.canWriteSecureSettings(appCtx)
-                    val isSilentEligible = SilentActivationEligibility.isEligible(appCtx)
-                    val isVisionAiRunning = isVisionAiActiveOrStandby(appCtx)
-                    listOf(devOptsEnabled, isA11yActiveOrEnabled, canWriteSecure, isSilentEligible, isVisionAiRunning)
-                }
+                withContext(Dispatchers.IO) { readBannerStatus(appCtx) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -279,52 +289,39 @@ class BankingAppsBottomSheet : BottomSheetDialogFragment() {
                 return@launch
             }
             if (!isAdded || _binding == null) return@launch
-            updateWarningBanners(
-                devOptsEnabled = status[0],
-                isA11yActiveOrEnabled = status[1],
-                canWriteSecure = status[2],
-                isSilentEligible = status[3],
-                isVisionAiRunning = status[4]
-            )
+            updateWarningBanners(status)
         }
     }
 
-    private fun isVisionAiActiveOrStandby(appCtx: android.content.Context): Boolean {
+    private fun isVisionAiActiveOrStandby(
+        appCtx: android.content.Context,
+        policy: DevicePolicyBundle?
+    ): Boolean {
         if (HisnAccessibilityService.isStandaloneAiActive || ScreenAiProjectionService.isRunning) {
             return true
         }
-        val policy = runCatching { PolicyRepository.getInstance(appCtx).getCurrentPolicy() }.getOrNull()
         return policy?.isScreenAiEnabledGlobally == true && OnDemandA11yController.isStandbyHealthy(appCtx)
     }
 
-    private fun updateWarningBanners(
-        devOptsEnabled: Boolean,
-        isA11yActiveOrEnabled: Boolean,
-        canWriteSecure: Boolean,
-        isSilentEligible: Boolean,
-        isVisionAiRunning: Boolean
-    ) {
-        binding.cardBankingDevOptsWarning.visibility = if (devOptsEnabled) View.VISIBLE else View.GONE
-        val suppressContradictoryHomeHint = devOptsEnabled && !isVisionAiRunning && !isA11yActiveOrEnabled
+    private fun updateWarningBanners(status: BannerStatus) {
+        binding.cardBankingDevOptsWarning.visibility = if (status.devOptsEnabled) View.VISIBLE else View.GONE
+        val suppressContradictoryHomeHint = status.devOptsEnabled &&
+            !status.isVisionAiRunning &&
+            !status.isA11yActiveOrEnabled
         if (suppressContradictoryHomeHint) {
             binding.cardBankingModeHint.visibility = View.GONE
         } else {
             binding.cardBankingModeHint.visibility = View.VISIBLE
-            bindBankingModeHint(isA11yActiveOrEnabled, canWriteSecure, isSilentEligible, isVisionAiRunning)
+            bindBankingModeHint(status)
         }
     }
 
-    private fun bindBankingModeHint(
-        isA11yActiveOrEnabled: Boolean,
-        canWriteSecure: Boolean,
-        isSilentEligible: Boolean,
-        isVisionAiRunning: Boolean
-    ) {
+    private fun bindBankingModeHint(status: BannerStatus) {
         val ctx = context ?: return
-        val showUpgradeBtn = !isVisionAiRunning && !canWriteSecure && isSilentEligible
+        val showUpgradeBtn = !status.isVisionAiRunning && !status.canWriteSecure && status.isSilentEligible
         binding.btnUpgradeSilentBanking.visibility = if (showUpgradeBtn) View.VISIBLE else View.GONE
         when {
-            isVisionAiRunning -> {
+            status.isVisionAiRunning -> {
                 val amber = ContextCompat.getColor(ctx, R.color.status_orange)
                 val amberBg = ContextCompat.getColor(ctx, R.color.status_orange_bg)
                 binding.tvBankingModeHint.setText(R.string.banking_mode_hint_vision_ai_active)
@@ -332,7 +329,21 @@ class BankingAppsBottomSheet : BottomSheetDialogFragment() {
                 binding.cardBankingModeHint.setCardBackgroundColor(amberBg)
                 binding.cardBankingModeHint.strokeColor = amber
             }
-            !isA11yActiveOrEnabled -> {
+            status.isWordShieldAllAppsActive && status.isA11yActiveOrEnabled -> {
+                val onCautionContainer = MaterialColors.getColor(binding.root, R.attr.colorOnCautionContainer)
+                val cautionContainer = MaterialColors.getColor(binding.root, R.attr.colorCautionContainer)
+                val caution = MaterialColors.getColor(binding.root, R.attr.colorCaution)
+                val msgRes = if (status.canWriteSecure) {
+                    R.string.banking_mode_hint_word_shield_all_apps
+                } else {
+                    R.string.banking_mode_hint_word_shield_all_apps_qr
+                }
+                binding.tvBankingModeHint.setText(msgRes)
+                binding.tvBankingModeHint.setTextColor(onCautionContainer)
+                binding.cardBankingModeHint.setCardBackgroundColor(cautionContainer)
+                binding.cardBankingModeHint.strokeColor = caution
+            }
+            !status.isA11yActiveOrEnabled -> {
                 val green = ContextCompat.getColor(ctx, R.color.status_green)
                 val greenBg = ContextCompat.getColor(ctx, R.color.status_green_bg)
                 binding.tvBankingModeHint.setText(R.string.banking_mode_hint_a11y_off)
@@ -340,29 +351,17 @@ class BankingAppsBottomSheet : BottomSheetDialogFragment() {
                 binding.cardBankingModeHint.setCardBackgroundColor(greenBg)
                 binding.cardBankingModeHint.strokeColor = green
             }
-            canWriteSecure -> {
-                val onSecondaryContainer = MaterialColors.getColor(
-                    binding.root,
-                    com.google.android.material.R.attr.colorOnSecondaryContainer
-                )
-                val containerBg = MaterialColors.getColor(
-                    binding.root,
-                    com.google.android.material.R.attr.colorSecondaryContainer
-                )
-                val outline = MaterialColors.getColor(
-                    binding.root,
-                    com.google.android.material.R.attr.colorOutlineVariant
-                )
+            status.canWriteSecure -> {
+                val onSecondaryContainer = MaterialColors.getColor(binding.root, com.google.android.material.R.attr.colorOnSecondaryContainer)
+                val containerBg = MaterialColors.getColor(binding.root, com.google.android.material.R.attr.colorSecondaryContainer)
+                val outline = MaterialColors.getColor(binding.root, com.google.android.material.R.attr.colorOutlineVariant)
                 binding.tvBankingModeHint.setText(R.string.banking_mode_hint_a11y_on_adb)
                 binding.tvBankingModeHint.setTextColor(onSecondaryContainer)
                 binding.cardBankingModeHint.setCardBackgroundColor(containerBg)
                 binding.cardBankingModeHint.strokeColor = outline
             }
             else -> {
-                val onSurface = MaterialColors.getColor(
-                    binding.root,
-                    com.google.android.material.R.attr.colorOnSurface
-                )
+                val onSurface = MaterialColors.getColor(binding.root, com.google.android.material.R.attr.colorOnSurface)
                 val amber = ContextCompat.getColor(ctx, R.color.status_orange)
                 val amberBg = ContextCompat.getColor(ctx, R.color.status_orange_bg)
                 binding.tvBankingModeHint.setText(R.string.banking_mode_hint_a11y_on_qr)

@@ -2023,6 +2023,8 @@
     <string name="banking_mode_hint_a11y_on_adb">سيتم إيقاف الحماية لحظياً عند فتح البنك وإعادتها تلقائياً فور خروجك.</string>
     <string name="banking_mode_hint_a11y_on_qr">سيتم إيقاف خدمة الوصول نظيفاً لفتح البنك، وستحتاج ضغطة واحدة من الإشعار لإعادة تفعيل الدرع بعد الانتهاء.</string>
     <string name="banking_mode_hint_vision_ai_active">محرك غض البصر نشط حالياً وقد يتعارض مع الفتح المباشر للبنوك؛ عند فتح البنك من هنا سيتوقف مؤقتاً ويعود بعد الانتهاء.</string>
+    <string name="banking_mode_hint_word_shield_all_apps">وضع «جميع التطبيقات» مفعّل في درع الكلمات — افتح تطبيقات البنوك من هنا أو عبر اختصارها الآمن؛ ستتوقف الحماية لحظياً ثم تعود تلقائياً فور خروجك.</string>
+    <string name="banking_mode_hint_word_shield_all_apps_qr">وضع «جميع التطبيقات» مفعّل في درع الكلمات — افتح تطبيقات البنوك من هنا أو عبر اختصارها الآمن، ثم أعد تفعيل الخدمة بضغطة واحدة من الإشعار بعد الانتهاء.</string>
 
     <!-- Universal Private Space & Secure Folder Danger Modal -->
     <string name="dialog_danger_private_space_title">تنبيه شديد الخطورة: احتمال فقدان بيانات دائم</string>
@@ -2499,6 +2501,7 @@
     <string name="word_shield_scope_smart_auto_desc">المتصفحات + التطبيقات المختارة (يحافظ على سرعة الهاتف وعمل تطبيقات البنوك تلقائياً)</string>
     <string name="word_shield_scope_all_apps">جميع التطبيقات</string>
     <string name="word_shield_scope_all_apps_desc">تعمل المراقبة على جميع التطبيقات ما عدا المستثناة</string>
+    <string name="word_shield_all_apps_banking_hint">في وضع «جميع التطبيقات»، افتح تطبيقات البنوك من «الدخول البنكي الآمن» أو عبر اختصارها الآمن لتعمل دون تعارض.</string>
     <string name="word_shield_scope_all_apps_desc_with_excluded">مستثنى (%2$d): %1$s</string>
     <string name="word_shield_scope_all_apps_excluded_loading">مستثنى: %1$d</string>
     <string name="word_shield_list_separator">"، "</string>
