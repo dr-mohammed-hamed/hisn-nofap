@@ -375,4 +375,110 @@ class AdbPairingKeyLifecycleTest {
         assertTrue("Key file must remain when freeze recovery ledger is corrupt", keyFile.exists())
         assertFalse("Key must be marked unverified when ledger is corrupt", AdbPairingKeyStore.hasVerifiedPairingKey(ctx))
     }
+
+    @Test
+    fun c11_explicitWrongManualPortNotPaired_preservesSavedKeyAndRecovery_thenAllowsRightPort() {
+        val dir = tempFolder.newFolder("c11_manual_port")
+        val ctx = fakeContextWithFilesDir(dir)
+        val recoveryStorage = mutableMapOf<File, String>()
+        ConnectRecoveryStore.nowMsProvider = { 1_000L }
+        ConnectRecoveryStore.bootCountProvider = { 7 }
+        ConnectRecoveryStore.rawReadOverride = { recoveryStorage[it] }
+        ConnectRecoveryStore.rawWriteOverride = { file, payload -> recoveryStorage[file] = payload }
+        ConnectRecoveryStore.rawDeleteOverride = { recoveryStorage.remove(it) }
+
+        val originalKey = AdbAuth.generateKey().private.encoded
+        val keyFile = File(dir, AdbPairingKeyStore.ADB_KEY_FILENAME).apply { writeBytes(originalKey) }
+        assertTrue(AdbPairingKeyStore.isResumableSavedKey(ctx))
+
+        val failure = AdbConnectSessionController.classifyConnectFailure(
+            appContext = ctx,
+            lastException = io.github.rhythmcache.adb.AdbException.NotPaired("wrong port", null),
+            usedLoopbackFallbackOnly = false,
+            preserveRecoveryOnTransientError = true,
+            lastExceptionIsFallback = false,
+            justPairedInCurrentRun = false,
+            keyVerifiedForRetry = true,
+            hasExplicitPort = true,
+            discoveryResolutionReason = ConnectDiscoveryResolutionReason.EXPLICIT_PORT
+        )
+        assertEquals(PromotionFailureReason.CONNECT_PORT_TIMEOUT, failure?.reason)
+        assertEquals(ConnectDiscoveryResolutionReason.EXPLICIT_PORT, failure?.discoveryResolutionReason)
+        assertFalse("Explicit manual port NotPaired must never allow key invalidation", failure?.allowKeyInvalidation ?: true)
+
+        DeviceOwnerPromoter.updateConnectRecoveryAfterPromotion(
+            appContext = ctx,
+            result = failure ?: error("Expected failure"),
+            flowMode = WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING,
+            timedOutBeforeConnect = false,
+            justPairedInCurrentRun = false,
+            keyResumable = true
+        )
+
+        // Even if a caller wraps a NOT_PAIRED Failure without allowKeyInvalidation=true, it must not delete the key.
+        val guardedNotPaired = PromotionResult.Failure(
+            message = "untrusted not paired",
+            reason = PromotionFailureReason.NOT_PAIRED,
+            allowKeyInvalidation = false
+        )
+        DeviceOwnerPromoter.updateConnectRecoveryAfterPromotion(
+            appContext = ctx,
+            result = guardedNotPaired,
+            flowMode = WirelessAdbFlowMode.SILENT_PERMISSION_UPGRADE,
+            timedOutBeforeConnect = false,
+            justPairedInCurrentRun = false,
+            keyResumable = true
+        )
+
+        assertTrue("Saved key file must remain intact after wrong manual port", keyFile.exists())
+        assertTrue("Saved key bytes must remain unchanged", originalKey.contentEquals(keyFile.readBytes()))
+        assertTrue("Saved key must still be resumable for the correct port", AdbPairingKeyStore.isResumableSavedKey(ctx))
+        assertEquals(
+            com.drmohammed.antiporn.provisioning.service.ConnectRecoveryStore.Stage.MANUAL_REQUIRED,
+            ConnectRecoveryStore.readStage(ctx, WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING)
+        )
+    }
+
+    @Test
+    fun c11_trustedMdnsNotPaired_setsAllowKeyInvalidationOnlyWhenOldKeyAndNonFallback() {
+        val dir = tempFolder.newFolder("c11_trusted_mdns")
+        val ctx = fakeContextWithFilesDir(dir)
+
+        val trustedOldKey = AdbConnectSessionController.classifyConnectFailure(
+            appContext = ctx,
+            lastException = io.github.rhythmcache.adb.AdbException.NotPaired("revoked", null),
+            usedLoopbackFallbackOnly = false,
+            preserveRecoveryOnTransientError = true,
+            lastExceptionIsFallback = false,
+            justPairedInCurrentRun = false,
+            hasExplicitPort = false,
+            discoveryResolutionReason = ConnectDiscoveryResolutionReason.DISCOVERED_PORT
+        )
+        assertEquals(PromotionFailureReason.NOT_PAIRED, trustedOldKey?.reason)
+        assertTrue(trustedOldKey?.allowKeyInvalidation == true)
+
+        val justPaired = AdbConnectSessionController.classifyConnectFailure(
+            appContext = ctx,
+            lastException = io.github.rhythmcache.adb.AdbException.NotPaired("sync delay", null),
+            usedLoopbackFallbackOnly = false,
+            preserveRecoveryOnTransientError = true,
+            lastExceptionIsFallback = false,
+            justPairedInCurrentRun = true,
+            hasExplicitPort = false
+        )
+        assertEquals(PromotionFailureReason.NOT_PAIRED, justPaired?.reason)
+        assertFalse(justPaired?.allowKeyInvalidation ?: true)
+
+        val fallbackPort = AdbConnectSessionController.classifyConnectFailure(
+            appContext = ctx,
+            lastException = io.github.rhythmcache.adb.AdbException.NotPaired("wrong fallback", null),
+            usedLoopbackFallbackOnly = false,
+            preserveRecoveryOnTransientError = true,
+            lastExceptionIsFallback = true,
+            justPairedInCurrentRun = false,
+            hasExplicitPort = false
+        )
+        assertEquals(PromotionFailureReason.CONNECT_PORT_TIMEOUT, fallbackPort?.reason)
+        assertFalse(fallbackPort?.allowKeyInvalidation ?: true)
+    }
 }

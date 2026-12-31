@@ -12,7 +12,6 @@ import com.drmohammed.antiporn.provisioning.service.AdbPairingNotificationServic
 import com.drmohammed.antiporn.provisioning.service.ConnectRecoveryStore
 import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
 import com.drmohammed.antiporn.telemetry.SafeDpmGateway
-import io.github.rhythmcache.adb.AdbClient
 import io.github.rhythmcache.adb.FileKeyProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -62,7 +61,9 @@ sealed class PromotionResult {
     data class Failure(
         val message: String,
         val cause: Throwable? = null,
-        val reason: PromotionFailureReason = PromotionFailureReason.OTHER
+        val reason: PromotionFailureReason = PromotionFailureReason.OTHER,
+        val discoveryResolutionReason: ConnectDiscoveryResolutionReason? = null,
+        val allowKeyInvalidation: Boolean = false
     ) : PromotionResult()
 }
 
@@ -203,9 +204,9 @@ object DeviceOwnerPromoter {
                             remainingBudgetProvider = remainingBudgetProvider,
                             justPairedInCurrentRun = true,
                             keyVerifiedForRetry = keyResumable
-                        ) { client, reconnectProvider ->
+                        ) { client, reconnectProvider, recoveryReconnectProvider ->
                             AdbPromotionExecutor.executeZeroAccountPromotion(
-                                appContext, client, adminComponent, 0, reconnectProvider, remainingBudgetProvider
+                                appContext, client, adminComponent, 0, reconnectProvider, remainingBudgetProvider, recoveryReconnectProvider
                             )
                         }
                         recordPromotionOutcome(appContext, finalResult, SystemClock.elapsedRealtime() - promotionStartTime, afterCleanup = false)
@@ -288,7 +289,7 @@ object DeviceOwnerPromoter {
                             remainingBudgetProvider = remainingBudgetProvider,
                             justPairedInCurrentRun = true,
                             keyVerifiedForRetry = keyResumable
-                        ) { client, reconnectProvider ->
+                        ) { client, reconnectProvider, _ ->
                             AdbSilentUpgradeExecutor.executeSilentPermissionUpgrade(appContext, client, reconnectProvider)
                         }
                         recordSilentUpgradeOutcome(appContext, finalResult, SystemClock.elapsedRealtime() - promotionStartTime)
@@ -415,7 +416,7 @@ object DeviceOwnerPromoter {
                 startAttempt = resumeAttempt ?: 1,
                 flowMode = WirelessAdbFlowMode.SILENT_PERMISSION_UPGRADE,
                 remainingBudgetProvider = remainingBudgetProvider
-            ) { client, reconnectProvider ->
+            ) { client, reconnectProvider, _ ->
                 AdbSilentUpgradeExecutor.executeSilentPermissionUpgrade(appContext, client, reconnectProvider)
             }
             recordSilentUpgradeOutcome(appContext, finalResult, SystemClock.elapsedRealtime() - startTime)
@@ -442,14 +443,18 @@ object DeviceOwnerPromoter {
         usedLoopbackFallbackOnly: Boolean,
         preserveRecoveryOnTransientError: Boolean,
         justPairedInCurrentRun: Boolean = false,
-        keyVerifiedForRetry: Boolean = justPairedInCurrentRun
+        keyVerifiedForRetry: Boolean = justPairedInCurrentRun,
+        hasExplicitPort: Boolean = false,
+        discoveryResolutionReason: ConnectDiscoveryResolutionReason? = null
     ): PromotionResult.Failure? = AdbConnectSessionController.classifyConnectFailure(
         appContext = appContext,
         lastException = lastException,
         usedLoopbackFallbackOnly = usedLoopbackFallbackOnly,
         preserveRecoveryOnTransientError = preserveRecoveryOnTransientError,
         justPairedInCurrentRun = justPairedInCurrentRun,
-        keyVerifiedForRetry = keyVerifiedForRetry
+        keyVerifiedForRetry = keyVerifiedForRetry,
+        hasExplicitPort = hasExplicitPort,
+        discoveryResolutionReason = discoveryResolutionReason
     )
 
     @VisibleForTesting
@@ -516,9 +521,9 @@ object DeviceOwnerPromoter {
                 trackRecovery = resumeAttempt != null,
                 startAttempt = resumeAttempt ?: 1,
                 remainingBudgetProvider = remainingBudgetProvider
-            ) { client, reconnectProvider ->
+            ) { client, reconnectProvider, recoveryReconnectProvider ->
                 AdbPromotionExecutor.executeZeroAccountPromotion(
-                    appContext, client, adminComponent, 0, reconnectProvider, remainingBudgetProvider
+                    appContext, client, adminComponent, 0, reconnectProvider, remainingBudgetProvider, recoveryReconnectProvider
                 )
             }
             recordPromotionOutcome(appContext, finalResult, SystemClock.elapsedRealtime() - startTime, afterCleanup = false)
@@ -567,7 +572,7 @@ object DeviceOwnerPromoter {
                 connectPort,
                 keyProvider,
                 remainingBudgetProvider = remainingBudgetProvider
-            ) { client, reconnectProvider ->
+            ) { client, reconnectProvider, recoveryReconnectProvider ->
                 val pollBudgetMs = (remainingBudgetProvider() - MIN_PROMOTION_CONNECT_RESERVE_MS)
                     .coerceIn(0L, AdbSecondaryUserInspector.TOTAL_REMOVAL_POLL_TIMEOUT_MS)
                 val outcome = AdbSecondaryUserInspector.removeApprovedUsers(
@@ -598,7 +603,7 @@ object DeviceOwnerPromoter {
                 }
                 delay(1200L)
                 val promotionOutcome = AdbPromotionExecutor.executeZeroAccountPromotion(
-                    appContext, client, adminComponent, 0, reconnectProvider, remainingBudgetProvider
+                    appContext, client, adminComponent, 0, reconnectProvider, remainingBudgetProvider, recoveryReconnectProvider
                 )
                 if (promotionOutcome is PromotionResult.Failure && outcome.removedIds.isNotEmpty()) {
                     val removedLabel = outcome.removedIds.joinToString(", ")
@@ -608,12 +613,21 @@ object DeviceOwnerPromoter {
                         removedLabel,
                         promotionOutcome.message
                     ) ?: "Removed ($removedLabel), but activation failed afterward: ${promotionOutcome.message}"
-                    PromotionResult.Failure(combinedMsg, promotionOutcome.cause, promotionOutcome.reason)
+                    PromotionResult.Failure(
+                        combinedMsg,
+                        promotionOutcome.cause,
+                        promotionOutcome.reason,
+                        promotionOutcome.discoveryResolutionReason,
+                        promotionOutcome.allowKeyInvalidation
+                    )
                 } else {
                     promotionOutcome
                 }
             }
-            if (finalResult is PromotionResult.Failure && finalResult.reason == PromotionFailureReason.NOT_PAIRED) {
+            if (finalResult is PromotionResult.Failure &&
+                finalResult.reason == PromotionFailureReason.NOT_PAIRED &&
+                finalResult.allowKeyInvalidation
+            ) {
                 handleNotPairedKeyCleanup(appContext, justPairedInCurrentRun = false)
             }
             recordPromotionOutcome(appContext, finalResult, SystemClock.elapsedRealtime() - startTime, afterCleanup = true)
@@ -670,7 +684,7 @@ object DeviceOwnerPromoter {
                     )
                 }
                 val keyProvider = FileKeyProvider(keyFile)
-                var freshClient: AdbClient? = null
+                var freshClient: OwnedAdbSession? = null
                 for ((index, candidatePort) in candidatePorts.withIndex()) {
                     val remainingBudgetMs = remainingBudgetProvider()
                     if (index > 0 && remainingBudgetMs <= MIN_CONNECT_CANDIDATE_BUDGET_MS) break
@@ -682,9 +696,17 @@ object DeviceOwnerPromoter {
                             reserveBudgetMs = MIN_CONNECT_CANDIDATE_BUDGET_MS
                         ) ?: break
                     } else {
-                        null
+                        remainingBudgetMs.coerceAtMost(AdbConnectSessionController.DEFAULT_TLS_CONNECT_TIMEOUT_MS)
+                            .takeIf { it > 0L } ?: break
                     }
-                    freshClient = openFreshAdbClient(appContext, candidatePort, keyProvider, hostsOverride, connectTimeoutMs)
+                    freshClient = openFreshAdbClient(
+                        appContext = appContext,
+                        fallbackPort = candidatePort,
+                        keyProvider = keyProvider,
+                        hostsOverride = hostsOverride,
+                        connectTimeoutMs = connectTimeoutMs,
+                        remainingBudgetProvider = remainingBudgetProvider
+                    )
                     if (freshClient != null) break
                 }
                 val activeClient = freshClient
@@ -825,7 +847,9 @@ object DeviceOwnerPromoter {
                 ConnectRecoveryStore.clear(appContext, flowMode)
             }
             result is PromotionResult.Failure && result.reason == PromotionFailureReason.NOT_PAIRED -> {
-                handleNotPairedKeyCleanup(appContext, justPairedInCurrentRun)
+                if (result.allowKeyInvalidation) {
+                    handleNotPairedKeyCleanup(appContext, justPairedInCurrentRun)
+                }
                 ConnectRecoveryStore.clear(appContext, flowMode)
             }
             !keyResumable -> {
@@ -931,13 +955,15 @@ object DeviceOwnerPromoter {
         fallbackPort: Int,
         keyProvider: FileKeyProvider,
         hostsOverride: List<String>? = null,
-        connectTimeoutMs: Long? = null
-    ): AdbClient? = AdbConnectSessionController.openFreshAdbClient(
+        connectTimeoutMs: Long? = null,
+        remainingBudgetProvider: (() -> Long)? = null
+    ): OwnedAdbSession? = AdbConnectSessionController.openFreshAdbClient(
         appContext = appContext,
         fallbackPort = fallbackPort,
         keyProvider = keyProvider,
         hostsOverride = hostsOverride,
-        connectTimeoutMs = connectTimeoutMs
+        connectTimeoutMs = connectTimeoutMs,
+        remainingBudgetProvider = remainingBudgetProvider
     )
 
     @VisibleForTesting
@@ -978,7 +1004,7 @@ object DeviceOwnerPromoter {
         candidateReserveBudgetMs: Long = MIN_PROMOTION_CONNECT_RESERVE_MS,
         justPairedInCurrentRun: Boolean = false,
         keyVerifiedForRetry: Boolean = justPairedInCurrentRun,
-        block: suspend (AdbClient, suspend () -> AdbClient?) -> PromotionResult
+        block: suspend (OwnedAdbSession, suspend () -> OwnedAdbSession?, suspend () -> OwnedAdbSession?) -> PromotionResult
     ): PromotionResult = AdbConnectSessionController.connectWithRetry(
         appContext = appContext,
         connectPort = connectPort,
@@ -1002,14 +1028,15 @@ object DeviceOwnerPromoter {
     private fun recordSilentUpgradeOutcome(appContext: Context, result: PromotionResult, durationMs: Long) =
         DeviceOwnerTimeoutRecovery.recordSilentUpgradeOutcome(appContext, result, durationMs)
 
-    suspend fun executeZeroAccountPromotion(
+    internal suspend fun executeZeroAccountPromotion(
         context: Context,
-        client: AdbClient,
+        client: OwnedAdbSession,
         adminComponent: String,
         userId: Int = 0,
-        reconnectProvider: (suspend () -> AdbClient?)? = null,
-        remainingBudgetMsProvider: () -> Long = { Long.MAX_VALUE }
+        reconnectProvider: (suspend () -> OwnedAdbSession?)? = null,
+        remainingBudgetMsProvider: () -> Long = { Long.MAX_VALUE },
+        recoveryReconnectProvider: (suspend () -> OwnedAdbSession?)? = reconnectProvider
     ): PromotionResult = AdbPromotionExecutor.executeZeroAccountPromotion(
-        context, client, adminComponent, userId, reconnectProvider, remainingBudgetMsProvider
+        context, client, adminComponent, userId, reconnectProvider, remainingBudgetMsProvider, recoveryReconnectProvider
     )
 }

@@ -81,7 +81,7 @@ jobs:
           diff -q app/src/main/res/values/strings.xml app/src/main/res/values-ar/strings.xml
 
           echo "Checking Zero Kotlin force-unwraps (!!)..."
-          if RG_OUT=$(rg -n '!!' app/src/main/java --glob '*.kt'); then
+          if RG_OUT=$(rg -n '!!' app/src/main/java adb-kt-local/src/main spake2-compat/src/main --glob '*.kt'); then
             if FORCE_UNWRAPS=$(printf '%s\n' "$RG_OUT" | rg -v '^.+?:\d+:\s*(//|/\*|\*(\s|$))'); then
               :
             else
@@ -111,7 +111,7 @@ jobs:
         run: ./gradlew assembleDebug --no-daemon --stacktrace
 
       - name: Run Automated Unit Test Suites
-        run: ./gradlew testDebugUnitTest --no-daemon --stacktrace
+        run: ./gradlew :spake2-compat:test :adb-kt-local:test :app:testDebugUnitTest --no-daemon --stacktrace
 
       - name: Run Android Lint
         run: ./gradlew lintDebug --no-daemon --stacktrace
@@ -129,7 +129,10 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: unit-test-results
-          path: app/build/reports/tests/testDebugUnitTest/
+          path: |
+            spake2-compat/build/reports/tests/test/
+            adb-kt-local/build/reports/tests/test/
+            app/build/reports/tests/testDebugUnitTest/
           retention-days: 7
 
   cloudflare-workers-test:

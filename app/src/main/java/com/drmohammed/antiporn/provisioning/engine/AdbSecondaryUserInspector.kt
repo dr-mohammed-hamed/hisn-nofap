@@ -7,7 +7,6 @@ import android.os.Process
 import androidx.annotation.VisibleForTesting
 import com.drmohammed.antiporn.core.engine.SecondaryProfileDetector
 import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
-import io.github.rhythmcache.adb.AdbClient
 import io.github.rhythmcache.adb.ShellResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -204,7 +203,7 @@ object AdbSecondaryUserInspector {
         return rawOutput
     }
 
-    suspend fun inspectBlockingUsers(context: Context, client: AdbClient): List<BlockingSecondaryUser> =
+    internal suspend fun inspectBlockingUsers(context: Context, client: OwnedAdbSession): List<BlockingSecondaryUser> =
         inspectBlockingUsersWithShell(context) { cmd -> client.shell(cmd) }
 
     @VisibleForTesting
@@ -279,9 +278,9 @@ object AdbSecondaryUserInspector {
         )
     }
 
-    suspend fun removeApprovedUsers(
+    internal suspend fun removeApprovedUsers(
         context: Context,
-        client: AdbClient,
+        client: OwnedAdbSession,
         approvedUserIds: Set<Int>,
         expectedSnapshots: Map<Int, UserRemovalTargetSnapshot> = emptyMap(),
         pollTimeoutMs: Long = TOTAL_REMOVAL_POLL_TIMEOUT_MS

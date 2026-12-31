@@ -8,10 +8,11 @@ import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Tracks a single absolute monotonic deadline across TCP connect, header read, TLS handshake,
- * and ADB handshake so slow byte-by-byte replies cannot extend timeouts indefinitely.
+ * pairing, and ADB handshake so slow byte-by-byte replies cannot extend timeouts indefinitely.
  */
 internal class AdbSocketDeadline(
     private val timeoutMs: Long,
@@ -44,48 +45,77 @@ internal class AdbSocketDeadline(
 /**
  * Owns a raw [Socket] from before TCP connect until atomic handoff to an active ADB session.
  *
- * Uses an independent daemon watchdog thread to call [Socket.close] when [deadline] expires
- * or cancellation occurs, interrupting blocked `connect()`, `read()`, or TLS handshake calls.
+ * Uses a single atomic [GuardState] machine so watchdog expiration, coroutine cancellation,
+ * session handoff, and teardown are strictly mutually exclusive:
+ * - A delayed watchdog that fires after [handoffToSession] won CANNOT close the healthy session.
+ * - [handoffToSession] checks [AdbSocketDeadline.isExpired] before committing ownership and
+ *   rejects handoff once the deadline has passed, even if the watchdog thread has not run yet.
+ * - [closeSession] is owned solely by the handed-off session handle and closes the socket once
+ *   to unblock any pending blocking reader immediately.
  */
 internal class OwnedSocketGuard(
     val socket: Socket,
     val deadline: AdbSocketDeadline,
     private val scheduler: ScheduledExecutorService = sharedWatchdogScheduler
 ) {
-    private val closed = AtomicBoolean(false)
-    private val handedOff = AtomicBoolean(false)
-    @Volatile var timedOut: Boolean = false
-        private set
-    @Volatile var cancelled: Boolean = false
-        private set
+    internal enum class GuardState {
+        ACTIVE,
+        HANDED_OFF,
+        TIMED_OUT,
+        CANCELLED,
+        CLOSED
+    }
+
+    private val state = AtomicReference(GuardState.ACTIVE)
+    private val socketClosed = AtomicBoolean(false)
     @Volatile private var watchdogFuture: ScheduledFuture<*>? = null
 
+    val currentState: GuardState
+        get() = state.get()
+
+    val timedOut: Boolean
+        get() = state.get() == GuardState.TIMED_OUT
+
+    val cancelled: Boolean
+        get() = state.get() == GuardState.CANCELLED
+
+    val isHandedOff: Boolean
+        get() = state.get() == GuardState.HANDED_OFF
+
     fun armWatchdog() {
-        if (handedOff.get() || closed.get()) return
+        if (state.get() != GuardState.ACTIVE) return
         val delayMs = deadline.remainingMs()
         if (delayMs <= 0L) {
-            timedOut = true
-            closeOnce()
+            onWatchdogExpired()
             return
         }
         val future = scheduler.schedule({
-            if (!handedOff.get()) {
-                timedOut = true
-                closeOnce()
-            }
+            onWatchdogExpired()
         }, delayMs, TimeUnit.MILLISECONDS)
         watchdogFuture = future
-        if (handedOff.get() || closed.get()) {
+        if (state.get() != GuardState.ACTIVE) {
             future.cancel(false)
+            watchdogFuture = null
         }
     }
 
-    fun cancelFromCoroutine() {
-        if (handedOff.get()) return
-        cancelled = true
+    internal fun onWatchdogExpired() {
+        if (state.compareAndSet(GuardState.ACTIVE, GuardState.TIMED_OUT)) {
+            watchdogFuture = null
+            closeSocketRaw()
+        }
+    }
+
+    private fun cancelWatchdog() {
         watchdogFuture?.cancel(false)
         watchdogFuture = null
-        closeOnce()
+    }
+
+    fun cancelFromCoroutine() {
+        if (state.compareAndSet(GuardState.ACTIVE, GuardState.CANCELLED)) {
+            cancelWatchdog()
+            closeSocketRaw()
+        }
     }
 
     /**
@@ -94,32 +124,120 @@ internal class OwnedSocketGuard(
      * commands running longer than a probe timeout are never closed by the old watchdog.
      *
      * @throws CancellationException if cancellation won the race before handoff.
-     * @throws SocketTimeoutException if the deadline watchdog already fired and closed the socket.
+     * @throws SocketTimeoutException if the deadline expired or the socket closed before handoff.
      */
     fun handoffToSession() {
-        if (!handedOff.compareAndSet(false, true)) return
-        watchdogFuture?.cancel(false)
-        watchdogFuture = null
-        if (cancelled) {
-            closeOnce()
-            throw CancellationException("ADB connection cancelled during handoff")
-        }
-        if (timedOut || closed.get() || socket.isClosed) {
-            closeOnce()
+        if (deadline.isExpired()) {
+            if (state.compareAndSet(GuardState.ACTIVE, GuardState.TIMED_OUT)) {
+                cancelWatchdog()
+                closeSocketRaw()
+            }
+            if (state.get() == GuardState.CANCELLED) {
+                closeSocketRaw()
+                throw CancellationException("ADB connection cancelled during handoff")
+            }
             throw SocketTimeoutException("ADB connect deadline expired before session handoff")
+        }
+        if (!state.compareAndSet(GuardState.ACTIVE, GuardState.HANDED_OFF)) {
+            when (state.get()) {
+                GuardState.CANCELLED -> {
+                    closeSocketRaw()
+                    throw CancellationException("ADB connection cancelled during handoff")
+                }
+                GuardState.TIMED_OUT, GuardState.CLOSED -> {
+                    closeSocketRaw()
+                    throw SocketTimeoutException("ADB connect deadline expired before session handoff")
+                }
+                GuardState.HANDED_OFF -> {
+                    if (socketClosed.get() || socket.isClosed) {
+                        throw SocketTimeoutException("ADB socket closed before session handoff")
+                    }
+                    return
+                }
+                GuardState.ACTIVE -> throw SocketTimeoutException("ADB socket state conflict during handoff")
+            }
+        }
+        cancelWatchdog()
+        if (socketClosed.get() || socket.isClosed) {
+            state.compareAndSet(GuardState.HANDED_OFF, GuardState.CLOSED)
+            closeSocketRaw()
+            throw SocketTimeoutException("ADB socket closed before session handoff")
         }
         try {
             socket.soTimeout = 0
         } catch (_: Exception) {
-            closeOnce()
+            state.compareAndSet(GuardState.HANDED_OFF, GuardState.CLOSED)
+            closeSocketRaw()
             throw SocketTimeoutException("ADB socket closed before session handoff")
         }
     }
 
+    /**
+     * Closes the socket during a pre-handoff failure without disturbing a handed-off session
+     * unless called via [closeSession].
+     */
     fun closeOnce() {
-        watchdogFuture?.cancel(false)
-        watchdogFuture = null
-        if (!closed.compareAndSet(false, true)) return
+        cancelWatchdog()
+        val prev = state.getAndUpdate { current ->
+            when (current) {
+                GuardState.ACTIVE -> GuardState.CLOSED
+                GuardState.HANDED_OFF,
+                GuardState.TIMED_OUT,
+                GuardState.CANCELLED,
+                GuardState.CLOSED -> current
+            }
+        }
+        if (prev != GuardState.HANDED_OFF) {
+            closeSocketRaw()
+        }
+    }
+
+    /**
+     * Atomically arbitrates the terminal cause of a bounded socket operation (such as pairing or
+     * handshake teardown) BEFORE closing the socket:
+     * - If [deadline] has already expired while still [GuardState.ACTIVE], transitions
+     *   `ACTIVE -> TIMED_OUT` even if the watchdog runnable has not fired yet.
+     * - Otherwise transitions `ACTIVE` or `HANDED_OFF` -> `CLOSED`.
+     * - Preserves an existing [GuardState.TIMED_OUT] or [GuardState.CANCELLED] cause.
+     * Always disarms the watchdog and closes the raw socket before returning the winning state.
+     */
+    fun arbitrateCompletion(): GuardState {
+        cancelWatchdog()
+        val finalState = state.updateAndGet { current ->
+            when (current) {
+                GuardState.ACTIVE ->
+                    if (deadline.isExpired()) GuardState.TIMED_OUT else GuardState.CLOSED
+                GuardState.HANDED_OFF -> GuardState.CLOSED
+                GuardState.TIMED_OUT,
+                GuardState.CANCELLED,
+                GuardState.CLOSED -> current
+            }
+        }
+        closeSocketRaw()
+        return finalState
+    }
+
+    /**
+     * Unconditionally closes the owned socket regardless of current state (including after
+     * [handoffToSession]), while preserving terminal [GuardState.TIMED_OUT] and
+     * [GuardState.CANCELLED] causes so callers never lose timeout/cancellation attribution.
+     */
+    fun closeSession() {
+        cancelWatchdog()
+        state.getAndUpdate { current ->
+            when (current) {
+                GuardState.ACTIVE,
+                GuardState.HANDED_OFF -> GuardState.CLOSED
+                GuardState.TIMED_OUT,
+                GuardState.CANCELLED,
+                GuardState.CLOSED -> current
+            }
+        }
+        closeSocketRaw()
+    }
+
+    private fun closeSocketRaw() {
+        if (!socketClosed.compareAndSet(false, true)) return
         try {
             socket.close()
         } catch (_: Exception) {

@@ -1,7 +1,7 @@
 package com.drmohammed.antiporn.provisioning.engine
 
 /** Why [ConnectPortDiscoveryCoordinator] finished resolving the connect port. */
-internal enum class ConnectDiscoveryResolutionReason {
+enum class ConnectDiscoveryResolutionReason {
     EXPLICIT_PORT,
     DISCOVERED_PORT,
     PERMISSION_DENIED,

@@ -12,7 +12,6 @@ import com.drmohammed.antiporn.provisioning.engine.AdbShellValidation.combinedOu
 import com.drmohammed.antiporn.shields.DnsShield
 import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
 import com.drmohammed.antiporn.telemetry.SafeDpmGateway
-import io.github.rhythmcache.adb.AdbClient
 import io.github.rhythmcache.adb.ShellResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -50,6 +49,78 @@ internal object AdbPostPromotionVerifier {
         null
     }
 
+    private const val DISABLE_ADB_WIFI_CMD = "settings put global adb_wifi_enabled 0"
+
+    /**
+     * Strict read-only allowlist for automatic reconnect-and-retry when an ADB shell session drops.
+     * State-mutating commands (`pm grant`, `appops set`, `settings put`, `pm enable`, `rm`,
+     * `dumpsys deviceidle whitelist +...`, `cmd netpolicy add`, or any command containing shell
+     * control metacharacters) are NEVER blindly re-executed on response loss.
+     */
+    @VisibleForTesting
+    internal fun isSafeReadOnlyShellCommand(command: String): Boolean {
+        val trimmed = command.trim()
+        if (trimmed.isEmpty()) return false
+        if (trimmed.any {
+                it == ';' || it == '&' || it == '|' || it == '`' || it == '$' ||
+                    it == '>' || it == '<' || it == '\n' || it == '\r'
+            }
+        ) {
+            return false
+        }
+        val tokens = trimmed.split(Regex("\\s+"))
+        if (tokens.isEmpty()) return false
+        return when (tokens[0]) {
+            "getprop" -> tokens.size <= 2
+            "settings" -> when {
+                tokens.size >= 4 && tokens[1] == "get" -> true
+                tokens.size >= 6 && tokens[1] == "--user" && tokens[3] == "get" -> true
+                else -> false
+            }
+            "pm" -> tokens.size >= 3 && tokens[1] == "list" && tokens[2] == "packages"
+            "dumpsys" -> (tokens.size == 2 && tokens[1] == "deviceidle") ||
+                (tokens.size == 3 && tokens[1] == "deviceidle" && tokens[2] == "whitelist")
+            "cmd" -> tokens.size >= 3 && tokens[1] == "netpolicy" && tokens[2] == "list"
+            else -> false
+        }
+    }
+
+    @VisibleForTesting
+    internal fun createResilientShell(
+        initialShell: suspend (String) -> ShellResult,
+        reconnectShellProvider: (suspend () -> (suspend (String) -> ShellResult)?)?
+    ): suspend (String) -> ShellResult {
+        var activeShell = initialShell
+        return { cmd ->
+            try {
+                activeShell(cmd)
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                val normalizedCmd = cmd.trim()
+                if (normalizedCmd == DISABLE_ADB_WIFI_CMD) {
+                    // Turning off adb_wifi_enabled tears down ADB immediately by design; do not reconnect.
+                    throw e
+                }
+                val fresh = reconnectShellProvider?.invoke()
+                if (fresh != null) {
+                    activeShell = fresh
+                    if (isSafeReadOnlyShellCommand(normalizedCmd)) {
+                        Timber.tag(TAG).i("Reconnected ADB session; retrying safe read-only command")
+                        fresh(cmd)
+                    } else {
+                        Timber.tag(TAG).w(
+                            e,
+                            "Reconnected ADB session after response loss on state-mutating command; skipping blind replay so caller can verify device state"
+                        )
+                        throw e
+                    }
+                } else {
+                    throw e
+                }
+            }
+        }
+    }
+
     /**
      * Runs the 7-step post-promotion verification gate.
      * Wireless ADB is disabled ONLY after steps 1–6 pass (including verified healing of all
@@ -58,24 +129,29 @@ internal object AdbPostPromotionVerifier {
      */
     suspend fun verifyAndFinalize(
         context: Context,
-        client: AdbClient,
+        client: OwnedAdbSession,
         userId: Int,
         didSetupBypass: Boolean,
-        reconnectProvider: (suspend () -> AdbClient?)? = null
+        reconnectProvider: (suspend () -> OwnedAdbSession?)? = null
     ): PromotionResult {
-        var activeClient = client
-        val ownedClients = mutableListOf<AdbClient>()
-        val resilientShell: suspend (String) -> ShellResult = { cmd ->
-            try {
-                activeClient.shell(cmd)
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                val fresh = reconnectProvider?.invoke() ?: throw e
-                ownedClients.add(fresh)
-                activeClient = fresh
-                fresh.shell(cmd)
+        val ownedClients = mutableListOf<OwnedAdbSession>()
+        val resilientShell = createResilientShell(
+            initialShell = { cmd -> client.shell(cmd) },
+            reconnectShellProvider = if (reconnectProvider == null) {
+                null
+            } else {
+                {
+                    val fresh = reconnectProvider.invoke()
+                    if (fresh != null) {
+                        ownedClients.add(fresh)
+                        val freshShell: suspend (String) -> ShellResult = { cmd -> fresh.shell(cmd) }
+                        freshShell
+                    } else {
+                        null
+                    }
+                }
             }
-        }
+        )
         return try {
             verifyAndFinalizeWithShell(
                 context = context,
@@ -398,7 +474,14 @@ internal object AdbPostPromotionVerifier {
                 )
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                Timber.tag(TAG).w(e, "Retry pm grant WRITE_SECURE_SETTINGS failed")
+                granted = canWriteSecureSettingsChecker(appContext)
+                Timber.tag(TAG).w(e, "Retry pm grant WRITE_SECURE_SETTINGS lost response; local effect verified granted=$granted")
+                BlackBoxRecorder.recordPairing(
+                    appContext,
+                    "ADB_WRITE_SECURE_SETTINGS_RETRY",
+                    isSuccess = granted,
+                    details = "response_lost_local_verify_granted=$granted"
+                )
             }
             hasWriteSecureSettings = granted
         }
@@ -430,7 +513,14 @@ internal object AdbPostPromotionVerifier {
                 )
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                Timber.tag(TAG).w(e, "Retry appops GET_USAGE_STATS failed")
+                granted = hasUsageStatsChecker(appContext)
+                Timber.tag(TAG).w(e, "Retry appops GET_USAGE_STATS lost response; local effect verified granted=$granted")
+                BlackBoxRecorder.recordPairing(
+                    appContext,
+                    "ADB_GET_USAGE_STATS_RETRY",
+                    isSuccess = granted,
+                    details = "response_lost_local_verify_granted=$granted"
+                )
             }
             hasUsageStats = granted
         }

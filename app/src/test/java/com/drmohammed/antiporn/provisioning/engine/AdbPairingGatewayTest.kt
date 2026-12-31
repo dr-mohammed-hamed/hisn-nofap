@@ -76,7 +76,7 @@ class AdbPairingGatewayTest {
             val recordedEvents = mutableListOf<String>()
             var connectStarted = false
             var threw = false
-            val productionCaller = AdbPairingGateway.productionCaller(keyProvider) { _, _, _, _ ->
+            val productionCaller = AdbPairingGateway.productionCaller(keyProvider) { _, _, _, _, _ ->
                 Result.failure<PairingResult>(ConnectException("Connection refused"))
             }
             try {
@@ -140,6 +140,42 @@ class AdbPairingGatewayTest {
             assertTrue("Mode=$mode must clean temp unverified key", keyStore.deleteCalled)
             assertEquals(listOf("PAIR_TLS_START", "PAIR_TLS_CODE_FAILED"), recordedEvents)
         }
+    }
+
+    @Test
+    fun c09_pairWithHostFallback_sharesTotalBudgetAcrossMultipleHostsWithoutResetting() = runBlocking {
+        AdbMdnsDiscovery.lastDiscoveredPairingHost = "192.168.1.50"
+        var nowMs = 1_000L
+        val budgetsSeen = mutableListOf<Long>()
+        val caller = object : BudgetedPairingTransportCaller {
+            override suspend fun pairWithTimeout(
+                host: String,
+                port: Int,
+                pairingCode: String,
+                timeoutMs: Long
+            ): Result<PairingHandshakeProof> {
+                budgetsSeen.add(timeoutMs)
+                // Consume 18s of the 25s total budget on host 1; host 2 must only see 7s (NOT 20s!).
+                nowMs += 18_000L
+                return Result.failure(ConnectException("refused"))
+            }
+        }
+        var threw = false
+        try {
+            AdbPairingGateway.pairWithHostFallback(
+                pairingPort = 37111,
+                pairingCode = "123456",
+                localAddressesProvider = localProvider,
+                perHostTimeoutMs = 20_000L,
+                totalTimeoutMs = 25_000L,
+                nowMs = { nowMs },
+                caller = caller
+            )
+        } catch (_: ConnectException) {
+            threw = true
+        }
+        assertTrue(threw)
+        assertEquals(listOf(20_000L, 7_000L), budgetsSeen)
     }
 
     @Test

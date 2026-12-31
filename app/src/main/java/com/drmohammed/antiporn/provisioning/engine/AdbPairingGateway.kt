@@ -3,7 +3,6 @@ package com.drmohammed.antiporn.provisioning.engine
 import android.content.Context
 import android.os.SystemClock
 import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
-import io.github.rhythmcache.adb.AdbClient
 import io.github.rhythmcache.adb.FileKeyProvider
 import io.github.rhythmcache.adb.pairing.PairingException
 import io.github.rhythmcache.adb.pairing.PairingResult
@@ -27,10 +26,26 @@ internal sealed interface PairingHandshakeProof {
 }
 
 /**
- * Boundary adapter around [AdbClient.pairTls] returning a typed [Result].
+ * Boundary adapter around bounded wireless ADB TLS pairing returning a typed [Result].
  */
 internal fun interface PairingTransportCaller {
     suspend fun pair(host: String, port: Int, pairingCode: String): Result<PairingHandshakeProof>
+}
+
+/**
+ * Extended caller allowing [AdbPairingGateway.pairWithHostFallback] to enforce a shared
+ * monotonic socket deadline across host candidates without resetting per host.
+ */
+internal interface BudgetedPairingTransportCaller : PairingTransportCaller {
+    suspend fun pairWithTimeout(
+        host: String,
+        port: Int,
+        pairingCode: String,
+        timeoutMs: Long
+    ): Result<PairingHandshakeProof>
+
+    override suspend fun pair(host: String, port: Int, pairingCode: String): Result<PairingHandshakeProof> =
+        pairWithTimeout(host, port, pairingCode, AdbPairingGateway.PAIR_PER_HOST_TIMEOUT_MS)
 }
 
 /**
@@ -115,12 +130,25 @@ internal object AdbPairingGateway {
 
     fun productionCaller(
         keyProvider: FileKeyProvider,
-        pairTlsFn: suspend (host: String, port: Int, code: String, keyProvider: FileKeyProvider) -> Result<PairingResult> =
-            { host, port, code, kp -> AdbClient.pairTls(host, port, code, kp) }
-    ): PairingTransportCaller =
-        PairingTransportCaller { host, port, code ->
-            adaptLibraryPairingResult(pairTlsFn(host, port, code, keyProvider))
-        }
+        pairTlsFn: suspend (host: String, port: Int, code: String, keyProvider: FileKeyProvider, timeoutMs: Long) -> Result<PairingResult> =
+            { host, port, code, kp, timeoutMs ->
+                AdbSessionConnector.pairTlsBounded(
+                    host = host,
+                    port = port,
+                    pairingCode = code,
+                    keyProvider = kp,
+                    timeoutMs = timeoutMs
+                )
+            }
+    ): PairingTransportCaller = object : BudgetedPairingTransportCaller {
+        override suspend fun pairWithTimeout(
+            host: String,
+            port: Int,
+            pairingCode: String,
+            timeoutMs: Long
+        ): Result<PairingHandshakeProof> =
+            adaptLibraryPairingResult(pairTlsFn(host, port, pairingCode, keyProvider, timeoutMs))
+    }
 
     fun productionKeyStore(appContext: Context): PairingKeyStorePort = object : PairingKeyStorePort {
         override fun hasVerifiedKey(): Boolean = AdbPairingKeyStore.hasVerifiedPairingKey(appContext)
@@ -192,6 +220,8 @@ internal object AdbPairingGateway {
         pairingHost: String? = AdbMdnsDiscovery.lastDiscoveredPairingHost,
         legacyHost: String? = AdbMdnsDiscovery.lastDiscoveredHost,
         perHostTimeoutMs: Long = PAIR_PER_HOST_TIMEOUT_MS,
+        totalTimeoutMs: Long = PAIRING_TIMEOUT_MS,
+        nowMs: () -> Long = { System.nanoTime() / 1_000_000L },
         caller: PairingTransportCaller
     ): PairingHandshakeProof {
         require(pairingPort in 1..65535) { "Invalid pairingPort: $pairingPort" }
@@ -200,24 +230,36 @@ internal object AdbPairingGateway {
             legacyHost = legacyHost,
             localAddressesProvider = localAddressesProvider
         )
+        val totalDeadline = AdbSocketDeadline(totalTimeoutMs.coerceAtLeast(1L), nowMs)
         var lastError: Exception? = null
         for (host in candidateHosts) {
             currentCoroutineContext().ensureActive()
+            val remainingTotalMs = totalDeadline.remainingMs()
+            if (remainingTotalMs <= 0L) {
+                lastError = SocketTimeoutException("SPAKE2 pairing total budget expired after ${totalTimeoutMs}ms")
+                break
+            }
+            val effectiveHostTimeoutMs = if (candidateHosts.size > 1) {
+                minOf(perHostTimeoutMs.coerceAtLeast(1L), remainingTotalMs)
+            } else {
+                remainingTotalMs
+            }
             try {
                 Timber.tag(TAG).i("Starting SPAKE2 pairing")
-                val proof = if (candidateHosts.size > 1) {
-                    withTimeoutOrNull(perHostTimeoutMs) {
-                        unwrapPairingResult(caller.pair(host, pairingPort, pairingCode))
+                val proof = withTimeoutOrNull(effectiveHostTimeoutMs) {
+                    val result = if (caller is BudgetedPairingTransportCaller) {
+                        caller.pairWithTimeout(host, pairingPort, pairingCode, effectiveHostTimeoutMs)
+                    } else {
+                        caller.pair(host, pairingPort, pairingCode)
                     }
-                } else {
-                    unwrapPairingResult(caller.pair(host, pairingPort, pairingCode))
+                    unwrapPairingResult(result)
                 }
                 if (proof != null) {
                     currentCoroutineContext().ensureActive()
                     return proof
                 }
-                lastError = SocketTimeoutException("SPAKE2 pairing timed out after ${perHostTimeoutMs}ms")
-                Timber.tag(TAG).w("SPAKE2 pairing timed out on host candidate after ${perHostTimeoutMs}ms")
+                lastError = SocketTimeoutException("SPAKE2 pairing timed out after ${effectiveHostTimeoutMs}ms")
+                Timber.tag(TAG).w("SPAKE2 pairing timed out on host candidate after ${effectiveHostTimeoutMs}ms")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -255,6 +297,7 @@ internal object AdbPairingGateway {
                     pairingPort = pairingPort,
                     pairingCode = pairingCode.trim(),
                     localAddressesProvider = localAddressesProvider,
+                    totalTimeoutMs = pairingTimeoutMs,
                     caller = caller
                 )
             }

@@ -318,4 +318,160 @@ class DiscoveryAccessPolicyTest {
             discovery.stopDiscovery()
         }
     }
+
+    @Test
+    fun p31_restartChannel_preservesSiblingConnectResolveRequestsAndRejectsStaleDenial() {
+        val serviceFailures = mutableListOf<Pair<String, DiscoveryStopReason>>()
+        val capturedListeners = mutableMapOf<NsdServiceInfo, NsdManager.ResolveListener>()
+        val connectResolved = CountDownLatch(1)
+        val pairingStaleInfo = NsdServiceInfo()
+        val connectInfo = NsdServiceInfo()
+
+        val discovery = AdbMdnsDiscovery(
+            context = dummyContext(),
+            onPairingPortDiscovered = {},
+            onConnectPortDiscovered = {},
+            onServiceFailure = { _, key, reason, _ -> serviceFailures.add(key to reason) }
+        )
+        discovery.startChannelOverrideForTest = {}
+        discovery.stopChannelOverrideForTest = {}
+        discovery.resolveServiceOverrideForTest = { info, listener ->
+            capturedListeners[info] = listener
+            if (info === connectInfo) {
+                connectResolved.countDown()
+                listener.onServiceResolved(info)
+            }
+        }
+        try {
+            discovery.enqueueLegacyResolveForTest("pairSvcOld", isPairing = true, serviceInfo = pairingStaleInfo)
+            discovery.enqueueLegacyResolveItemForTest("connSvcLive", isPairing = false, serviceInfo = connectInfo)
+
+            // Restart ONLY pairing channel while pairing resolve is in-flight and connect resolve is queued.
+            assertTrue(discovery.restartChannel(isPairing = true, explicitUserRetry = true))
+
+            assertTrue(
+                "Restarting pairing channel must preserve and advance queued connect resolve request",
+                connectResolved.await(2, TimeUnit.SECONDS)
+            )
+            // Deliver late code-7 denial from the old pairing channel epoch.
+            capturedListeners[pairingStaleInfo]?.onResolveFailed(pairingStaleInfo, 7)
+
+            assertFalse(
+                "Stale denial from old pairing epoch must NOT poison deniedServices",
+                discovery.isServiceDeniedForTest("pairSvcOld")
+            )
+            assertTrue(
+                "Stale denial from old pairing epoch must NOT invoke onServiceFailure",
+                serviceFailures.isEmpty()
+            )
+        } finally {
+            discovery.stopDiscovery()
+        }
+    }
+
+    @Test
+    fun p31_serialResolveCoordinator_resetChannelDropsOnlyTargetChannelQueue() {
+        val dispatched = mutableListOf<String>()
+        val activeAttempts = mutableMapOf<String, SerialResolveCoordinator.ResolveAttemptHandle>()
+        val coordinator = SerialResolveCoordinator<Pair<Boolean, String>>(
+            timeoutMs = 5_000L,
+            busyRetryDelayMs = 200L,
+            labelOf = { it.second },
+            channelOf = { it.first }
+        ) { item, attempt ->
+            dispatched.add(item.second)
+            activeAttempts[item.second] = attempt
+        }
+        try {
+            coordinator.enqueue(true to "pair1")
+            coordinator.enqueue(true to "pair2")
+            coordinator.enqueue(false to "conn1")
+            coordinator.enqueue(true to "pair3")
+            coordinator.enqueue(false to "conn2")
+
+            assertEquals(listOf("pair1"), dispatched)
+            val siblingDispatch = coordinator.resetChannel(true)
+            siblingDispatch?.invoke()
+            assertEquals(listOf("pair1", "conn1"), dispatched)
+
+            // Stale completion for pair1 must NOT claim ownership, disrupt conn1, or start pair2/pair3.
+            assertFalse(activeAttempts.getValue("pair1").tryClaim())
+            assertEquals(listOf("pair1", "conn1"), dispatched)
+
+            // Completing conn1 advances cleanly to conn2 (and never pair2/pair3).
+            assertTrue(activeAttempts.getValue("conn1").tryClaim())
+            activeAttempts.getValue("conn1").finishClaimed(scheduleBusyRetry = false)
+            assertEquals(listOf("pair1", "conn1", "conn2"), dispatched)
+        } finally {
+            coordinator.stopAndClear()
+        }
+    }
+
+    @Test
+    fun p42_legacyResolve_timedOutRequestALateCode7AndLateResolved_doNotPoisonRequestBInSameChannelEpoch() {
+        val serviceFailures = mutableListOf<Pair<String, DiscoveryStopReason>>()
+        val resolvedPorts = mutableListOf<Int>()
+        val listenerA = AtomicInteger(0)
+        var capturedListenerA: NsdManager.ResolveListener? = null
+        val bDispatched = CountDownLatch(1)
+        val bResolved = CountDownLatch(1)
+        val infoA = NsdServiceInfo()
+        val infoB = NsdServiceInfo()
+
+        val discovery = AdbMdnsDiscovery(
+            context = dummyContext(),
+            onPairingPortDiscovered = {},
+            onConnectPortDiscovered = {},
+            onServiceFailure = { _, key, reason, _ -> serviceFailures.add(key to reason) },
+            resolveTimeoutMs = 80L
+        )
+        discovery.extractResolvedPortHostForTest = { info ->
+            if (info === infoA) 41111 to "127.0.0.1" else 42222 to "127.0.0.1"
+        }
+        discovery.resolveServiceOverrideForTest = { info, listener ->
+            if (info === infoA) {
+                listenerA.incrementAndGet()
+                capturedListenerA = listener
+                // Stall Request A until timeout fires (80ms) while staying in the exact same channelEpoch.
+            } else if (info === infoB) {
+                bDispatched.countDown()
+                listener.onServiceResolved(infoB)
+                bResolved.countDown()
+            }
+        }
+        try {
+            discovery.enqueueLegacyResolveForTest("svcSame", isPairing = false, serviceInfo = infoA) { port, _ ->
+                resolvedPorts.add(port)
+            }
+            discovery.enqueueLegacyResolveItemForTest("svcSame", isPairing = false, serviceInfo = infoB) { port, _ ->
+                resolvedPorts.add(port)
+            }
+
+            assertTrue("Request B must dispatch after Request A times out", bDispatched.await(2, TimeUnit.SECONDS))
+            assertTrue("Request B must resolve cleanly", bResolved.await(2, TimeUnit.SECONDS))
+            assertEquals(1, listenerA.get())
+
+            // Deliver late code-7 denial and late resolved callback from timed-out Request A in the SAME channelEpoch.
+            val staleListener = capturedListenerA
+            assertTrue("Request A listener must have been captured", staleListener != null)
+            staleListener?.onResolveFailed(infoA, DiscoveryAccessPolicy.NSD_FAILURE_PERMISSION_DENIED)
+            staleListener?.onServiceResolved(infoA)
+
+            assertFalse(
+                "Timed-out Request A's late code-7 callback must NOT poison deniedServices for svcSame",
+                discovery.isServiceDeniedForTest("svcSame")
+            )
+            assertTrue(
+                "Timed-out Request A's late code-7 callback must NOT trigger onServiceFailure",
+                serviceFailures.isEmpty()
+            )
+            assertEquals(
+                "Only active Request B's port must be delivered; stale Request A must be ignored",
+                listOf(42222),
+                resolvedPorts
+            )
+        } finally {
+            discovery.stopDiscovery()
+        }
+    }
 }

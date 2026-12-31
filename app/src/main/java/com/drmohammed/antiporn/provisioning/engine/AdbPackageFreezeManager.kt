@@ -13,7 +13,6 @@ import com.drmohammed.antiporn.provisioning.engine.AdbShellValidation.SURVIVING_
 import com.drmohammed.antiporn.provisioning.engine.AdbShellValidation.SurvivingAuthSnapshot
 import com.drmohammed.antiporn.provisioning.engine.AdbShellValidation.combinedOutput
 import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
-import io.github.rhythmcache.adb.AdbClient
 import io.github.rhythmcache.adb.ShellResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
@@ -33,7 +32,7 @@ internal object AdbPackageFreezeManager {
 
     private const val TAG = "AntiPorn_FreezeMgr"
     private const val PRIMARY_FINALLY_TIMEOUT_MS = 3_500L
-    private const val RECONNECT_FINALLY_TIMEOUT_MS = 5_500L
+    internal const val RECONNECT_FINALLY_TIMEOUT_MS = 5_500L
     private const val WATCHDOG_LAUNCH_TIMEOUT_MS = 3_000L
     private const val MAX_CONVERGENCE_ROUNDS = 3
     private const val MIN_CONVERGENCE_BUDGET_MS = 15_000L
@@ -173,10 +172,10 @@ internal object AdbPackageFreezeManager {
 
     suspend fun executePackageFreezePromotion(
         context: Context?,
-        client: AdbClient,
+        client: OwnedAdbSession,
         adminComponent: String,
         userId: Int,
-        reconnectProvider: (suspend () -> AdbClient?)? = null,
+        reconnectProvider: (suspend () -> OwnedAdbSession?)? = null,
         prefetchedAudit: AccountAuditReport? = null,
         remainingBudgetMsProvider: () -> Long = { Long.MAX_VALUE },
         sdkInt: Int = Build.VERSION.SDK_INT
@@ -591,7 +590,7 @@ internal object AdbPackageFreezeManager {
      * Re-enables any packages recorded in [ProvisioningFreezeRecoveryStore] via ADB and verifies
      * their enabled state, updating or clearing the persistent ledger accordingly.
      */
-    suspend fun healStrandedPackagesViaAdb(context: Context, client: AdbClient): Int =
+    suspend fun healStrandedPackagesViaAdb(context: Context, client: OwnedAdbSession): Int =
         healStrandedPackagesWithShell(context) { cmd -> client.shell(cmd) }
 
     internal suspend fun healStrandedPackagesWithShell(

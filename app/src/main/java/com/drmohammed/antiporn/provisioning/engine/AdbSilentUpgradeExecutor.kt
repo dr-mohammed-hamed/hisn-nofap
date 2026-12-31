@@ -18,7 +18,6 @@ import com.drmohammed.antiporn.provisioning.engine.AdbShellValidation.combinedOu
 import com.drmohammed.antiporn.provisioning.engine.AdbShellValidation.sanitizeUserFacingError
 import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
 import com.drmohammed.antiporn.telemetry.SafeDpmGateway
-import io.github.rhythmcache.adb.AdbClient
 import io.github.rhythmcache.adb.ShellResult
 import kotlinx.coroutines.CancellationException
 import timber.log.Timber
@@ -34,8 +33,8 @@ internal object AdbSilentUpgradeExecutor {
 
     suspend fun executeSilentPermissionUpgrade(
         context: Context,
-        client: AdbClient,
-        @Suppress("UNUSED_PARAMETER") reconnectProvider: (suspend () -> AdbClient?)? = null
+        client: OwnedAdbSession,
+        @Suppress("UNUSED_PARAMETER") reconnectProvider: (suspend () -> OwnedAdbSession?)? = null
     ): PromotionResult = executeSilentPermissionUpgradeWithShell(
         context = context,
         shellExecutor = { cmd -> client.shell(cmd) }

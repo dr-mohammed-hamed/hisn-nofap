@@ -384,4 +384,168 @@ class AdbPostPromotionVerifierTest {
         assertTrue(hardeningIdx < enforcementIdx)
         assertTrue(enforcementIdx < disableWifiIdx)
     }
+
+    @Test
+    fun p42_isSafeReadOnlyShellCommand_allowsStrictReadOnlyAndRejectsMutationsAndMetacharacters() {
+        assertTrue(AdbPostPromotionVerifier.isSafeReadOnlyShellCommand("settings --user 0 get secure user_setup_complete"))
+        assertTrue(AdbPostPromotionVerifier.isSafeReadOnlyShellCommand("settings get global private_dns_mode"))
+        assertTrue(AdbPostPromotionVerifier.isSafeReadOnlyShellCommand("pm list packages -d --user 0"))
+        assertTrue(AdbPostPromotionVerifier.isSafeReadOnlyShellCommand("dumpsys deviceidle whitelist"))
+        assertTrue(AdbPostPromotionVerifier.isSafeReadOnlyShellCommand("cmd netpolicy list restrict-background-whitelist"))
+        assertTrue(AdbPostPromotionVerifier.isSafeReadOnlyShellCommand("getprop ro.build.version.sdk"))
+
+        assertFalse(AdbPostPromotionVerifier.isSafeReadOnlyShellCommand("pm grant com.drmohammed.antiporn android.permission.WRITE_SECURE_SETTINGS"))
+        assertFalse(AdbPostPromotionVerifier.isSafeReadOnlyShellCommand("appops set com.drmohammed.antiporn GET_USAGE_STATS allow"))
+        assertFalse(AdbPostPromotionVerifier.isSafeReadOnlyShellCommand("pm enable --user 0 com.google.android.gms"))
+        assertFalse(AdbPostPromotionVerifier.isSafeReadOnlyShellCommand("settings --user 0 put secure user_setup_complete 1"))
+        assertFalse(AdbPostPromotionVerifier.isSafeReadOnlyShellCommand("settings put global adb_wifi_enabled 0"))
+        assertFalse(AdbPostPromotionVerifier.isSafeReadOnlyShellCommand("dumpsys deviceidle whitelist +com.drmohammed.antiporn"))
+        assertFalse(AdbPostPromotionVerifier.isSafeReadOnlyShellCommand("cmd netpolicy add restrict-background-whitelist 10123"))
+        assertFalse(AdbPostPromotionVerifier.isSafeReadOnlyShellCommand("rm -f /data/local/tmp/antiporn_freeze_0_*.lock"))
+        assertFalse(AdbPostPromotionVerifier.isSafeReadOnlyShellCommand("getprop ro.build.version.sdk; pm grant a b"))
+        assertFalse(AdbPostPromotionVerifier.isSafeReadOnlyShellCommand("settings get global x && settings put global y 1"))
+        assertFalse(AdbPostPromotionVerifier.isSafeReadOnlyShellCommand("pm list packages | rm -f /tmp/a"))
+    }
+
+    @Test
+    fun p42_resilientShell_retriesSafeReadOnlyOnce_neverReplaysMutatingOrReconnectsOnDisableAdb() = runBlocking {
+        val session1Cmds = mutableListOf<String>()
+        val session2Cmds = mutableListOf<String>()
+        var reconnectCalls = 0
+
+        val readOnlyResilient = AdbPostPromotionVerifier.createResilientShell(
+            initialShell = { cmd ->
+                session1Cmds += cmd
+                throw java.io.IOException("connection dropped")
+            },
+            reconnectShellProvider = {
+                reconnectCalls++
+                { cmd ->
+                    session2Cmds += cmd
+                    shellOk("1")
+                }
+            }
+        )
+        val readResult = readOnlyResilient("settings --user 0 get secure user_setup_complete")
+        assertEquals("1", readResult.stdoutText)
+        assertEquals(1, reconnectCalls)
+        assertEquals(listOf("settings --user 0 get secure user_setup_complete"), session1Cmds)
+        assertEquals(listOf("settings --user 0 get secure user_setup_complete"), session2Cmds)
+
+        val mutSession1 = mutableListOf<String>()
+        val mutSession2 = mutableListOf<String>()
+        var mutReconnects = 0
+        val mutResilient = AdbPostPromotionVerifier.createResilientShell(
+            initialShell = { cmd ->
+                mutSession1 += cmd
+                throw java.io.IOException("response lost after execution")
+            },
+            reconnectShellProvider = {
+                mutReconnects++
+                { cmd ->
+                    mutSession2 += cmd
+                    shellOk("reconnected")
+                }
+            }
+        )
+        var mutThrew = false
+        try {
+            mutResilient("pm grant com.drmohammed.antiporn android.permission.WRITE_SECURE_SETTINGS")
+        } catch (_: java.io.IOException) {
+            mutThrew = true
+        }
+        assertTrue("Mutating command must rethrow after reconnect instead of blindly replaying", mutThrew)
+        assertEquals("Session must still reconnect for subsequent verification checks", 1, mutReconnects)
+        assertEquals(1, mutSession1.size)
+        assertTrue("Mutating command must NEVER be re-executed on the reconnected session", mutSession2.isEmpty())
+
+        // Subsequent read-only command uses the already-reconnected session 2.
+        assertEquals("reconnected", mutResilient("getprop ro.build.version.sdk").stdoutText)
+        assertEquals(listOf("getprop ro.build.version.sdk"), mutSession2)
+
+        // Turning off adb_wifi_enabled must NEVER trigger reconnect attempts.
+        var disableReconnects = 0
+        val disableResilient = AdbPostPromotionVerifier.createResilientShell(
+            initialShell = { throw java.io.IOException("adb turned off") },
+            reconnectShellProvider = {
+                disableReconnects++
+                { shellOk("") }
+            }
+        )
+        var disableThrew = false
+        try {
+            disableResilient("settings put global adb_wifi_enabled 0")
+        } catch (_: java.io.IOException) {
+            disableThrew = true
+        }
+        assertTrue(disableThrew)
+        assertEquals("Disabling adb_wifi_enabled must never invoke reconnectProvider", 0, disableReconnects)
+    }
+
+    @Test
+    fun p42_postPromotionVerifier_whenMutatingGrantLosesResponseAfterDeviceEffect_verifiesLocallyWithoutReplay() = runBlocking {
+        var secureSettingsGranted = false
+        var usageStatsGranted = false
+        val allExecuted = mutableListOf<String>()
+        var reconnectCount = 0
+
+        val resilientShell = AdbPostPromotionVerifier.createResilientShell(
+            initialShell = { cmd ->
+                allExecuted += "s1:$cmd"
+                when (cmd) {
+                    "pm grant com.drmohammed.antiporn android.permission.WRITE_SECURE_SETTINGS" -> {
+                        // Command succeeded on device, then socket dropped before reply arrived.
+                        secureSettingsGranted = true
+                        throw java.io.IOException("EOF after pm grant")
+                    }
+                    else -> shellOk("")
+                }
+            },
+            reconnectShellProvider = {
+                reconnectCount++
+                val idx = reconnectCount
+                { cmd ->
+                    allExecuted += "s${idx + 1}:$cmd"
+                    when (cmd) {
+                        "appops set com.drmohammed.antiporn GET_USAGE_STATS allow" -> {
+                            // Command succeeded on device, then socket dropped before reply arrived.
+                            usageStatsGranted = true
+                            throw java.io.IOException("EOF after appops set")
+                        }
+                        else -> shellOk("")
+                    }
+                }
+            }
+        )
+
+        val result = AdbPostPromotionVerifier.verifyAndFinalizeWithShell(
+            context = context,
+            userId = 0,
+            didSetupBypass = false,
+            shellExecutor = resilientShell,
+            isDeviceOwnerChecker = { true },
+            canWriteSecureSettingsChecker = { secureSettingsGranted },
+            hasUsageStatsChecker = { usageStatsGranted },
+            privateDnsProvisioner = {},
+            postDoHardeningRunner = {},
+            applyEnforcement = {},
+            pollIntervalMs = 0L,
+            sdkInt = 34,
+            postDisableCheckDelayMs = 0L,
+            localAdbWifiEnabledChecker = { false }
+        )
+
+        assertEquals(PromotionResult.Success, result)
+        assertEquals(
+            "pm grant must be executed strictly ONCE (never replayed after response loss)",
+            1,
+            allExecuted.count { it.endsWith("pm grant com.drmohammed.antiporn android.permission.WRITE_SECURE_SETTINGS") }
+        )
+        assertEquals(
+            "appops GET_USAGE_STATS must be executed strictly ONCE (never replayed after response loss)",
+            1,
+            allExecuted.count { it.endsWith("appops set com.drmohammed.antiporn GET_USAGE_STATS allow") }
+        )
+        assertEquals(2, reconnectCount)
+    }
 }

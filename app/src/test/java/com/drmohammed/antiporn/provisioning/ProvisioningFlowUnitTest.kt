@@ -153,7 +153,7 @@ class ProvisioningFlowUnitTest {
     @Test
     fun testSerialResolveCoordinator_timeoutAdvancesQueueAndIgnoresLateCallback() {
         val dispatched = mutableListOf<String>()
-        lateinit var firstDone: () -> Unit
+        lateinit var firstAttempt: SerialResolveCoordinator.ResolveAttemptHandle
         val secondLatch = CountDownLatch(1)
         val thirdLatch = CountDownLatch(1)
 
@@ -161,13 +161,15 @@ class ProvisioningFlowUnitTest {
             timeoutMs = 120L,
             busyRetryDelayMs = 50L,
             labelOf = { it }
-        ) { item, onResolved, _, _ ->
+        ) { item, attempt ->
             dispatched.add(item)
             when (item) {
-                "first" -> firstDone = onResolved // stall until timeout
+                "first" -> firstAttempt = attempt // stall until timeout
                 "second" -> secondLatch.countDown() // hold without finishing until late callback test
                 "third" -> {
-                    onResolved()
+                    if (attempt.tryClaim()) {
+                        attempt.finishClaimed(scheduleBusyRetry = false)
+                    }
                     thirdLatch.countDown()
                 }
             }
@@ -176,8 +178,8 @@ class ProvisioningFlowUnitTest {
             coordinator.enqueue("first")
             coordinator.enqueue("second")
             assertTrue("Second item must dispatch after first times out", secondLatch.await(2, TimeUnit.SECONDS))
-            // Late completion from timed-out 'first' must NOT unblock/corrupt 'second'
-            firstDone()
+            // Late completion from timed-out 'first' must NOT claim ownership or corrupt 'second'
+            assertFalse("Timed-out first attempt must fail tryClaim()", firstAttempt.tryClaim())
             assertFalse("Third item must wait until active 'second' finishes", thirdLatch.await(150, TimeUnit.MILLISECONDS))
             assertEquals(listOf("first", "second"), dispatched)
         } finally {
@@ -193,9 +195,11 @@ class ProvisioningFlowUnitTest {
             timeoutMs = 2_000L,
             busyRetryDelayMs = 60L,
             labelOf = { it }
-        ) { _, _, onBusyFailure, _ ->
+        ) { _, attempt ->
             attempts.incrementAndGet()
-            onBusyFailure()
+            if (attempt.tryClaim()) {
+                attempt.finishClaimed(scheduleBusyRetry = true)
+            }
             if (attempts.get() >= 2) doneLatch.countDown()
         }
         try {

@@ -16,7 +16,6 @@ import com.drmohammed.antiporn.provisioning.engine.AdbShellValidation.sanitizeUs
 import com.drmohammed.antiporn.shields.DnsShield
 import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
 import com.drmohammed.antiporn.telemetry.SafeDpmGateway
-import io.github.rhythmcache.adb.AdbClient
 import io.github.rhythmcache.adb.ShellResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -207,23 +206,24 @@ internal object AdbPromotionExecutor {
 
     suspend fun executeZeroAccountPromotion(
         context: Context,
-        client: AdbClient,
+        client: OwnedAdbSession,
         adminComponent: String,
         userId: Int = 0,
-        reconnectProvider: (suspend () -> AdbClient?)? = null,
-        remainingBudgetMsProvider: () -> Long = { Long.MAX_VALUE }
+        reconnectProvider: (suspend () -> OwnedAdbSession?)? = null,
+        remainingBudgetMsProvider: () -> Long = { Long.MAX_VALUE },
+        recoveryReconnectProvider: (suspend () -> OwnedAdbSession?)? = reconnectProvider
     ): PromotionResult = executeZeroAccountPromotionWithShell(
         context = context, adminComponent = adminComponent, userId = userId,
         shellExecutor = { cmd -> client.shell(cmd) }, reconnectProvider = reconnectProvider,
         postPromotionVerifier = { appCtx, uid, didBypass -> AdbPostPromotionVerifier.verifyAndFinalize(appCtx, client, uid, didBypass, reconnectProvider) },
         packageFreezeRunner = { appCtx, comp, uid ->
             AdbPackageFreezeManager.executePackageFreezePromotion(
-                appCtx, client, comp, uid, reconnectProvider, remainingBudgetMsProvider = remainingBudgetMsProvider
+                appCtx, client, comp, uid, recoveryReconnectProvider, remainingBudgetMsProvider = remainingBudgetMsProvider
             )
         },
         prefetchedPackageFreezeRunner = { appCtx, comp, uid, prefetchedAudit ->
             AdbPackageFreezeManager.executePackageFreezePromotion(
-                appCtx, client, comp, uid, reconnectProvider,
+                appCtx, client, comp, uid, recoveryReconnectProvider,
                 prefetchedAudit = prefetchedAudit,
                 remainingBudgetMsProvider = remainingBudgetMsProvider
             )
@@ -236,7 +236,7 @@ internal object AdbPromotionExecutor {
         adminComponent: String,
         userId: Int = 0,
         shellExecutor: suspend (String) -> ShellResult,
-        reconnectProvider: (suspend () -> AdbClient?)? = null,
+        reconnectProvider: (suspend () -> OwnedAdbSession?)? = null,
         isDeviceOwnerChecker: (Context) -> Boolean = { SafeDpmGateway.isDeviceOwner(it) },
         canWriteSecureSettingsChecker: (Context) -> Boolean = { AccessibilitySelfActivator.canWriteSecureSettings(it) },
         hasUsageStatsChecker: (Context) -> Boolean = { com.drmohammed.antiporn.curfew.CurfewForegroundWatcher.hasUsageStatsPermission(it) },
@@ -715,7 +715,7 @@ internal object AdbPromotionExecutor {
         BlackBoxRecorder.recordPairing(appContext, "ADB_PRIVATE_DNS_PROVISION", isSuccess = false, details = "host=$host", error = err)
     }
 
-    internal suspend fun provisionPrivateDnsViaAdb(appContext: Context, client: AdbClient) =
+    internal suspend fun provisionPrivateDnsViaAdb(appContext: Context, client: OwnedAdbSession) =
         provisionPrivateDnsViaAdbWithShell(appContext, shellExecutor = { cmd -> client.shell(cmd) })
 
     private suspend fun putAndVerifyDnsSetting(

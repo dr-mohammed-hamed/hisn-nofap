@@ -85,4 +85,118 @@ class AdbSocketDeadlineTest {
             assertTrue(socket.isClosed)
         }
     }
+
+    @Test
+    fun c08_delayedWatchdogRunnable_cannotCloseAlreadyHandedOffSession() {
+        val socket = Socket()
+        try {
+            val guard = OwnedSocketGuard(socket, AdbSocketDeadline(timeoutMs = 5_000L))
+            guard.handoffToSession()
+            assertEquals(OwnedSocketGuard.GuardState.HANDED_OFF, guard.currentState)
+            // Simulate a watchdog task that read ACTIVE before handoff and runs afterward.
+            guard.onWatchdogExpired()
+            assertEquals(OwnedSocketGuard.GuardState.HANDED_OFF, guard.currentState)
+            assertFalse("Delayed watchdog must NEVER close a handed-off session socket", socket.isClosed)
+            assertFalse(guard.timedOut)
+            guard.closeSession()
+            assertTrue(socket.isClosed)
+            assertEquals(OwnedSocketGuard.GuardState.CLOSED, guard.currentState)
+        } finally {
+            socket.close()
+        }
+    }
+
+    @Test
+    fun c08_expiredDeadlineBeforeWatchdogRuns_rejectsHandoffAndClosesSocket() {
+        var now = 100L
+        val socket = Socket()
+        try {
+            val guard = OwnedSocketGuard(socket, AdbSocketDeadline(timeoutMs = 500L, nowMs = { now }))
+            // Advance past deadline WITHOUT running the watchdog runnable.
+            now = 600L
+            try {
+                guard.handoffToSession()
+                fail("Expected SocketTimeoutException when deadline already expired")
+            } catch (_: SocketTimeoutException) {
+                assertTrue("Socket must be closed when expired handoff is rejected", socket.isClosed)
+                assertTrue(guard.timedOut)
+                assertEquals(OwnedSocketGuard.GuardState.TIMED_OUT, guard.currentState)
+            }
+        } finally {
+            socket.close()
+        }
+    }
+
+    @Test
+    fun p42_closeSession_preservesTimedOutAndCancelledCauses() {
+        val timedOutSocket = Socket()
+        try {
+            val guard = OwnedSocketGuard(timedOutSocket, AdbSocketDeadline(timeoutMs = 5_000L))
+            guard.onWatchdogExpired()
+            assertEquals(OwnedSocketGuard.GuardState.TIMED_OUT, guard.currentState)
+            assertTrue(timedOutSocket.isClosed)
+
+            guard.closeSession()
+            assertEquals("closeSession() must preserve TIMED_OUT cause", OwnedSocketGuard.GuardState.TIMED_OUT, guard.currentState)
+            assertTrue(guard.timedOut)
+            assertFalse(guard.cancelled)
+            assertTrue(timedOutSocket.isClosed)
+        } finally {
+            timedOutSocket.close()
+        }
+
+        val cancelledSocket = Socket()
+        try {
+            val guard = OwnedSocketGuard(cancelledSocket, AdbSocketDeadline(timeoutMs = 5_000L))
+            guard.cancelFromCoroutine()
+            assertEquals(OwnedSocketGuard.GuardState.CANCELLED, guard.currentState)
+            assertTrue(cancelledSocket.isClosed)
+
+            guard.closeSession()
+            assertEquals("closeSession() must preserve CANCELLED cause", OwnedSocketGuard.GuardState.CANCELLED, guard.currentState)
+            assertTrue(guard.cancelled)
+            assertFalse(guard.timedOut)
+            assertTrue(cancelledSocket.isClosed)
+        } finally {
+            cancelledSocket.close()
+        }
+    }
+
+    @Test
+    fun p42_arbitrateCompletion_detectsExpiredActiveBeforeWatchdogAndPreservesTerminalCauses() {
+        var now = 1_000L
+        val expiredSocket = Socket()
+        try {
+            val guard = OwnedSocketGuard(expiredSocket, AdbSocketDeadline(timeoutMs = 200L, nowMs = { now }))
+            now = 1_250L
+            val state = guard.arbitrateCompletion()
+            assertEquals(OwnedSocketGuard.GuardState.TIMED_OUT, state)
+            assertTrue(guard.timedOut)
+            assertTrue(expiredSocket.isClosed)
+        } finally {
+            expiredSocket.close()
+        }
+
+        val activeSocket = Socket()
+        try {
+            val guard = OwnedSocketGuard(activeSocket, AdbSocketDeadline(timeoutMs = 5_000L, nowMs = { 1_000L }))
+            val state = guard.arbitrateCompletion()
+            assertEquals(OwnedSocketGuard.GuardState.CLOSED, state)
+            assertFalse(guard.timedOut)
+            assertFalse(guard.cancelled)
+            assertTrue(activeSocket.isClosed)
+        } finally {
+            activeSocket.close()
+        }
+
+        val cancelledSocket = Socket()
+        try {
+            val guard = OwnedSocketGuard(cancelledSocket, AdbSocketDeadline(timeoutMs = 5_000L, nowMs = { 1_000L }))
+            guard.cancelFromCoroutine()
+            assertEquals(OwnedSocketGuard.GuardState.CANCELLED, guard.arbitrateCompletion())
+            assertTrue(guard.cancelled)
+        } finally {
+            cancelledSocket.close()
+        }
+    }
 }

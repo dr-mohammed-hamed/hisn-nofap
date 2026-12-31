@@ -13,7 +13,6 @@ litert = "1.4.0"
 googleServices = "4.4.2"
 firebaseBom = "33.10.0"
 coroutines = "1.10.1"
-adbKt = "v1.0.13"
 credentials = "1.3.0"
 googleid = "1.1.1"
 zxing = "3.5.3"
@@ -42,7 +41,6 @@ timber = { group = "com.jakewharton.timber", name = "timber", version.ref = "tim
 onnxruntime-android = { group = "com.microsoft.onnxruntime", name = "onnxruntime-android", version.ref = "onnxruntime" }
 androidx-print = { group = "androidx.print", name = "print", version.ref = "print" }
 json-test = { group = "org.json", name = "json", version.ref = "jsonTest" }
-adb-kt = { group = "com.github.rhythmcache", name = "adb-kt", version.ref = "adbKt" }
 okio = { group = "com.squareup.okio", name = "okio", version.ref = "okio" }
 bouncycastle-tls = { group = "org.bouncycastle", name = "bctls-jdk18on", version.ref = "bouncycastle" }
 bouncycastle-pkix = { group = "org.bouncycastle", name = "bcpkix-jdk18on", version.ref = "bouncycastle" }
@@ -63,6 +61,7 @@ firebase-bom = { group = "com.google.firebase", name = "firebase-bom", version.r
 firebase-firestore = { group = "com.google.firebase", name = "firebase-firestore" }
 firebase-messaging = { group = "com.google.firebase", name = "firebase-messaging" }
 firebase-auth = { group = "com.google.firebase", name = "firebase-auth" }
+kotlinx-coroutines-core = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-core", version.ref = "coroutines" }
 kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "coroutines" }
 kotlinx-coroutines-play-services = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-play-services", version.ref = "coroutines" }
 androidx-credentials = { group = "androidx.credentials", name = "credentials", version.ref = "credentials" }

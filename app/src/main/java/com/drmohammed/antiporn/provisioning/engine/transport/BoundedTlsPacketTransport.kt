@@ -6,6 +6,7 @@ import io.github.rhythmcache.adb.AdbException
 import io.github.rhythmcache.adb.AdbPacket
 import io.github.rhythmcache.adb.PacketTransport
 import io.github.rhythmcache.adb.pairing.PairingIdentity
+import kotlinx.coroutines.CancellationException
 import okio.Buffer
 import okio.BufferedSink
 import okio.BufferedSource
@@ -13,9 +14,14 @@ import okio.buffer
 import okio.sink
 import okio.source
 import org.bouncycastle.asn1.pkcs.PrivateKeyInfo
+import org.bouncycastle.asn1.x509.Certificate as X509CertificateAsn1
 import org.bouncycastle.cert.X509CertificateHolder
+import org.bouncycastle.crypto.params.AsymmetricKeyParameter
+import org.bouncycastle.crypto.util.PrivateKeyFactory
+import org.bouncycastle.openssl.PEMKeyPair
 import org.bouncycastle.openssl.PEMParser
 import org.bouncycastle.tls.Certificate
+import org.bouncycastle.tls.CertificateEntry
 import org.bouncycastle.tls.CertificateRequest
 import org.bouncycastle.tls.DefaultTlsClient
 import org.bouncycastle.tls.ProtocolVersion
@@ -25,15 +31,16 @@ import org.bouncycastle.tls.TlsClientContext
 import org.bouncycastle.tls.TlsClientProtocol
 import org.bouncycastle.tls.TlsCredentials
 import org.bouncycastle.tls.TlsFatalAlert
+import org.bouncycastle.tls.TlsFatalAlertReceived
 import org.bouncycastle.tls.TlsServerCertificate
+import org.bouncycastle.tls.TlsUtils
+import org.bouncycastle.tls.crypto.TlsCertificate
 import org.bouncycastle.tls.crypto.TlsCryptoParameters
 import org.bouncycastle.tls.crypto.impl.bc.BcDefaultTlsCredentialedSigner
-import org.bouncycastle.tls.crypto.impl.bc.BcTlsCertificate
 import org.bouncycastle.tls.crypto.impl.bc.BcTlsCrypto
-import org.bouncycastle.crypto.util.PrivateKeyFactory
 import java.io.EOFException
-import java.io.IOException
 import java.io.InputStream
+import java.io.IOException
 import java.io.OutputStream
 import java.io.StringReader
 import java.net.InetSocketAddress
@@ -43,7 +50,10 @@ import java.net.SocketTimeoutException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.SecureRandom
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Connect stage reached during a bounded wireless ADB TLS session attempt.
@@ -63,10 +73,16 @@ enum class AdbConnectStage {
  * Bounded [PacketTransport] implementation modeled on `adb-kt:v1.0.13` `TlsPacketTransport`
  * (Apache License 2.0, upstream commit `394dea235b4bfb2ebbfba5a821bbe4f6cd59e460`).
  *
- * Unlike upstream `TlsPacketTransport.connect`, this transport owns the [Socket] before TCP
- * connect, enforces an absolute monotonic [AdbSocketDeadline] across connect, partial `A_STLS`
- * header reads, and the TLS 1.3 handshake, and closes the socket from an independent watchdog
- * thread on timeout or coroutine cancellation.
+ * Key guarantees:
+ * 1. Owns the [Socket] before TCP connect and enforces an absolute monotonic [AdbSocketDeadline]
+ *    across connect, partial `A_STLS` header reads, and the TLS 1.3 handshake.
+ * 2. Builds TLS 1.3 client [Certificate] messages with [CertificateEntry] and echoes the server's
+ *    `certificate_request_context` (RFC 8446 §4.4.2).
+ * 3. Validates `A_STLS` header magic and echoes the peer's requested `A_STLS` version unchanged.
+ * 4. Classifies both [TlsFatalAlertReceived] and [TlsFatalAlert] certificate-rejection alerts
+ *    (42, 46, 48, 49) as [AdbException.NotPaired] during both handshake and [recv].
+ * 5. Closes the raw socket BEFORE [TlsClientProtocol.close] on teardown so blocked readers unblock
+ *    immediately and peers observe EOF without waiting on internal TLS locks.
  */
 internal class BoundedTlsPacketTransport private constructor(
     private val guard: OwnedSocketGuard,
@@ -76,27 +92,80 @@ internal class BoundedTlsPacketTransport private constructor(
 ) : PacketTransport {
 
     private val closed = AtomicBoolean(false)
+    private val closeLatch = CountDownLatch(1)
+    private val activeReaders = AtomicInteger(0)
+    @Volatile private var readerIdleLatch = CountDownLatch(0)
+    private val readerStateLock = Any()
 
     @Synchronized
-    override fun send(packet: AdbPacket) {
+    override fun send(pkt: AdbPacket) {
         try {
-            packet.writeTo(sink)
+            pkt.writeTo(sink)
             sink.flush()
         } catch (e: IOException) {
             throw AdbException.Transport("Failed to send ADB packet", e)
         }
     }
 
-    override fun recv(): AdbPacket = AdbPacket.readFrom(source)
+    override fun recv(): AdbPacket {
+        synchronized(readerStateLock) {
+            if (activeReaders.getAndIncrement() == 0) {
+                readerIdleLatch = CountDownLatch(1)
+            }
+        }
+        return try {
+            AdbPacket.readFrom(source)
+        } catch (e: AdbException.Transport) {
+            rethrowClassifiedRecvFailure(e)
+        } catch (e: IOException) {
+            rethrowClassifiedRecvFailure(AdbException.Transport("Failed reading ADB packet", e))
+        } finally {
+            synchronized(readerStateLock) {
+                if (activeReaders.decrementAndGet() == 0) {
+                    readerIdleLatch.countDown()
+                }
+            }
+        }
+    }
+
+    private fun rethrowClassifiedRecvFailure(error: AdbException.Transport): Nothing {
+        if (guard.timedOut) {
+            throw AdbException.Timeout("ADB session timed out while receiving packet")
+        }
+        val alert = findTlsFatalAlert(error)
+        if (alert != null && isCertRejectionAlert(alert)) {
+            throw AdbException.NotPaired("Peer rejected TLS certificate", error)
+        }
+        throw error
+    }
 
     override fun close() {
-        if (!closed.compareAndSet(false, true)) return
-        try {
-            tlsProtocol.close()
-        } catch (_: Exception) {
-            // Best-effort close.
+        val firstClose = closed.compareAndSet(false, true)
+        // Always close raw socket first so any blocked recv() unwinds immediately without
+        // deadlocking on BouncyCastle internal record-stream locks.
+        guard.closeSession()
+        if (firstClose) {
+            try {
+                tlsProtocol.close()
+            } catch (_: Exception) {
+                // Best-effort close after raw socket shutdown.
+            } finally {
+                closeLatch.countDown()
+            }
         }
-        guard.closeOnce()
+    }
+
+    internal fun isClosed(): Boolean = closed.get()
+
+    internal fun hasActiveReaders(): Boolean = activeReaders.get() > 0
+
+    internal fun awaitClosedAndReadersExited(timeoutMs: Long): Boolean {
+        val safeTimeout = timeoutMs.coerceAtLeast(1L)
+        val deadlineNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(safeTimeout)
+        if (!closeLatch.await(safeTimeout, TimeUnit.MILLISECONDS)) return false
+        val latch = synchronized(readerStateLock) { readerIdleLatch }
+        val remainingNs = (deadlineNs - System.nanoTime()).coerceAtLeast(1L)
+        return latch.await(remainingNs, TimeUnit.NANOSECONDS) && activeReaders.get() == 0
     }
 
     companion object {
@@ -120,21 +189,47 @@ internal class BoundedTlsPacketTransport private constructor(
 
         private val sharedCrypto: BcTlsCrypto by lazy { BcTlsCrypto(SecureRandom()) }
 
-        private fun isCertRejectionAlert(alertDescription: Short): Boolean =
+        internal fun isCertRejectionAlert(alertDescription: Short): Boolean =
             alertDescription == TLS_ALERT_BAD_CERTIFICATE ||
                 alertDescription == TLS_ALERT_CERTIFICATE_UNKNOWN ||
                 alertDescription == TLS_ALERT_UNKNOWN_CA ||
                 alertDescription == TLS_ALERT_ACCESS_DENIED
 
-        private fun parseIdentity(certPem: String, privateKeyPem: String): Pair<Certificate, org.bouncycastle.crypto.params.AsymmetricKeyParameter> {
+        internal fun findTlsFatalAlert(t: Throwable?): Short? {
+            var cur: Throwable? = t
+            val seen = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Throwable, Boolean>())
+            while (cur != null && seen.add(cur)) {
+                when (cur) {
+                    is TlsFatalAlertReceived -> return cur.alertDescription
+                    is TlsFatalAlert -> return cur.alertDescription
+                }
+                cur = cur.cause
+            }
+            return null
+        }
+
+        internal fun buildTls13ClientCertificate(
+            requestContext: ByteArray?,
+            clientCert: TlsCertificate
+        ): Certificate = Certificate(
+            requestContext ?: TlsUtils.EMPTY_BYTES,
+            arrayOf(CertificateEntry(clientCert, null))
+        )
+
+        internal fun parseIdentity(certPem: String, privateKeyPem: String): Pair<TlsCertificate, AsymmetricKeyParameter> {
             val certHolder = PEMParser(StringReader(certPem)).use { it.readObject() as? X509CertificateHolder }
                 ?: throw IllegalStateException("Invalid client certificate PEM")
-            val cert = BcTlsCertificate(sharedCrypto, certHolder.encoded)
-            val chain = Certificate(arrayOf(cert))
-            val keyInfo = PEMParser(StringReader(privateKeyPem)).use { it.readObject() as? PrivateKeyInfo }
-                ?: throw IllegalStateException("Invalid client private key PEM")
+            val x509Cert = X509CertificateAsn1.getInstance(certHolder.encoded)
+            val tlsCert = sharedCrypto.createCertificate(x509Cert.encoded)
+                ?: throw IllegalStateException("Failed creating TLS client certificate")
+            val keyObj = PEMParser(StringReader(privateKeyPem)).use { it.readObject() }
+            val keyInfo: PrivateKeyInfo = when (keyObj) {
+                is PrivateKeyInfo -> keyObj
+                is PEMKeyPair -> keyObj.privateKeyInfo
+                else -> throw IllegalStateException("Unsupported client private key PEM type: ${keyObj?.javaClass?.simpleName}")
+            }
             val privKey = PrivateKeyFactory.createKey(keyInfo)
-            return chain to privKey
+            return tlsCert to privKey
         }
 
         private fun packetBytes(command: Int, arg0: Int, arg1: Int, payload: ByteArray): ByteArray {
@@ -196,19 +291,22 @@ internal class BoundedTlsPacketTransport private constructor(
                 onStage(stage)
                 val header = ByteArray(STLS_HEADER_BYTES)
                 readFullyBounded(guard.socket, input, header, guard.deadline)
-                val command = ByteBuffer.wrap(header, 0, 4).order(ByteOrder.LITTLE_ENDIAN).int
-                if (command != A_STLS) {
-                    throw AdbException.Protocol("Expected A_STLS header")
+                val headerBuf = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN)
+                val command = headerBuf.getInt(0)
+                val serverStlsVersion = headerBuf.getInt(4)
+                val magic = headerBuf.getInt(20)
+                if (command != A_STLS || (command xor magic) != -1) {
+                    throw AdbException.Protocol("Expected valid A_STLS header")
                 }
 
                 stage = AdbConnectStage.SEND_STLS
                 onStage(stage)
-                output.write(packetBytes(A_STLS, A_VERSION, 0, ByteArray(0)))
+                output.write(packetBytes(A_STLS, serverStlsVersion, 0, ByteArray(0)))
                 output.flush()
 
                 stage = AdbConnectStage.TLS_HANDSHAKE
                 onStage(stage)
-                val (certChain, privKey) = parseIdentity(identity.certPem, identity.privateKeyPem)
+                val (clientCert, privKey) = parseIdentity(identity.certPem, identity.privateKeyPem)
                 var capturedContext: TlsClientContext? = null
                 val tlsClient = object : DefaultTlsClient(sharedCrypto) {
                     override fun getSupportedVersions(): Array<ProtocolVersion> =
@@ -221,12 +319,18 @@ internal class BoundedTlsPacketTransport private constructor(
 
                     override fun getAuthentication(): TlsAuthentication = object : TlsAuthentication {
                         override fun notifyServerCertificate(serverCertificate: TlsServerCertificate) {
-                            // Local Wireless ADB server uses a self-signed ephemeral cert pinned by pairing session.
+                            // Local Wireless ADB presents an ephemeral self-signed server certificate
+                            // without TLS-level pinning; trust is established by mutual TLS client
+                            // authentication against the adb_keys entry registered during SPAKE2 pairing.
                         }
 
                         override fun getClientCredentials(certificateRequest: CertificateRequest): TlsCredentials {
                             val ctx = capturedContext
                                 ?: throw IllegalStateException("TLS client context missing")
+                            val certChain = buildTls13ClientCertificate(
+                                requestContext = certificateRequest.certificateRequestContext,
+                                clientCert = clientCert
+                            )
                             return BcDefaultTlsCredentialedSigner(
                                 TlsCryptoParameters(ctx),
                                 sharedCrypto,
@@ -245,33 +349,44 @@ internal class BoundedTlsPacketTransport private constructor(
                 val bufferedSource = protocol.inputStream.source().buffer()
                 val bufferedSink = protocol.outputStream.sink().buffer()
                 return BoundedTlsPacketTransport(guard, protocol, bufferedSource, bufferedSink)
-            } catch (e: TlsFatalAlert) {
-                runCatching { tlsProtocol?.close() }
-                guard.closeOnce()
-                if (isCertRejectionAlert(e.alertDescription)) {
-                    throw AdbException.NotPaired("Peer rejected TLS certificate", e)
-                }
-                throw AdbException.Transport("TLS alert during $stage", e)
+            } catch (e: CancellationException) {
+                cleanupFailedConnect(guard, tlsProtocol)
+                throw e
             } catch (e: SocketTimeoutException) {
-                runCatching { tlsProtocol?.close() }
-                guard.closeOnce()
+                cleanupFailedConnect(guard, tlsProtocol)
+                if (guard.cancelled) throw CancellationException("ADB connect cancelled during $stage", e)
                 throw AdbException.Timeout("ADB connect timed out during $stage")
             } catch (e: SocketException) {
-                runCatching { tlsProtocol?.close() }
-                guard.closeOnce()
-                if (guard.timedOut) {
-                    throw AdbException.Timeout("ADB connect deadline expired during $stage")
-                }
+                cleanupFailedConnect(guard, tlsProtocol)
+                if (guard.cancelled) throw CancellationException("ADB connect cancelled during $stage", e)
+                if (guard.timedOut) throw AdbException.Timeout("ADB connect deadline expired during $stage")
                 throw AdbException.Transport("Socket error during $stage", e)
             } catch (e: AdbException) {
-                runCatching { tlsProtocol?.close() }
-                guard.closeOnce()
+                cleanupFailedConnect(guard, tlsProtocol)
+                if (guard.cancelled) throw CancellationException("ADB connect cancelled during $stage", e)
+                if (guard.timedOut && e !is AdbException.Timeout) {
+                    throw AdbException.Timeout("ADB connect deadline expired during $stage")
+                }
                 throw e
             } catch (e: Exception) {
-                runCatching { tlsProtocol?.close() }
-                guard.closeOnce()
+                cleanupFailedConnect(guard, tlsProtocol)
+                if (guard.cancelled) throw CancellationException("ADB connect cancelled during $stage", e)
+                if (guard.timedOut) throw AdbException.Timeout("ADB connect deadline expired during $stage")
+                val alert = findTlsFatalAlert(e)
+                if (alert != null && isCertRejectionAlert(alert)) {
+                    throw AdbException.NotPaired("Peer rejected TLS certificate", e)
+                }
+                if (alert != null) {
+                    throw AdbException.Transport("TLS alert ($alert) during $stage", e)
+                }
                 throw AdbException.Transport("Failed during $stage", e)
             }
+        }
+
+        private fun cleanupFailedConnect(guard: OwnedSocketGuard, tlsProtocol: TlsClientProtocol?) {
+            // Close raw socket first so interrupted I/O unwinds without waiting on BC record locks.
+            guard.closeOnce()
+            runCatching { tlsProtocol?.close() }
         }
     }
 }

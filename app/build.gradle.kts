@@ -315,11 +315,10 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.coroutines.play.services)
 
-    // Wireless ADB & Device Owner Provisioning (Exclude external spake2-kt to use in-tree hardened API 26+ shim)
-    implementation(libs.adb.kt) {
-        exclude(group = "com.github.rhythmcache", module = "spake2-kt")
-    }
-    // Pinned direct deps matching resolved adb-kt v1.0.13 runtime classpath for BoundedTlsPacketTransport
+    // Wireless ADB & Device Owner Provisioning (local patched adb-kt v1.0.13 + API 26+ SPAKE2 module)
+    implementation(project(":adb-kt-local"))
+    implementation(project(":spake2-compat"))
+    // Pinned direct deps matching :adb-kt-local runtime classpath for BoundedTlsPacketTransport
     implementation(libs.okio)
     implementation(libs.bouncycastle.tls)
     implementation(libs.bouncycastle.pkix)

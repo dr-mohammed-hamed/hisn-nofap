@@ -23,14 +23,8 @@ dependencyResolutionManagement {
             }
         }
         mavenCentral()
-        maven {
-            url = uri("https://jitpack.io")
-            content {
-                includeGroup("com.github.rhythmcache")
-            }
-        }
     }
 }
 
 rootProject.name = "antiporn"
-include(":app")
+include(":app", ":spake2-compat", ":adb-kt-local")
