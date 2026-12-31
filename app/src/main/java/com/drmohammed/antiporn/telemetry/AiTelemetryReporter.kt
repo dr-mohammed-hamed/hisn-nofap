@@ -309,6 +309,12 @@ object AiTelemetryReporter {
             sb.appendLine("| **Self-Control: New Apps Allowed** | `${currentPolicy.selfControlNewAppsAllowed}` |")
             sb.appendLine("| **Self-Control: Apps Manager Allowed** | `${currentPolicy.selfControlAppsAllowed}` |")
             sb.appendLine("| **Self-Control: Curfew Allowed** | `${currentPolicy.selfControlCurfewAllowed}` |")
+            sb.appendLine("| **Self-Control: Web Allowed** | `${currentPolicy.selfControlWebAllowed}` |")
+            sb.appendLine("| **Self-Control: Other Settings Allowed** | `${currentPolicy.selfControlOtherSettingsAllowed}` |")
+            sb.appendLine("| **Self-Control: Fortresses Allowed** | `${currentPolicy.selfControlFortressesAllowed}` |")
+            sb.appendLine("| **Emergency Breakout State** | `status=${sanitizeMarkdownCell(currentPolicy.breakoutStatus ?: "NONE")}, unlockAt=${currentPolicy.breakoutUnlockAt ?: 0L}` |")
+            sb.appendLine("| **Device Owner Deactivation State** | `status=${sanitizeMarkdownCell(currentPolicy.deactivationStatus ?: "NONE")}, unlockAt=${currentPolicy.deactivationUnlockAt ?: 0L}` |")
+            sb.appendLine("| **Remote Teardown Requested At** | `${currentPolicy.remoteTeardownRequestedAt ?: 0L}` |")
             val (approvalsSummary, baselineFlagsSummary) = try {
                 val approvals = com.drmohammed.antiporn.data.repository.ApprovalRepository
                     .getInstance(appContext)

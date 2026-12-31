@@ -1,6 +1,7 @@
 package com.drmohammed.antiporn.accessibility.filter
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Context
 import android.os.Build
 import android.os.SystemClock
@@ -8,6 +9,8 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityWindowInfo
 import android.view.inputmethod.InputMethodManager
 import androidx.annotation.VisibleForTesting
+import com.drmohammed.antiporn.accessibility.HisnAccessibilityService
+import com.drmohammed.antiporn.accessibility.core.AccessibilityCapabilitiesManager
 import com.drmohammed.antiporn.accessibility.guard.RecentsLockGuardModule
 import com.drmohammed.antiporn.accessibility.util.AccessibilityTreeWalker
 import timber.log.Timber
@@ -25,6 +28,10 @@ class TransientWindowEventFilter(private val context: Context) {
 
     @Volatile
     private var cachedImePackages: Set<String> = emptySet()
+
+    @VisibleForTesting
+    @Volatile
+    internal var canInspectInteractiveWindowsOverride: ((AccessibilityService) -> Boolean)? = null
 
     /**
      * يفحص ما إذا كان الحدث وارداً من نافذة عابرة أو لوحة مفاتيح يجب تجاهلها.
@@ -66,83 +73,107 @@ class TransientWindowEventFilter(private val context: Context) {
         className: String?
     ): Boolean {
         if (isTransientOrIgnored(packageName, className)) return true
-        val eventText = try {
-            event.text
-        } catch (e: Exception) {
-            Timber.tag(TAG).d(e, "Failed reading event.text")
-            null
-        }
+        val eventText = runCatching { event.text }
+            .onFailure { Timber.tag(TAG).d(it, "Failed reading event.text") }
+            .getOrNull()
         if (isSelfBlurOverlay(className, eventText)) return true
+        if (service == null) return false
 
-        val ownPkg = try {
-            appContext.packageName
-        } catch (e: Exception) {
-            Timber.tag(TAG).d(e, "Failed resolving appContext.packageName")
-            ""
-        }
-        val guardActive = try {
-            RecentsLockGuardModule.getInstance().isGuardActive()
-        } catch (e: Exception) {
-            Timber.tag(TAG).d(e, "Failed checking RecentsLockGuard active state")
-            true
-        }
-        if (shouldSkipWindowsInspection(packageName, ownPkg, className, guardActive)) {
+        val ownPkg = runCatching { appContext.packageName }
+            .onFailure { Timber.tag(TAG).d(it, "Failed resolving appContext.packageName") }
+            .getOrDefault("")
+        val guardActive = runCatching { RecentsLockGuardModule.getInstance().isGuardActive() }
+            .onFailure { Timber.tag(TAG).d(it, "Failed checking RecentsLockGuard active state") }
+            .getOrDefault(true)
+        if (shouldSkipWindowsInspection(packageName, ownPkg, className, guardActive)) return false
+        if (!canInspectInteractiveWindows(service)) return false
+
+        val windowId = runCatching { event.windowId }
+            .onFailure { Timber.tag(TAG).d(it, "Failed reading event.windowId") }
+            .getOrDefault(-1)
+        if (service is HisnAccessibilityService && ownPkg.isNotBlank() && packageName != ownPkg && windowId < 0) {
             return false
         }
-
-        val windowId = try {
-            event.windowId
-        } catch (e: Exception) {
-            Timber.tag(TAG).d(e, "Failed reading event.windowId")
-            -1
-        }
         return isNonApplicationOrSelfOverlayEventInternal(
-            windowsProvider = {
-                try {
-                    service?.windows?.mapNotNull { win ->
-                        if (win == null) return@mapNotNull null
-                        val winId = try {
-                            win.id
-                        } catch (e: Exception) {
-                            Timber.tag(TAG).d(e, "Failed reading window id")
-                            -1
-                        }
-                        val winType = try {
-                            win.type
-                        } catch (e: Exception) {
-                            Timber.tag(TAG).d(e, "Failed reading window type; skipping window")
-                            return@mapNotNull null
-                        }
-                        val focused = try {
-                            win.isFocused
-                        } catch (e: Exception) {
-                            Timber.tag(TAG).d(e, "Failed reading window isFocused")
-                            false
-                        }
-                        val title = try {
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) win.title?.toString() else null
-                        } catch (e: Exception) {
-                            Timber.tag(TAG).d(e, "Failed reading window title")
-                            null
-                        }
-                        WindowSnapshot(
-                            id = winId,
-                            type = winType,
-                            isFocused = focused,
-                            title = title,
-                            rootPackageProvider = { resolveWindowRootPackageSafely(win) }
-                        )
-                    }
-                } catch (e: Exception) {
-                    Timber.tag(TAG).d(e, "Failed inspecting service windows in TransientWindowEventFilter")
-                    null
-                }
-            },
+            windowsProvider = { snapshotWindowsForEvent(service, ownPkg, packageName, windowId) },
             windowId = windowId,
             eventText = eventText,
             packageName = packageName,
-            className = className
+            className = className,
+            skipPreChecks = true
         )
+    }
+
+    @VisibleForTesting
+    internal fun canInspectInteractiveWindows(service: AccessibilityService): Boolean {
+        canInspectInteractiveWindowsOverride?.let { return it(service) }
+        if (AccessibilityCapabilitiesManager.isInteractiveWindowsEnabled(service)) return true
+        // HisnAccessibilityService keeps AccessibilityCapabilitiesManager's zero-IPC cache synced.
+        if (service is HisnAccessibilityService) return false
+        // Honor explicit serviceInfo without FLAG_RETRIEVE_INTERACTIVE_WINDOWS, while allowing bare
+        // unmocked JVM test stubs (null/throws) to keep exercising window inspection.
+        val info = runCatching { service.serviceInfo }.getOrNull() ?: return true
+        return (info.flags and AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS) != 0
+    }
+
+    private fun readWindowTitleSafely(win: AccessibilityWindowInfo): String? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) runCatching { win.title?.toString() }.getOrNull() else null
+
+    private fun snapshotWindowsForEvent(
+        service: AccessibilityService,
+        ownPkg: String,
+        packageName: String,
+        windowId: Int
+    ): List<WindowSnapshot>? = try {
+        val rawWindows = service.windows ?: return null
+        selectWindowSnapshots(
+            rawWindows = rawWindows,
+            ownPkg = ownPkg,
+            packageName = packageName,
+            windowId = windowId,
+            idOf = { runCatching { it.id }.getOrDefault(-1) },
+            typeOf = { runCatching { it.type }.getOrNull() },
+            isFocusedOf = { runCatching { it.isFocused }.getOrDefault(false) },
+            titleOf = { readWindowTitleSafely(it) },
+            rootPackageProviderOf = { win -> { resolveWindowRootPackageSafely(win) } }
+        )
+    } catch (e: Exception) {
+        Timber.tag(TAG).d(e, "Failed inspecting service windows in TransientWindowEventFilter")
+        null
+    }
+
+    @VisibleForTesting
+    internal fun <T> selectWindowSnapshots(
+        rawWindows: List<T?>,
+        ownPkg: String,
+        packageName: String,
+        windowId: Int,
+        idOf: (T) -> Int,
+        typeOf: (T) -> Int?,
+        isFocusedOf: (T) -> Boolean,
+        titleOf: (T) -> String?,
+        rootPackageProviderOf: (T) -> (() -> String?)
+    ): List<WindowSnapshot> {
+        if (ownPkg.isBlank() || packageName != ownPkg) {
+            if (windowId < 0) return emptyList()
+            for (win in rawWindows) {
+                if (win == null || idOf(win) != windowId) continue
+                val winType = typeOf(win)
+                return if (winType != null) {
+                    listOf(WindowSnapshot(windowId, winType, isFocused = false, title = titleOf(win)))
+                } else {
+                    emptyList()
+                }
+            }
+            return emptyList()
+        }
+        return rawWindows.mapNotNull { win ->
+            if (win == null) return@mapNotNull null
+            val winId = idOf(win)
+            val winType = typeOf(win) ?: return@mapNotNull null
+            val title = if (winId == windowId) titleOf(win) else null
+            WindowSnapshot(winId, winType, isFocusedOf(win), title, rootPackageProvider = rootPackageProviderOf(win))
+        }
     }
 
     @VisibleForTesting
@@ -213,10 +244,13 @@ class TransientWindowEventFilter(private val context: Context) {
         windowId: Int,
         eventText: List<CharSequence?>?,
         packageName: String,
-        className: String?
+        className: String?,
+        skipPreChecks: Boolean = false
     ): Boolean {
-        if (isTransientOrIgnored(packageName, className)) return true
-        if (isSelfBlurOverlay(className, eventText)) return true
+        if (!skipPreChecks) {
+            if (isTransientOrIgnored(packageName, className)) return true
+            if (isSelfBlurOverlay(className, eventText)) return true
+        }
 
         val windows = windowsProvider()
         val matchingWindow = if (windowId >= 0 && !windows.isNullOrEmpty()) {

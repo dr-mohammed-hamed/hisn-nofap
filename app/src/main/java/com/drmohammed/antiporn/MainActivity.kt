@@ -9,6 +9,8 @@ import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Looper
+import android.os.MessageQueue
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.View
@@ -111,6 +113,8 @@ class MainActivity : AppCompatActivity(),
 
     private var splashController: SplashAnimationController? = null
     private var pendingOffscreenPageLimitRestore: Boolean = false
+    private var offscreenPageLimitIdleHandler: MessageQueue.IdleHandler? = null
+    private var offscreenPageLimitFallbackRunnable: Runnable? = null
     private var resumeSyncJob: kotlinx.coroutines.Job? = null
     private var colorOsGuidanceJob: kotlinx.coroutines.Job? = null
     private var startupHealthJob: kotlinx.coroutines.Job? = null
@@ -579,16 +583,41 @@ class MainActivity : AppCompatActivity(),
     private fun restoreOffscreenPageLimitIfNeeded() {
         if (!pendingOffscreenPageLimitRestore) return
         pendingOffscreenPageLimitRestore = false
-        if (!isFinishing && !isDestroyed && ::viewPager.isInitialized) {
-            viewPager.post {
-                if (!isFinishing && !isDestroyed && ::viewPager.isInitialized) {
-                    viewPager.offscreenPageLimit = 1
-                }
+        if (isFinishing || isDestroyed || !::viewPager.isInitialized) return
+
+        cancelPendingOffscreenPageLimitRestore()
+
+        val applyLimit = Runnable {
+            cancelPendingOffscreenPageLimitRestore()
+            if (!isFinishing && !isDestroyed && ::viewPager.isInitialized) {
+                viewPager.offscreenPageLimit = 1
             }
         }
+        val idleHandler = MessageQueue.IdleHandler {
+            applyLimit.run()
+            false
+        }
+        offscreenPageLimitFallbackRunnable = applyLimit
+        offscreenPageLimitIdleHandler = idleHandler
+        Looper.myQueue().addIdleHandler(idleHandler)
+        viewPager.postDelayed(applyLimit, OFFSCREEN_PAGE_LIMIT_FALLBACK_DELAY_MS)
+    }
+
+    private fun cancelPendingOffscreenPageLimitRestore() {
+        offscreenPageLimitIdleHandler?.let { handler ->
+            Looper.myQueue().removeIdleHandler(handler)
+        }
+        offscreenPageLimitIdleHandler = null
+        offscreenPageLimitFallbackRunnable?.let { runnable ->
+            if (::viewPager.isInitialized) {
+                viewPager.removeCallbacks(runnable)
+            }
+        }
+        offscreenPageLimitFallbackRunnable = null
     }
 
     override fun onDestroy() {
+        cancelPendingOffscreenPageLimitRestore()
         navigationController?.dispose()
         navigationController = null
         if (::viewPager.isInitialized) {
@@ -1018,5 +1047,6 @@ class MainActivity : AppCompatActivity(),
         private const val TAG_OTA_UPDATE_CONFIRM = "tag_ota_update_confirm"
         private const val KEY_OTA_INFO_JSON = "key_ota_info_json"
         private const val LOW_RAM_HOUSEKEEPING_DELAY_MS = 450L
+        private const val OFFSCREEN_PAGE_LIMIT_FALLBACK_DELAY_MS = 600L
     }
 }

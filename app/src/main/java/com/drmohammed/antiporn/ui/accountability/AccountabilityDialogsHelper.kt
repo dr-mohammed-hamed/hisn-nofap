@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.PersistableBundle
 import androidx.fragment.app.FragmentManager
+import androidx.lifecycle.LifecycleOwner
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.data.local.db.entity.PartnerEntity
 import com.drmohammed.antiporn.data.repository.AccountabilityRepository
@@ -17,6 +18,8 @@ import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
 import com.drmohammed.antiporn.ui.common.TextInputDialogFragment
 import timber.log.Timber
 import com.drmohammed.antiporn.ui.common.showSafely
+
+internal data class PendingUnverifiedRevoke(val wardId: String, val wardName: String = "")
 
 internal object AccountabilityDialogsHelper {
 
@@ -28,6 +31,8 @@ internal object AccountabilityDialogsHelper {
     const val TAG_EMERGENCY_BREAKOUT = "tag_acc_emergency_breakout"
     const val REQ_REVOKE_WARD = "req_acc_revoke_ward"
     const val TAG_REVOKE_WARD = "tag_acc_revoke_ward"
+    const val REQ_REVOKE_UNVERIFIED = "req_acc_revoke_unverified"
+    const val TAG_REVOKE_UNVERIFIED = "tag_acc_revoke_unverified"
     const val REQ_PROMPT_ACCOUNT_SECURITY = "req_acc_prompt_security"
     const val TAG_PROMPT_ACCOUNT_SECURITY = "tag_acc_prompt_security"
     const val REQ_PLUS_SUBSCRIBER_INFO = "req_acc_plus_subscriber_info"
@@ -77,6 +82,63 @@ internal object AccountabilityDialogsHelper {
                 positiveDanger = true,
                 payload = payload
             )
+        }
+    }
+
+    fun resolveWardIdentity(context: Context, partner: PartnerEntity?): String =
+        partner?.let {
+            WardIdentityFormatter.formatWardIdentity(
+                name = it.displayName,
+                wardId = it.id,
+                pairingCode = it.pairingCode,
+                fallbackName = context.getString(R.string.status_ward_badge)
+            )
+        } ?: context.getString(R.string.status_ward_badge)
+
+    fun showRevokeUnverifiedDialog(
+        fragmentManager: FragmentManager,
+        context: Context,
+        wardId: String,
+        wardDisplayName: String
+    ): Boolean {
+        val resolvedName = wardDisplayName.trim().ifBlank {
+            context.getString(R.string.status_ward_badge)
+        }
+        val payload = Bundle().apply { putString(KEY_PARTNER_ID, wardId) }
+        return fragmentManager.showSafely(TAG_REVOKE_UNVERIFIED) {
+            ConfirmActionDialogFragment.newInstance(
+                requestKey = REQ_REVOKE_UNVERIFIED,
+                titleRes = R.string.dialog_revoke_unverified_title,
+                messageText = context.getString(R.string.dialog_revoke_unverified_msg, resolvedName),
+                positiveRes = R.string.btn_remove_from_my_list_only,
+                negativeRes = R.string.btn_retry,
+                neutralRes = R.string.dialog_btn_cancel,
+                positiveDanger = true,
+                payload = payload
+            )
+        }
+    }
+
+    fun registerRevokeResultListeners(
+        fragmentManager: FragmentManager,
+        lifecycleOwner: LifecycleOwner,
+        onConfirmRevoke: (String) -> Unit,
+        onConfirmRemoveListOnly: (String) -> Unit
+    ) {
+        fragmentManager.setFragmentResultListener(REQ_REVOKE_WARD, lifecycleOwner) { _, bundle ->
+            if (bundle.getString(ConfirmActionDialogFragment.RESULT_BUTTON) == ConfirmActionDialogFragment.BUTTON_POSITIVE) {
+                bundle.getBundle(ConfirmActionDialogFragment.RESULT_PAYLOAD)?.getString(KEY_PARTNER_ID)
+                    ?.takeIf { it.isNotBlank() }?.let(onConfirmRevoke)
+            }
+        }
+        fragmentManager.setFragmentResultListener(REQ_REVOKE_UNVERIFIED, lifecycleOwner) { _, bundle ->
+            val partnerId = bundle.getBundle(ConfirmActionDialogFragment.RESULT_PAYLOAD)
+                ?.getString(KEY_PARTNER_ID).orEmpty()
+            if (partnerId.isBlank()) return@setFragmentResultListener
+            when (bundle.getString(ConfirmActionDialogFragment.RESULT_BUTTON)) {
+                ConfirmActionDialogFragment.BUTTON_POSITIVE -> onConfirmRemoveListOnly(partnerId)
+                ConfirmActionDialogFragment.BUTTON_NEGATIVE -> onConfirmRevoke(partnerId)
+            }
         }
     }
 

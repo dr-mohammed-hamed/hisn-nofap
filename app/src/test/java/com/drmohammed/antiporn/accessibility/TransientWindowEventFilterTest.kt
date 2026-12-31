@@ -1,13 +1,21 @@
 package com.drmohammed.antiporn.accessibility
 
+import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Context
 import android.content.ContextWrapper
+import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityWindowInfo
+import com.drmohammed.antiporn.accessibility.HisnAccessibilityService
+import com.drmohammed.antiporn.accessibility.core.AccessibilityCapabilitiesManager
 import com.drmohammed.antiporn.accessibility.filter.TransientWindowEventFilter
+import com.drmohammed.antiporn.accessibility.guard.RecentsLockGuardModule
+import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import sun.misc.Unsafe
 
 class TransientWindowEventFilterTest {
 
@@ -274,5 +282,283 @@ class TransientWindowEventFilterTest {
                 isRecentsGuardActive = false
             )
         )
+    }
+
+    @Test
+    fun canInspectInteractiveWindows_respectsCapabilitiesManagerCacheForHisnService() {
+        val filter = TransientWindowEventFilter(createDummyContext())
+        val hisnService = allocateHisnService()
+        val prevVisionAiProvider = AccessibilityCapabilitiesManager.visionAiActiveProviderForTesting
+        val prevPolicyProvider = AccessibilityCapabilitiesManager.policyProviderForTesting
+        var currentInfo: AccessibilityServiceInfo? = allocateServiceInfo(flags = AccessibilityServiceInfo.DEFAULT)
+        try {
+            AccessibilityCapabilitiesManager.invalidateCache(hisnService)
+            AccessibilityCapabilitiesManager.visionAiActiveProviderForTesting = { false }
+            AccessibilityCapabilitiesManager.policyProviderForTesting = { DevicePolicyBundle.defaultPolicy() }
+
+            // Warm cache without FLAG_RETRIEVE_INTERACTIVE_WINDOWS -> must skip service.windows IPC.
+            AccessibilityCapabilitiesManager.syncServiceInfo(
+                service = hisnService,
+                foregroundPackageProvider = { "org.telegram.messenger" },
+                serviceInfoGetter = { currentInfo },
+                serviceInfoSetter = { currentInfo = it }
+            )
+            assertFalse(
+                "HisnAccessibilityService must not inspect windows when FLAG_RETRIEVE_INTERACTIVE_WINDOWS is off",
+                filter.canInspectInteractiveWindows(hisnService)
+            )
+
+            // Warm cache WITH FLAG_RETRIEVE_INTERACTIVE_WINDOWS (e.g. Vision AI active on unknown/target).
+            AccessibilityCapabilitiesManager.visionAiActiveProviderForTesting = { true }
+            AccessibilityCapabilitiesManager.syncServiceInfo(
+                service = hisnService,
+                foregroundPackageProvider = { null },
+                serviceInfoGetter = { currentInfo },
+                serviceInfoSetter = { currentInfo = it }
+            )
+            assertTrue(
+                "HisnAccessibilityService must inspect windows when FLAG_RETRIEVE_INTERACTIVE_WINDOWS is on",
+                filter.canInspectInteractiveWindows(hisnService)
+            )
+        } finally {
+            AccessibilityCapabilitiesManager.invalidateCache(hisnService)
+            AccessibilityCapabilitiesManager.visionAiActiveProviderForTesting = prevVisionAiProvider
+            AccessibilityCapabilitiesManager.policyProviderForTesting = prevPolicyProvider
+        }
+    }
+
+    @Test
+    fun isNonApplicationOrSelfOverlayEvent_skipsWindowsIpcWhenInteractiveWindowsDisabled_andInspectsWhenEnabled() {
+        val ownPkg = "com.drmohammed.antiporn"
+        val filter = TransientWindowEventFilter(createDummyContext(ownPkg))
+        val dummyEvent = allocateDummyEvent()
+        val guard = RecentsLockGuardModule.getInstance()
+        val basePolicy = DevicePolicyBundle.defaultPolicy()
+        val prevGuardEnabled = guard.isGuardActive()
+
+        var windowsCalls = 0
+        val service = object : AccessibilityService() {
+            override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+            override fun onInterrupt() {}
+            override fun getWindows(): List<AccessibilityWindowInfo> {
+                windowsCalls++
+                return emptyList()
+            }
+        }
+
+        try {
+            guard.onPolicyUpdated(basePolicy.copy(isRecentsLockGuardEnabled = false))
+            filter.canInspectInteractiveWindowsOverride = { false }
+
+            // 1. Interactive windows disabled -> 0 service.windows IPC for Telegram & Google Search FrameLayouts
+            assertFalse(
+                filter.isNonApplicationOrSelfOverlayEvent(
+                    service = service,
+                    event = dummyEvent,
+                    packageName = "org.telegram.messenger",
+                    className = "android.widget.FrameLayout"
+                )
+            )
+            assertFalse(
+                filter.isNonApplicationOrSelfOverlayEvent(
+                    service = service,
+                    event = dummyEvent,
+                    packageName = "com.google.android.googlequicksearchbox",
+                    className = "android.widget.FrameLayout"
+                )
+            )
+            assertEquals("Expected zero service.windows IPC when interactive windows flag is off", 0, windowsCalls)
+
+            // Transient / self blur / SystemUI filtering still works with 0 IPC
+            assertTrue(
+                filter.isNonApplicationOrSelfOverlayEvent(
+                    service = service,
+                    event = dummyEvent,
+                    packageName = "com.android.systemui",
+                    className = "com.android.systemui.statusbar.NotificationShade"
+                )
+            )
+            assertTrue(
+                filter.isNonApplicationOrSelfOverlayEvent(
+                    service = service,
+                    event = dummyEvent,
+                    packageName = ownPkg,
+                    className = "com.drmohammed.antiporn.ai.overlay.BlurOverlayView"
+                )
+            )
+            assertTrue(
+                filter.isNonApplicationOrSelfOverlayEvent(
+                    service = service,
+                    event = dummyEvent,
+                    packageName = "org.telegram.messenger",
+                    className = "android.widget.PopupWindow"
+                )
+            )
+            assertEquals(0, windowsCalls)
+
+            // Null service cleanly short-circuits with false for normal apps
+            assertFalse(
+                filter.isNonApplicationOrSelfOverlayEvent(
+                    service = null,
+                    event = dummyEvent,
+                    packageName = "org.telegram.messenger",
+                    className = "android.widget.FrameLayout"
+                )
+            )
+
+            // 2. Interactive windows enabled -> inspects suspicious/non-Activity/own/RecentsGuard windows,
+            // while still skipping normal third-party *Activity windows when RecentsLockGuard is off.
+            filter.canInspectInteractiveWindowsOverride = { true }
+
+            assertFalse(
+                filter.isNonApplicationOrSelfOverlayEvent(
+                    service = service,
+                    event = dummyEvent,
+                    packageName = "org.telegram.messenger",
+                    className = "org.telegram.ui.LaunchActivity"
+                )
+            )
+            assertEquals("Normal third-party Activity should still skip service.windows IPC", 0, windowsCalls)
+
+            filter.isNonApplicationOrSelfOverlayEvent(
+                service = service,
+                event = dummyEvent,
+                packageName = "org.telegram.messenger",
+                className = "com.example.FloatingOverlayView"
+            )
+            assertEquals("Suspicious overlay must inspect service.windows when interactive windows enabled", 1, windowsCalls)
+
+            windowsCalls = 0
+            filter.isNonApplicationOrSelfOverlayEvent(
+                service = service,
+                event = dummyEvent,
+                packageName = ownPkg,
+                className = "android.app.Dialog"
+            )
+            assertEquals("Own package non-Activity must inspect service.windows when interactive windows enabled", 1, windowsCalls)
+
+            windowsCalls = 0
+            guard.onPolicyUpdated(basePolicy.copy(isRecentsLockGuardEnabled = true))
+            filter.isNonApplicationOrSelfOverlayEvent(
+                service = service,
+                event = dummyEvent,
+                packageName = "org.telegram.messenger",
+                className = "org.telegram.ui.LaunchActivity"
+            )
+            assertEquals("RecentsLockGuard active must inspect service.windows when interactive windows enabled", 1, windowsCalls)
+        } finally {
+            filter.canInspectInteractiveWindowsOverride = null
+            guard.onPolicyUpdated(basePolicy.copy(isRecentsLockGuardEnabled = prevGuardEnabled))
+        }
+    }
+
+    @Test
+    fun selectWindowSnapshots_handlesNonOwnFastPathAndOwnPackageFullSnapshot() {
+        data class FakeWin(val id: Int, val type: Int?, val isFocused: Boolean, val title: String?, val rootPkg: String)
+
+        val ownPkg = "com.drmohammed.antiporn"
+        val filter = TransientWindowEventFilter(createDummyContext(ownPkg))
+        val windows = listOf(
+            null,
+            FakeWin(id = 1, type = 1, isFocused = true, title = "Home", rootPkg = "com.launcher"),
+            FakeWin(id = 7, type = 2, isFocused = true, title = "Popup", rootPkg = ownPkg),
+            FakeWin(id = 9, type = null, isFocused = false, title = "Broken", rootPkg = ownPkg)
+        )
+        var rootProviderCalls = 0
+        val titleLookups = mutableListOf<Int>()
+
+        // 1. Non-own package with unknown windowId (<0) -> emptyList without inspecting windows
+        val unknownWin = filter.selectWindowSnapshots(
+            rawWindows = windows,
+            ownPkg = ownPkg,
+            packageName = "org.telegram.messenger",
+            windowId = -1,
+            idOf = { it.id },
+            typeOf = { it.type },
+            isFocusedOf = { it.isFocused },
+            titleOf = { titleLookups.add(it.id); it.title },
+            rootPackageProviderOf = { win -> { rootProviderCalls++; win.rootPkg } }
+        )
+        assertTrue(unknownWin.isEmpty())
+        assertTrue(titleLookups.isEmpty())
+
+        // 2. Non-own package matching windowId=7 -> single snapshot, isFocused=false, no rootPackageProvider lookup
+        val matched = filter.selectWindowSnapshots(
+            rawWindows = windows,
+            ownPkg = ownPkg,
+            packageName = "org.telegram.messenger",
+            windowId = 7,
+            idOf = { it.id },
+            typeOf = { it.type },
+            isFocusedOf = { it.isFocused },
+            titleOf = { titleLookups.add(it.id); it.title },
+            rootPackageProviderOf = { win -> { rootProviderCalls++; win.rootPkg } }
+        )
+        assertEquals(1, matched.size)
+        assertEquals(7, matched[0].id)
+        assertEquals(2, matched[0].type)
+        assertFalse(matched[0].isFocused)
+        assertEquals("Popup", matched[0].title)
+        assertEquals(listOf(7), titleLookups)
+        assertEquals(0, rootProviderCalls)
+
+        // 3. Non-own package with missing windowId -> emptyList
+        assertTrue(
+            filter.selectWindowSnapshots(
+                rawWindows = windows,
+                ownPkg = ownPkg,
+                packageName = "org.telegram.messenger",
+                windowId = 404,
+                idOf = { it.id },
+                typeOf = { it.type },
+                isFocusedOf = { it.isFocused },
+                titleOf = { it.title },
+                rootPackageProviderOf = { win -> { rootProviderCalls++; win.rootPkg } }
+            ).isEmpty()
+        )
+
+        // 4. Own package -> skips null/null-type, preserves isFocused, reads title only for matching windowId
+        titleLookups.clear()
+        val ownSnapshots = filter.selectWindowSnapshots(
+            rawWindows = windows,
+            ownPkg = ownPkg,
+            packageName = ownPkg,
+            windowId = 7,
+            idOf = { it.id },
+            typeOf = { it.type },
+            isFocusedOf = { it.isFocused },
+            titleOf = { titleLookups.add(it.id); it.title },
+            rootPackageProviderOf = { win -> { rootProviderCalls++; win.rootPkg } }
+        )
+        assertEquals(2, ownSnapshots.size)
+        assertEquals(listOf(7), titleLookups)
+        assertEquals(null, ownSnapshots[0].title)
+        assertTrue(ownSnapshots[0].isFocused)
+        assertEquals("Popup", ownSnapshots[1].title)
+        assertEquals(ownPkg, ownSnapshots[1].resolveRootPackageName())
+        assertEquals(1, rootProviderCalls)
+    }
+
+    private fun allocateHisnService(): HisnAccessibilityService {
+        val field = Unsafe::class.java.getDeclaredField("theUnsafe")
+        field.isAccessible = true
+        val unsafe = field.get(null) as Unsafe
+        return unsafe.allocateInstance(HisnAccessibilityService::class.java) as HisnAccessibilityService
+    }
+
+    private fun allocateDummyEvent(): AccessibilityEvent {
+        val field = Unsafe::class.java.getDeclaredField("theUnsafe")
+        field.isAccessible = true
+        val unsafe = field.get(null) as Unsafe
+        return unsafe.allocateInstance(AccessibilityEvent::class.java) as AccessibilityEvent
+    }
+
+    private fun allocateServiceInfo(flags: Int): AccessibilityServiceInfo {
+        val field = Unsafe::class.java.getDeclaredField("theUnsafe")
+        field.isAccessible = true
+        val unsafe = field.get(null) as Unsafe
+        val info = unsafe.allocateInstance(AccessibilityServiceInfo::class.java) as AccessibilityServiceInfo
+        info.flags = flags
+        return info
     }
 }

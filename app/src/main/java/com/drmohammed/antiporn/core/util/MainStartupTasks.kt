@@ -23,6 +23,7 @@ import com.drmohammed.antiporn.notification.manager.AppNotificationManager
 import com.drmohammed.antiporn.notification.registry.NotificationRegistry
 import com.drmohammed.antiporn.ota.channel.OtaChannelManager
 import com.drmohammed.antiporn.ota.installer.OtaInstallCompletionTracker
+import com.drmohammed.antiporn.ota.installer.PreOtaVpnSafeShutdownCoordinator
 import com.drmohammed.antiporn.ota.repository.OtaRepository
 import com.drmohammed.antiporn.provisioning.engine.DeviceOwnerPromoter
 import com.drmohammed.antiporn.provisioning.engine.ProvisioningFreezeRecoveryStore
@@ -111,6 +112,11 @@ object MainStartupTasks {
             }
             runStartupStep("AppNotificationManager.createNotificationChannels") {
                 AppNotificationManager.getInstance(application).createNotificationChannels()
+            }
+            runStartupStep("OtaInstallCompletionTracker.reconcilePreOtaVpn") {
+                if (OtaInstallCompletionTracker.getPreOtaVpnState(application).pendingRestore) {
+                    reconcileOtaCompletionAndVpnOnStartup(application)
+                }
             }
             runStartupStep("CloudSyncManager.performSafeMigrationCheck") {
                 CloudSyncManager.performSafeMigrationCheck(application, applicationScope)
@@ -213,15 +219,7 @@ object MainStartupTasks {
                 Timber.w(e, "Failed checking stale crash dump on application launch")
             }
 
-            runCatching {
-                OtaInstallCompletionTracker.markInstallCompletedIfNeeded(
-                    context = application,
-                    source = OtaInstallCompletionTracker.SOURCE_APP_STARTUP
-                )
-            }.onFailure { e ->
-                if (e is CancellationException) throw e
-                Timber.w(e, "Failed reconciling pending OTA completion on application launch")
-            }
+            reconcileOtaCompletionAndVpnOnStartup(application)
 
             try {
                 val purgedCount = OtaRepository.getInstance(application).purgeOtaCache(application)
@@ -258,6 +256,43 @@ object MainStartupTasks {
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             Timber.w(e, "Failed to prune diagnostic events / notifications")
+        }
+    }
+
+    private suspend fun reconcileOtaCompletionAndVpnOnStartup(application: Application) {
+        runCatching {
+            OtaInstallCompletionTracker.markInstallCompletedIfNeeded(
+                context = application,
+                source = OtaInstallCompletionTracker.SOURCE_APP_STARTUP
+            )
+        }.onFailure { e ->
+            if (e is CancellationException) throw e
+            Timber.w(e, "Failed reconciling pending OTA completion on application launch")
+        }
+
+        runCatching {
+            reconcilePostOtaVpnOnStartup(application)
+        }.onFailure { e ->
+            if (e is CancellationException) throw e
+            Timber.w(e, "Failed reconciling post-OTA VPN state on application launch")
+        }
+    }
+
+    /**
+     * Restores a paused pre-OTA VPN immediately on app startup when no OTA install is pending
+     * (covering cases where `INSTALL_SUCCESS` was reconciled earlier or `MY_PACKAGE_REPLACED`
+     * was delayed/dropped by the OEM), or delegates to stale-timeout protection while an install
+     * is still recorded as pending.
+     */
+    internal fun reconcilePostOtaVpnOnStartup(context: Context): Boolean {
+        val appContext = context.applicationContext ?: context
+        return if (!OtaInstallCompletionTracker.hasPendingInstall(appContext)) {
+            PreOtaVpnSafeShutdownCoordinator.restoreVpnAfterOtaIfNeeded(
+                appContext,
+                "APP_STARTUP_RECONCILE"
+            )
+        } else {
+            PreOtaVpnSafeShutdownCoordinator.restoreIfStaleTimeoutElapsed(appContext)
         }
     }
 

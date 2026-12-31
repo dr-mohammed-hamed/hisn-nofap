@@ -346,7 +346,7 @@
     <string name="toast_breakout_rejected">Emergency unpair request rejected; supervision maintained</string>
     <string name="error_breakout_already_pending">An emergency unpair countdown is already active</string>
     <string name="error_breakout_not_ready">The 24-hour grace period has not yet elapsed</string>
-    <string name="error_trusted_time_required">Emergency breakout requires network-verified trusted time</string>
+    <string name="error_trusted_time_required">This action requires network-verified trusted time</string>
     <string name="error_switch_account_while_supervised">Cannot switch to an existing Google account while supervised to prevent breaking your active guardian link</string>
 
     <!-- Guardian Self-Control Alert Banner -->
@@ -361,6 +361,11 @@
     <string name="status_ward_badge">Supervised</string>
     <string name="toast_partner_failed">Couldn’t link. %1$s</string>
     <string name="toast_supervision_revoked">Supervision ended and device unlinked.</string>
+    <string name="error_revoke_offline">No internet connection. Please connect to the internet to complete ending supervision on the ward\'s device.</string>
+    <string name="dialog_revoke_unverified_title">Couldn’t verify supervision removal on server</string>
+    <string name="dialog_revoke_unverified_msg">We couldn’t verify that supervision for (%1$s) was ended on the server. The ward may have already ended supervision or your session may have expired.\n\nIf you choose “Remove from my list only”, the device will be removed from your list without guaranteeing supervision ended on their device.</string>
+    <string name="btn_remove_from_my_list_only">Remove from my list only</string>
+    <string name="toast_ward_removed_list_only">Device removed from your list only.</string>
     <string name="toast_partner_added">Supervised device linked.</string>
     <string name="guardian_default_name">Guardian</string>
     <string name="error_unknown">Unknown error</string>

@@ -7,6 +7,7 @@ import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.core.locale.withAppLocale
 import com.drmohammed.antiporn.cloud.auth.FirebaseAuthCoordinator
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
+import com.drmohammed.antiporn.core.network.NetworkConnectivityMonitor
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.data.local.db.HisnRoomDatabase
 import com.drmohammed.antiporn.data.local.db.dao.DevicePolicyDao
@@ -655,105 +656,371 @@ open class AccountabilityRepository(
     }
 
     /**
-     * Revokes supervision over a ward device.
-     * Invoked when a Guardian deletes a ward from their Accountability list.
-     * Resets the ward's policy to safe default settings, sets guardianUid = null,
-     * and deletes the cloud/local partner relationship.
+     * Revokes supervision over a ward device with server-verified outcome semantics.
      *
-     * Fully heals UID migrations: resolves any active Google account alias and updates
-     * both the original pairing UID and active UID to prevent the ward from getting stranded.
+     * Requires active connectivity, refreshes Firebase Auth token best-effort, and reads/writes
+     * `/policies/{targetUid}` explicitly against [Source.SERVER] with a strict timeout.
+     * Never treats [FirebaseFirestoreException.Code.PERMISSION_DENIED] as silently detached or
+     * deletes the guardian's partner record without explicit user confirmation.
      */
-    suspend fun revokeSupervision(wardUid: String): Result<Unit> = withContext(Dispatchers.IO) {
-        try {
-            val myUid = getOrCreateCurrentUid()
-
-            // Resolve active UID in case ward migrated (e.g. from initial anonymous setup to Google)
-            val partner = partnerDao.getPartnerByIdAndRoleBlocking(wardUid, PartnerEntity.ROLE_WARD)
-            val resolvedActiveUid = resolveActivePartnerUid(wardUid, partner?.pairingCode)
-            val targetUids = mutableSetOf(wardUid)
-            if (resolvedActiveUid.isNotBlank()) {
-                targetUids.add(resolvedActiveUid)
+    open suspend fun revokeSupervisionWithOutcome(wardUid: String): SupervisionRevocationOutcome =
+        withContext(Dispatchers.IO) {
+            val maskedWardUid = com.drmohammed.antiporn.telemetry.AiTelemetryReporter.maskIdentifier(wardUid)
+            if (!NetworkConnectivityMonitor.isOnlineNow(appContext)) {
+                Timber.tag(TAG).w("Aborting supervision revoke for %s: device is offline", maskedWardUid)
+                com.drmohammed.antiporn.telemetry.BlackBoxRecorder.recordPairing(
+                    appContext,
+                    "SUPERVISION_REVOKE_FAILED",
+                    isSuccess = false,
+                    details = "wardUid=$maskedWardUid",
+                    error = "OFFLINE"
+                )
+                return@withContext SupervisionRevocationOutcome.Failed(
+                    AccountabilityUserMessageException(
+                        messageRes = R.string.error_revoke_offline,
+                        resolvedMessage = runCatching {
+                            appContext.withAppLocale().getString(R.string.error_revoke_offline)
+                        }.getOrNull()
+                    )
+                )
             }
 
-            var firstRemoteFailure: Exception? = null
-            for (targetUid in targetUids) {
-                var policyRevokedOrDetached = false
+            try {
                 try {
-                    val policyDoc = firestore.collection("policies").document(targetUid).get().await()
-                    val currentVersion = policyDoc.getLong("version") ?: 1L
-                    val existingPolicy = policyDoc.data?.let { DevicePolicyBundle.fromMap(it) }
-
-                    // Reset ward policy to safe default bundle with guardianUid = null while preserving curfew lists and fortresses
-                    val safeDefaultPolicy = buildPostSupervisionPolicy(
-                        existingPolicy = existingPolicy,
-                        nextVersion = currentVersion + 1,
-                        now = TrustedTimeProvider.currentTimeMillis(appContext)
-                    )
-                    firestore.collection("policies").document(targetUid).set(safeDefaultPolicy.toMap(), SetOptions.merge()).await()
-                    policyRevokedOrDetached = true
-                    val maskedTarget = com.drmohammed.antiporn.telemetry.AiTelemetryReporter.maskIdentifier(targetUid)
-                    Log.i(TAG, "Revoked cloud policy for ward UID: $maskedTarget (v${safeDefaultPolicy.version})")
+                    withTimeout(10_000L) {
+                        currentAuthUserOrNull()?.getIdToken(true)?.await()
+                    }
+                } catch (e: TimeoutCancellationException) {
+                    coroutineContext.ensureActive()
+                    Timber.tag(TAG).w(e, "Auth token refresh timed out prior to revoking ward %s", maskedWardUid)
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
-                    if (e is kotlinx.coroutines.CancellationException) throw e
-                    val isAlreadyDetached = e is com.google.firebase.firestore.FirebaseFirestoreException &&
-                        (e.code == com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED ||
-                            e.code == com.google.firebase.firestore.FirebaseFirestoreException.Code.NOT_FOUND)
-                    if (isAlreadyDetached) {
-                        policyRevokedOrDetached = true
-                        Log.w(TAG, "Policy doc already detached for UID ${com.drmohammed.antiporn.telemetry.AiTelemetryReporter.maskIdentifier(targetUid)}: ${e.message}")
-                    } else {
-                        Log.e(TAG, "Policy doc revocation failed for UID ${com.drmohammed.antiporn.telemetry.AiTelemetryReporter.maskIdentifier(targetUid)}", e)
+                    Timber.tag(TAG).w(e, "Non-fatal auth token refresh failure prior to revoking ward %s", maskedWardUid)
+                }
+
+                val myUid = getOrCreateCurrentUid()
+
+                // Resolve active UID in case ward migrated (e.g. from initial anonymous setup to Google)
+                val partner = partnerDao.getPartnerByIdAndRoleBlocking(wardUid, PartnerEntity.ROLE_WARD)
+                val resolvedActiveUid = try {
+                    withTimeout(5_000L) {
+                        resolveActivePartnerUid(wardUid, partner?.pairingCode)
+                    }
+                } catch (e: TimeoutCancellationException) {
+                    coroutineContext.ensureActive()
+                    Timber.tag(TAG).w(e, "Alias resolution timed out prior to revoking ward %s", maskedWardUid)
+                    ""
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Timber.tag(TAG).w(e, "Alias resolution warning prior to revoking ward %s", maskedWardUid)
+                    ""
+                }
+                val targetUids = linkedSetOf(wardUid)
+                if (resolvedActiveUid.isNotBlank()) {
+                    targetUids.add(resolvedActiveUid)
+                }
+
+                val revokedTargets = mutableSetOf<String>()
+                var sawPermissionDenied = false
+                var firstRemoteFailure: Exception? = null
+
+                for (targetUid in targetUids) {
+                    val maskedTarget = com.drmohammed.antiporn.telemetry.AiTelemetryReporter.maskIdentifier(targetUid)
+                    try {
+                        withTimeout(15_000L) {
+                            val docRef = firestore.collection("policies").document(targetUid)
+                            val policyDoc = docRef.get(Source.SERVER).await()
+                            if (!policyDoc.exists()) {
+                                Timber.tag(TAG).i(
+                                    "Policy doc absent on server for ward UID %s; treating as cleanly detached",
+                                    maskedTarget
+                                )
+                            } else {
+                                val currentVersion = policyDoc.getLong("version") ?: 1L
+                                val existingPolicy = policyDoc.data?.let { raw ->
+                                    runCatching { DevicePolicyBundle.fromMap(raw) }
+                                        .onFailure {
+                                            Timber.tag(TAG).w(
+                                                it,
+                                                "Malformed policy doc for %s during revoke; using defaults",
+                                                maskedTarget
+                                            )
+                                        }
+                                        .getOrNull()
+                                }
+                                val safeDefaultPolicy = buildPostSupervisionPolicy(
+                                    existingPolicy = existingPolicy,
+                                    nextVersion = saturatingNext(currentVersion),
+                                    now = TrustedTimeProvider.currentTimeMillis(appContext)
+                                )
+                                docRef.set(safeDefaultPolicy.toMap(), SetOptions.merge()).await()
+                                Timber.tag(TAG).i(
+                                    "Revoked cloud policy on server for ward UID %s (v%d)",
+                                    maskedTarget,
+                                    safeDefaultPolicy.version
+                                )
+                            }
+                        }
+                        revokedTargets.add(targetUid)
+                    } catch (e: TimeoutCancellationException) {
+                        coroutineContext.ensureActive()
+                        Timber.tag(TAG).e(e, "Policy doc revocation timed out for UID %s", maskedTarget)
                         if (firstRemoteFailure == null) firstRemoteFailure = e
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        val firestoreCode = (e as? FirebaseFirestoreException)?.code
+                        when (firestoreCode) {
+                            FirebaseFirestoreException.Code.NOT_FOUND -> {
+                                revokedTargets.add(targetUid)
+                                Timber.tag(TAG).w(
+                                    "Policy doc NOT_FOUND on server for UID %s; treating as cleanly detached",
+                                    maskedTarget
+                                )
+                            }
+                            FirebaseFirestoreException.Code.PERMISSION_DENIED -> {
+                                sawPermissionDenied = true
+                                Timber.tag(TAG).w(
+                                    e,
+                                    "Policy doc revocation returned PERMISSION_DENIED for UID %s; keeping partner record pending confirmation",
+                                    maskedTarget
+                                )
+                                com.drmohammed.antiporn.telemetry.BlackBoxRecorder.recordPairing(
+                                    appContext,
+                                    "SUPERVISION_REVOKE_PERMISSION_DENIED",
+                                    isSuccess = false,
+                                    details = "target=$maskedTarget",
+                                    error = "PERMISSION_DENIED"
+                                )
+                            }
+                            else -> {
+                                Timber.tag(TAG).e(e, "Policy doc revocation failed for UID %s", maskedTarget)
+                                if (firstRemoteFailure == null) firstRemoteFailure = e
+                            }
+                        }
                     }
                 }
 
-                if (!policyRevokedOrDetached) {
-                    continue
+                val isRevocationVerified = AccountabilityErrorResolver.isAuthoritativeRevocationVerified(
+                    originalWardUid = wardUid,
+                    resolvedActiveUid = resolvedActiveUid,
+                    targetUids = targetUids,
+                    revokedTargets = revokedTargets,
+                    hasTransientFailure = firstRemoteFailure != null
+                )
+                if (isRevocationVerified) {
+                    for (targetUid in targetUids) {
+                        val maskedTarget = com.drmohammed.antiporn.telemetry.AiTelemetryReporter.maskIdentifier(targetUid)
+                        try {
+                            withTimeout(10_000L) {
+                                deleteCloudPartnerDocSafely(myUid, targetUid, PartnerEntity.ROLE_WARD)
+                            }
+                        } catch (e: TimeoutCancellationException) {
+                            coroutineContext.ensureActive()
+                            Timber.tag(TAG).w(e, "Cloud partner relation delete timed out for UID %s", maskedTarget)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            Timber.tag(TAG).w(e, "Cloud partner relation delete warning for UID %s", maskedTarget)
+                        }
+                        partnerDao.deletePartnerByIdAndRoleBlocking(targetUid, PartnerEntity.ROLE_WARD)
+                        clearPendingGuardianTeardownMarker(targetUid)
+                    }
+
+                    val maskedTargets = targetUids.joinToString(",") {
+                        com.drmohammed.antiporn.telemetry.AiTelemetryReporter.maskIdentifier(it)
+                    }
+                    Timber.tag(TAG).i("Successfully revoked supervision on server for ward targets: %s", maskedTargets)
+                    com.drmohammed.antiporn.telemetry.BlackBoxRecorder.recordPairing(
+                        appContext,
+                        "SUPERVISION_REVOKED_BY_GUARDIAN",
+                        isSuccess = true,
+                        details = "targets=$maskedTargets"
+                    )
+                    com.drmohammed.antiporn.cloud.CloudSyncManager.checkAndAutoRollbackIfUnsupervised(appContext)
+                    return@withContext SupervisionRevocationOutcome.RevokedOnServer
                 }
 
-                // Delete relation in cloud
-                try {
-                    deleteCloudPartnerDocSafely(myUid, targetUid, PartnerEntity.ROLE_WARD)
-                } catch (e: Exception) {
-                    if (e is kotlinx.coroutines.CancellationException) throw e
-                    Log.w(TAG, "Cloud partner relation delete warning for UID ${com.drmohammed.antiporn.telemetry.AiTelemetryReporter.maskIdentifier(targetUid)}: ${e.message}")
+                if (firstRemoteFailure != null) {
+                    val failureCode = (firstRemoteFailure as? FirebaseFirestoreException)?.code?.name
+                        ?: firstRemoteFailure::class.java.simpleName
+                    com.drmohammed.antiporn.telemetry.BlackBoxRecorder.recordPairing(
+                        appContext,
+                        "SUPERVISION_REVOKE_FAILED",
+                        isSuccess = false,
+                        details = "wardUid=$maskedWardUid",
+                        error = failureCode
+                    )
+                    return@withContext SupervisionRevocationOutcome.Failed(firstRemoteFailure)
                 }
 
-                // Delete locally from SQLite and clear any pending remote teardown marker
-                partnerDao.deletePartnerByIdAndRoleBlocking(targetUid, PartnerEntity.ROLE_WARD)
-                clearPendingGuardianTeardownMarker(targetUid)
-            }
+                if (sawPermissionDenied) {
+                    val activeTargetUid = resolvedActiveUid.ifBlank { wardUid }
+                    return@withContext SupervisionRevocationOutcome.UnverifiedPermissionDenied(activeTargetUid)
+                }
 
-            if (firstRemoteFailure != null) {
-                throw firstRemoteFailure
+                SupervisionRevocationOutcome.Failed(IllegalStateException("Revoke failed"))
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                Timber.tag(TAG).e(e, "Error revoking supervision for ward %s", maskedWardUid)
+                val errorCode = (e as? FirebaseFirestoreException)?.code?.name
+                    ?: e::class.java.simpleName.ifBlank { "UNKNOWN" }
+                com.drmohammed.antiporn.telemetry.BlackBoxRecorder.recordPairing(
+                    appContext,
+                    "SUPERVISION_REVOKE_FAILED",
+                    isSuccess = false,
+                    details = "wardUid=$maskedWardUid",
+                    error = errorCode
+                )
+                SupervisionRevocationOutcome.Failed(e)
             }
+        }
 
-            val maskedTargets = targetUids.joinToString(",") {
-                com.drmohammed.antiporn.telemetry.AiTelemetryReporter.maskIdentifier(it)
-            }
-            Log.i(TAG, "Successfully revoked supervision for ward targets: $maskedTargets")
-            com.drmohammed.antiporn.telemetry.BlackBoxRecorder.recordPairing(
-                appContext,
-                "SUPERVISION_REVOKED_BY_GUARDIAN",
-                isSuccess = true,
-                details = "targets=$maskedTargets"
+    /**
+     * Revokes supervision over a ward device, delegating to [revokeSupervisionWithOutcome].
+     * Returns [Result.success] strictly when server revocation is verified.
+     */
+    suspend fun revokeSupervision(wardUid: String): Result<Unit> {
+        return when (val outcome = revokeSupervisionWithOutcome(wardUid)) {
+            is SupervisionRevocationOutcome.RevokedOnServer -> Result.success(Unit)
+            is SupervisionRevocationOutcome.UnverifiedPermissionDenied -> Result.failure(
+                AccountabilityUserMessageException(
+                    messageRes = R.string.dialog_revoke_unverified_title,
+                    resolvedMessage = runCatching {
+                        appContext.withAppLocale().getString(R.string.dialog_revoke_unverified_title)
+                    }.getOrNull()
+                )
             )
-            com.drmohammed.antiporn.cloud.CloudSyncManager.checkAndAutoRollbackIfUnsupervised(appContext)
-            Result.success(Unit)
-        } catch (e: Exception) {
-            if (e is kotlinx.coroutines.CancellationException) throw e
-            val maskedWardUid = com.drmohammed.antiporn.telemetry.AiTelemetryReporter.maskIdentifier(wardUid)
-            Log.e(TAG, "Error revoking supervision for ward $maskedWardUid", e)
-            com.drmohammed.antiporn.telemetry.BlackBoxRecorder.recordPairing(
-                appContext,
-                "SUPERVISION_REVOKE_FAILED",
-                isSuccess = false,
-                details = "wardUid=$maskedWardUid",
-                error = e.message
-            )
-            Result.failure(e)
+            is SupervisionRevocationOutcome.Failed -> Result.failure(outcome.cause)
         }
     }
+
+    /**
+     * Removes a ward from the Guardian's own cloud and local partner lists ONLY, without
+     * modifying or claiming server revocation of the ward's remote policy document.
+     * Invoked strictly after explicit Guardian confirmation following an unverified revoke.
+     */
+    open suspend fun removeWardFromGuardianListOnly(wardUid: String): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            val maskedWardUid = com.drmohammed.antiporn.telemetry.AiTelemetryReporter.maskIdentifier(wardUid)
+            if (!NetworkConnectivityMonitor.isOnlineNow(appContext)) {
+                Timber.tag(TAG).w("Aborting list-only removal for %s: device is offline", maskedWardUid)
+                return@withContext Result.failure(
+                    AccountabilityUserMessageException(
+                        messageRes = R.string.error_revoke_offline,
+                        resolvedMessage = runCatching {
+                            appContext.withAppLocale().getString(R.string.error_revoke_offline)
+                        }.getOrNull()
+                    )
+                )
+            }
+            try {
+                val myUid = try {
+                    getOrCreateCurrentUid()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Timber.tag(TAG).w(e, "Falling back to cached UID during list-only removal for %s", maskedWardUid)
+                    getCachedUid()
+                }
+                if (myUid.isNullOrBlank()) {
+                    return@withContext Result.failure(
+                        AccountabilityUserMessageException(
+                            messageRes = R.string.error_unknown,
+                            resolvedMessage = runCatching {
+                                appContext.withAppLocale().getString(R.string.error_unknown)
+                            }.getOrNull()
+                        )
+                    )
+                }
+                val partner = partnerDao.getPartnerByIdAndRoleBlocking(wardUid, PartnerEntity.ROLE_WARD)
+                val resolvedActiveUid = try {
+                    withTimeout(5_000L) {
+                        resolveActivePartnerUid(wardUid, partner?.pairingCode)
+                    }
+                } catch (e: TimeoutCancellationException) {
+                    coroutineContext.ensureActive()
+                    ""
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Timber.tag(TAG).w(e, "Alias resolution skipped during list-only removal for %s", maskedWardUid)
+                    ""
+                }
+
+                val targetUids = linkedSetOf(wardUid)
+                if (resolvedActiveUid.isNotBlank()) {
+                    targetUids.add(resolvedActiveUid)
+                }
+
+                var firstCloudFailure: Exception? = null
+                val deletedTargets = mutableListOf<String>()
+                for (targetUid in targetUids) {
+                    val maskedTarget = com.drmohammed.antiporn.telemetry.AiTelemetryReporter.maskIdentifier(targetUid)
+                    val cloudDeleteSucceeded = try {
+                        withTimeout(10_000L) {
+                            deleteCloudPartnerDocSafely(myUid, targetUid, PartnerEntity.ROLE_WARD)
+                        }
+                        true
+                    } catch (e: TimeoutCancellationException) {
+                        coroutineContext.ensureActive()
+                        Timber.tag(TAG).w(e, "Cloud partner delete timed out during list-only removal for %s", maskedTarget)
+                        if (firstCloudFailure == null) firstCloudFailure = e
+                        false
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        val isNotFound = (e as? FirebaseFirestoreException)?.code == FirebaseFirestoreException.Code.NOT_FOUND
+                        if (isNotFound) {
+                            true
+                        } else {
+                            Timber.tag(TAG).w(e, "Cloud partner delete failed during list-only removal for %s", maskedTarget)
+                            if (firstCloudFailure == null) firstCloudFailure = e
+                            false
+                        }
+                    }
+                    if (cloudDeleteSucceeded) {
+                        partnerDao.deletePartnerByIdAndRoleBlocking(targetUid, PartnerEntity.ROLE_WARD)
+                        clearPendingGuardianTeardownMarker(targetUid)
+                        deletedTargets.add(targetUid)
+                    }
+                }
+
+                if (firstCloudFailure != null) {
+                    val maskedTargets = targetUids.joinToString(",") {
+                        com.drmohammed.antiporn.telemetry.AiTelemetryReporter.maskIdentifier(it)
+                    }
+                    com.drmohammed.antiporn.telemetry.BlackBoxRecorder.recordPairing(
+                        appContext,
+                        "WARD_REMOVE_LOCAL_LIST_ONLY_FAILED",
+                        isSuccess = false,
+                        details = "targets=$maskedTargets",
+                        error = (firstCloudFailure as? FirebaseFirestoreException)?.code?.name
+                            ?: firstCloudFailure::class.java.simpleName
+                    )
+                    return@withContext Result.failure(firstCloudFailure)
+                }
+
+                val maskedTargets = deletedTargets.joinToString(",") {
+                    com.drmohammed.antiporn.telemetry.AiTelemetryReporter.maskIdentifier(it)
+                }
+                Timber.tag(TAG).i("Removed ward from guardian list only: %s", maskedTargets)
+                com.drmohammed.antiporn.telemetry.BlackBoxRecorder.recordPairing(
+                    appContext,
+                    "WARD_REMOVED_LOCAL_LIST_ONLY",
+                    isSuccess = true,
+                    details = "targets=$maskedTargets"
+                )
+                com.drmohammed.antiporn.cloud.CloudSyncManager.checkAndAutoRollbackIfUnsupervised(appContext)
+                Result.success(Unit)
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                Timber.tag(TAG).e(e, "Error removing ward %s from guardian list only", maskedWardUid)
+                Result.failure(e)
+            }
+        }
 
     /**
      * Handles local restoration when a ward device receives a policy update

@@ -568,6 +568,16 @@
 
     <string name="toast_supervision_revoked">تم إنهاء الإشراف وفك الارتباط بنجاح.</string>
 
+    <string name="error_revoke_offline">لا يوجد اتصال بالإنترنت. يرجى الاتصال بالشبكة لإتمام فك الإشراف على جهاز المكفول.</string>
+
+    <string name="dialog_revoke_unverified_title">تعذّر تأكيد فك الإشراف على الخادم</string>
+
+    <string name="dialog_revoke_unverified_msg">لم نتمكن من التحقق من فك الإشراف عن (%1$s) على الخادم؛ قد يكون المكفول قد فك الإشراف مسبقًا أو انتهت صلاحية جلستك.\n\nإذا اخترت «إزالة من قائمتي فقط»، سيُحذف من قائمتك دون ضمان فك الإشراف عن جهازه.</string>
+
+    <string name="btn_remove_from_my_list_only">إزالة من قائمتي فقط</string>
+
+    <string name="toast_ward_removed_list_only">تمت إزالة الجهاز من قائمتك فقط.</string>
+
     <string name="toast_supervision_revoked_ward">تم إلغاء الإشراف من قِبل المشرف واستعادة الوضع المستقل.</string>
 
     <string name="overlay_permission_prompt">فعّل إذن «الظهور فوق التطبيقات» لتشغيل التعتيم الموضعي.</string>

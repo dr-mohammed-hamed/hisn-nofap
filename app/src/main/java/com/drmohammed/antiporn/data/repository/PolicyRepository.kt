@@ -325,6 +325,20 @@ class PolicyRepository(
     }
 
     /**
+     * Atomically transforms and persists the current in-memory policy under [policyStateLock]
+     * without re-enforcing DPM shields, preventing TOCTOU overwrites of concurrent cloud updates.
+     */
+    fun updateLocalPolicyWithoutEnforcing(transform: (DevicePolicyBundle) -> DevicePolicyBundle): DevicePolicyBundle {
+        return synchronized(policyStateLock) {
+            val updated = transform(_currentPolicyFlow.value)
+            _currentPolicyFlow.value = updated
+            SelfControlAccessGateRegistry.isSelfControlAllowedWhenSupervised = updated.isSelfControlAllowed
+            schedulePolicyPersistenceLocked(updated)
+            updated
+        }
+    }
+
+    /**
      * Flushes the latest in-memory policy snapshot to Room and FastCache so callers reading
      * Room directly (e.g., offline auto-rollback checks) observe the latest persisted state.
      */

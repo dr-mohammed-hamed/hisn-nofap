@@ -142,4 +142,9 @@ sealed interface GuardianControlEvent {
 
     data object WardTeardownCompleted : GuardianControlEvent
     data object SupervisionEnded : GuardianControlEvent
+    data class RevokeUnverifiedPermissionDenied(
+        val wardId: String,
+        val wardName: String
+    ) : GuardianControlEvent
+    data object RemovedFromListOnly : GuardianControlEvent
 }

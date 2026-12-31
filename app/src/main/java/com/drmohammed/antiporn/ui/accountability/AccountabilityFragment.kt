@@ -19,15 +19,10 @@ import com.drmohammed.antiporn.cloud.CloudSyncManager
 import com.drmohammed.antiporn.cloud.auth.GoogleAuthManager
 import com.drmohammed.antiporn.core.locale.HisnNumberFormatter
 import com.drmohammed.antiporn.data.local.db.entity.PartnerEntity
+import com.drmohammed.antiporn.data.repository.AccountabilityErrorResolver
 import com.drmohammed.antiporn.data.repository.AccountabilityRepository
+import com.drmohammed.antiporn.data.repository.SupervisionRevocationOutcome
 import com.drmohammed.antiporn.databinding.FragmentAccountabilityBinding
-import com.drmohammed.antiporn.ui.accountability.AccountabilityDialogsHelper.KEY_ORIGINAL_NAME
-import com.drmohammed.antiporn.ui.accountability.AccountabilityDialogsHelper.KEY_PARTNER_ID
-import com.drmohammed.antiporn.ui.accountability.AccountabilityDialogsHelper.REQ_ADD_PARTNER
-import com.drmohammed.antiporn.ui.accountability.AccountabilityDialogsHelper.REQ_EDIT_WARD_NAME
-import com.drmohammed.antiporn.ui.accountability.AccountabilityDialogsHelper.REQ_EMERGENCY_BREAKOUT
-import com.drmohammed.antiporn.ui.accountability.AccountabilityDialogsHelper.REQ_PROMPT_ACCOUNT_SECURITY
-import com.drmohammed.antiporn.ui.accountability.AccountabilityDialogsHelper.REQ_REVOKE_WARD
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
 import com.drmohammed.antiporn.ui.common.FloatingNavInsets
 import com.drmohammed.antiporn.ui.common.HisnFeedback
@@ -123,56 +118,60 @@ class AccountabilityFragment : Fragment() {
         sr.setOnRefreshListener { viewModel.onPullToRefresh() }
     }
 
+    private fun onResult(key: String, block: (Bundle) -> Unit) = childFragmentManager.setFragmentResultListener(key, viewLifecycleOwner) { _, b -> block(b) }
+
     private fun setupFragmentResultListeners() {
-        childFragmentManager.setFragmentResultListener(REQ_ADD_PARTNER, viewLifecycleOwner) { _, bundle ->
+        onResult(AccountabilityDialogsHelper.REQ_ADD_PARTNER) { bundle ->
             if (bundle.getBoolean(TextInputDialogFragment.RESULT_CONFIRMED, false)) {
-                val code = bundle.getString(TextInputDialogFragment.RESULT_TEXT)?.trim().orEmpty()
-                if (code.isNotEmpty()) performPairing(code, PartnerEntity.ROLE_WARD)
+                bundle.getString(TextInputDialogFragment.RESULT_TEXT)?.trim()?.takeIf { it.isNotEmpty() }?.let { performPairing(it, PartnerEntity.ROLE_WARD) }
             } else if (bundle.getBoolean(TextInputDialogFragment.RESULT_CANCELLED, false) && !viewModel.uiState.value.isPairingInProgress) {
                 (activity?.application ?: context?.applicationContext)?.let { CloudSyncManager.checkAndAutoRollbackIfUnsupervised(it) }
             }
         }
-        childFragmentManager.setFragmentResultListener(REQ_EDIT_WARD_NAME, viewLifecycleOwner) { _, bundle ->
-            if (!bundle.getBoolean(TextInputDialogFragment.RESULT_CONFIRMED, false)) return@setFragmentResultListener
-            val payload = bundle.getBundle(TextInputDialogFragment.RESULT_PAYLOAD) ?: return@setFragmentResultListener
-            val partnerId = payload.getString(KEY_PARTNER_ID).orEmpty()
-            val originalName = payload.getString(KEY_ORIGINAL_NAME).orEmpty()
+        onResult(AccountabilityDialogsHelper.REQ_EDIT_WARD_NAME) { bundle ->
+            if (!bundle.getBoolean(TextInputDialogFragment.RESULT_CONFIRMED, false)) return@onResult
+            val payload = bundle.getBundle(TextInputDialogFragment.RESULT_PAYLOAD) ?: return@onResult
+            val partnerId = payload.getString(AccountabilityDialogsHelper.KEY_PARTNER_ID).orEmpty()
+            val originalName = payload.getString(AccountabilityDialogsHelper.KEY_ORIGINAL_NAME).orEmpty()
             val newName = bundle.getString(TextInputDialogFragment.RESULT_TEXT)?.trim().orEmpty()
             if (partnerId.isNotBlank() && newName.isNotBlank() && newName != originalName) {
                 viewModel.renamePartner(partnerId, newName, PartnerEntity.ROLE_WARD) { result ->
                     if (!isAdded || _binding == null) return@renamePartner
                     result.onSuccess { showFeedback(R.string.toast_name_saved, HisnFeedback.Severity.SUCCESS) }
-                        .onFailure { e ->
-                            Timber.tag(TAG).e(e, "Failed to rename partner")
-                            showFeedback(getString(R.string.toast_partner_failed, getString(R.string.error_unknown)), HisnFeedback.Severity.ERROR)
-                        }
+                        .onFailure { e -> Timber.tag(TAG).e(e, "Failed to rename partner"); showFeedback(getString(R.string.toast_partner_failed, getString(R.string.error_unknown)), HisnFeedback.Severity.ERROR) }
                 }
             }
         }
-        childFragmentManager.setFragmentResultListener(REQ_EMERGENCY_BREAKOUT, viewLifecycleOwner) { _, bundle ->
-            if (bundle.getString(ConfirmActionDialogFragment.RESULT_BUTTON) != ConfirmActionDialogFragment.BUTTON_POSITIVE) return@setFragmentResultListener
+        onResult(AccountabilityDialogsHelper.REQ_EMERGENCY_BREAKOUT) { bundle ->
+            if (bundle.getString(ConfirmActionDialogFragment.RESULT_BUTTON) != ConfirmActionDialogFragment.BUTTON_POSITIVE) return@onResult
             viewModel.requestEmergencyBreakout { result ->
-                if (!isAdded || _binding == null) return@requestEmergencyBreakout
-                result.fold(
+                if (isAdded && _binding != null) result.fold(
                     onSuccess = { showFeedback(R.string.toast_breakout_requested, HisnFeedback.Severity.INFO) },
-                    onFailure = { err -> Timber.tag(TAG).w(err, "Breakout request failed"); showFeedback(R.string.error_unknown, HisnFeedback.Severity.ERROR) }
+                    onFailure = { err -> Timber.tag(TAG).w(err, "Breakout request failed"); showFeedback(AccountabilityErrorResolver.resolveMessage(requireContext(), err), HisnFeedback.Severity.ERROR) }
                 )
             }
         }
-        childFragmentManager.setFragmentResultListener(REQ_REVOKE_WARD, viewLifecycleOwner) { _, bundle ->
-            if (bundle.getString(ConfirmActionDialogFragment.RESULT_BUTTON) != ConfirmActionDialogFragment.BUTTON_POSITIVE) return@setFragmentResultListener
-            val partnerId = bundle.getBundle(ConfirmActionDialogFragment.RESULT_PAYLOAD)?.getString(KEY_PARTNER_ID).orEmpty()
-            if (partnerId.isBlank()) return@setFragmentResultListener
-            viewModel.revokeSupervision(partnerId) { result ->
-                if (!isAdded || _binding == null) return@revokeSupervision
-                result.fold(
-                    onSuccess = { showFeedback(R.string.toast_supervision_revoked, HisnFeedback.Severity.SUCCESS) },
-                    onFailure = { err -> Timber.tag(TAG).w(err, "Revoke failed"); showFeedback(getString(R.string.toast_partner_delete_failed, getString(R.string.error_unknown)), HisnFeedback.Severity.ERROR) }
+        AccountabilityDialogsHelper.registerRevokeResultListeners(childFragmentManager, viewLifecycleOwner, ::performRevokeWard) { partnerId ->
+            viewModel.removeWardFromListOnly(partnerId) { result ->
+                if (isAdded && _binding != null) result.fold(
+                    onSuccess = { showFeedback(R.string.toast_ward_removed_list_only, HisnFeedback.Severity.INFO) },
+                    onFailure = { err -> Timber.tag(TAG).w(err, "Remove ward from list only failed"); showFeedback(getString(R.string.toast_partner_delete_failed, AccountabilityErrorResolver.resolveMessage(requireContext(), err)), HisnFeedback.Severity.ERROR) }
                 )
             }
         }
-        childFragmentManager.setFragmentResultListener(REQ_PROMPT_ACCOUNT_SECURITY, viewLifecycleOwner) { _, bundle ->
+        onResult(AccountabilityDialogsHelper.REQ_PROMPT_ACCOUNT_SECURITY) { bundle ->
             if (bundle.getString(ConfirmActionDialogFragment.RESULT_BUTTON) == ConfirmActionDialogFragment.BUTTON_POSITIVE) handleGoogleSecurityLinking()
+        }
+    }
+
+    private fun performRevokeWard(partnerId: String) {
+        viewModel.revokeSupervisionWithOutcome(partnerId) { outcome ->
+            if (!isAdded || _binding == null) return@revokeSupervisionWithOutcome
+            when (outcome) {
+                is SupervisionRevocationOutcome.RevokedOnServer -> showFeedback(R.string.toast_supervision_revoked, HisnFeedback.Severity.SUCCESS)
+                is SupervisionRevocationOutcome.UnverifiedPermissionDenied -> Unit // Rendered via viewModel.pendingUnverifiedRevoke
+                is SupervisionRevocationOutcome.Failed -> { Timber.tag(TAG).w(outcome.cause, "Revoke failed"); showFeedback(getString(R.string.toast_partner_delete_failed, AccountabilityErrorResolver.resolveMessage(requireContext(), outcome.cause)), HisnFeedback.Severity.ERROR) }
+            }
         }
     }
 
@@ -180,12 +179,16 @@ class AccountabilityFragment : Fragment() {
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch { viewModel.uiState.collect(::render) }
-                launch {
-                    viewModel.pairingCodeAutoRefreshedPending.collect { pending ->
-                        if (pending && isAdded && _binding != null) {
-                            viewModel.consumePairingCodeAutoRefreshed()
-                            showFeedback(R.string.pairing_code_auto_refreshed, HisnFeedback.Severity.INFO)
-                        }
+                launch { viewModel.pairingCodeAutoRefreshedPending.collect { if (it && isAdded && _binding != null) { viewModel.consumePairingCodeAutoRefreshed(); showFeedback(R.string.pairing_code_auto_refreshed, HisnFeedback.Severity.INFO) } } }
+            }
+        }
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                viewModel.pendingUnverifiedRevoke.collect { pending ->
+                    if (pending != null && isAdded && _binding != null) {
+                        val ward = viewModel.uiState.value.wards.firstOrNull { it.id == pending.wardId }
+                        val name = if (ward != null) AccountabilityDialogsHelper.resolveWardIdentity(requireContext(), ward) else pending.wardName.ifBlank { getString(R.string.status_ward_badge) }
+                        if (AccountabilityDialogsHelper.showRevokeUnverifiedDialog(childFragmentManager, requireContext(), pending.wardId, name)) viewModel.consumePendingUnverifiedRevoke()
                     }
                 }
             }
@@ -337,7 +340,7 @@ class AccountabilityFragment : Fragment() {
             if (isAdded && _binding != null) {
                 result.fold(
                     onSuccess = { showFeedback(if (complete) R.string.toast_breakout_completed else R.string.toast_breakout_cancelled, HisnFeedback.Severity.SUCCESS) },
-                    onFailure = { err -> Timber.tag(TAG).w(err, "Breakout action failed"); showFeedback(R.string.error_unknown, HisnFeedback.Severity.ERROR) }
+                    onFailure = { err -> Timber.tag(TAG).w(err, "Breakout action failed"); showFeedback(AccountabilityErrorResolver.resolveMessage(requireContext(), err), HisnFeedback.Severity.ERROR) }
                 )
             }
         }

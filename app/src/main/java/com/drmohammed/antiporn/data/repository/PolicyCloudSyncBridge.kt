@@ -21,6 +21,7 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.Source
 import kotlinx.coroutines.CancellationException
@@ -53,7 +54,8 @@ internal class PolicyCloudSyncBridge(
         val maskedUid: String,
         val gen: Long,
         val data: Map<String, Any>,
-        val isFromCache: Boolean
+        val isFromCache: Boolean,
+        val hasPendingWrites: Boolean = false
     )
 
     private val listenerLock = Any()
@@ -75,7 +77,8 @@ internal class PolicyCloudSyncBridge(
                         maskedUid = event.maskedUid,
                         gen = event.gen,
                         data = event.data,
-                        isFromCache = event.isFromCache
+                        isFromCache = event.isFromCache,
+                        hasPendingWrites = event.hasPendingWrites
                     )
                 }
             }
@@ -226,21 +229,31 @@ internal class PolicyCloudSyncBridge(
             val maskedUid = AiTelemetryReporter.maskIdentifier(uid)
             Timber.tag(TAG).i("[SelfControlDiag] attachPolicyListener: Attaching Firestore listener to /policies/$maskedUid")
             val registration = firestore.collection("policies").document(uid)
-                .addSnapshotListener { snapshot, error ->
+                .addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
                     if (error != null) {
                         Timber.tag(TAG).e("[SelfControlDiag] Firestore Snapshot ERROR on /policies/$maskedUid: ${error.message} (code=${error.code})")
                         return@addSnapshotListener
                     }
                     val validSnapshot = snapshot?.takeIf { it.exists() } ?: return@addSnapshotListener
-                    val data = validSnapshot.data ?: return@addSnapshotListener
+                    val hasPendingWrites = validSnapshot.metadata.hasPendingWrites()
                     val isFromCache = validSnapshot.metadata.isFromCache
+                    if (hasPendingWrites) {
+                        Timber.tag(TAG).d(
+                            "[SelfControlDiag] Skipping optimistic local snapshot with pending writes on /policies/%s (fromCache=%s)",
+                            maskedUid,
+                            isFromCache.toString()
+                        )
+                        return@addSnapshotListener
+                    }
+                    val data = validSnapshot.data ?: return@addSnapshotListener
                     val queued = snapshotQueue.trySend(
                         SnapshotEvent(
                             uid = uid,
                             maskedUid = maskedUid,
                             gen = gen,
                             data = data,
-                            isFromCache = isFromCache
+                            isFromCache = isFromCache,
+                            hasPendingWrites = hasPendingWrites
                         )
                     )
                     if (!queued.isSuccess) {
@@ -286,9 +299,19 @@ internal class PolicyCloudSyncBridge(
         maskedUid: String,
         gen: Long,
         data: Map<String, Any>,
-        isFromCache: Boolean = false
+        isFromCache: Boolean = false,
+        hasPendingWrites: Boolean = false
     ) {
         try {
+            if (hasPendingWrites) {
+                Timber.tag(TAG).d(
+                    "[SelfControlDiag] Skipping snapshot with pending local writes on /policies/%s (fromCache=%s, gen=%s)",
+                    maskedUid,
+                    isFromCache.toString(),
+                    gen.toString()
+                )
+                return
+            }
             if (gen != listenerGeneration.get() ||
                 ProtectionTransitionGuard.isTeardownInProgress ||
                 !isCloudSyncEnabledProvider()
@@ -393,7 +416,8 @@ internal class PolicyCloudSyncBridge(
                         )
                     }
                     lastUnchangedLoggedSignature = null
-                    val staleSig = "$uid:${candidateCloudPolicy.version}@${candidateCloudPolicy.updatedAt}:${candidateCloudPolicy.hashCode()}:${cur.version}@${cur.updatedAt}"
+                    val semanticFp = PolicySnapshotFingerprintHelper.semanticFingerprint(candidateCloudPolicy)
+                    val staleSig = "$uid:${candidateCloudPolicy.version}@${candidateCloudPolicy.updatedAt}:$semanticFp:${cur.version}@${cur.updatedAt}"
                     if (lastRejectedStaleSignature != staleSig) {
                         lastRejectedStaleSignature = staleSig
                         BlackBoxRecorder.recordCloudSync(
@@ -433,7 +457,8 @@ internal class PolicyCloudSyncBridge(
                             hasLocalAheadSelfControlEdits = hasLocalAheadSelfControlEdits
                         )
                     }
-                    val sig = "${candidateCloudPolicy.version}:${candidateCloudPolicy.updatedAt}:${candidateCloudPolicy.hashCode()}:${cur.version}"
+                    val semanticFp = PolicySnapshotFingerprintHelper.semanticFingerprint(candidateCloudPolicy)
+                    val sig = "${candidateCloudPolicy.version}:${candidateCloudPolicy.updatedAt}:$semanticFp:${cur.version}"
                     if (lastUnchangedLoggedSignature == sig) {
                         return@synchronized
                     }
@@ -548,6 +573,11 @@ internal class PolicyCloudSyncBridge(
                 )
                 val adopted = onApplyCloudPolicy(enforced, forceOverride)
                 val adoptedPolicy = currentPolicyProvider()
+                if (adopted) {
+                    val semanticFp = PolicySnapshotFingerprintHelper.semanticFingerprint(candidateCloudPolicy)
+                    lastUnchangedLoggedSignature =
+                        "${candidateCloudPolicy.version}:${candidateCloudPolicy.updatedAt}:$semanticFp:${adoptedPolicy.version}"
+                }
                 if (adopted && enforced.fortressesConfig != cur.fortressesConfig) {
                     BlackBoxRecorder.recordCloudSync(
                         appContext,
@@ -874,10 +904,18 @@ internal class PolicyCloudSyncBridge(
         uid: String,
         gen: Long,
         data: Map<String, Any>,
-        isFromCache: Boolean = false
+        isFromCache: Boolean = false,
+        hasPendingWrites: Boolean = false
     ) {
         snapshotProcessingMutex.withLock {
-            processSnapshotLocked(uid, AiTelemetryReporter.maskIdentifier(uid), gen, data, isFromCache = isFromCache)
+            processSnapshotLocked(
+                uid = uid,
+                maskedUid = AiTelemetryReporter.maskIdentifier(uid),
+                gen = gen,
+                data = data,
+                isFromCache = isFromCache,
+                hasPendingWrites = hasPendingWrites
+            )
         }
     }
 

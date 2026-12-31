@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.os.Build
+import androidx.annotation.VisibleForTesting
 import androidx.core.content.pm.PackageInfoCompat
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.core.locale.withAppLocale
@@ -49,6 +50,10 @@ object OtaInstallCompletionTracker {
 
     private val lock = Any()
     private val completionMutex = Mutex()
+
+    @VisibleForTesting
+    @Volatile
+    internal var installedVersionProviderForTesting: ((Context) -> Pair<Long, String>)? = null
 
     private fun prefs(context: Context): SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -281,10 +286,23 @@ object OtaInstallCompletionTracker {
             }
         }
 
+        // Restore any VPN / Always-On pause immediately once the new build is verified installed
+        // (strictly idempotent; clears pending_vpn_restore_after_ota before re-arming protection).
+        runCatching {
+            PreOtaVpnSafeShutdownCoordinator.restoreVpnAfterOtaIfNeeded(
+                appContext,
+                "OTA_COMPLETE_$source"
+            )
+        }.onFailure { e ->
+            if (e is CancellationException) throw e
+            Timber.tag(TAG).w(e, "Failed restoring VPN after OTA completion (source=%s)", source)
+        }
+
         return@withLock dbPersistenceSucceeded
     }
 
     private fun readInstalledVersion(context: Context): Pair<Long, String> {
+        installedVersionProviderForTesting?.let { return it(context) }
         return try {
             val packageInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 context.packageManager.getPackageInfo(

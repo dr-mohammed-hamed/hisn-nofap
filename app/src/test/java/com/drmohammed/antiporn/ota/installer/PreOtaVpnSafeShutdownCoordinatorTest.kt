@@ -2,8 +2,12 @@ package com.drmohammed.antiporn.ota.installer
 
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.SharedPreferences
+import com.drmohammed.antiporn.core.util.MainStartupTasks
 import com.drmohammed.antiporn.curfew.CurfewBlackholeVpnService.VpnMode
 import com.drmohammed.antiporn.curfew.CurfewVpnStateCoordinator
+import com.drmohammed.antiporn.testing.InMemoryTestSharedPreferences
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -23,6 +27,7 @@ class PreOtaVpnSafeShutdownCoordinatorTest {
     @Before
     fun setUp() {
         PreOtaVpnSafeShutdownCoordinator.resetForTesting()
+        OtaInstallCompletionTracker.installedVersionProviderForTesting = null
         storedState = OtaInstallCompletionTracker.PreOtaVpnState(false, false, 0L)
         pendingInstall = false
         nowWallMs = 1_000_000L
@@ -51,6 +56,7 @@ class PreOtaVpnSafeShutdownCoordinatorTest {
 
     @After
     fun tearDown() {
+        OtaInstallCompletionTracker.installedVersionProviderForTesting = null
         PreOtaVpnSafeShutdownCoordinator.resetForTesting()
     }
 
@@ -290,5 +296,112 @@ class PreOtaVpnSafeShutdownCoordinatorTest {
 
         assertFalse(PreOtaVpnSafeShutdownCoordinator.isPreOtaPauseActive(fakeContext))
         assertEquals(listOf("restoreVpn"), events)
+    }
+
+    @Test
+    fun markInstallCompletedIfNeeded_appStartup_restoresVpnImmediatelyAndKeepsFailClosedPrivateDns() = runBlocking {
+        val prefsMap = mutableMapOf<String, InMemoryTestSharedPreferences>()
+        val otaContext = object : ContextWrapper(null) {
+            override fun getApplicationContext(): Context = this
+            override fun getPackageName(): String = "com.drmohammed.antiporn"
+            override fun getSharedPreferences(name: String?, mode: Int): SharedPreferences =
+                prefsMap.getOrPut(name ?: "default") { InMemoryTestSharedPreferences() }
+            override fun getSystemService(name: String): Any? = null
+        }
+
+        OtaInstallCompletionTracker.recordPendingInstall(
+            context = otaContext,
+            targetVersionCode = 20201L,
+            targetVersionName = "2.0.2",
+            apkPath = null,
+            showResultNotifications = false
+        )
+        PreOtaVpnSafeShutdownCoordinator.isVpnActiveProvider = { true }
+        PreOtaVpnSafeShutdownCoordinator.getAlwaysOnVpnPackageProvider = { "com.drmohammed.antiporn" }
+        PreOtaVpnSafeShutdownCoordinator.ensurePrivateDnsInvariantProvider = { events.add("ensurePrivateDns") }
+        PreOtaVpnSafeShutdownCoordinator.clearAlwaysOnVpnPackageProvider = {
+            events.add("clearAlwaysOn")
+            true
+        }
+        PreOtaVpnSafeShutdownCoordinator.stopVpnServiceProvider = {
+            events.add("stopVpn")
+            true
+        }
+        PreOtaVpnSafeShutdownCoordinator.sleepMsProvider = { ms -> events.add("sleep:$ms") }
+        PreOtaVpnSafeShutdownCoordinator.restoreVpnAndPolicyProvider = {
+            assertFalse("pendingRestore must be cleared before restoring VPN", storedState.pendingRestore)
+            events.add("restoreVpn")
+        }
+
+        assertTrue(PreOtaVpnSafeShutdownCoordinator.prepareForOtaInstall(otaContext))
+        assertTrue(storedState.pendingRestore)
+        assertEquals(
+            listOf("bootMarker", "ensurePrivateDns", "clearAlwaysOn", "stopVpn", "sleep:350"),
+            events
+        )
+
+        // New version boots up and reconciles via SOURCE_APP_STARTUP before MY_PACKAGE_REPLACED arrives.
+        OtaInstallCompletionTracker.installedVersionProviderForTesting = { 20201L to "2.0.2" }
+        OtaInstallCompletionTracker.markInstallCompletedIfNeeded(
+            context = otaContext,
+            source = OtaInstallCompletionTracker.SOURCE_APP_STARTUP
+        )
+
+        assertFalse("VPN pause must be cleared immediately on OTA completion", storedState.pendingRestore)
+        assertEquals(
+            listOf("bootMarker", "ensurePrivateDns", "clearAlwaysOn", "stopVpn", "sleep:350", "restoreVpn"),
+            events
+        )
+        val restoredEvent = recordedNetworkEvents.last()
+        assertEquals("POST_OTA_VPN_RESTORED", restoredEvent.first)
+        assertTrue(restoredEvent.second?.contains("source=OTA_COMPLETE_APP_STARTUP") == true)
+
+        // Subsequent receiver callback must remain strictly idempotent (no duplicate restore).
+        assertFalse(
+            PreOtaVpnSafeShutdownCoordinator.restoreVpnAfterOtaIfNeeded(
+                otaContext,
+                "OTA_INSTALL_RECEIVER_SUCCESS"
+            )
+        )
+        assertEquals(1, events.count { it == "restoreVpn" })
+    }
+
+    @Test
+    fun reconcilePostOtaVpnOnStartup_restoresImmediatelyWhenNoPendingInstall_andDefersWhenInstallPending() {
+        val prefsMap = mutableMapOf<String, InMemoryTestSharedPreferences>()
+        val startupContext = object : ContextWrapper(null) {
+            override fun getApplicationContext(): Context = this
+            override fun getPackageName(): String = "com.drmohammed.antiporn"
+            override fun getSharedPreferences(name: String?, mode: Int): SharedPreferences =
+                prefsMap.getOrPut(name ?: "default") { InMemoryTestSharedPreferences() }
+        }
+        PreOtaVpnSafeShutdownCoordinator.restoreVpnAndPolicyProvider = { events.add("restoreVpn") }
+
+        // 1. Active pending install within pause window -> must NOT restore prematurely
+        OtaInstallCompletionTracker.recordPendingInstall(startupContext, 20202L, "2.0.3", null, false)
+        pendingInstall = true
+        storedState = OtaInstallCompletionTracker.PreOtaVpnState(
+            pendingRestore = true,
+            hadAlwaysOn = true,
+            pausedAtMs = nowWallMs - 10_000L
+        )
+        assertFalse(MainStartupTasks.reconcilePostOtaVpnOnStartup(startupContext))
+        assertTrue(storedState.pendingRestore)
+        assertTrue(events.isEmpty())
+
+        // 2. Pending install already cleared (e.g. MY_PACKAGE_REPLACED dropped by OEM) -> restore immediately
+        // even when only 1 second has elapsed (well below the 2-minute stale timeout).
+        OtaInstallCompletionTracker.clearPendingInstall(startupContext)
+        pendingInstall = false
+        storedState = OtaInstallCompletionTracker.PreOtaVpnState(
+            pendingRestore = true,
+            hadAlwaysOn = true,
+            pausedAtMs = nowWallMs - 1_000L
+        )
+        assertTrue(MainStartupTasks.reconcilePostOtaVpnOnStartup(startupContext))
+        assertFalse(storedState.pendingRestore)
+        assertEquals(listOf("restoreVpn"), events)
+        assertEquals("POST_OTA_VPN_RESTORED", recordedNetworkEvents.single().first)
+        assertTrue(recordedNetworkEvents.single().second?.contains("source=APP_STARTUP_RECONCILE") == true)
     }
 }

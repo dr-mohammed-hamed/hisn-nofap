@@ -4,6 +4,7 @@ import androidx.core.content.edit
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.cloud.CloudSyncManager
 import com.drmohammed.antiporn.core.engine.DeactivationSafetyStore
+import com.drmohammed.antiporn.core.locale.withAppLocale
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.data.local.db.entity.PartnerEntity
@@ -34,6 +35,11 @@ private val guardianTeardownCleanupMutex = Mutex()
  */
 class GuardianTeardownAlreadyCompletedException(message: String) : IllegalStateException(message)
 
+private fun sanitizedDeactivationErrorCode(error: Throwable): String = when (error) {
+    is FirebaseFirestoreException -> "FIRESTORE_${error.code.name}"
+    else -> error::class.java.simpleName.ifBlank { "UNKNOWN" }
+}
+
 /**
  * Requests Device Owner deactivation using the user's configured safety delay tier.
  * The [hasQr] parameter is retained for call-site compatibility and is always ignored.
@@ -47,8 +53,19 @@ suspend fun AccountabilityRepository.requestDeviceOwnerDeactivation(
             TrustedTimeProvider.syncNow(appContext, force = true)
         }
         if (!TrustedTimeProvider.isTrusted()) {
+            BlackBoxRecorder.recordPairing(
+                appContext,
+                "DEACTIVATION_REQUEST_FAILED",
+                isSuccess = false,
+                error = "TRUSTED_TIME_REQUIRED"
+            )
             return@withContext Result.failure(
-                IllegalStateException(appContext.getString(R.string.error_trusted_time_required))
+                AccountabilityUserMessageException(
+                    messageRes = R.string.error_trusted_time_required,
+                    resolvedMessage = runCatching {
+                        appContext.withAppLocale().getString(R.string.error_trusted_time_required)
+                    }.getOrNull()
+                )
             )
         }
         val now = TrustedTimeProvider.currentTimeMillis(appContext)
@@ -57,7 +74,7 @@ suspend fun AccountabilityRepository.requestDeviceOwnerDeactivation(
         val unlockAt = now + delayMs
 
         val policyRepo = PolicyRepository.getInstance(appContext)
-        val currentPolicy = policyRepo.getCurrentPolicy()
+        val currentPolicy = policyRepo.awaitInitialPolicy()
         if (currentPolicy.isSupervised && !currentPolicy.guardianUid.isNullOrBlank()) {
             val myUid = getOrCreateCurrentUid()
             val docRef = firestore.collection("policies").document(myUid)
@@ -76,19 +93,39 @@ suspend fun AccountabilityRepository.requestDeviceOwnerDeactivation(
             )
         }
 
-        val updatedLocal = currentPolicy.copy(
-            deactivationStatus = DevicePolicyBundle.DEACTIVATION_STATUS_PENDING,
-            deactivationRequestedAt = now,
-            deactivationUnlockAt = unlockAt,
-            deactivationHasQr = false,
-            updatedAt = now
-        )
-        policyRepo.updateLocalPolicyWithoutEnforcing(updatedLocal)
+        policyRepo.updateLocalPolicyWithoutEnforcing { latest ->
+            val shouldSkip = (currentPolicy.isSupervised && !latest.isEffectivelySupervised) ||
+                latest.remoteTeardownRequestedAt != null ||
+                latest.deactivationStatus == DevicePolicyBundle.DEACTIVATION_STATUS_COMPLETED
+            if (shouldSkip) {
+                latest
+            } else {
+                latest.copy(
+                    deactivationStatus = DevicePolicyBundle.DEACTIVATION_STATUS_PENDING,
+                    deactivationRequestedAt = now,
+                    deactivationUnlockAt = unlockAt,
+                    deactivationHasQr = false,
+                    updatedAt = maxOf(now, AccountabilityRepository.saturatingNext(latest.updatedAt))
+                )
+            }
+        }
 
+        BlackBoxRecorder.recordPairing(
+            appContext,
+            "DEACTIVATION_REQUEST_SUCCESS",
+            isSuccess = true,
+            details = "tier=${safetySnapshot.effectiveTier.storageKey}, unlockAt=$unlockAt, supervised=${currentPolicy.isSupervised}"
+        )
         Result.success(unlockAt)
     } catch (e: Exception) {
         if (e is CancellationException) throw e
         Timber.tag(TAG).e(e, "Error requesting device owner deactivation")
+        BlackBoxRecorder.recordPairing(
+            appContext,
+            "DEACTIVATION_REQUEST_FAILED",
+            isSuccess = false,
+            error = sanitizedDeactivationErrorCode(e)
+        )
         Result.failure(e)
     }
 }
@@ -100,7 +137,7 @@ suspend fun AccountabilityRepository.cancelDeviceOwnerDeactivation(): Result<Uni
     try {
         val now = TrustedTimeProvider.currentTimeMillis(appContext)
         val policyRepo = PolicyRepository.getInstance(appContext)
-        val currentPolicy = policyRepo.getCurrentPolicy()
+        val currentPolicy = policyRepo.awaitInitialPolicy()
         if (currentPolicy.isSupervised && !currentPolicy.guardianUid.isNullOrBlank()) {
             val myUid = getOrCreateCurrentUid()
             val docRef = firestore.collection("policies").document(myUid)
@@ -115,19 +152,38 @@ suspend fun AccountabilityRepository.cancelDeviceOwnerDeactivation(): Result<Uni
             Timber.tag(TAG).i("Device Owner deactivation cancelled on cloud by ward")
         }
 
-        val updatedLocal = currentPolicy.copy(
-            deactivationStatus = DevicePolicyBundle.DEACTIVATION_STATUS_CANCELLED,
-            deactivationRequestedAt = null,
-            deactivationUnlockAt = null,
-            deactivationHasQr = false,
-            updatedAt = now
-        )
-        policyRepo.updateLocalPolicyWithoutEnforcing(updatedLocal)
+        policyRepo.updateLocalPolicyWithoutEnforcing { latest ->
+            val shouldSkip = latest.deactivationStatus == DevicePolicyBundle.DEACTIVATION_STATUS_COMPLETED ||
+                latest.remoteTeardownRequestedAt != null
+            if (shouldSkip) {
+                latest
+            } else {
+                latest.copy(
+                    deactivationStatus = DevicePolicyBundle.DEACTIVATION_STATUS_CANCELLED,
+                    deactivationRequestedAt = null,
+                    deactivationUnlockAt = null,
+                    deactivationHasQr = false,
+                    updatedAt = maxOf(now, AccountabilityRepository.saturatingNext(latest.updatedAt))
+                )
+            }
+        }
 
+        BlackBoxRecorder.recordPairing(
+            appContext,
+            "DEACTIVATION_CANCEL_SUCCESS",
+            isSuccess = true,
+            details = "supervised=${currentPolicy.isSupervised}"
+        )
         Result.success(Unit)
     } catch (e: Exception) {
         if (e is CancellationException) throw e
         Timber.tag(TAG).e(e, "Error cancelling device owner deactivation")
+        BlackBoxRecorder.recordPairing(
+            appContext,
+            "DEACTIVATION_CANCEL_FAILED",
+            isSuccess = false,
+            error = sanitizedDeactivationErrorCode(e)
+        )
         Result.failure(e)
     }
 }
@@ -256,7 +312,12 @@ suspend fun AccountabilityRepository.requestGuardianImmediateTeardown(wardUid: S
                 }
                 if (!TrustedTimeProvider.isTrusted()) {
                     return@withLock Result.failure(
-                        IllegalStateException(appContext.getString(R.string.error_trusted_time_required))
+                        AccountabilityUserMessageException(
+                            messageRes = R.string.error_trusted_time_required,
+                            resolvedMessage = runCatching {
+                                appContext.withAppLocale().getString(R.string.error_trusted_time_required)
+                            }.getOrNull()
+                        )
                     )
                 }
 

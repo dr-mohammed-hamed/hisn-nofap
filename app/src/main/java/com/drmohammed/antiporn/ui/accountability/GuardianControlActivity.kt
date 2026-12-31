@@ -24,6 +24,7 @@ import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.data.repository.RemotePolicyHandoffCache
 import com.drmohammed.antiporn.fortress.ui.FortressesListActivity
+import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
 import com.drmohammed.antiporn.ui.common.HisnFeedback
 import com.drmohammed.antiporn.ui.common.TextInputDialogFragment
 import com.drmohammed.antiporn.ui.common.showSafely
@@ -140,10 +141,20 @@ class GuardianControlActivity : AppCompatActivity() {
         }
 
         supportFragmentManager.setFragmentResultListener(REQ_CONFIRM_END_SUPERVISION, this) { _, bundle ->
-            if (bundle.getString(com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment.RESULT_BUTTON) ==
-                com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment.BUTTON_POSITIVE
+            if (bundle.getString(ConfirmActionDialogFragment.RESULT_BUTTON) ==
+                ConfirmActionDialogFragment.BUTTON_POSITIVE
             ) {
                 viewModel.revokeSupervision()
+            }
+        }
+
+        supportFragmentManager.setFragmentResultListener(
+            AccountabilityDialogsHelper.REQ_REVOKE_UNVERIFIED,
+            this
+        ) { _, bundle ->
+            when (bundle.getString(ConfirmActionDialogFragment.RESULT_BUTTON)) {
+                ConfirmActionDialogFragment.BUTTON_POSITIVE -> viewModel.removeWardFromListOnly()
+                ConfirmActionDialogFragment.BUTTON_NEGATIVE -> viewModel.revokeSupervision()
             }
         }
 
@@ -433,6 +444,30 @@ class GuardianControlActivity : AppCompatActivity() {
                 }
             }
         }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                viewModel.pendingUnverifiedRevoke.collect { pending ->
+                    if (pending == null || isFinishing || isDestroyed) return@collect
+                    val state = viewModel.uiState.value
+                    val resolvedWardId = pending.wardId.ifBlank { state.wardId.ifBlank { wardId } }
+                    val identity = WardIdentityFormatter.formatWardIdentity(
+                        name = pending.wardName.ifBlank { state.wardName.ifBlank { wardName } },
+                        wardId = resolvedWardId,
+                        pairingCode = state.wardPairingCode,
+                        fallbackName = getString(R.string.status_ward_badge)
+                    )
+                    val shown = AccountabilityDialogsHelper.showRevokeUnverifiedDialog(
+                        fragmentManager = supportFragmentManager,
+                        context = this@GuardianControlActivity,
+                        wardId = resolvedWardId,
+                        wardDisplayName = identity
+                    )
+                    if (shown) {
+                        viewModel.consumePendingUnverifiedRevoke()
+                    }
+                }
+            }
+        }
     }
 
     private fun renderUiState(state: GuardianControlUiState) {
@@ -557,6 +592,30 @@ class GuardianControlActivity : AppCompatActivity() {
                 Toast.makeText(
                     applicationContext,
                     getString(R.string.toast_guardian_supervision_ended),
+                    Toast.LENGTH_LONG
+                ).show()
+                finish()
+            }
+            is GuardianControlEvent.RevokeUnverifiedPermissionDenied -> {
+                val state = viewModel.uiState.value
+                val resolvedWardId = event.wardId.ifBlank { state.wardId.ifBlank { wardId } }
+                val identity = WardIdentityFormatter.formatWardIdentity(
+                    name = event.wardName.ifBlank { state.wardName.ifBlank { wardName } },
+                    wardId = resolvedWardId,
+                    pairingCode = state.wardPairingCode,
+                    fallbackName = getString(R.string.status_ward_badge)
+                )
+                AccountabilityDialogsHelper.showRevokeUnverifiedDialog(
+                    fragmentManager = supportFragmentManager,
+                    context = this,
+                    wardId = resolvedWardId,
+                    wardDisplayName = identity
+                )
+            }
+            is GuardianControlEvent.RemovedFromListOnly -> {
+                Toast.makeText(
+                    applicationContext,
+                    getString(R.string.toast_ward_removed_list_only),
                     Toast.LENGTH_LONG
                 ).show()
                 finish()

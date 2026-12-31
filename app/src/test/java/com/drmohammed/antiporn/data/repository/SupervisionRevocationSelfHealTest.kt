@@ -3,6 +3,8 @@ package com.drmohammed.antiporn.data.repository
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.SharedPreferences
+import android.content.res.Resources
+import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard
 import com.drmohammed.antiporn.core.model.AppScheduleConfig
 import com.drmohammed.antiporn.core.model.AppScheduleWindow
@@ -21,9 +23,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import timber.log.Timber
 import java.lang.reflect.Proxy
 
 class SupervisionRevocationSelfHealTest {
@@ -630,6 +634,299 @@ class SupervisionRevocationSelfHealTest {
         }
     }
 
+    @Test
+    fun `AccountabilityErrorResolver resolves typed message resource and masks raw technical exceptions`() {
+        val context = FakePrefsContext()
+
+        val offlineResolved = AccountabilityErrorResolver.resolveMessage(
+            context,
+            AccountabilityUserMessageException(R.string.error_revoke_offline)
+        )
+        assertEquals("OFFLINE_REVOKE_LOCALIZED", offlineResolved)
+
+        val wrappedResolved = AccountabilityErrorResolver.resolveMessage(
+            context,
+            RuntimeException(
+                "internal wrapper",
+                AccountabilityUserMessageException(R.string.error_trusted_time_required)
+            )
+        )
+        assertEquals("TRUSTED_TIME_REQUIRED_LOCALIZED", wrappedResolved)
+
+        val rawError = RuntimeException("PERMISSION_DENIED: Missing or insufficient permissions for uid_secret_999")
+        val maskedResolved = AccountabilityErrorResolver.resolveMessage(context, rawError)
+        assertEquals("UNKNOWN_ERROR_LOCALIZED", maskedResolved)
+        assertFalse(maskedResolved.contains("PERMISSION_DENIED"))
+        assertFalse(maskedResolved.contains("uid_secret_999"))
+
+        val nullResolved = AccountabilityErrorResolver.resolveMessage(context, null)
+        assertEquals("UNKNOWN_ERROR_LOCALIZED", nullResolved)
+    }
+
+    @Test
+    fun `SupervisionRevocationOutcome subtypes expose expected contracts`() {
+        val cause = IllegalStateException("network timeout")
+        val outcomes = listOf<SupervisionRevocationOutcome>(
+            SupervisionRevocationOutcome.RevokedOnServer,
+            SupervisionRevocationOutcome.UnverifiedPermissionDenied("ward-uid-42"),
+            SupervisionRevocationOutcome.Failed(cause)
+        )
+
+        val mapped = outcomes.map { outcome ->
+            when (outcome) {
+                is SupervisionRevocationOutcome.RevokedOnServer -> "revoked"
+                is SupervisionRevocationOutcome.UnverifiedPermissionDenied -> "unverified:${outcome.wardUid}"
+                is SupervisionRevocationOutcome.Failed -> {
+                    assertSame(cause, outcome.cause)
+                    "failed"
+                }
+            }
+        }
+        assertEquals(listOf("revoked", "unverified:ward-uid-42", "failed"), mapped)
+    }
+
+    @Test
+    fun `PolicyCloudSyncBridge stale log dedup ignores volatile heartbeat and capability timestamp changes`() = runBlocking {
+        val localPolicy = DevicePolicyBundle.defaultPolicy().copy(
+            isSupervised = false,
+            guardianUid = null,
+            version = 20L,
+            updatedAt = 20_000L
+        )
+        val staleBase = DevicePolicyBundle.defaultPolicy().copy(
+            isSupervised = false,
+            guardianUid = null,
+            version = 10L,
+            updatedAt = 10_000L,
+            lastHeartbeat = 1_000L,
+            wardCapabilitiesUpdatedAt = 1_000L,
+            wardLocalVpnFallbackActive = false,
+            wardSupportsDualApps = false
+        )
+        val staleVolatileChanged = staleBase.copy(
+            lastHeartbeat = 99_000L,
+            wardCapabilitiesUpdatedAt = 99_500L,
+            wardLocalVpnFallbackActive = true,
+            wardSupportsDualApps = true,
+            wardActiveModesUpdatedAt = 99_900L
+        )
+        val staleSemanticChanged = staleBase.copy(isCurfewEnabled = !staleBase.isCurfewEnabled)
+
+        assertEquals(
+            PolicySnapshotFingerprintHelper.semanticFingerprint(staleBase),
+            PolicySnapshotFingerprintHelper.semanticFingerprint(staleVolatileChanged)
+        )
+        assertTrue(
+            PolicySnapshotFingerprintHelper.semanticFingerprint(staleBase) !=
+                PolicySnapshotFingerprintHelper.semanticFingerprint(staleSemanticChanged)
+        )
+
+        var appliedCount = 0
+        val harness = createBridgeHarness(
+            currentPolicy = { localPolicy },
+            onApply = { _, _ ->
+                appliedCount++
+                true
+            }
+        )
+        val capturedLogs = mutableListOf<String>()
+        val testTree = object : Timber.Tree() {
+            override fun log(priority: Int, tag: String?, message: String, t: Throwable?) {
+                capturedLogs.add(message)
+            }
+        }
+        Timber.plant(testTree)
+        try {
+            val gen = harness.bridge.currentListenerGeneration()
+            harness.bridge.processSnapshotForTesting(
+                uid = "ward-1",
+                gen = gen,
+                data = toNonNullMap(staleBase.toMap()),
+                isFromCache = false,
+                hasPendingWrites = false
+            )
+            assertEquals(0, appliedCount)
+            assertFalse(
+                "First stale rejection must not be suppressed",
+                capturedLogs.any { it.contains("Suppressed duplicate stale policy rejection log") }
+            )
+
+            harness.bridge.processSnapshotForTesting(
+                uid = "ward-1",
+                gen = gen,
+                data = toNonNullMap(staleVolatileChanged.toMap()),
+                isFromCache = false,
+                hasPendingWrites = false
+            )
+            assertEquals(0, appliedCount)
+            assertTrue(
+                "Second stale rejection differing only in volatile heartbeat/capability fields must be deduplicated",
+                capturedLogs.any { it.contains("Suppressed duplicate stale policy rejection log") }
+            )
+
+            capturedLogs.clear()
+            harness.bridge.processSnapshotForTesting(
+                uid = "ward-1",
+                gen = gen,
+                data = toNonNullMap(staleSemanticChanged.toMap()),
+                isFromCache = false,
+                hasPendingWrites = false
+            )
+            assertEquals(0, appliedCount)
+            assertFalse(
+                "Semantic change must NOT be suppressed as duplicate stale rejection",
+                capturedLogs.any { it.contains("Suppressed duplicate stale policy rejection log") }
+            )
+        } finally {
+            Timber.uproot(testTree)
+            harness.scope.cancel()
+        }
+    }
+
+    @Test
+    fun `pending local writes snapshot is skipped and server confirmed snapshot applies`() = runBlocking {
+        val localPolicy = DevicePolicyBundle.defaultPolicy().copy(
+            isSupervised = true,
+            guardianUid = "guardian-1",
+            isCurfewEnabled = false,
+            version = 10L,
+            updatedAt = 10_000L
+        )
+        val newerSnapshotMap = toNonNullMap(
+            localPolicy.copy(
+                isCurfewEnabled = true,
+                version = 11L,
+                updatedAt = 11_000L
+            ).toMap()
+        )
+        var current = localPolicy
+        var appliedCount = 0
+        val harness = createBridgeHarness(
+            currentPolicy = { current },
+            onApply = { policy, _ ->
+                appliedCount++
+                current = policy
+                true
+            }
+        )
+        try {
+            val gen = harness.bridge.currentListenerGeneration()
+            harness.bridge.processSnapshotForTesting(
+                uid = "ward-1",
+                gen = gen,
+                data = newerSnapshotMap,
+                isFromCache = false,
+                hasPendingWrites = true
+            )
+            assertEquals(0, appliedCount)
+
+            harness.bridge.processSnapshotForTesting(
+                uid = "ward-1",
+                gen = gen,
+                data = newerSnapshotMap,
+                isFromCache = false,
+                hasPendingWrites = false
+            )
+            assertEquals(1, appliedCount)
+            assertTrue(current.isCurfewEnabled)
+        } finally {
+            harness.scope.cancel()
+        }
+    }
+
+    @Test
+    fun `cached revocation deferred then accepted once server confirmation arrives`() = runBlocking {
+        val localPolicy = DevicePolicyBundle.defaultPolicy().copy(
+            isSupervised = true,
+            guardianUid = "guardian-1",
+            version = 40L,
+            updatedAt = 40_000L
+        )
+        val revokedMap = toNonNullMap(
+            DevicePolicyBundle.defaultPolicy().copy(
+                isSupervised = false,
+                guardianUid = null,
+                version = 39L,
+                updatedAt = 39_000L
+            ).toMap()
+        )
+        var current = localPolicy
+        var appliedCount = 0
+        val harness = createBridgeHarness(
+            currentPolicy = { current },
+            onApply = { policy, _ ->
+                appliedCount++
+                current = policy
+                true
+            }
+        )
+        try {
+            val gen = harness.bridge.currentListenerGeneration()
+            harness.bridge.processSnapshotForTesting(
+                uid = "ward-1",
+                gen = gen,
+                data = revokedMap,
+                isFromCache = true,
+                hasPendingWrites = false
+            )
+            assertEquals(0, appliedCount)
+            assertTrue(current.isSupervised)
+
+            harness.bridge.processSnapshotForTesting(
+                uid = "ward-1",
+                gen = gen,
+                data = revokedMap,
+                isFromCache = false,
+                hasPendingWrites = false
+            )
+            assertEquals(1, appliedCount)
+            assertFalse(current.isSupervised)
+            assertNull(current.guardianUid)
+        } finally {
+            harness.scope.cancel()
+        }
+    }
+
+    @Test
+    fun `isAuthoritativeRevocationVerified accepts migrated activeUid even when legacy uid denied`() {
+        assertTrue(
+            AccountabilityErrorResolver.isAuthoritativeRevocationVerified(
+                originalWardUid = "legacy-anon-uid",
+                resolvedActiveUid = "active-google-uid",
+                targetUids = setOf("legacy-anon-uid", "active-google-uid"),
+                revokedTargets = setOf("active-google-uid"),
+                hasTransientFailure = false
+            )
+        )
+        assertFalse(
+            AccountabilityErrorResolver.isAuthoritativeRevocationVerified(
+                originalWardUid = "legacy-anon-uid",
+                resolvedActiveUid = "active-google-uid",
+                targetUids = setOf("legacy-anon-uid", "active-google-uid"),
+                revokedTargets = setOf("legacy-anon-uid"),
+                hasTransientFailure = false
+            )
+        )
+        assertFalse(
+            AccountabilityErrorResolver.isAuthoritativeRevocationVerified(
+                originalWardUid = "same-uid",
+                resolvedActiveUid = "same-uid",
+                targetUids = setOf("same-uid"),
+                revokedTargets = emptySet(),
+                hasTransientFailure = false
+            )
+        )
+        assertFalse(
+            AccountabilityErrorResolver.isAuthoritativeRevocationVerified(
+                originalWardUid = "legacy-anon-uid",
+                resolvedActiveUid = "active-google-uid",
+                targetUids = setOf("legacy-anon-uid", "active-google-uid"),
+                revokedTargets = setOf("active-google-uid"),
+                hasTransientFailure = true
+            )
+        )
+    }
+
     private data class BridgeHarness(
         val bridge: PolicyCloudSyncBridge,
         val scope: CoroutineScope
@@ -680,9 +977,23 @@ class SupervisionRevocationSelfHealTest {
     private class FakePrefsContext : ContextWrapper(null) {
         private val prefsByName = mutableMapOf<String, InMemorySharedPreferences>()
 
+        private val fakeResources: Resources by lazy {
+            @Suppress("DEPRECATION")
+            object : Resources(null, null, null) {
+                override fun getString(id: Int): String = when (id) {
+                    R.string.error_revoke_offline -> "OFFLINE_REVOKE_LOCALIZED"
+                    R.string.error_trusted_time_required -> "TRUSTED_TIME_REQUIRED_LOCALIZED"
+                    R.string.error_unknown -> "UNKNOWN_ERROR_LOCALIZED"
+                    else -> "res_$id"
+                }
+            }
+        }
+
         override fun getApplicationContext(): Context = this
 
         override fun getPackageName(): String = "com.drmohammed.antiporn"
+
+        override fun getResources(): Resources = fakeResources
 
         override fun getSharedPreferences(name: String?, mode: Int): SharedPreferences {
             return prefsByName.getOrPut(name ?: "default") { InMemorySharedPreferences() }

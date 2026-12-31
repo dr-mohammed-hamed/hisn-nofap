@@ -1,26 +1,39 @@
 package com.drmohammed.antiporn.data.repository
 
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.SharedPreferences
+import com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
+import com.drmohammed.antiporn.data.local.db.dao.PartnerDao
 import com.drmohammed.antiporn.data.model.InstalledAppDto
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.io.File
+import java.lang.reflect.Proxy
 
 class FirestoreCostHardeningTest {
 
     @Before
     fun setUp() {
+        ProtectionTransitionGuard.isTeardownInProgress = false
         WardCapabilitiesSyncGuard.reset()
         WardActiveModesTelemetrySyncer.resetForTesting()
     }
 
     @After
     fun tearDown() {
+        ProtectionTransitionGuard.isTeardownInProgress = false
         WardCapabilitiesSyncGuard.reset()
         WardActiveModesTelemetrySyncer.resetForTesting()
     }
@@ -505,5 +518,322 @@ class FirestoreCostHardeningTest {
                 nowElapsedMs = 105_000L
             )
         )
+    }
+
+    // --- 6. Case 4 Capability Rules, Semantic Fingerprinting & Pending-Writes Guard ---
+
+    @Test
+    fun firestoreRules_case4AllowsWardVpnFallbackAndDualAppsWithBoolGuards() {
+        val candidates = listOf(File("firestore.rules"), File("../firestore.rules"))
+        val rulesFile = candidates.firstOrNull { it.exists() }
+            ?: throw AssertionError("firestore.rules not found from working dir ${File(".").absolutePath}")
+        val rules = rulesFile.readText()
+        val case4Block = rules.substringAfter("// Case 4:")
+            .substringBefore("// Case 4b:")
+
+        assertTrue(
+            "Case 4 allow-list must include wardLocalVpnFallbackActive",
+            case4Block.contains("'wardLocalVpnFallbackActive'")
+        )
+        assertTrue(
+            "Case 4 allow-list must include wardSupportsDualApps",
+            case4Block.contains("'wardSupportsDualApps'")
+        )
+        assertTrue(
+            "Case 4 must enforce bool guard on wardLocalVpnFallbackActive",
+            case4Block.contains("(!('wardLocalVpnFallbackActive' in request.resource.data) || request.resource.data.wardLocalVpnFallbackActive is bool)")
+        )
+        assertTrue(
+            "Case 4 must enforce bool guard on wardSupportsDualApps",
+            case4Block.contains("(!('wardSupportsDualApps' in request.resource.data) || request.resource.data.wardSupportsDualApps is bool)")
+        )
+    }
+
+    @Test
+    fun semanticFingerprint_ignoresVolatileTelemetryAndDetectsPolicyChanges() {
+        val base = DevicePolicyBundle.defaultPolicy().copy(
+            isSupervised = true,
+            guardianUid = "guardian-1",
+            dnsHost = DevicePolicyBundle.CLOUDFLARE_FAMILY_DNS_HOST,
+            isSelfControlAllowed = false,
+            breakoutStatus = null,
+            version = 12L,
+            updatedAt = 1_700_000_000_000L
+        )
+        val telemetryMutated = base.copy(
+            lastHeartbeat = 1_700_000_123_000L,
+            wardHasAccessibilityService = true,
+            wardHasUsageStats = true,
+            wardCanWriteSecureSettings = true,
+            wardLocalVpnFallbackActive = true,
+            wardCapabilitiesUpdatedAt = 1_700_000_123_000L,
+            wardA11yTamperAt = 1_700_000_050_000L,
+            wardSdkInt = 35,
+            wardNeedsGalaxyStoreKsp = true,
+            wardHasKnoxServicePlugin = true,
+            wardSupportsDualApps = true,
+            wardActiveFortressId = "fortress_focus",
+            wardActiveFortressName = "Focus",
+            wardActiveFortressIsEmergency = true,
+            wardActiveFortressEndsAtWall = 1_700_003_600_000L,
+            wardIsCurfewActiveNow = true,
+            wardActiveModesUpdatedAt = 1_700_000_200_000L,
+            wardActiveLockTypes = listOf("qr_code", "time_lock_vault"),
+            wardLockCombinationMode = "or",
+            wardTimeLockUnlockAtMs = 1_700_010_000_000L,
+            wardEmergencyRecoveryLocks = listOf("nfc_tag"),
+            wardLockedOptionIds = listOf("curfew_toggle")
+        )
+
+        val baseFp = PolicySnapshotFingerprintHelper.semanticFingerprint(base)
+        assertEquals(
+            "Volatile telemetry updates must not change semanticFingerprint",
+            baseFp,
+            PolicySnapshotFingerprintHelper.semanticFingerprint(telemetryMutated)
+        )
+        assertNotEquals(
+            "breakoutStatus change must alter semanticFingerprint",
+            baseFp,
+            PolicySnapshotFingerprintHelper.semanticFingerprint(
+                base.copy(breakoutStatus = DevicePolicyBundle.BREAKOUT_STATUS_PENDING)
+            )
+        )
+        assertNotEquals(
+            "isSupervised change must alter semanticFingerprint",
+            baseFp,
+            PolicySnapshotFingerprintHelper.semanticFingerprint(base.copy(isSupervised = false))
+        )
+        assertNotEquals(
+            "dnsHost change must alter semanticFingerprint",
+            baseFp,
+            PolicySnapshotFingerprintHelper.semanticFingerprint(
+                base.copy(dnsHost = DevicePolicyBundle.ADGUARD_FAMILY_DNS_HOST)
+            )
+        )
+        assertNotEquals(
+            "isSelfControlAllowed change must alter semanticFingerprint",
+            baseFp,
+            PolicySnapshotFingerprintHelper.semanticFingerprint(base.copy(isSelfControlAllowed = true))
+        )
+    }
+
+    @Test
+    fun policyCloudSyncBridge_skipsPendingLocalWritesForStatusAndSupervisionChanges() = runBlocking {
+        val localPolicy = DevicePolicyBundle.defaultPolicy().copy(
+            isSupervised = true,
+            guardianUid = "guardian-1",
+            breakoutStatus = null,
+            version = 35L,
+            updatedAt = 10_000L
+        )
+        var current = localPolicy
+        var appliedCount = 0
+        val harness = createBridgeHarness(
+            currentPolicy = { current },
+            onApply = { policy, _ ->
+                appliedCount++
+                current = policy
+                true
+            }
+        )
+        try {
+            val pendingBreakoutMap = toNonNullMap(
+                localPolicy.copy(
+                    breakoutStatus = DevicePolicyBundle.BREAKOUT_STATUS_PENDING,
+                    breakoutRequestedAt = 1_790_000_000_000L,
+                    breakoutUnlockAt = 1_790_086_400_000L,
+                    version = 36L,
+                    updatedAt = 11_000L
+                ).toMap()
+            )
+            harness.bridge.processSnapshotForTesting(
+                uid = "ward-1",
+                gen = harness.bridge.currentListenerGeneration(),
+                data = pendingBreakoutMap,
+                isFromCache = false,
+                hasPendingWrites = true
+            )
+
+            val pendingRevocationMap = toNonNullMap(
+                localPolicy.copy(
+                    isSupervised = false,
+                    guardianUid = null,
+                    guardianName = null,
+                    version = 36L,
+                    updatedAt = 11_000L
+                ).toMap()
+            )
+            harness.bridge.processSnapshotForTesting(
+                uid = "ward-1",
+                gen = harness.bridge.currentListenerGeneration(),
+                data = pendingRevocationMap,
+                isFromCache = false,
+                hasPendingWrites = true
+            )
+
+            assertEquals("Pending local writes must never call onApplyCloudPolicy", 0, appliedCount)
+            assertEquals("Local version must not bump on pending writes", 35L, current.version)
+            assertTrue("Supervision must remain intact on pending writes", current.isSupervised)
+            assertNull("breakoutStatus must remain unchanged on pending writes", current.breakoutStatus)
+        } finally {
+            harness.scope.cancel()
+        }
+    }
+
+    @Test
+    fun policyCloudSyncBridge_cachedRevocationConfirmedByServerMetadataEvent_appliesOnce() = runBlocking {
+        val localSupervised = DevicePolicyBundle.defaultPolicy().copy(
+            isSupervised = true,
+            guardianUid = "guardian-1",
+            isCurfewEnabled = true,
+            version = 93L,
+            updatedAt = 5_000L
+        )
+        val revokedData = toNonNullMap(
+            DevicePolicyBundle.defaultPolicy().copy(
+                isSupervised = false,
+                guardianUid = null,
+                version = 92L,
+                updatedAt = 4_000L
+            ).toMap()
+        )
+        var current = localSupervised
+        var appliedCount = 0
+        val harness = createBridgeHarness(
+            currentPolicy = { current },
+            onApply = { policy, _ ->
+                appliedCount++
+                current = policy
+                true
+            }
+        )
+        try {
+            val gen = harness.bridge.currentListenerGeneration()
+            // 1. Cached revocation must be deferred
+            harness.bridge.processSnapshotForTesting(
+                uid = "ward-1",
+                gen = gen,
+                data = revokedData,
+                isFromCache = true,
+                hasPendingWrites = false
+            )
+            assertEquals(0, appliedCount)
+            assertTrue(current.isSupervised)
+
+            // 2. Subsequent server-confirmed metadata event (isFromCache=false) must proceed and apply
+            harness.bridge.processSnapshotForTesting(
+                uid = "ward-1",
+                gen = gen,
+                data = revokedData,
+                isFromCache = false,
+                hasPendingWrites = false
+            )
+            assertEquals(1, appliedCount)
+            assertFalse(current.isSupervised)
+            assertNull(current.guardianUid)
+            assertEquals(94L, current.version)
+            assertTrue(current.isCurfewEnabled)
+        } finally {
+            harness.scope.cancel()
+        }
+    }
+
+    private data class BridgeHarness(
+        val bridge: PolicyCloudSyncBridge,
+        val scope: CoroutineScope
+    )
+
+    private fun createBridgeHarness(
+        currentPolicy: () -> DevicePolicyBundle,
+        onApply: (DevicePolicyBundle, Boolean) -> Boolean
+    ): BridgeHarness {
+        val context = FakePrefsContext()
+        val scope = CoroutineScope(SupervisorJob()).also { it.cancel() }
+        val remoteHandler = RemoteTeardownHandler(
+            appContext = context,
+            executeTeardown = { Result.success(Unit) },
+            onTeardownCompletedNotify = {}
+        )
+        val dummyPartnerDao = Proxy.newProxyInstance(
+            PartnerDao::class.java.classLoader,
+            arrayOf(PartnerDao::class.java)
+        ) { _, method, _ ->
+            when (method.returnType) {
+                Boolean::class.javaPrimitiveType -> false
+                Int::class.javaPrimitiveType -> 0
+                Long::class.javaPrimitiveType -> 0L
+                List::class.java -> emptyList<Any>()
+                else -> null
+            }
+        } as PartnerDao
+        val bridge = PolicyCloudSyncBridge(
+            appContext = context,
+            partnerDao = dummyPartnerDao,
+            repositoryScope = scope,
+            currentPolicyProvider = currentPolicy,
+            remoteTeardownHandler = remoteHandler,
+            onApplyCloudPolicy = onApply,
+            isCloudSyncEnabledProvider = { true }
+        )
+        return BridgeHarness(bridge = bridge, scope = scope)
+    }
+
+    private fun toNonNullMap(map: Map<String, Any?>): Map<String, Any> = buildMap {
+        for ((key, value) in map) {
+            if (value != null) put(key, value)
+        }
+    }
+
+    private class FakePrefsContext : ContextWrapper(null) {
+        private val prefsByName = mutableMapOf<String, InMemorySharedPreferences>()
+
+        override fun getApplicationContext(): Context = this
+        override fun getPackageName(): String = "com.drmohammed.antiporn"
+        override fun getSharedPreferences(name: String?, mode: Int): SharedPreferences =
+            prefsByName.getOrPut(name ?: "default") { InMemorySharedPreferences() }
+        override fun getSystemService(name: String): Any? = null
+    }
+
+    private class InMemorySharedPreferences : SharedPreferences {
+        private val values = mutableMapOf<String, Any?>()
+
+        override fun getAll(): MutableMap<String, *> = values.toMutableMap()
+        override fun getString(key: String?, defValue: String?): String? = values[key] as? String ?: defValue
+        override fun getStringSet(key: String?, defValues: MutableSet<String>?): MutableSet<String>? =
+            @Suppress("UNCHECKED_CAST") ((values[key] as? Set<String>)?.toMutableSet() ?: defValues)
+        override fun getInt(key: String?, defValue: Int): Int = values[key] as? Int ?: defValue
+        override fun getLong(key: String?, defValue: Long): Long = values[key] as? Long ?: defValue
+        override fun getFloat(key: String?, defValue: Float): Float = values[key] as? Float ?: defValue
+        override fun getBoolean(key: String?, defValue: Boolean): Boolean = values[key] as? Boolean ?: defValue
+        override fun contains(key: String?): Boolean = values.containsKey(key)
+        override fun registerOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) {}
+        override fun unregisterOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) {}
+        override fun edit(): SharedPreferences.Editor = object : SharedPreferences.Editor {
+            private val pending = mutableMapOf<String, Any?>()
+            private var clearAll = false
+
+            override fun putString(key: String?, value: String?) = apply { if (key != null) pending[key] = value }
+            override fun putStringSet(key: String?, v: MutableSet<String>?) = apply { if (key != null) pending[key] = v?.toSet() }
+            override fun putInt(key: String?, value: Int) = apply { if (key != null) pending[key] = value }
+            override fun putLong(key: String?, value: Long) = apply { if (key != null) pending[key] = value }
+            override fun putFloat(key: String?, value: Float) = apply { if (key != null) pending[key] = value }
+            override fun putBoolean(key: String?, value: Boolean) = apply { if (key != null) pending[key] = value }
+            override fun remove(key: String?) = apply { if (key != null) pending[key] = null }
+            override fun clear() = apply { clearAll = true }
+            override fun commit(): Boolean {
+                apply()
+                return true
+            }
+            override fun apply() {
+                if (clearAll) {
+                    values.clear()
+                    clearAll = false
+                }
+                for ((k, v) in pending) {
+                    if (v == null) values.remove(k) else values[k] = v
+                }
+                pending.clear()
+            }
+        }
     }
 }

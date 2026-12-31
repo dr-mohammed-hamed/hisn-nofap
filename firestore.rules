@@ -404,9 +404,11 @@ service cloud.firestore {
           request.resource.data.diff(resource.data).affectedKeys().hasOnly([
             'lastHeartbeat', 'acknowledgedVersion', 'lastAcknowledgedAt',
             'wardHasAccessibilityService', 'wardHasUsageStats',
-            'wardCanWriteSecureSettings', 'wardCapabilitiesUpdatedAt',
+            'wardCanWriteSecureSettings', 'wardLocalVpnFallbackActive',
+            'wardCapabilitiesUpdatedAt',
             'wardA11yTamperAt', 'wardSdkInt',
             'wardNeedsGalaxyStoreKsp', 'wardHasKnoxServicePlugin',
+            'wardSupportsDualApps',
             'wardActiveFortressId', 'wardActiveFortressName',
             'wardActiveFortressIsEmergency', 'wardActiveFortressEndsAtWall',
             'wardIsCurfewActiveNow', 'wardActiveModesUpdatedAt',
@@ -415,7 +417,9 @@ service cloud.firestore {
             'wardLockedOptionIds', 'wardPlusBadgeVisible'
           ]) &&
           hasValidWardLockTelemetry(request.resource.data) &&
-          (!('wardPlusBadgeVisible' in request.resource.data) || request.resource.data.wardPlusBadgeVisible is bool)) ||
+          (!('wardPlusBadgeVisible' in request.resource.data) || request.resource.data.wardPlusBadgeVisible is bool) &&
+          (!('wardLocalVpnFallbackActive' in request.resource.data) || request.resource.data.wardLocalVpnFallbackActive is bool) &&
+          (!('wardSupportsDualApps' in request.resource.data) || request.resource.data.wardSupportsDualApps is bool)) ||
         // Case 4b: Guardian updates only their Hisn Plus accountability star visibility flag (no version bump required)
         (resource.data.get('guardianUid', null) != null && isGuardianOf(wardUid) &&
           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['guardianPlusBadgeVisible']) &&

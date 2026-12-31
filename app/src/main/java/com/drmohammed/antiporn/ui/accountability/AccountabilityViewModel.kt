@@ -13,6 +13,7 @@ import com.drmohammed.antiporn.data.local.db.entity.PartnerEntity
 import com.drmohammed.antiporn.data.repository.AccountabilityRepository
 import com.drmohammed.antiporn.data.repository.ApprovalRepository
 import com.drmohammed.antiporn.data.repository.PolicyRepository
+import com.drmohammed.antiporn.data.repository.SupervisionRevocationOutcome
 import com.drmohammed.antiporn.plus.domain.PlusAccountabilityBadgeSyncer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -63,6 +64,9 @@ open class AccountabilityViewModel(
 
     private val _pairingCodeAutoRefreshedPending = MutableStateFlow(false)
     val pairingCodeAutoRefreshedPending: StateFlow<Boolean> = _pairingCodeAutoRefreshedPending.asStateFlow()
+    private val _pendingUnverifiedRevoke = MutableStateFlow<PendingUnverifiedRevoke?>(null)
+    internal val pendingUnverifiedRevoke: StateFlow<PendingUnverifiedRevoke?> = _pendingUnverifiedRevoke.asStateFlow()
+    fun consumePendingUnverifiedRevoke() { _pendingUnverifiedRevoke.value = null }
 
     private val pairingDelegate = AccountabilityPairingDelegate(
         appProvider = { getApplication() }, scope = viewModelScope,
@@ -81,6 +85,7 @@ open class AccountabilityViewModel(
 
     private val wardsFlowRevision = AtomicLong(0L)
     private val guardiansFlowRevision = AtomicLong(0L)
+    private val inFlightRevokeWards = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private val loadPartnersJobLock = Any()
     @Volatile
     private var loadPartnersJob: Job? = null
@@ -327,51 +332,43 @@ open class AccountabilityViewModel(
     }
     fun setMyDisplayName(name: String, onResult: ((Result<Unit>) -> Unit)? = null) = viewModelScope.launch(ioDispatcher) {
         val result = accountabilityRepo.setMyDisplayName(name)
-        withContext(mainDispatcher) {
-            if (result.isSuccess) _uiState.update { it.copy(myDisplayName = name) }
-            onResult?.invoke(result)
-        }
+        withContext(mainDispatcher) { if (result.isSuccess) _uiState.update { it.copy(myDisplayName = name) }; onResult?.invoke(result) }
     }
     suspend fun fetchWardPolicy(wardUid: String): DevicePolicyBundle? = accountabilityRepo.fetchWardPolicy(wardUid)
-    fun revokeSupervision(wardUid: String, onResult: (Result<Unit>) -> Unit) = viewModelScope.launch(ioDispatcher) {
-        val result = accountabilityRepo.revokeSupervision(wardUid)
-        withContext(mainDispatcher) { if (result.isSuccess) loadPartners(); onResult(result) }
+    fun revokeSupervision(wardUid: String, onResult: (Result<Unit>) -> Unit) =
+        launchGuardedWardRevoke(wardUid, { accountabilityRepo.revokeSupervision(wardUid) }, { it.isSuccess }, onResult)
+    fun revokeSupervisionWithOutcome(wardUid: String, onResult: (SupervisionRevocationOutcome) -> Unit) =
+        launchGuardedWardRevoke(wardUid, { accountabilityRepo.revokeSupervisionWithOutcome(wardUid) }, { it is SupervisionRevocationOutcome.RevokedOnServer }) { out ->
+            if (out is SupervisionRevocationOutcome.UnverifiedPermissionDenied) _pendingUnverifiedRevoke.value = PendingUnverifiedRevoke(out.wardUid, _uiState.value.wards.firstOrNull { it.id == out.wardUid || it.id == wardUid }?.displayName.orEmpty())
+            onResult(out)
+        }
+    fun removeWardFromListOnly(wardUid: String, onResult: (Result<Unit>) -> Unit) =
+        launchGuardedWardRevoke(wardUid, { accountabilityRepo.removeWardFromGuardianListOnly(wardUid) }, { it.isSuccess }, onResult)
+    private fun <T> launchGuardedWardRevoke(wardUid: String, op: suspend () -> T, shouldReload: (T) -> Boolean, onResult: (T) -> Unit) {
+        if (wardUid.isBlank() || !inFlightRevokeWards.add(wardUid)) return
+        viewModelScope.launch(ioDispatcher) {
+            val out = try { op() } finally { inFlightRevokeWards.remove(wardUid) }
+            withContext(mainDispatcher) { if (shouldReload(out)) loadPartners(); onResult(out) }
+        }
     }
-
     fun pairWithCode(code: String, role: String, onResult: (Result<PartnerEntity>) -> Unit) {
         var acquired = false
-        _uiState.update {
-            if (it.isPairingInProgress) { acquired = false; it }
-            else { acquired = true; it.copy(isPairingInProgress = true) }
-        }
+        _uiState.update { if (it.isPairingInProgress) { acquired = false; it } else { acquired = true; it.copy(isPairingInProgress = true) } }
         if (!acquired) return
         viewModelScope.launch(ioDispatcher) {
-            val result = try {
-                accountabilityRepo.pairWithCode(code, role)
-            } finally {
-                _uiState.update { it.copy(isPairingInProgress = false) }
-            }
+            val result = try { accountabilityRepo.pairWithCode(code, role) } finally { _uiState.update { it.copy(isPairingInProgress = false) } }
             withContext(mainDispatcher) {
-                if (result.isSuccess) {
-                    pairingDelegate.cancelPairingCountdown()
-                    _uiState.update { it.copy(isTemporaryPairingActive = false, pairingRemainingMs = 0L) }
-                    loadPartners()
-                    loadPairingCode()
-                }
+                if (result.isSuccess) { pairingDelegate.cancelPairingCountdown(); _uiState.update { it.copy(isTemporaryPairingActive = false, pairingRemainingMs = 0L) }; loadPartners(); loadPairingCode() }
                 onResult(result)
             }
         }
     }
 
-    fun renamePartner(
-        partnerId: String,
-        newName: String,
-        role: String = PartnerEntity.ROLE_WARD,
-        onResult: (Result<Unit>) -> Unit
-    ) = viewModelScope.launch(ioDispatcher) {
-        val result = accountabilityRepo.renamePartner(partnerId, newName, role)
-        withContext(mainDispatcher) { if (result.isSuccess) loadPartners(); onResult(result) }
-    }
+    fun renamePartner(partnerId: String, newName: String, role: String = PartnerEntity.ROLE_WARD, onResult: (Result<Unit>) -> Unit) =
+        viewModelScope.launch(ioDispatcher) {
+            val result = accountabilityRepo.renamePartner(partnerId, newName, role)
+            withContext(mainDispatcher) { if (result.isSuccess) loadPartners(); onResult(result) }
+        }
 
     override fun onCleared() {
         stopBreakoutTicker()

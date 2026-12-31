@@ -1,9 +1,11 @@
 package com.drmohammed.antiporn.ui.accountability
 
 import android.app.Application
+import androidx.annotation.StringRes
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.core.locale.withAppLocale
 import com.drmohammed.antiporn.ai.core.policy.AiPolicyMergeOutcome
 import com.drmohammed.antiporn.ai.core.policy.AiPolicyPatchMerger
 import com.drmohammed.antiporn.ai.core.policy.AiProtectionLevel
@@ -17,9 +19,11 @@ import com.drmohammed.antiporn.curfew.CurfewConfig
 import com.drmohammed.antiporn.data.local.db.HisnRoomDatabase
 import com.drmohammed.antiporn.data.local.db.dao.PartnerDao
 import com.drmohammed.antiporn.data.local.db.entity.PartnerEntity
+import com.drmohammed.antiporn.data.repository.AccountabilityErrorResolver
 import com.drmohammed.antiporn.data.repository.AccountabilityRepository
 import com.drmohammed.antiporn.data.repository.GuardianTeardownAlreadyCompletedException
 import com.drmohammed.antiporn.data.repository.PolicyRepository
+import com.drmohammed.antiporn.data.repository.SupervisionRevocationOutcome
 import com.drmohammed.antiporn.data.repository.UnlockRequestRepository
 import com.drmohammed.antiporn.data.repository.cancelGuardianImmediateTeardown
 import com.drmohammed.antiporn.data.repository.completeGuardianSideTeardownCleanup
@@ -115,6 +119,13 @@ class GuardianControlViewModel(
 
     private val _events = Channel<GuardianControlEvent>(Channel.BUFFERED)
     val events: Flow<GuardianControlEvent> = _events.receiveAsFlow()
+
+    private val _pendingUnverifiedRevoke = MutableStateFlow<PendingUnverifiedRevoke?>(null)
+    internal val pendingUnverifiedRevoke: StateFlow<PendingUnverifiedRevoke?> = _pendingUnverifiedRevoke.asStateFlow()
+
+    fun consumePendingUnverifiedRevoke() {
+        _pendingUnverifiedRevoke.value = null
+    }
 
     private val remoteAiPatchHandler = GuardianRemoteAiPatchHandler(
         application = getApplication(),
@@ -571,6 +582,71 @@ class GuardianControlViewModel(
 
     fun revokeSupervision() {
         var targetWardId = ""
+        var targetWardName = ""
+        var acquired = false
+        _uiState.update { current ->
+            val candidate = current.wardId.trim()
+            if (candidate.isBlank() || current.isSaving || isTerminalEnded) {
+                current
+            } else {
+                targetWardId = candidate
+                targetWardName = current.wardName.trim()
+                acquired = true
+                current.copy(isSaving = true)
+            }
+        }
+        if (!acquired) return
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                when (val outcome = accountabilityRepository.revokeSupervisionWithOutcome(targetWardId)) {
+                    is SupervisionRevocationOutcome.RevokedOnServer -> {
+                        isTerminalEnded = true
+                        loadWardJob?.cancel()
+                        stopPolicyListener()
+                        _events.send(GuardianControlEvent.SupervisionEnded)
+                    }
+                    is SupervisionRevocationOutcome.UnverifiedPermissionDenied -> {
+                        _pendingUnverifiedRevoke.value = PendingUnverifiedRevoke(
+                            wardId = outcome.wardUid,
+                            wardName = targetWardName
+                        )
+                    }
+                    is SupervisionRevocationOutcome.Failed -> {
+                        val app = getApplication<Application>()
+                        val msg = AccountabilityErrorResolver.resolveMessage(app, outcome.cause)
+                        _events.send(
+                            GuardianControlEvent.ShowFeedbackString(
+                                localizedString(R.string.toast_partner_delete_failed, msg),
+                                HisnFeedback.Severity.ERROR
+                            )
+                        )
+                    }
+                }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                Timber.tag(TAG).e(e, "Error revoking supervision for ward")
+                val app = getApplication<Application>()
+                val msg = AccountabilityErrorResolver.resolveMessage(app, e)
+                _events.send(
+                    GuardianControlEvent.ShowFeedbackString(
+                        localizedString(R.string.toast_partner_delete_failed, msg),
+                        HisnFeedback.Severity.ERROR
+                    )
+                )
+            } finally {
+                _uiState.update { it.copy(isSaving = false) }
+            }
+        }
+    }
+
+    private fun localizedString(@StringRes resId: Int, vararg args: Any): String {
+        val app = getApplication<Application>()
+        val localizedCtx = runCatching { app.withAppLocale() }.getOrDefault(app)
+        return localizedCtx.getString(resId, *args)
+    }
+
+    fun removeWardFromListOnly() {
+        var targetWardId = ""
         var acquired = false
         _uiState.update { current ->
             val candidate = current.wardId.trim()
@@ -585,21 +661,20 @@ class GuardianControlViewModel(
         if (!acquired) return
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                val result = accountabilityRepository.revokeSupervision(targetWardId)
+                val result = accountabilityRepository.removeWardFromGuardianListOnly(targetWardId)
                 result.fold(
                     onSuccess = {
                         isTerminalEnded = true
                         loadWardJob?.cancel()
                         stopPolicyListener()
-                        _events.send(GuardianControlEvent.SupervisionEnded)
+                        _events.send(GuardianControlEvent.RemovedFromListOnly)
                     },
                     onFailure = { err ->
                         val app = getApplication<Application>()
-                        val msg = err.localizedMessage?.takeIf { it.isNotBlank() }
-                            ?: app.getString(R.string.error_unknown)
+                        val msg = AccountabilityErrorResolver.resolveMessage(app, err)
                         _events.send(
                             GuardianControlEvent.ShowFeedbackString(
-                                app.getString(R.string.toast_partner_delete_failed, msg),
+                                localizedString(R.string.toast_partner_delete_failed, msg),
                                 HisnFeedback.Severity.ERROR
                             )
                         )
@@ -607,13 +682,12 @@ class GuardianControlViewModel(
                 )
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                Timber.tag(TAG).e(e, "Error revoking supervision for ward")
+                Timber.tag(TAG).e(e, "Error removing ward from guardian list only")
                 val app = getApplication<Application>()
-                val msg = e.localizedMessage?.takeIf { it.isNotBlank() }
-                    ?: app.getString(R.string.error_unknown)
+                val msg = AccountabilityErrorResolver.resolveMessage(app, e)
                 _events.send(
                     GuardianControlEvent.ShowFeedbackString(
-                        app.getString(R.string.toast_partner_delete_failed, msg),
+                        localizedString(R.string.toast_partner_delete_failed, msg),
                         HisnFeedback.Severity.ERROR
                     )
                 )
@@ -663,11 +737,10 @@ class GuardianControlViewModel(
                     },
                     onFailure = { err ->
                         val app = getApplication<Application>()
-                        val msg = err.localizedMessage?.takeIf { it.isNotBlank() }
-                            ?: app.getString(R.string.error_unknown)
+                        val msg = AccountabilityErrorResolver.resolveMessage(app, err)
                         _events.send(
                             GuardianControlEvent.ShowFeedbackString(
-                                app.getString(R.string.toast_guardian_remote_teardown_failed, msg),
+                                localizedString(R.string.toast_guardian_remote_teardown_failed, msg),
                                 HisnFeedback.Severity.ERROR
                             )
                         )
@@ -677,11 +750,10 @@ class GuardianControlViewModel(
                 if (e is CancellationException) throw e
                 Timber.tag(TAG).e(e, "Error approving immediate teardown")
                 val app = getApplication<Application>()
-                val msg = e.localizedMessage?.takeIf { it.isNotBlank() }
-                    ?: app.getString(R.string.error_unknown)
+                val msg = AccountabilityErrorResolver.resolveMessage(app, e)
                 _events.send(
                     GuardianControlEvent.ShowFeedbackString(
-                        app.getString(R.string.toast_guardian_remote_teardown_failed, msg),
+                        localizedString(R.string.toast_guardian_remote_teardown_failed, msg),
                         HisnFeedback.Severity.ERROR
                     )
                 )
@@ -737,11 +809,10 @@ class GuardianControlViewModel(
                             _events.send(GuardianControlEvent.SupervisionEnded)
                         } else {
                             val app = getApplication<Application>()
-                            val msg = err.localizedMessage?.takeIf { it.isNotBlank() }
-                                ?: app.getString(R.string.error_unknown)
+                            val msg = AccountabilityErrorResolver.resolveMessage(app, err)
                             _events.send(
                                 GuardianControlEvent.ShowFeedbackString(
-                                    app.getString(R.string.toast_guardian_remote_teardown_failed, msg),
+                                    localizedString(R.string.toast_guardian_remote_teardown_failed, msg),
                                     HisnFeedback.Severity.ERROR
                                 )
                             )
@@ -752,11 +823,10 @@ class GuardianControlViewModel(
                 if (e is CancellationException) throw e
                 Timber.tag(TAG).e(e, "Error cancelling pending remote teardown")
                 val app = getApplication<Application>()
-                val msg = e.localizedMessage?.takeIf { it.isNotBlank() }
-                    ?: app.getString(R.string.error_unknown)
+                val msg = AccountabilityErrorResolver.resolveMessage(app, e)
                 _events.send(
                     GuardianControlEvent.ShowFeedbackString(
-                        app.getString(R.string.toast_guardian_remote_teardown_failed, msg),
+                        localizedString(R.string.toast_guardian_remote_teardown_failed, msg),
                         HisnFeedback.Severity.ERROR
                     )
                 )
