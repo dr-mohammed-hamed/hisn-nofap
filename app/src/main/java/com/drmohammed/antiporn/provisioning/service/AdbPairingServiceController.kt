@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.provisioning.engine.ActivationOperationCoordinator
 import com.drmohammed.antiporn.provisioning.engine.DeviceOwnerPromoter
 import com.drmohammed.antiporn.provisioning.engine.DiscoveryAccessPolicy
 import com.drmohammed.antiporn.provisioning.engine.DiscoveryStopReason
@@ -50,16 +51,19 @@ internal object AdbPairingServiceController {
         if (flowMode != null && discoveryOwnerFlowMode != null && discoveryOwnerFlowMode != flowMode) return
         if (flowMode != null) discoveryOwnerFlowMode = flowMode
         if (isPairing) pairingDiscoveryStopReason = reason else connectDiscoveryStopReason = reason
+        ActivationOperationCoordinator.defaultInstance().updateDiscoveryStopReason(isPairing, reason)
     }
 
     fun resetChannelStopReason(isPairing: Boolean) {
         if (isPairing) pairingDiscoveryStopReason = DiscoveryStopReason.NONE
         else connectDiscoveryStopReason = DiscoveryStopReason.NONE
+        ActivationOperationCoordinator.defaultInstance().updateDiscoveryStopReason(isPairing, DiscoveryStopReason.NONE)
     }
 
     fun resetDiscoveryStopReasons() {
         pairingDiscoveryStopReason = DiscoveryStopReason.NONE
         connectDiscoveryStopReason = DiscoveryStopReason.NONE
+        ActivationOperationCoordinator.defaultInstance().resetDiscoveryStopReasons()
     }
 
     fun channelStopReason(isPairing: Boolean, flowMode: WirelessAdbFlowMode? = null): DiscoveryStopReason {

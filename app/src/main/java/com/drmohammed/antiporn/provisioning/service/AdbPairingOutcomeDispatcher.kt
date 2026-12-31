@@ -8,6 +8,8 @@ import com.drmohammed.antiporn.MainActivity
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.notification.registry.NotificationRegistry
 import com.drmohammed.antiporn.provisioning.coach.data.ActivationCoachStateStore
+import com.drmohammed.antiporn.provisioning.engine.ActivationFailureRouter
+import com.drmohammed.antiporn.provisioning.engine.ActivationNextStep
 import com.drmohammed.antiporn.provisioning.engine.AdbShellValidation
 import com.drmohammed.antiporn.provisioning.engine.BlockingSecondaryUser
 import com.drmohammed.antiporn.provisioning.engine.DeviceOwnerPromoter
@@ -384,18 +386,18 @@ internal object AdbPairingOutcomeDispatcher {
             is PromotionResult.OemPermissionRequired -> dispatchOemPermissionRequired(dispatchCtx, result.oemType, result.message)
             is PromotionResult.AccountsBlocking -> dispatchAccountsBlocking(dispatchCtx, result)
             is PromotionResult.Failure -> {
-                val alreadyInProgressMsg = dispatchCtx.context.getString(R.string.provisioning_error_already_in_progress)
-                if (DeviceOwnerPromoter.isPromotionActive && result.message == alreadyInProgressMsg) {
+                if (ActivationFailureRouter.isBusyFailure(result)) {
                     dispatchCtx.promptState.cancelPromotionWithoutStickyOutcome()
                     dispatchBusy(dispatchCtx.context, dispatchCtx.flowMode, dispatchCtx.allowDirectEnable)
-                    Timber.tag(TAG).i("Ignoring concurrent lock rejection because another promotion is active")
+                    Timber.tag(TAG).i("Ignoring concurrent lock rejection (BUSY) because another promotion is active")
                     return
                 }
+                val nextStep = ActivationFailureRouter.resolveNextStep(result.reason)
                 dispatchFailure(
                     dispatchCtx = dispatchCtx,
                     message = result.message,
-                    connectRecovery = result.reason == PromotionFailureReason.CONNECT_PORT_TIMEOUT,
-                    recoverableOnSamePort = result.reason == PromotionFailureReason.WRONG_PAIRING_CODE
+                    connectRecovery = nextStep == ActivationNextStep.ENTER_CONNECT_PORT,
+                    recoverableOnSamePort = nextStep == ActivationNextStep.RETRY_PAIRING_SAME_PORT
                 )
             }
         }

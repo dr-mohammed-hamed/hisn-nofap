@@ -148,6 +148,7 @@ val appModule = module {
     single { com.drmohammed.antiporn.assistant.domain.AssistantImageProcessor(androidContext()) }
     single { com.drmohammed.antiporn.assistant.domain.AssistantRepository(androidContext(), get(), get(), get()) }
     single { com.drmohammed.antiporn.provisioning.coach.data.ActivationCoachStateStore(androidContext()) }
+    single { com.drmohammed.antiporn.provisioning.engine.ActivationOperationCoordinator.defaultInstance() }
     single { com.drmohammed.antiporn.ui.onboarding.PostDoOnboardingStore(androidContext()) }
     single { com.drmohammed.antiporn.provisioning.coach.data.ActivationCoachRepository(androidContext(), get(), get(), get()) }
     single { com.drmohammed.antiporn.waqfa.data.WaqfaRetreatStatsStore(androidContext()) }
@@ -273,8 +274,8 @@ val appModule = module {
         )
     }
     viewModel { SystemAppsManagerViewModel(androidApplication()) }
-    viewModel { com.drmohammed.antiporn.provisioning.ui.ProvisioningWizardViewModel(androidApplication()) }
-    viewModel { com.drmohammed.antiporn.provisioning.ui.SilentActivationUpgradeViewModel(androidApplication()) }
+    viewModel { com.drmohammed.antiporn.provisioning.ui.ProvisioningWizardViewModel(androidApplication(), get()) }
+    viewModel { com.drmohammed.antiporn.provisioning.ui.SilentActivationUpgradeViewModel(androidApplication(), get()) }
     viewModel { SettingsViewModel(androidApplication(), get(), get(), get(), get()) }
     viewModel { com.drmohammed.antiporn.plus.ui.HisnPlusViewModel(get(), get()) }
     viewModel { com.drmohammed.antiporn.plus.ui.PlusCustomizationViewModel(androidApplication(), get(), get(), get(), get()) }

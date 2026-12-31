@@ -12,7 +12,13 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.drmohammed.antiporn.notification.registry.NotificationRegistry
+import com.drmohammed.antiporn.provisioning.engine.ActivationFailureRouter
+import com.drmohammed.antiporn.provisioning.engine.ActivationNextStep
+import com.drmohammed.antiporn.provisioning.engine.ActivationOperationCoordinator
+import com.drmohammed.antiporn.provisioning.engine.ActivationOperationOwner
+import com.drmohammed.antiporn.provisioning.engine.ActivationOperationState
 import com.drmohammed.antiporn.provisioning.engine.BlockingSecondaryUser
+import com.drmohammed.antiporn.provisioning.engine.CancelRequestResult
 import com.drmohammed.antiporn.provisioning.engine.DeviceOwnerPromoter
 import com.drmohammed.antiporn.provisioning.engine.OemPermissionMonitorHelper
 import com.drmohammed.antiporn.provisioning.engine.OemPermissionType
@@ -28,6 +34,7 @@ import com.drmohammed.antiporn.provisioning.profiles.DeviceActivationProfile
 import com.drmohammed.antiporn.provisioning.profiles.specs.DefaultAospProfile
 import com.drmohammed.antiporn.provisioning.service.AdbPairingNotificationFactory
 import com.drmohammed.antiporn.provisioning.service.AdbPairingNotificationService
+import com.drmohammed.antiporn.provisioning.service.ConnectRecoveryStore
 import com.drmohammed.antiporn.telemetry.SafeDpmGateway
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -134,8 +141,17 @@ sealed class ProvisioningWizardEvent {
  * in [viewModelScope] so configuration changes never cancel an active Device Owner promotion.
  */
 class ProvisioningWizardViewModel(
-    application: Application
+    application: Application,
+    private val operationCoordinator: ActivationOperationCoordinator = ActivationOperationCoordinator.defaultInstance()
 ) : AndroidViewModel(application) {
+
+    val operationState: StateFlow<ActivationOperationState> = operationCoordinator.state
+
+    fun requestCancelActiveOperation(expectedOperationId: Long? = operationState.value.operationId.takeIf { it > 0L }): CancelRequestResult =
+        operationCoordinator.requestCancellation(
+            expectedOperationId = expectedOperationId,
+            requesterOwner = ActivationOperationOwner.WIZARD_UI
+        )
 
     @VisibleForTesting
     internal var ioDispatcher: CoroutineDispatcher = Dispatchers.IO
@@ -149,7 +165,13 @@ class ProvisioningWizardViewModel(
     @VisibleForTesting
     internal var pairAndPromoteAction: suspend (Int, Int, String) -> PromotionResult =
         { pairingPort, connectPort, code ->
-            DeviceOwnerPromoter.pairAndPromote(getApplication(), pairingPort, connectPort, code)
+            DeviceOwnerPromoter.pairAndPromote(
+                getApplication(),
+                pairingPort,
+                connectPort,
+                code,
+                owner = ActivationOperationOwner.WIZARD_UI
+            )
         }
 
     @VisibleForTesting
@@ -160,7 +182,8 @@ class ProvisioningWizardViewModel(
                 connectPort = connectPort,
                 approvedUserIds = approvedUserIds,
                 explicitUserConsentConfirmed = true,
-                expectedSnapshots = pendingExpectedSnapshots
+                expectedSnapshots = pendingExpectedSnapshots,
+                owner = ActivationOperationOwner.WIZARD_UI
             )
         }
 
@@ -168,16 +191,25 @@ class ProvisioningWizardViewModel(
 
     @VisibleForTesting
     internal var promoteIfAlreadyPairedAction: suspend (Int) -> PromotionResult = { connectPort ->
-        DeviceOwnerPromoter.promoteIfAlreadyPaired(getApplication(), connectPort)
+        DeviceOwnerPromoter.promoteIfAlreadyPaired(
+            getApplication(),
+            connectPort,
+            owner = ActivationOperationOwner.WIZARD_UI
+        )
     }
 
     @VisibleForTesting
     internal var resumeConnectDiscoveryAction: suspend (Int) -> PromotionResult = { attempt ->
-        DeviceOwnerPromoter.promoteIfAlreadyPaired(getApplication(), 0, resumeAttempt = attempt)
+        DeviceOwnerPromoter.promoteIfAlreadyPaired(
+            getApplication(),
+            0,
+            resumeAttempt = attempt,
+            owner = ActivationOperationOwner.WIZARD_UI
+        )
     }
 
     @VisibleForTesting
-    internal var isPromotionActiveCheck: () -> Boolean = { DeviceOwnerPromoter.isPromotionActive }
+    internal var isPromotionActiveCheck: () -> Boolean = { operationCoordinator.state.value.isActive }
 
     @VisibleForTesting
     internal var isDeviceOwnerCheck: () -> Boolean = { SafeDpmGateway.isDeviceOwner(getApplication()) }
@@ -213,9 +245,16 @@ class ProvisioningWizardViewModel(
     }
 
     private val keyStateSeq = AtomicLong(0L)
+    private val recoveryReadSeq = AtomicLong(0L)
     private var readinessRefreshJob: Job? = null
     private var profileWarmJob: Job? = null
     private var externalOutcomeKeyJob: Job? = null
+    private var recoveryLoadJob: Job? = null
+
+    @VisibleForTesting
+    internal var connectRecoveryStageReader: (Context) -> ConnectRecoveryStore.Stage? = { ctx ->
+        ConnectRecoveryStore.readStage(ctx, WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING)
+    }
 
     @VisibleForTesting
     internal var stopOwnedServiceAction: (Context) -> Unit = { ctx ->
@@ -372,7 +411,50 @@ class ProvisioningWizardViewModel(
     }
 
     fun enterConnectRecovery() {
-        _uiState.update { it.copy(isConnectRecovery = true, resumeConnectDiscoveryAttempt = null, connectDiscoveryAttempt = 0, isManualPortExpanded = true, manualConnectPort = null, discoveredConnectPort = 0) }
+        _uiState.update {
+            if (it.isConnectRecovery) it
+            else it.copy(
+                isConnectRecovery = true,
+                resumeConnectDiscoveryAttempt = null,
+                connectDiscoveryAttempt = 0,
+                isManualPortExpanded = true,
+                manualConnectPort = null,
+                discoveredConnectPort = 0
+            )
+        }
+    }
+
+    /**
+     * Reads [ConnectRecoveryStore] off the Main thread with a sequence guard so stale reads
+     * never overwrite newer user edits or active promotion state, and re-entering `MANUAL_REQUIRED`
+     * never wipes a manually typed connect port.
+     */
+    fun loadConnectRecoveryStateAsync(context: Context) {
+        if (_uiState.value.isPromoting || isPromotionActiveCheck()) return
+        val appCtx = safeAppContext(context)
+        val seq = recoveryReadSeq.incrementAndGet()
+        recoveryLoadJob?.cancel()
+        recoveryLoadJob = workScope.launch(ioDispatcher) {
+            val isDo = runCatching { isDeviceOwnerCheck() }.getOrDefault(false)
+            if (isDo) return@launch
+            val stage = try {
+                connectRecoveryStageReader(appCtx)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "Failed reading ConnectRecoveryStore off Main thread")
+                return@launch
+            }
+            currentCoroutineContext().ensureActive()
+            if (seq < recoveryReadSeq.get() || _uiState.value.isPromoting || isPromotionActiveCheck()) return@launch
+            setConnectDiscoveryAttempt(0)
+            when (stage) {
+                ConnectRecoveryStore.Stage.MANUAL_REQUIRED -> enterConnectRecovery()
+                ConnectRecoveryStore.Stage.FIRST_PENDING -> offerConnectDiscoveryResume(1)
+                ConnectRecoveryStore.Stage.SECOND_PENDING -> offerConnectDiscoveryResume(2)
+                null -> exitConnectRecovery()
+            }
+        }
     }
 
     fun offerConnectDiscoveryResume(attempt: Int) {
@@ -500,8 +582,7 @@ class ProvisioningWizardViewModel(
                 }
                 handlePromotionResult(result)
                 if (result is PromotionResult.Failure &&
-                    result.reason != PromotionFailureReason.CONNECT_PORT_TIMEOUT &&
-                    result.reason != PromotionFailureReason.ACK_REQUIRED
+                    !ActivationFailureRouter.shouldPreserveConnectRecovery(result.reason)
                 ) {
                     exitConnectRecovery()
                 }
@@ -716,8 +797,14 @@ class ProvisioningWizardViewModel(
                 )
             }
             is PromotionResult.Failure -> {
-                if (result.reason == PromotionFailureReason.CONNECT_PORT_TIMEOUT) enterConnectRecovery()
-                else _events.send(ProvisioningWizardEvent.PromotionFailed(result.message))
+                if (ActivationFailureRouter.isBusyFailure(result)) {
+                    Timber.tag(TAG).i("Ignoring concurrent BUSY lock rejection in Wizard VM")
+                    return
+                }
+                when (ActivationFailureRouter.resolveNextStep(result.reason)) {
+                    ActivationNextStep.ENTER_CONNECT_PORT -> enterConnectRecovery()
+                    else -> _events.send(ProvisioningWizardEvent.PromotionFailed(result.message))
+                }
             }
         }
     }

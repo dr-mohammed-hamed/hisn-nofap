@@ -32,6 +32,7 @@ import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.accessibility.control.AccessibilitySelfActivator
 import com.drmohammed.antiporn.accessibility.ui.AccessibilityActivationOutcome
 import com.drmohammed.antiporn.databinding.ActivitySilentActivationUpgradeBinding
+import com.drmohammed.antiporn.provisioning.engine.ActivationOperationState
 import com.drmohammed.antiporn.provisioning.engine.DeviceOwnerPromoter
 import com.drmohammed.antiporn.provisioning.profiles.ActivationProfileRegistry
 import com.drmohammed.antiporn.provisioning.engine.OemPermissionType
@@ -44,7 +45,6 @@ import com.drmohammed.antiporn.provisioning.engine.WirelessAdbFlowMode
 import com.drmohammed.antiporn.provisioning.receiver.PairingCodeReceiver
 import com.drmohammed.antiporn.provisioning.service.AdbPairingNotificationService
 import com.drmohammed.antiporn.provisioning.service.AdbPairingOutcomeDispatcher
-import com.drmohammed.antiporn.provisioning.service.ConnectRecoveryStore
 import com.drmohammed.antiporn.ui.guide.FeatureGuideBottomSheet
 import com.google.android.material.color.MaterialColors
 import kotlinx.coroutines.CancellationException
@@ -223,15 +223,7 @@ class SilentActivationUpgradeActivity : AppCompatActivity() {
         registerSilentUpgradeReceiver()
         registerPermissionMonitorObserver()
         if (!devOptionsHandler.isReviewingDevOptions && !viewModel.uiState.value.isPromoting && !DeviceOwnerPromoter.isPromotionActive) {
-            viewModel.setConnectDiscoveryAttempt(0)
-            when (ConnectRecoveryStore.readStage(this, WirelessAdbFlowMode.SILENT_PERMISSION_UPGRADE)) {
-                ConnectRecoveryStore.Stage.MANUAL_REQUIRED -> if (!viewModel.uiState.value.isConnectRecovery) {
-                    viewModel.enterConnectRecovery()
-                }
-                ConnectRecoveryStore.Stage.FIRST_PENDING -> viewModel.offerConnectDiscoveryResume(1)
-                ConnectRecoveryStore.Stage.SECOND_PENDING -> viewModel.offerConnectDiscoveryResume(2)
-                null -> viewModel.exitConnectRecovery()
-            }
+            viewModel.loadConnectRecoveryStateAsync(this)
         }
         wifiWatcher.startWatching()
     }
@@ -381,7 +373,7 @@ class SilentActivationUpgradeActivity : AppCompatActivity() {
         }
 
         binding.btnFastPathActivate.setOnClickListener {
-            val state = viewModel.uiState.value
+            val state = effectiveUiState()
             if (state.isPromoting) return@setOnClickListener
             if (state.isConnectRecovery ||
                 state.resumeConnectDiscoveryAttempt != null ||
@@ -400,23 +392,26 @@ class SilentActivationUpgradeActivity : AppCompatActivity() {
         }
 
         binding.btnToggleManualPorts.setOnClickListener {
+            if (effectiveUiState().isPromoting) return@setOnClickListener
             viewModel.toggleManualPortsExpanded()
         }
 
         binding.etPairingCode.doAfterTextChanged {
             viewModel.clearError()
-            updateSubmitButtonState(viewModel.uiState.value)
+            updateSubmitButtonState(effectiveUiState())
         }
 
         binding.etManualPairingPort.doAfterTextChanged { syncManualPortsFromInputs() }
         binding.etManualConnectPort.doAfterTextChanged { syncManualPortsFromInputs() }
 
         binding.btnSubmitPairing.setOnClickListener {
+            if (effectiveUiState().isPromoting) return@setOnClickListener
             val code = binding.etPairingCode.text?.toString().orEmpty()
             viewModel.submitPairingCode(this, code, allowDirectEnable)
         }
 
         binding.btnOemOpenDevOptions.setOnClickListener {
+            if (effectiveUiState().isPromoting) return@setOnClickListener
             OemDeveloperSettingNavigator.openPermissionMonitorSetting(
                 this,
                 viewModel.uiState.value.oemGuidance
@@ -424,6 +419,7 @@ class SilentActivationUpgradeActivity : AppCompatActivity() {
         }
 
         binding.btnOemRetryNow.setOnClickListener {
+            if (effectiveUiState().isPromoting) return@setOnClickListener
             AdbPairingNotificationService.clearStickyOutcome(this, suppressReprompt = true)
             viewModel.clearOemGuidance()
             viewModel.retryWithExistingPairing(this, allowDirectEnable)
@@ -450,9 +446,15 @@ class SilentActivationUpgradeActivity : AppCompatActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch {
+                    viewModel.operationState.collect { opState ->
+                        if (isFinishing || isDestroyed) return@collect
+                        renderState(effectiveUiState(viewModel.uiState.value, opState))
+                    }
+                }
+                launch {
                     viewModel.uiState.collect { state ->
                         if (isFinishing || isDestroyed) return@collect
-                        renderState(state)
+                        renderState(effectiveUiState(state, viewModel.operationState.value))
                     }
                 }
                 launch {
@@ -473,6 +475,11 @@ class SilentActivationUpgradeActivity : AppCompatActivity() {
             }
         }
     }
+
+    private fun effectiveUiState(
+        state: SilentUpgradeUiState = viewModel.uiState.value,
+        opState: ActivationOperationState = viewModel.operationState.value
+    ): SilentUpgradeUiState = state.copy(isPromoting = state.isPromoting || opState.isActive)
 
     private fun renderState(state: SilentUpgradeUiState) {
         binding.progressPromoting.isVisible = state.isPromoting

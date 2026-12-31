@@ -19,7 +19,6 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import timber.log.Timber
@@ -36,6 +35,7 @@ enum class OemPermissionType {
 
 enum class PromotionFailureReason {
     OTHER,
+    BUSY,
     CONNECT_PORT_TIMEOUT,
     ACK_REQUIRED,
     NOT_PAIRED,
@@ -101,18 +101,29 @@ object DeviceOwnerPromoter {
     private const val LOOPBACK_CONNECT_TIMEOUT_MS = 2_500L
     private const val MAX_DNS_HOST_LENGTH = 253
     private val DNS_LABEL_REGEX = Regex("^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$")
-    private val promotionMutex = Mutex()
     private val promotionConnected = java.util.concurrent.atomic.AtomicBoolean(false)
     private val pairingSucceededInRun = java.util.concurrent.atomic.AtomicBoolean(false)
     private val keyResumableInRun = java.util.concurrent.atomic.AtomicBoolean(false)
     private val hasPairingContext = java.util.concurrent.atomic.AtomicBoolean(false)
+    @Volatile
+    private var activeOperationHandle: ActivationOperationCoordinator.OperationHandle? = null
+
+    private val coordinator: ActivationOperationCoordinator
+        get() = ActivationOperationCoordinator.defaultInstance()
 
     @VisibleForTesting
     internal fun promotionTimeoutMs(sdkInt: Int = Build.VERSION.SDK_INT): Long =
         if (sdkInt == Build.VERSION_CODES.R) PROMOTION_TIMEOUT_API30_MS else PROMOTION_TIMEOUT_MS
 
     val isPromotionActive: Boolean
-        get() = promotionMutex.isLocked
+        get() = coordinator.isOperationActive
+
+    private fun enterSystemMutationOrCancel(stageLabel: String) {
+        val handle = activeOperationHandle
+        if (handle != null && !handle.tryEnterSystemMutation()) {
+            throw CancellationException("Activation cancelled before entering $stageLabel")
+        }
+    }
 
     internal fun hasVerifiedPairingKey(context: Context): Boolean =
         AdbPairingKeyStore.hasVerifiedPairingKey(context)
@@ -152,7 +163,8 @@ object DeviceOwnerPromoter {
         context: Context,
         pairingPort: Int,
         connectPort: Int,
-        pairingCode: String
+        pairingCode: String,
+        owner: ActivationOperationOwner = ActivationOperationOwner.UNKNOWN
     ): PromotionResult = withContext(Dispatchers.IO) {
         val appContext = context.applicationContext ?: context
         val timeoutMs = promotionTimeoutMs()
@@ -165,13 +177,16 @@ object DeviceOwnerPromoter {
             ownsRecovery = true,
             applyOuterTimeout = false,
             allowDoTimeoutSuccessRecovery = true,
-            requiresPairingPhase = true
+            requiresPairingPhase = true,
+            owner = owner,
+            kind = ActivationOperationKind.PAIR_AND_PROMOTE
         ) { startTime ->
             ConnectRecoveryStore.clear(appContext, WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING)
             val filesDir = appContext.filesDir ?: return@runWithPromotionLockAndTimeout PromotionResult.Failure(
                 localizedString(appContext, R.string.provisioning_error_unknown) ?: "Storage unavailable."
             )
             val keyProvider = FileKeyProvider(File(filesDir, ADB_KEY_FILENAME))
+            activeOperationHandle?.transitionStage(ActivationOperationStage.PAIRING)
             runPairAndConnectFlow(
                 appContext = appContext,
                 pairingPort = pairingPort,
@@ -189,6 +204,7 @@ object DeviceOwnerPromoter {
                 livePrivateKeyBytesProvider = { readLivePrivateKeyBytesSafely(keyProvider) }
             ) { keyResumable ->
                 Timber.tag(TAG).i("Pairing handshake successful! Waiting 500ms for adbd key persistence...")
+                activeOperationHandle?.transitionStage(ActivationOperationStage.CONNECT_DISCOVERY)
                 val promotionStartTime = SystemClock.elapsedRealtime()
                 try {
                     withTimeout(timeoutMs) {
@@ -205,6 +221,7 @@ object DeviceOwnerPromoter {
                             justPairedInCurrentRun = true,
                             keyVerifiedForRetry = keyResumable
                         ) { client, reconnectProvider, recoveryReconnectProvider ->
+                            enterSystemMutationOrCancel("executeZeroAccountPromotion")
                             AdbPromotionExecutor.executeZeroAccountPromotion(
                                 appContext, client, adminComponent, 0, reconnectProvider, remainingBudgetProvider, recoveryReconnectProvider
                             )
@@ -214,6 +231,7 @@ object DeviceOwnerPromoter {
                     }
                 } catch (te: TimeoutCancellationException) {
                     currentCoroutineContext().ensureActive()
+                    activeOperationHandle?.transitionStage(ActivationOperationStage.RECOVERING)
                     resolveTimeoutRecoveryOutcome(
                         appContext = appContext,
                         te = te,
@@ -235,7 +253,8 @@ object DeviceOwnerPromoter {
         context: Context,
         pairingPort: Int,
         connectPort: Int,
-        pairingCode: String
+        pairingCode: String,
+        owner: ActivationOperationOwner = ActivationOperationOwner.UNKNOWN
     ): PromotionResult = withContext(Dispatchers.IO) {
         val appContext = context.applicationContext ?: context
         val timeoutMs = promotionTimeoutMs()
@@ -249,7 +268,9 @@ object DeviceOwnerPromoter {
             applyOuterTimeout = false,
             allowDoTimeoutSuccessRecovery = false,
             requiresPairingPhase = true,
-            flowMode = WirelessAdbFlowMode.SILENT_PERMISSION_UPGRADE
+            flowMode = WirelessAdbFlowMode.SILENT_PERMISSION_UPGRADE,
+            owner = owner,
+            kind = ActivationOperationKind.PAIR_AND_SILENT_UPGRADE
         ) { startTime ->
             AdbSilentUpgradeExecutor.verifyPreconditions(appContext)?.let { return@runWithPromotionLockAndTimeout it }
             ConnectRecoveryStore.clear(appContext, WirelessAdbFlowMode.SILENT_PERMISSION_UPGRADE)
@@ -257,6 +278,7 @@ object DeviceOwnerPromoter {
                 localizedString(appContext, R.string.provisioning_error_unknown) ?: "Storage unavailable."
             )
             val keyProvider = FileKeyProvider(File(filesDir, ADB_KEY_FILENAME))
+            activeOperationHandle?.transitionStage(ActivationOperationStage.PAIRING)
             runPairAndConnectFlow(
                 appContext = appContext,
                 pairingPort = pairingPort,
@@ -274,6 +296,7 @@ object DeviceOwnerPromoter {
                 livePrivateKeyBytesProvider = { readLivePrivateKeyBytesSafely(keyProvider) }
             ) { keyResumable ->
                 Timber.tag(TAG).i("Silent upgrade pairing handshake succeeded")
+                activeOperationHandle?.transitionStage(ActivationOperationStage.CONNECT_DISCOVERY)
                 val promotionStartTime = SystemClock.elapsedRealtime()
                 try {
                     withTimeout(timeoutMs) {
@@ -290,6 +313,7 @@ object DeviceOwnerPromoter {
                             justPairedInCurrentRun = true,
                             keyVerifiedForRetry = keyResumable
                         ) { client, reconnectProvider, _ ->
+                            enterSystemMutationOrCancel("executeSilentPermissionUpgrade")
                             AdbSilentUpgradeExecutor.executeSilentPermissionUpgrade(appContext, client, reconnectProvider)
                         }
                         recordSilentUpgradeOutcome(appContext, finalResult, SystemClock.elapsedRealtime() - promotionStartTime)
@@ -297,6 +321,7 @@ object DeviceOwnerPromoter {
                     }
                 } catch (te: TimeoutCancellationException) {
                     currentCoroutineContext().ensureActive()
+                    activeOperationHandle?.transitionStage(ActivationOperationStage.RECOVERING)
                     resolveTimeoutRecoveryOutcome(
                         appContext = appContext,
                         te = te,
@@ -386,26 +411,32 @@ object DeviceOwnerPromoter {
     suspend fun upgradeSilentPermissionsIfAlreadyPaired(
         context: Context,
         connectPort: Int,
-        resumeAttempt: Int? = null
+        resumeAttempt: Int? = null,
+        owner: ActivationOperationOwner = ActivationOperationOwner.UNKNOWN
     ): PromotionResult = withContext(Dispatchers.IO) {
         val appContext = context.applicationContext ?: context
         val timeoutMs = promotionTimeoutMs()
         runWithPromotionLockAndTimeout(
-            appContext,
-            timeoutMs,
+            appContext = appContext,
+            timeoutMs = timeoutMs,
             checkDangerAck = false,
             operationName = "upgradeSilentPermissionsIfAlreadyPaired",
             exceptionEventName = "SILENT_UPGRADE_CONNECT_EXCEPTION",
             ownsRecovery = true,
-            flowMode = WirelessAdbFlowMode.SILENT_PERMISSION_UPGRADE
+            flowMode = WirelessAdbFlowMode.SILENT_PERMISSION_UPGRADE,
+            owner = owner,
+            kind = ActivationOperationKind.SILENT_UPGRADE_EXISTING_KEY
         ) { startTime ->
             AdbSilentUpgradeExecutor.verifyPreconditions(appContext)?.let { return@runWithPromotionLockAndTimeout it }
             val keyFile = AdbPairingKeyStore.keyFile(appContext)
             if (keyFile == null || !isResumableSavedKey(appContext)) {
                 return@runWithPromotionLockAndTimeout PromotionResult.Failure(
-                    localizedString(appContext, R.string.provisioning_error_not_paired) ?: "Device has not been paired yet."
+                    message = localizedString(appContext, R.string.provisioning_error_not_paired) ?: "Device has not been paired yet.",
+                    reason = PromotionFailureReason.NOT_PAIRED,
+                    allowKeyInvalidation = false
                 )
             }
+            activeOperationHandle?.transitionStage(ActivationOperationStage.CONNECT_DISCOVERY)
             val keyProvider = FileKeyProvider(keyFile)
             val remainingBudgetProvider: () -> Long = { (startTime + timeoutMs) - SystemClock.elapsedRealtime() }
             val finalResult = connectWithRetry(
@@ -417,6 +448,7 @@ object DeviceOwnerPromoter {
                 flowMode = WirelessAdbFlowMode.SILENT_PERMISSION_UPGRADE,
                 remainingBudgetProvider = remainingBudgetProvider
             ) { client, reconnectProvider, _ ->
+                enterSystemMutationOrCancel("executeSilentPermissionUpgrade")
                 AdbSilentUpgradeExecutor.executeSilentPermissionUpgrade(appContext, client, reconnectProvider)
             }
             recordSilentUpgradeOutcome(appContext, finalResult, SystemClock.elapsedRealtime() - startTime)
@@ -493,24 +525,34 @@ object DeviceOwnerPromoter {
         caller = pairExecutor
     )
 
-    suspend fun promoteIfAlreadyPaired(context: Context, connectPort: Int, resumeAttempt: Int? = null): PromotionResult = withContext(Dispatchers.IO) {
+    suspend fun promoteIfAlreadyPaired(
+        context: Context,
+        connectPort: Int,
+        resumeAttempt: Int? = null,
+        owner: ActivationOperationOwner = ActivationOperationOwner.UNKNOWN
+    ): PromotionResult = withContext(Dispatchers.IO) {
         val appContext = context.applicationContext ?: context
         val timeoutMs = promotionTimeoutMs()
         runWithPromotionLockAndTimeout(
-            appContext,
-            timeoutMs,
-            true,
-            "promoteIfAlreadyPaired",
-            "PAIR_AND_PROMOTE_EXCEPTION",
+            appContext = appContext,
+            timeoutMs = timeoutMs,
+            checkDangerAck = true,
+            operationName = "promoteIfAlreadyPaired",
+            exceptionEventName = "PAIR_AND_PROMOTE_EXCEPTION",
             ownsRecovery = true,
-            allowDoTimeoutSuccessRecovery = true
+            allowDoTimeoutSuccessRecovery = true,
+            owner = owner,
+            kind = ActivationOperationKind.PROMOTE_EXISTING_KEY
         ) { startTime ->
             val keyFile = AdbPairingKeyStore.keyFile(appContext)
             if (keyFile == null || !isResumableSavedKey(appContext)) {
                 return@runWithPromotionLockAndTimeout PromotionResult.Failure(
-                    localizedString(appContext, R.string.provisioning_error_not_paired) ?: "Device has not been paired yet."
+                    message = localizedString(appContext, R.string.provisioning_error_not_paired) ?: "Device has not been paired yet.",
+                    reason = PromotionFailureReason.NOT_PAIRED,
+                    allowKeyInvalidation = false
                 )
             }
+            activeOperationHandle?.transitionStage(ActivationOperationStage.CONNECT_DISCOVERY)
             val keyProvider = FileKeyProvider(keyFile)
             val adminComponent = ComponentName(appContext, AdminReceiver::class.java).flattenToShortString()
             val remainingBudgetProvider: () -> Long = { (startTime + timeoutMs) - SystemClock.elapsedRealtime() }
@@ -522,6 +564,7 @@ object DeviceOwnerPromoter {
                 startAttempt = resumeAttempt ?: 1,
                 remainingBudgetProvider = remainingBudgetProvider
             ) { client, reconnectProvider, recoveryReconnectProvider ->
+                enterSystemMutationOrCancel("executeZeroAccountPromotion")
                 AdbPromotionExecutor.executeZeroAccountPromotion(
                     appContext, client, adminComponent, 0, reconnectProvider, remainingBudgetProvider, recoveryReconnectProvider
                 )
@@ -541,7 +584,8 @@ object DeviceOwnerPromoter {
         connectPort: Int,
         approvedUserIds: Set<Int>,
         explicitUserConsentConfirmed: Boolean,
-        expectedSnapshots: Map<Int, UserRemovalTargetSnapshot> = emptyMap()
+        expectedSnapshots: Map<Int, UserRemovalTargetSnapshot> = emptyMap(),
+        owner: ActivationOperationOwner = ActivationOperationOwner.UNKNOWN
     ): PromotionResult = withContext(Dispatchers.IO) {
         val appContext = context.applicationContext ?: context
         if (!explicitUserConsentConfirmed || approvedUserIds.isEmpty() || approvedUserIds.any { it <= 0 }) {
@@ -551,19 +595,24 @@ object DeviceOwnerPromoter {
         }
         val timeoutMs = promotionTimeoutMs()
         runWithPromotionLockAndTimeout(
-            appContext,
-            timeoutMs,
-            false,
-            "removeSecondaryUsersAndPromote",
-            "REMOVE_USERS_AND_PROMOTE_EXCEPTION",
-            allowDoTimeoutSuccessRecovery = true
+            appContext = appContext,
+            timeoutMs = timeoutMs,
+            checkDangerAck = false,
+            operationName = "removeSecondaryUsersAndPromote",
+            exceptionEventName = "REMOVE_USERS_AND_PROMOTE_EXCEPTION",
+            allowDoTimeoutSuccessRecovery = true,
+            owner = owner,
+            kind = ActivationOperationKind.REMOVE_USERS_AND_PROMOTE
         ) { startTime ->
             val keyFile = AdbPairingKeyStore.keyFile(appContext)
             if (keyFile == null || !isResumableSavedKey(appContext)) {
                 return@runWithPromotionLockAndTimeout PromotionResult.Failure(
-                    localizedString(appContext, R.string.provisioning_error_adb_not_paired) ?: "Wireless pairing session expired."
+                    message = localizedString(appContext, R.string.provisioning_error_adb_not_paired) ?: "Wireless pairing session expired.",
+                    reason = PromotionFailureReason.NOT_PAIRED,
+                    allowKeyInvalidation = false
                 )
             }
+            activeOperationHandle?.transitionStage(ActivationOperationStage.CONNECT_DISCOVERY)
             val keyProvider = FileKeyProvider(keyFile)
             val adminComponent = ComponentName(appContext, AdminReceiver::class.java).flattenToShortString()
             val remainingBudgetProvider: () -> Long = { (startTime + timeoutMs) - SystemClock.elapsedRealtime() }
@@ -573,6 +622,7 @@ object DeviceOwnerPromoter {
                 keyProvider,
                 remainingBudgetProvider = remainingBudgetProvider
             ) { client, reconnectProvider, recoveryReconnectProvider ->
+                enterSystemMutationOrCancel("removeApprovedUsers")
                 val pollBudgetMs = (remainingBudgetProvider() - MIN_PROMOTION_CONNECT_RESERVE_MS)
                     .coerceIn(0L, AdbSecondaryUserInspector.TOTAL_REMOVAL_POLL_TIMEOUT_MS)
                 val outcome = AdbSecondaryUserInspector.removeApprovedUsers(
@@ -641,129 +691,147 @@ object DeviceOwnerPromoter {
      */
     suspend fun healStrandedPackagesViaAdb(context: Context, connectPort: Int): HealingOutcome = withContext(Dispatchers.IO) {
         val appContext = context.applicationContext ?: context
-        if (!promotionMutex.tryLock()) {
-            return@withContext HealingOutcome.Failed(
-                localizedString(appContext, R.string.provisioning_error_already_in_progress) ?: "Promotion already in progress."
-            )
-        }
-        try {
-            val initialLedger = when (val initialRead = ProvisioningFreezeRecoveryStore.readPendingLedgerResult(appContext)) {
-                is LedgerReadResult.Empty -> return@withContext HealingOutcome.NothingToHeal
-                is LedgerReadResult.Loaded -> initialRead.ledger
-                is LedgerReadResult.Corrupt -> {
-                    Timber.tag(TAG).e(initialRead.error, "Refusing to heal or clear corrupt freeze recovery ledger")
-                    return@withContext HealingOutcome.Failed(
-                        localizedString(appContext, R.string.provisioning_error_freeze_ledger_corrupt)
-                            ?: localizedString(appContext, R.string.provisioning_error_heal_failed)
-                            ?: "Freeze recovery ledger is unreadable."
-                    )
-                }
-            }
-            // Intentionally check raw key existence for freeze-recovery healing (last-resort pass under pending ledger).
-            val keyFile = File(appContext.filesDir, ADB_KEY_FILENAME)
-            if (!keyFile.exists()) return@withContext HealingOutcome.NotPaired
-
-            val healStart = SystemClock.elapsedRealtime()
-            val remainingBudgetProvider: () -> Long = { (healStart + HEAL_TIMEOUT_MS) - SystemClock.elapsedRealtime() }
-            withTimeout(HEAL_TIMEOUT_MS) {
-                var probedLoopbackPorts: Set<Int> = emptySet()
-                val resolution = resolveConnectPort(
-                    appContext = appContext,
-                    connectPort = connectPort,
-                    remainingBudgetProvider = remainingBudgetProvider,
-                    probeReserveBudgetMs = HEAL_PROBE_RESERVE_MS,
-                    onLoopbackCandidates = { probedLoopbackPorts = it.toSet() }
-                )
-                val candidatePorts = (listOf(resolution.primaryPort) + resolution.fallbackPorts)
-                    .filter { it in 1..65535 }
-                    .distinct()
-                if (candidatePorts.isEmpty()) {
-                    return@withTimeout HealingOutcome.Failed(
-                        localizedString(appContext, R.string.provisioning_error_heal_failed)
-                            ?: "Could not connect over Wireless ADB to heal stranded packages."
-                    )
-                }
-                val keyProvider = FileKeyProvider(keyFile)
-                var freshClient: OwnedAdbSession? = null
-                for ((index, candidatePort) in candidatePorts.withIndex()) {
-                    val remainingBudgetMs = remainingBudgetProvider()
-                    if (index > 0 && remainingBudgetMs <= MIN_CONNECT_CANDIDATE_BUDGET_MS) break
-                    val hostsOverride = if (candidatePort in probedLoopbackPorts) listOf(LOCALHOST) else null
-                    val connectTimeoutMs = if (hostsOverride != null) {
-                        computeLoopbackCandidateTimeoutMs(
-                            candidateIndex = index,
-                            remainingBudgetMs = remainingBudgetMs,
-                            reserveBudgetMs = MIN_CONNECT_CANDIDATE_BUDGET_MS
-                        ) ?: break
-                    } else {
-                        remainingBudgetMs.coerceAtMost(AdbConnectSessionController.DEFAULT_TLS_CONNECT_TIMEOUT_MS)
-                            .takeIf { it > 0L } ?: break
-                    }
-                    freshClient = openFreshAdbClient(
-                        appContext = appContext,
-                        fallbackPort = candidatePort,
-                        keyProvider = keyProvider,
-                        hostsOverride = hostsOverride,
-                        connectTimeoutMs = connectTimeoutMs,
-                        remainingBudgetProvider = remainingBudgetProvider
-                    )
-                    if (freshClient != null) break
-                }
-                val activeClient = freshClient
-                    ?: return@withTimeout HealingOutcome.Failed(
-                        localizedString(appContext, R.string.provisioning_error_heal_failed)
-                            ?: "Could not connect over Wireless ADB to heal stranded packages."
-                    )
-                val healed = activeClient.use { client -> AdbPackageFreezeManager.healStrandedPackagesViaAdb(appContext, client) }
-                when (val afterRead = ProvisioningFreezeRecoveryStore.readPendingLedgerResult(appContext)) {
-                    is LedgerReadResult.Empty -> {
-                        AdbShellValidation.cancelFreezeRecoveryNotification(appContext)
-                        if (SafeDpmGateway.isDeviceOwner(appContext)) {
-                            deleteAdbPairingKey(appContext, forceEvenIfPendingLedger = false)
-                        }
-                        if (healed > 0) HealingOutcome.Healed(healed) else HealingOutcome.NothingToHeal
-                    }
+        val runResult = coordinator.runExclusive(
+            flowMode = WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING,
+            owner = ActivationOperationOwner.FREEZE_RECOVERY,
+            kind = ActivationOperationKind.HEAL_STRANDED_PACKAGES,
+            outcomeClassifier = ActivationOperationCoordinator::classifyHealingOutcome
+        ) { handle ->
+            activeOperationHandle = handle
+            try {
+                val initialLedger = when (val initialRead = ProvisioningFreezeRecoveryStore.readPendingLedgerResult(appContext)) {
+                    is LedgerReadResult.Empty -> return@runExclusive HealingOutcome.NothingToHeal
+                    is LedgerReadResult.Loaded -> initialRead.ledger
                     is LedgerReadResult.Corrupt -> {
-                        Timber.tag(TAG).e(afterRead.error, "Freeze recovery ledger unreadable after heal pass")
-                        HealingOutcome.Failed(
+                        Timber.tag(TAG).e(initialRead.error, "Refusing to heal or clear corrupt freeze recovery ledger")
+                        return@runExclusive HealingOutcome.Failed(
                             localizedString(appContext, R.string.provisioning_error_freeze_ledger_corrupt)
                                 ?: localizedString(appContext, R.string.provisioning_error_heal_failed)
                                 ?: "Freeze recovery ledger is unreadable."
                         )
                     }
-                    is LedgerReadResult.Loaded -> {
-                        val remaining = ProvisioningFreezeRecoveryStore.findStillDisabledTrackedPackages(appContext)
-                        when {
-                            remaining.isEmpty() -> {
-                                AdbShellValidation.cancelFreezeRecoveryNotification(appContext)
-                                val inferredHealed = if (healed > 0) healed else initialLedger.packages.size
-                                if (inferredHealed > 0) HealingOutcome.Healed(inferredHealed) else HealingOutcome.NothingToHeal
+                }
+                // Intentionally check raw key existence for freeze-recovery healing (last-resort pass under pending ledger).
+                val keyFile = File(appContext.filesDir, ADB_KEY_FILENAME)
+                if (!keyFile.exists()) return@runExclusive HealingOutcome.NotPaired
+
+                handle.transitionStage(ActivationOperationStage.CONNECT_DISCOVERY)
+                val healStart = SystemClock.elapsedRealtime()
+                val remainingBudgetProvider: () -> Long = { (healStart + HEAL_TIMEOUT_MS) - SystemClock.elapsedRealtime() }
+                withTimeout(HEAL_TIMEOUT_MS) {
+                    var probedLoopbackPorts: Set<Int> = emptySet()
+                    val resolution = resolveConnectPort(
+                        appContext = appContext,
+                        connectPort = connectPort,
+                        remainingBudgetProvider = remainingBudgetProvider,
+                        probeReserveBudgetMs = HEAL_PROBE_RESERVE_MS,
+                        onLoopbackCandidates = { probedLoopbackPorts = it.toSet() }
+                    )
+                    val candidatePorts = (listOf(resolution.primaryPort) + resolution.fallbackPorts)
+                        .filter { it in 1..65535 }
+                        .distinct()
+                    if (candidatePorts.isEmpty()) {
+                        return@withTimeout HealingOutcome.Failed(
+                            localizedString(appContext, R.string.provisioning_error_heal_failed)
+                                ?: "Could not connect over Wireless ADB to heal stranded packages."
+                        )
+                    }
+                    handle.transitionStage(ActivationOperationStage.CONNECTING)
+                    val keyProvider = FileKeyProvider(keyFile)
+                    var freshClient: OwnedAdbSession? = null
+                    for ((index, candidatePort) in candidatePorts.withIndex()) {
+                        val remainingBudgetMs = remainingBudgetProvider()
+                        if (index > 0 && remainingBudgetMs <= MIN_CONNECT_CANDIDATE_BUDGET_MS) break
+                        val hostsOverride = if (candidatePort in probedLoopbackPorts) listOf(LOCALHOST) else null
+                        val connectTimeoutMs = if (hostsOverride != null) {
+                            computeLoopbackCandidateTimeoutMs(
+                                candidateIndex = index,
+                                remainingBudgetMs = remainingBudgetMs,
+                                reserveBudgetMs = MIN_CONNECT_CANDIDATE_BUDGET_MS
+                            ) ?: break
+                        } else {
+                            remainingBudgetMs.coerceAtMost(AdbConnectSessionController.DEFAULT_TLS_CONNECT_TIMEOUT_MS)
+                                .takeIf { it > 0L } ?: break
+                        }
+                        freshClient = openFreshAdbClient(
+                            appContext = appContext,
+                            fallbackPort = candidatePort,
+                            keyProvider = keyProvider,
+                            hostsOverride = hostsOverride,
+                            connectTimeoutMs = connectTimeoutMs,
+                            remainingBudgetProvider = remainingBudgetProvider
+                        )
+                        if (freshClient != null) break
+                    }
+                    val activeClient = freshClient
+                        ?: return@withTimeout HealingOutcome.Failed(
+                            localizedString(appContext, R.string.provisioning_error_heal_failed)
+                                ?: "Could not connect over Wireless ADB to heal stranded packages."
+                        )
+                    if (!handle.tryEnterSystemMutation()) {
+                        activeClient.close()
+                        throw CancellationException("Freeze recovery healing cancelled before system mutation")
+                    }
+                    val healed = activeClient.use { client -> AdbPackageFreezeManager.healStrandedPackagesViaAdb(appContext, client) }
+                    handle.transitionStage(ActivationOperationStage.VERIFYING)
+                    when (val afterRead = ProvisioningFreezeRecoveryStore.readPendingLedgerResult(appContext)) {
+                        is LedgerReadResult.Empty -> {
+                            AdbShellValidation.cancelFreezeRecoveryNotification(appContext)
+                            if (SafeDpmGateway.isDeviceOwner(appContext)) {
+                                deleteAdbPairingKey(appContext, forceEvenIfPendingLedger = false)
                             }
-                            else -> HealingOutcome.Failed(
-                                localizedString(appContext, R.string.provisioning_error_heal_failed)
-                                    ?: "Could not re-enable all stranded packages."
+                            if (healed > 0) HealingOutcome.Healed(healed) else HealingOutcome.NothingToHeal
+                        }
+                        is LedgerReadResult.Corrupt -> {
+                            Timber.tag(TAG).e(afterRead.error, "Freeze recovery ledger unreadable after heal pass")
+                            HealingOutcome.Failed(
+                                localizedString(appContext, R.string.provisioning_error_freeze_ledger_corrupt)
+                                    ?: localizedString(appContext, R.string.provisioning_error_heal_failed)
+                                    ?: "Freeze recovery ledger is unreadable."
                             )
+                        }
+                        is LedgerReadResult.Loaded -> {
+                            val remaining = ProvisioningFreezeRecoveryStore.findStillDisabledTrackedPackages(appContext)
+                            when {
+                                remaining.isEmpty() -> {
+                                    AdbShellValidation.cancelFreezeRecoveryNotification(appContext)
+                                    val inferredHealed = if (healed > 0) healed else initialLedger.packages.size
+                                    if (inferredHealed > 0) HealingOutcome.Healed(inferredHealed) else HealingOutcome.NothingToHeal
+                                }
+                                else -> HealingOutcome.Failed(
+                                    localizedString(appContext, R.string.provisioning_error_heal_failed)
+                                        ?: "Could not re-enable all stranded packages."
+                                )
+                            }
                         }
                     }
                 }
+            } catch (te: TimeoutCancellationException) {
+                currentCoroutineContext().ensureActive()
+                Timber.tag(TAG).w(te, "Timed out healing stranded packages via ADB")
+                HealingOutcome.Failed(
+                    localizedString(appContext, R.string.provisioning_error_heal_failed)
+                        ?: "Could not re-enable stranded apps via Wireless ADB."
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                Timber.tag(TAG).e(t, "Failed healing stranded packages via ADB")
+                HealingOutcome.Failed(
+                    localizedString(appContext, R.string.provisioning_error_heal_failed)
+                        ?: "Could not re-enable stranded apps via Wireless ADB."
+                )
+            } finally {
+                if (activeOperationHandle?.operationId == handle.operationId) {
+                    activeOperationHandle = null
+                }
             }
-        } catch (te: TimeoutCancellationException) {
-            currentCoroutineContext().ensureActive()
-            Timber.tag(TAG).w(te, "Timed out healing stranded packages via ADB")
-            HealingOutcome.Failed(
-                localizedString(appContext, R.string.provisioning_error_heal_failed)
-                    ?: "Could not re-enable stranded apps via Wireless ADB."
+        }
+        when (runResult) {
+            is ActivationOperationCoordinator.ExclusiveRunResult.Completed -> runResult.value
+            is ActivationOperationCoordinator.ExclusiveRunResult.RejectedBusy -> HealingOutcome.Failed(
+                localizedString(appContext, R.string.provisioning_error_already_in_progress) ?: "Promotion already in progress."
             )
-        } catch (e: CancellationException) {
-            throw e
-        } catch (t: Throwable) {
-            Timber.tag(TAG).e(t, "Failed healing stranded packages via ADB")
-            HealingOutcome.Failed(
-                localizedString(appContext, R.string.provisioning_error_heal_failed)
-                    ?: "Could not re-enable stranded apps via Wireless ADB."
-            )
-        } finally {
-            promotionMutex.unlock()
         }
     }
 
@@ -780,53 +848,83 @@ object DeviceOwnerPromoter {
         requiresPairingPhase: Boolean = false,
         flowMode: WirelessAdbFlowMode = WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING,
         nowMs: () -> Long = { SystemClock.elapsedRealtime() },
+        owner: ActivationOperationOwner = ActivationOperationOwner.UNKNOWN,
+        kind: ActivationOperationKind = ActivationOperationKind.NONE,
+        operationCoordinator: ActivationOperationCoordinator = coordinator,
         block: suspend (startTime: Long) -> PromotionResult
     ): PromotionResult {
-        if (!promotionMutex.tryLock()) {
-            return PromotionResult.Failure(
-                localizedString(appContext, R.string.provisioning_error_already_in_progress) ?: "Promotion already in progress."
-            )
-        }
-        return try {
+        val runResult = operationCoordinator.runExclusive(
+            flowMode = flowMode,
+            owner = owner,
+            kind = kind,
+            outcomeClassifier = ActivationOperationCoordinator::classifyPromotionResult,
+            onBeforeUnlock = { value, cancellationKind ->
+                if (ownsRecovery) {
+                    when (cancellationKind) {
+                        ActivationCancellationKind.EXPLICIT_USER_CANCEL -> {
+                            // Clear transient auto-resume markers only on explicit user cancel;
+                            // preserve MANUAL_REQUIRED and any verified saved key.
+                            ConnectRecoveryStore.clearPendingAttemptOnly(appContext, flowMode)
+                        }
+                        ActivationCancellationKind.SCOPE_INTERRUPTED -> {
+                            // Unintentional UI/service scope interruption: preserve valid recovery markers
+                            // (FIRST_PENDING, SECOND_PENDING, MANUAL_REQUIRED) for safe resumption.
+                        }
+                        ActivationCancellationKind.NONE -> if (value != null) {
+                            val resumableForRecovery = if (requiresPairingPhase) keyResumableInRun.get() else true
+                            val timedOutBeforeConnect = value is PromotionResult.Failure &&
+                                value.cause is TimeoutCancellationException &&
+                                hasPairingContext.get() &&
+                                resumableForRecovery &&
+                                !promotionConnected.get()
+                            val justPairedInCurrentRun = requiresPairingPhase && pairingSucceededInRun.get()
+                            updateConnectRecoveryAfterPromotion(
+                                appContext = appContext,
+                                result = value,
+                                flowMode = flowMode,
+                                timedOutBeforeConnect = timedOutBeforeConnect,
+                                justPairedInCurrentRun = justPairedInCurrentRun,
+                                keyResumable = resumableForRecovery
+                            )
+                        }
+                    }
+                }
+                promotionConnected.set(false)
+                pairingSucceededInRun.set(false)
+                keyResumableInRun.set(false)
+                hasPairingContext.set(false)
+            }
+        ) { handle ->
+            activeOperationHandle = handle
             promotionConnected.set(false)
             pairingSucceededInRun.set(false)
             keyResumableInRun.set(!requiresPairingPhase)
             hasPairingContext.set(!requiresPairingPhase)
-            val result = runLockedPromotion(
-                appContext = appContext,
-                timeoutMs = timeoutMs,
-                checkDangerAck = checkDangerAck,
-                operationName = operationName,
-                exceptionEventName = exceptionEventName,
-                applyOuterTimeout = applyOuterTimeout,
-                allowDoTimeoutSuccessRecovery = allowDoTimeoutSuccessRecovery,
-                nowMs = nowMs,
-                block = block
-            )
-            if (ownsRecovery) {
-                val resumableForRecovery = if (requiresPairingPhase) keyResumableInRun.get() else true
-                val timedOutBeforeConnect = result is PromotionResult.Failure &&
-                    result.cause is TimeoutCancellationException &&
-                    hasPairingContext.get() &&
-                    resumableForRecovery &&
-                    !promotionConnected.get()
-                val justPairedInCurrentRun = requiresPairingPhase && pairingSucceededInRun.get()
-                updateConnectRecoveryAfterPromotion(
+            try {
+                runLockedPromotion(
                     appContext = appContext,
-                    result = result,
-                    flowMode = flowMode,
-                    timedOutBeforeConnect = timedOutBeforeConnect,
-                    justPairedInCurrentRun = justPairedInCurrentRun,
-                    keyResumable = resumableForRecovery
+                    timeoutMs = timeoutMs,
+                    checkDangerAck = checkDangerAck,
+                    operationName = operationName,
+                    exceptionEventName = exceptionEventName,
+                    applyOuterTimeout = applyOuterTimeout,
+                    allowDoTimeoutSuccessRecovery = allowDoTimeoutSuccessRecovery,
+                    nowMs = nowMs,
+                    block = block
                 )
+            } finally {
+                if (activeOperationHandle?.operationId == handle.operationId) {
+                    activeOperationHandle = null
+                }
             }
-            result
-        } finally {
-            promotionConnected.set(false)
-            pairingSucceededInRun.set(false)
-            keyResumableInRun.set(false)
-            hasPairingContext.set(false)
-            promotionMutex.unlock()
+        }
+        return when (runResult) {
+            is ActivationOperationCoordinator.ExclusiveRunResult.Completed -> runResult.value
+            is ActivationOperationCoordinator.ExclusiveRunResult.RejectedBusy -> PromotionResult.Failure(
+                message = localizedString(appContext, R.string.provisioning_error_already_in_progress)
+                    ?: "Promotion already in progress.",
+                reason = PromotionFailureReason.BUSY
+            )
         }
     }
 
@@ -840,8 +938,9 @@ object DeviceOwnerPromoter {
         keyResumable: Boolean = true
     ) {
         when {
-            result is PromotionResult.Failure && result.reason == PromotionFailureReason.ACK_REQUIRED -> {
-                // N09: preserve pending connect recovery when user only needs to re-ack danger warning.
+            result is PromotionResult.Failure &&
+                (result.reason == PromotionFailureReason.ACK_REQUIRED || result.reason == PromotionFailureReason.BUSY) -> {
+                // Preserve pending connect recovery when user needs danger ack or another owner holds the lock.
             }
             result is PromotionResult.Failure && result.reason == PromotionFailureReason.PAIRING_KEY_STORAGE_FAILED -> {
                 ConnectRecoveryStore.clear(appContext, flowMode)
@@ -1018,7 +1117,10 @@ object DeviceOwnerPromoter {
         preserveRecoveryOnTransientError = hasPairingContext.get(),
         justPairedInCurrentRun = justPairedInCurrentRun,
         keyVerifiedForRetry = keyVerifiedForRetry,
-        onConnected = { promotionConnected.set(true) },
+        onConnected = {
+            promotionConnected.set(true)
+            activeOperationHandle?.transitionStage(ActivationOperationStage.CONNECTING)
+        },
         block = block
     )
 

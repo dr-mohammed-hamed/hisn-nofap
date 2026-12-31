@@ -18,6 +18,7 @@ import com.drmohammed.antiporn.notification.registry.NotificationRegistry
 import com.drmohammed.antiporn.provisioning.coach.capture.CoachScreenCaptureService
 import com.drmohammed.antiporn.provisioning.coach.data.ActivationCoachStateStore
 import com.drmohammed.antiporn.provisioning.coach.notification.CoachNotificationReplyHandler
+import com.drmohammed.antiporn.provisioning.engine.ActivationOperationOwner
 import com.drmohammed.antiporn.provisioning.engine.AdbMdnsDiscovery
 import com.drmohammed.antiporn.provisioning.engine.DeviceOwnerPromoter
 import com.drmohammed.antiporn.provisioning.engine.DiscoveryAccessPolicy
@@ -546,9 +547,21 @@ class AdbPairingNotificationService : Service() {
         serviceScope.launch {
             try {
                 val result = if (isSilentUpgrade) {
-                    DeviceOwnerPromoter.pairAndUpgradeSilentPermissions(this@AdbPairingNotificationService, port, 0, code)
+                    DeviceOwnerPromoter.pairAndUpgradeSilentPermissions(
+                        context = this@AdbPairingNotificationService,
+                        pairingPort = port,
+                        connectPort = 0,
+                        pairingCode = code,
+                        owner = ActivationOperationOwner.NOTIFICATION_SERVICE
+                    )
                 } else {
-                    DeviceOwnerPromoter.pairAndPromote(this@AdbPairingNotificationService, port, 0, code)
+                    DeviceOwnerPromoter.pairAndPromote(
+                        context = this@AdbPairingNotificationService,
+                        pairingPort = port,
+                        connectPort = 0,
+                        pairingCode = code,
+                        owner = ActivationOperationOwner.NOTIFICATION_SERVICE
+                    )
                 }
                 AdbPairingOutcomeDispatcher.dispatchResult(dispatchCtx, result)
                 if (result is PromotionResult.Success || result is PromotionResult.PartialSuccess) {

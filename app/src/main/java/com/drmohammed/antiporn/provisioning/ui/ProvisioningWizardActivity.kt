@@ -26,6 +26,7 @@ import com.drmohammed.antiporn.provisioning.coach.model.CoachErrorCode
 import com.drmohammed.antiporn.provisioning.coach.overlay.CoachActionExecutor
 import com.drmohammed.antiporn.provisioning.coach.pip.CoachPipController
 import com.drmohammed.antiporn.provisioning.coach.ui.ActivationCoachWizardBridge
+import com.drmohammed.antiporn.provisioning.engine.ActivationOperationState
 import com.drmohammed.antiporn.provisioning.engine.AdbSecondaryUserInspector
 import com.drmohammed.antiporn.provisioning.engine.BlockingSecondaryUser
 import com.drmohammed.antiporn.provisioning.engine.DeviceOwnerPromoter
@@ -45,7 +46,6 @@ import com.drmohammed.antiporn.provisioning.engine.WirelessAdbFlowMode
 import com.drmohammed.antiporn.provisioning.receiver.PairingCodeReceiver
 import com.drmohammed.antiporn.provisioning.service.AdbPairingNotificationService
 import com.drmohammed.antiporn.provisioning.service.AdbPairingOutcomeDispatcher
-import com.drmohammed.antiporn.provisioning.service.ConnectRecoveryStore
 import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
 import com.drmohammed.antiporn.ui.common.HisnFeedback
@@ -398,7 +398,7 @@ class ProvisioningWizardActivity : AppCompatActivity() {
                 },
                 onFastPathAction = {
                     val s = viewModel.uiState.value
-                    if (!recoveryCoordinator.isHealing && s.shouldShowFastPathCard()) {
+                    if (!isOperationBusy(s) && s.shouldShowFastPathCard()) {
                         if (s.isFastPathReadyToActivate()) {
                             if (s.canRunFastPathNow(isWifiValid) && !s.hasInvalidExpandedManualPort() && !s.hasMatchingManualPorts()) executeRetryAlreadyPaired()
                         } else onOpenDevOptionsClicked(requireWifi = false)
@@ -460,7 +460,7 @@ class ProvisioningWizardActivity : AppCompatActivity() {
 
     private fun onPairAndActivateClicked(code: String) {
         val state = viewModel.uiState.value
-        if (state.isPromoting || recoveryCoordinator.isHealing || DeviceOwnerPromoter.isPromotionActive) {
+        if (isOperationBusy(state)) {
             Toast.makeText(this, R.string.provisioning_error_already_in_progress, Toast.LENGTH_SHORT).show()
             return
         }
@@ -490,11 +490,21 @@ class ProvisioningWizardActivity : AppCompatActivity() {
                     }
                 }
                 launch {
+                    viewModel.operationState.collect { opState ->
+                        val uiState = viewModel.uiState.value
+                        val effectiveState = uiState.copy(isPromoting = isOperationBusy(uiState, opState))
+                        viewBinder.renderPromotionUi(this@ProvisioningWizardActivity, effectiveState, uiState.isDevOptionsEnabled)
+                        validateInputs(uiState, opState)
+                    }
+                }
+                launch {
                     viewModel.uiState.collect { state ->
-                        viewBinder.renderPromotionUi(this@ProvisioningWizardActivity, state, state.isDevOptionsEnabled)
-                        applyChecklistPlan(state)
-                        syncAutoDiscoveryEscalation(state)
-                        validateInputs()
+                        val opState = viewModel.operationState.value
+                        val effectiveState = state.copy(isPromoting = isOperationBusy(state, opState))
+                        viewBinder.renderPromotionUi(this@ProvisioningWizardActivity, effectiveState, state.isDevOptionsEnabled)
+                        applyChecklistPlan(effectiveState)
+                        syncAutoDiscoveryEscalation(effectiveState)
+                        validateInputs(state, opState)
                     }
                 }
                 launch {
@@ -661,9 +671,7 @@ class ProvisioningWizardActivity : AppCompatActivity() {
     }
 
     private fun executeRetryAlreadyPaired() {
-        if (viewModel.uiState.value.isPromoting || recoveryCoordinator.isHealing ||
-            DeviceOwnerPromoter.isPromotionActive
-        ) {
+        if (isOperationBusy()) {
             Toast.makeText(this, R.string.provisioning_error_already_in_progress, Toast.LENGTH_SHORT).show()
             return
         }
@@ -674,9 +682,7 @@ class ProvisioningWizardActivity : AppCompatActivity() {
     }
 
     private fun doExecuteRetryAlreadyPaired() {
-        if (viewModel.uiState.value.isPromoting || recoveryCoordinator.isHealing ||
-            DeviceOwnerPromoter.isPromotionActive
-        ) {
+        if (isOperationBusy()) {
             Toast.makeText(this, R.string.provisioning_error_already_in_progress, Toast.LENGTH_SHORT).show()
             return
         }
@@ -823,13 +829,7 @@ class ProvisioningWizardActivity : AppCompatActivity() {
         if (!viewModel.uiState.value.isPromoting &&
             !DeviceOwnerPromoter.isPromotionActive && !ProtectionEngine.isDeviceOwner(this)
         ) {
-            viewModel.setConnectDiscoveryAttempt(0)
-            when (ConnectRecoveryStore.readStage(this, WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING)) {
-                ConnectRecoveryStore.Stage.MANUAL_REQUIRED -> if (!viewModel.uiState.value.isConnectRecovery) viewModel.enterConnectRecovery()
-                ConnectRecoveryStore.Stage.FIRST_PENDING -> viewModel.offerConnectDiscoveryResume(1)
-                ConnectRecoveryStore.Stage.SECOND_PENDING -> viewModel.offerConnectDiscoveryResume(2)
-                null -> viewModel.exitConnectRecovery()
-            }
+            viewModel.loadConnectRecoveryStateAsync(this)
         }
         val filter = IntentFilter().apply {
             addAction(AdbPairingNotificationService.ACTION_PORTS_DISCOVERED)
@@ -1094,9 +1094,17 @@ class ProvisioningWizardActivity : AppCompatActivity() {
         if (!shown) Timber.tag(TAG).w("Could not show enable dev options dialog")
     }
 
-    private fun validateInputs() = viewBinder.validateInputs(
-        viewModel.uiState.value,
-        recoveryCoordinator.isHealing || DeviceOwnerPromoter.isPromotionActive,
+    private fun isOperationBusy(
+        state: ProvisioningWizardUiState = viewModel.uiState.value,
+        opState: ActivationOperationState = viewModel.operationState.value
+    ): Boolean = state.isPromoting || opState.isActive || recoveryCoordinator.isHealing
+
+    private fun validateInputs(
+        state: ProvisioningWizardUiState = viewModel.uiState.value,
+        opState: ActivationOperationState = viewModel.operationState.value
+    ) = viewBinder.validateInputs(
+        state.copy(isPromoting = isOperationBusy(state, opState)),
+        recoveryCoordinator.isHealing || opState.isActive,
         isWifiValid
     )
 

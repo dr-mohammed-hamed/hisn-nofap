@@ -8,7 +8,14 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.accessibility.ui.AccessibilityActivationOutcome
+import com.drmohammed.antiporn.provisioning.engine.ActivationFailureRouter
+import com.drmohammed.antiporn.provisioning.engine.ActivationNextStep
+import com.drmohammed.antiporn.provisioning.engine.ActivationOperationCoordinator
+import com.drmohammed.antiporn.provisioning.engine.ActivationOperationOwner
+import com.drmohammed.antiporn.provisioning.engine.ActivationOperationState
+import com.drmohammed.antiporn.provisioning.engine.CancelRequestResult
 import com.drmohammed.antiporn.provisioning.engine.DeviceOwnerPromoter
+import com.drmohammed.antiporn.provisioning.service.ConnectRecoveryStore
 import com.drmohammed.antiporn.provisioning.engine.OemPermissionMonitorHelper
 import com.drmohammed.antiporn.provisioning.engine.OemPermissionType
 import com.drmohammed.antiporn.provisioning.engine.OemPreFlightInspection
@@ -116,8 +123,17 @@ sealed class SilentUpgradeEvent {
  * so configuration changes do not interrupt an active upgrade.
  */
 class SilentActivationUpgradeViewModel(
-    application: Application
+    application: Application,
+    private val operationCoordinator: ActivationOperationCoordinator = ActivationOperationCoordinator.defaultInstance()
 ) : AndroidViewModel(application) {
+
+    val operationState: StateFlow<ActivationOperationState> = operationCoordinator.state
+
+    fun requestCancelActiveOperation(expectedOperationId: Long? = operationState.value.operationId.takeIf { it > 0L }): CancelRequestResult =
+        operationCoordinator.requestCancellation(
+            expectedOperationId = expectedOperationId,
+            requesterOwner = ActivationOperationOwner.SILENT_UPGRADE_UI
+        )
 
     @VisibleForTesting
     internal var ioDispatcher: CoroutineDispatcher = Dispatchers.IO
@@ -131,13 +147,24 @@ class SilentActivationUpgradeViewModel(
     @VisibleForTesting
     internal var pairAndUpgradeAction: suspend (Context, Int, Int, String) -> PromotionResult =
         { ctx, pairingPort, connectPort, code ->
-            DeviceOwnerPromoter.pairAndUpgradeSilentPermissions(ctx, pairingPort, connectPort, code)
+            DeviceOwnerPromoter.pairAndUpgradeSilentPermissions(
+                ctx,
+                pairingPort,
+                connectPort,
+                code,
+                owner = ActivationOperationOwner.SILENT_UPGRADE_UI
+            )
         }
 
     @VisibleForTesting
     internal var upgradeIfAlreadyPairedAction: suspend (Context, Int, Int?) -> PromotionResult =
         { ctx, connectPort, resumeAttempt ->
-            DeviceOwnerPromoter.upgradeSilentPermissionsIfAlreadyPaired(ctx, connectPort, resumeAttempt)
+            DeviceOwnerPromoter.upgradeSilentPermissionsIfAlreadyPaired(
+                ctx,
+                connectPort,
+                resumeAttempt,
+                owner = ActivationOperationOwner.SILENT_UPGRADE_UI
+            )
         }
 
     @VisibleForTesting
@@ -151,7 +178,12 @@ class SilentActivationUpgradeViewModel(
         { ctx -> AdbPairingNotificationService.stopIfOwnedBy(ctx, WirelessAdbFlowMode.SILENT_PERMISSION_UPGRADE) }
 
     @VisibleForTesting
-    internal var isPromotionActiveCheck: () -> Boolean = { DeviceOwnerPromoter.isPromotionActive }
+    internal var isPromotionActiveCheck: () -> Boolean = { operationCoordinator.state.value.isActive }
+
+    @VisibleForTesting
+    internal var connectRecoveryStageReader: (Context) -> ConnectRecoveryStore.Stage? = { ctx ->
+        ConnectRecoveryStore.readStage(ctx, WirelessAdbFlowMode.SILENT_PERMISSION_UPGRADE)
+    }
 
     @VisibleForTesting
     internal var hasSavedPairingKeyCheck: (Context) -> Boolean = { ctx ->
@@ -164,9 +196,11 @@ class SilentActivationUpgradeViewModel(
     }
 
     private val keyStateSeq = AtomicLong(0L)
+    private val recoveryReadSeq = AtomicLong(0L)
     private var envRefreshJob: Job? = null
     private var oemRefreshJob: Job? = null
     private var savedKeyRefreshJob: Job? = null
+    private var recoveryLoadJob: Job? = null
 
     private val _uiState = MutableStateFlow(SilentUpgradeUiState())
     val uiState: StateFlow<SilentUpgradeUiState> = _uiState.asStateFlow()
@@ -291,12 +325,43 @@ class SilentActivationUpgradeViewModel(
 
     fun enterConnectRecovery() {
         _uiState.update {
-            it.copy(
+            if (it.isConnectRecovery && it.resumeConnectDiscoveryAttempt == null) it
+            else it.copy(
                 isConnectRecovery = true,
                 resumeConnectDiscoveryAttempt = null,
                 isManualPortsExpanded = true,
                 connectDiscoveryAttempt = 0
             )
+        }
+    }
+
+    /**
+     * Reads [ConnectRecoveryStore] off the Main thread with sequence protection so stale reads
+     * never overwrite newer edits or active operations.
+     */
+    fun loadConnectRecoveryStateAsync(context: Context) {
+        if (_uiState.value.isPromoting || isPromotionActiveCheck()) return
+        val appCtx = safeAppContext(context)
+        val seq = recoveryReadSeq.incrementAndGet()
+        recoveryLoadJob?.cancel()
+        recoveryLoadJob = workScope.launch(ioDispatcher) {
+            val stage = try {
+                connectRecoveryStageReader(appCtx)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "Failed reading ConnectRecoveryStore off Main thread")
+                return@launch
+            }
+            currentCoroutineContext().ensureActive()
+            if (seq < recoveryReadSeq.get() || _uiState.value.isPromoting || isPromotionActiveCheck()) return@launch
+            setConnectDiscoveryAttempt(0)
+            when (stage) {
+                ConnectRecoveryStore.Stage.MANUAL_REQUIRED -> enterConnectRecovery()
+                ConnectRecoveryStore.Stage.FIRST_PENDING -> offerConnectDiscoveryResume(1)
+                ConnectRecoveryStore.Stage.SECOND_PENDING -> offerConnectDiscoveryResume(2)
+                null -> exitConnectRecovery()
+            }
         }
     }
 
@@ -392,7 +457,7 @@ class SilentActivationUpgradeViewModel(
                 val hasKey = safeCheckHasSavedPairingKey(appCtx)
                 _uiState.update {
                     it.copy(
-                        isPromoting = isPromotionActiveCheck(),
+                        isPromoting = false,
                         hasSavedPairingKey = if (seq >= keyStateSeq.get()) hasKey else it.hasSavedPairingKey
                     )
                 }
@@ -449,7 +514,7 @@ class SilentActivationUpgradeViewModel(
                 val hasKey = safeCheckHasSavedPairingKey(appCtx)
                 _uiState.update {
                     it.copy(
-                        isPromoting = isPromotionActiveCheck(),
+                        isPromoting = false,
                         hasSavedPairingKey = if (seq >= keyStateSeq.get()) hasKey else it.hasSavedPairingKey
                     )
                 }
@@ -464,6 +529,10 @@ class SilentActivationUpgradeViewModel(
         connectRecovery: Boolean = false,
         externalPostResult: SilentUpgradePostResult? = null
     ) {
+        if (!success && (_uiState.value.isPromoting || isPromotionActiveCheck())) {
+            Timber.tag(TAG).i("Ignoring stale external failure broadcast while another upgrade operation is active")
+            return
+        }
         if (success) {
             // AdbPairingOutcomeDispatcher already executed SilentUpgradePostProcessor.applyPostUpgradeActions.
             _uiState.update {
@@ -568,15 +637,15 @@ class SilentActivationUpgradeViewModel(
                 }
             }
             is PromotionResult.Failure -> {
-                val alreadyInProgress = safeString(appCtx, R.string.provisioning_error_already_in_progress, "")
-                if (isPromotionActiveCheck() && alreadyInProgress.isNotEmpty() && result.message == alreadyInProgress) {
-                    Timber.tag(TAG).i("Ignoring concurrent lock rejection because another promotion is active")
+                if (ActivationFailureRouter.isBusyFailure(result)) {
+                    Timber.tag(TAG).i("Ignoring concurrent BUSY lock rejection because another promotion is active")
                     return
                 }
-                if (result.reason == PromotionFailureReason.CONNECT_PORT_TIMEOUT) {
-                    enterConnectRecovery()
-                } else {
-                    exitConnectRecovery()
+                when (ActivationFailureRouter.resolveNextStep(result.reason)) {
+                    ActivationNextStep.ENTER_CONNECT_PORT -> enterConnectRecovery()
+                    else -> if (!ActivationFailureRouter.shouldPreserveConnectRecovery(result.reason)) {
+                        exitConnectRecovery()
+                    }
                 }
                 emitError(result.message)
             }

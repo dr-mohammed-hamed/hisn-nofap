@@ -51,15 +51,15 @@ object ConnectRecoveryStore {
         }.getOrDefault(-1)
     }
 
-    fun markAttempt(context: Context, attempt: Int, flowMode: WirelessAdbFlowMode) {
+    fun markAttempt(context: Context, attempt: Int, flowMode: WirelessAdbFlowMode): Boolean {
         require(attempt in 1..2)
-        save(context, if (attempt == 1) Stage.FIRST_PENDING else Stage.SECOND_PENDING, flowMode)
+        return save(context, if (attempt == 1) Stage.FIRST_PENDING else Stage.SECOND_PENDING, flowMode)
     }
 
-    fun markManualRequired(context: Context, flowMode: WirelessAdbFlowMode) =
+    fun markManualRequired(context: Context, flowMode: WirelessAdbFlowMode): Boolean =
         save(context, Stage.MANUAL_REQUIRED, flowMode)
 
-    private fun save(context: Context, stage: Stage, flowMode: WirelessAdbFlowMode) = synchronized(lock) {
+    private fun save(context: Context, stage: Stage, flowMode: WirelessAdbFlowMode): Boolean = synchronized(lock) {
         val rawFile = File(context.noBackupFilesDir, FILE_NAME)
         val file = AtomicFile(rawFile)
         val now = currentElapsedMs()
@@ -71,16 +71,18 @@ object ConnectRecoveryStore {
         val payload = "${stage.name}|$expiry|$bootCount|${flowMode.name}"
         rawWriteOverride?.let { writer ->
             writer(rawFile, payload)
-            return@synchronized
+            return@synchronized true
         }
         var stream: java.io.FileOutputStream? = null
         try {
             stream = file.startWrite()
             stream.write(payload.toByteArray(Charsets.UTF_8))
             file.finishWrite(stream)
+            true
         } catch (e: Exception) {
             stream?.let { file.failWrite(it) }
             timber.log.Timber.w(e, "Unable to persist connection recovery state")
+            false
         }
     }
 
@@ -171,6 +173,26 @@ object ConnectRecoveryStore {
         val now = currentElapsedMs()
         val bootCount = currentBootCount(context)
         if (!isEntryValid(entry, now, bootCount) || entry.flowMode == flowMode) {
+            deleteFile(rawFile, file)
+        }
+    }
+
+    /**
+     * Clears only transient auto-discovery resume flags (`FIRST_PENDING` / `SECOND_PENDING`)
+     * on explicit user cancellation so a cancelled run does not auto-resume, while preserving
+     * an existing `MANUAL_REQUIRED` entry if present.
+     */
+    fun clearPendingAttemptOnly(context: Context, flowMode: WirelessAdbFlowMode) = synchronized(lock) {
+        val rawFile = File(context.noBackupFilesDir, FILE_NAME)
+        val file = AtomicFile(rawFile)
+        val entry = readEntry(rawFile, file) ?: return@synchronized
+        val now = currentElapsedMs()
+        val bootCount = currentBootCount(context)
+        if (!isEntryValid(entry, now, bootCount)) {
+            deleteFile(rawFile, file)
+        } else if (entry.flowMode == flowMode &&
+            (entry.stage == Stage.FIRST_PENDING || entry.stage == Stage.SECOND_PENDING)
+        ) {
             deleteFile(rawFile, file)
         }
     }
