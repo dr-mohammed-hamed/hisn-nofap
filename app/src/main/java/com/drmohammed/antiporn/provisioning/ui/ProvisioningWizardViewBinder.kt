@@ -24,10 +24,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.provisioning.engine.ActivationOperationOwner
+import com.drmohammed.antiporn.provisioning.engine.ActivationOperationState
 import com.drmohammed.antiporn.provisioning.engine.NotificationReadiness
 import com.drmohammed.antiporn.provisioning.engine.ProvisioningNotificationHealthChecker
+import com.drmohammed.antiporn.provisioning.engine.WirelessAdbFlowMode
 import com.drmohammed.antiporn.provisioning.profiles.ActivationProfileRegistry
-import com.drmohammed.antiporn.provisioning.receiver.PairingCodeReceiver
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.textfield.TextInputEditText
@@ -43,6 +45,8 @@ internal data class WizardClickCallbacks(
     val onToggleManualPorts: () -> Unit,
     val onPairAndActivate: (code: String) -> Unit,
     val onFastPathAction: () -> Unit,
+    val onFastPathManualPort: () -> Unit = {},
+    val onCancelOperation: (operationId: Long) -> Unit = {},
     val onTestHeadsUpNotification: (() -> Unit)? = null,
     val onAcknowledgeUnknownOemStep: () -> Unit = {},
     val onToggleAlternativeMethods: () -> Unit = {},
@@ -98,15 +102,21 @@ internal class ProvisioningWizardViewBinder {
     private lateinit var etSplitManualPairingPort: TextInputEditText
     private lateinit var etSplitManualConnectPort: TextInputEditText
     private lateinit var btnSplitPairAndActivate: MaterialButton
+    private var tvSplitPrimaryDisabledReason: TextView? = null
+    private var btnSplitCancelOperation: MaterialButton? = null
     private lateinit var btnSplitReopenSettings: MaterialButton
     private lateinit var layoutFastPath: View
     private lateinit var tvFastPathTitle: TextView
     private lateinit var tvFastPathDesc: TextView
     private lateinit var btnFastPathActivate: MaterialButton
+    private var btnFastPathManualPort: MaterialButton? = null
+    private var tvFastPathDisabledReason: TextView? = null
     private lateinit var layoutSplitFastPath: View
     private lateinit var tvSplitFastPathTitle: TextView
     private lateinit var tvSplitFastPathDesc: TextView
     private lateinit var btnSplitFastPathActivate: MaterialButton
+    private var btnSplitFastPathManualPort: MaterialButton? = null
+    private var tvSplitFastPathDisabledReason: TextView? = null
 
     private lateinit var cardNotificationTip: View
     private lateinit var btnTrySplitScreen: MaterialButton
@@ -138,6 +148,9 @@ internal class ProvisioningWizardViewBinder {
     private lateinit var etManualPairingPort: TextInputEditText
     private lateinit var etManualConnectPort: TextInputEditText
     private lateinit var btnPairAndActivate: MaterialButton
+    private var tvPrimaryDisabledReason: TextView? = null
+    private var btnCancelOperation: MaterialButton? = null
+    private var activeCancelOperationId: Long = 0L
 
     private var layoutStepper: View? = null
     private var cardStep1: View? = null
@@ -263,15 +276,21 @@ internal class ProvisioningWizardViewBinder {
         etSplitManualPairingPort = activity.findViewById(R.id.etSplitManualPairingPort)
         etSplitManualConnectPort = activity.findViewById(R.id.etSplitManualConnectPort)
         btnSplitPairAndActivate = activity.findViewById(R.id.btnSplitPairAndActivate)
+        tvSplitPrimaryDisabledReason = activity.findViewById(R.id.tvSplitPrimaryDisabledReason)
+        btnSplitCancelOperation = activity.findViewById(R.id.btnSplitCancelOperation)
         btnSplitReopenSettings = activity.findViewById(R.id.btnSplitReopenSettings)
         layoutFastPath = activity.findViewById(R.id.layoutFastPath)
         tvFastPathTitle = activity.findViewById(R.id.tvFastPathTitle)
         tvFastPathDesc = activity.findViewById(R.id.tvFastPathDesc)
         btnFastPathActivate = activity.findViewById(R.id.btnFastPathActivate)
+        btnFastPathManualPort = activity.findViewById(R.id.btnFastPathManualPort)
+        tvFastPathDisabledReason = activity.findViewById(R.id.tvFastPathDisabledReason)
         layoutSplitFastPath = activity.findViewById(R.id.layoutSplitFastPath)
         tvSplitFastPathTitle = activity.findViewById(R.id.tvSplitFastPathTitle)
         tvSplitFastPathDesc = activity.findViewById(R.id.tvSplitFastPathDesc)
         btnSplitFastPathActivate = activity.findViewById(R.id.btnSplitFastPathActivate)
+        btnSplitFastPathManualPort = activity.findViewById(R.id.btnSplitFastPathManualPort)
+        tvSplitFastPathDisabledReason = activity.findViewById(R.id.tvSplitFastPathDisabledReason)
 
         cardNotificationTip = activity.findViewById(R.id.cardNotificationTip)
         btnTrySplitScreen = activity.findViewById(R.id.btnTrySplitScreen)
@@ -299,6 +318,8 @@ internal class ProvisioningWizardViewBinder {
         etManualPairingPort = activity.findViewById(R.id.etManualPairingPort)
         etManualConnectPort = activity.findViewById(R.id.etManualConnectPort)
         btnPairAndActivate = activity.findViewById(R.id.btnPairAndActivate)
+        tvPrimaryDisabledReason = activity.findViewById(R.id.tvPrimaryDisabledReason)
+        btnCancelOperation = activity.findViewById(R.id.btnCancelOperation)
 
         btnCopyWebAdbLink = activity.findViewById(R.id.btnCopyWebAdbLink)
         btnOpenWebAdb = activity.findViewById(R.id.btnOpenWebAdb)
@@ -325,6 +346,8 @@ internal class ProvisioningWizardViewBinder {
             etSplitManualPairingPort = etSplitManualPairingPort,
             etManualConnectPort = etManualConnectPort,
             etSplitManualConnectPort = etSplitManualConnectPort,
+            tilPairingCode = tilPairingCode,
+            tilSplitPairingCode = tilSplitPairingCode,
             tilManualPairingPort = tilManualPairingPort,
             tilSplitManualPairingPort = tilSplitManualPairingPort,
             tilManualConnectPort = tilManualConnectPort,
@@ -426,6 +449,16 @@ internal class ProvisioningWizardViewBinder {
         btnSplitPairAndActivate.setOnClickListener { callbacks.onPairAndActivate(currentPairingCode(isSplit = true)) }
         btnFastPathActivate.setOnClickListener { callbacks.onFastPathAction() }
         btnSplitFastPathActivate.setOnClickListener { callbacks.onFastPathAction() }
+        btnFastPathManualPort?.setOnClickListener { callbacks.onFastPathManualPort() }
+        btnSplitFastPathManualPort?.setOnClickListener { callbacks.onFastPathManualPort() }
+        btnCancelOperation?.setOnClickListener {
+            val opId = activeCancelOperationId
+            if (opId > 0L) callbacks.onCancelOperation(opId)
+        }
+        btnSplitCancelOperation?.setOnClickListener {
+            val opId = activeCancelOperationId
+            if (opId > 0L) callbacks.onCancelOperation(opId)
+        }
         btnOemPermissionAckDone?.setOnClickListener { callbacks.onAcknowledgeUnknownOemStep() }
         toolbarWizard?.setNavigationOnClickListener { callbacks.onNavigateBack() }
         btnStep3ReopenWireless?.setOnClickListener { callbacks.onOpenDevOptions() }
@@ -450,17 +483,71 @@ internal class ProvisioningWizardViewBinder {
             applyManualSectionVisibility(lastChecklistPlan)
         }
         val target = if (layoutSplitScreenMode.isVisible) etSplitPairingCode else etPairingCode
+        focusAndScrollTo(target)
+    }
+
+    fun focusPairingPortInput() {
+        if (!layoutSplitScreenMode.isVisible && !isManualPairingSectionExpanded) {
+            isManualPairingSectionExpanded = true
+            applyManualSectionVisibility(lastChecklistPlan)
+        }
+        val target = if (layoutSplitScreenMode.isVisible) etSplitManualPairingPort else etManualPairingPort
+        focusAndScrollTo(target)
+    }
+
+    fun focusConnectPortInput() {
+        if (!layoutSplitScreenMode.isVisible && !isManualPairingSectionExpanded) {
+            isManualPairingSectionExpanded = true
+            applyManualSectionVisibility(lastChecklistPlan)
+        }
+        val target = if (layoutSplitScreenMode.isVisible) etSplitManualConnectPort else etManualConnectPort
+        focusAndScrollTo(target)
+    }
+
+    private fun focusAndScrollTo(target: View) {
         target.requestFocus()
         scrollWizard?.post {
+            if (!target.isAttachedToWindow || !target.isShown) return@post
             val rect = Rect(0, 0, target.width, target.height)
             scrollWizard?.offsetDescendantRectToMyCoords(target, rect)
             scrollWizard?.smoothScrollTo(0, rect.top)
         }
     }
 
-    fun currentPairingCode(isSplit: Boolean = false): String {
-        val field = if (isSplit) etSplitPairingCode else etPairingCode
-        return PairingCodeReceiver.sanitizePairingCode(field.text?.toString())
+    fun isSplitScreenVisible(): Boolean = layoutSplitScreenMode.isVisible
+
+    fun currentPairingCode(isSplit: Boolean = layoutSplitScreenMode.isVisible): String =
+        ActivationInputValidator.validatePairingCode(inputSyncHelper.rawPairingCode(isSplit)).validCodeOrNull.orEmpty()
+
+    fun evaluateDecision(
+        state: ProvisioningWizardUiState,
+        opState: ActivationOperationState,
+        isWifiValid: Boolean,
+        hasPendingFreezeRecovery: Boolean = false
+    ): ActivationActionDecision {
+        val isSplit = layoutSplitScreenMode.isVisible
+        return ActivationActionPolicy.evaluate(
+            ActivationActionInput(
+                flowMode = WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING,
+                screenOwner = ActivationOperationOwner.WIZARD_UI,
+                isWifiConnected = isWifiValid,
+                isDevOptionsEnabled = state.isDevOptionsEnabled,
+                isWirelessDebuggingEnabled = state.isWirelessDebuggingEnabled,
+                hasSavedPairingKey = state.hasSavedPairingKey,
+                isConnectRecovery = state.isConnectRecovery,
+                resumeConnectDiscoveryAttempt = state.resumeConnectDiscoveryAttempt,
+                hasPendingFreezeRecovery = hasPendingFreezeRecovery,
+                discoveredPairingPort = state.discoveredPairingPort,
+                discoveredConnectPort = state.discoveredConnectPort,
+                rawPairingCode = inputSyncHelper.rawPairingCode(isSplit),
+                rawManualPairingPort = inputSyncHelper.rawManualPairingPort(isSplit),
+                rawManualConnectPort = inputSyncHelper.rawManualConnectPort(isSplit),
+                isManualPortsExpanded = state.isManualPortExpanded,
+                isAutoDiscoveryExhausted = state.isAutoDiscoveryExhausted,
+                isLocalPromoting = state.isPromoting,
+                operationState = opState
+            )
+        )
     }
 
     fun updateWifiWarning(isValid: Boolean) {
@@ -572,14 +659,29 @@ internal class ProvisioningWizardViewBinder {
         statusRenderer.updateStepperUi(context, portsDiscovered, isWirelessStepDone)
     }
 
-    fun renderPromotionUi(context: Context, state: ProvisioningWizardUiState, isDevOptionsEnabled: Boolean = true) {
+    fun renderPromotionUi(
+        context: Context,
+        state: ProvisioningWizardUiState,
+        opState: ActivationOperationState = ActivationOperationState(),
+        isWifiValid: Boolean = true,
+        hasPendingFreezeRecovery: Boolean = false
+    ) {
         if (state.isConnectRecovery != wasConnectRecovery && state.manualConnectPort == null) {
-            etManualConnectPort.setText("")
+            inputSyncHelper.clearConnectPortSilentlyIfUnfocused()
         }
         wasConnectRecovery = state.isConnectRecovery
+
+        val decision = evaluateDecision(
+            state = state,
+            opState = opState,
+            isWifiValid = isWifiValid,
+            hasPendingFreezeRecovery = hasPendingFreezeRecovery
+        )
+
         val textRes = when {
-            state.isPromoting && state.isCleaningSecondaryUsers -> R.string.provisioning_cleaning_and_activating
-            state.isPromoting -> R.string.provisioning_in_progress_title
+            decision.isBusy && state.isCleaningSecondaryUsers -> R.string.provisioning_cleaning_and_activating
+            decision.isBusy -> ActivationActionUiStrings.stageLabel(opState.stage)
+                ?: R.string.provisioning_in_progress_title
             state.resumeConnectDiscoveryAttempt != null -> R.string.provisioning_connect_recovery_action
             state.isConnectRecovery -> R.string.provisioning_connect_recovery_action
             else -> R.string.provisioning_btn_pair_and_activate
@@ -587,11 +689,25 @@ internal class ProvisioningWizardViewBinder {
         btnPairAndActivate.setText(textRes)
         btnSplitPairAndActivate.setText(textRes)
 
-        val showManualToggle = !state.isConnectRecovery && state.resumeConnectDiscoveryAttempt == null && ((state.isAutoDiscoveryExhausted && state.discoveredPairingPort <= 0) || state.isManualPortExpanded)
-        val toggleVis = if (showManualToggle) View.VISIBLE else View.GONE
-        val inputsVis = if (state.isManualPortExpanded && state.resumeConnectDiscoveryAttempt == null) View.VISIBLE else View.GONE
+        if (decision.shouldAutoExpandManualSection && !isManualPairingSectionExpanded) {
+            isManualPairingSectionExpanded = true
+            applyManualSectionVisibility(lastChecklistPlan)
+        }
+
+        val showManualPorts = decision.showManualPortsInputs
+        val toggleVis = if (decision.showManualPortsToggle) View.VISIBLE else View.GONE
+        val inputsVis = if (showManualPorts) View.VISIBLE else View.GONE
+        val toggleTextRes = if (showManualPorts) {
+            R.string.provisioning_manual_port_toggle_hide
+        } else {
+            R.string.provisioning_manual_port_toggle
+        }
         btnToggleManualPorts.visibility = toggleVis
         btnSplitToggleManualPorts.visibility = toggleVis
+        btnToggleManualPorts.setText(toggleTextRes)
+        btnSplitToggleManualPorts.setText(toggleTextRes)
+        btnToggleManualPorts.isEnabled = !decision.isBusy
+        btnSplitToggleManualPorts.isEnabled = !decision.isBusy
         layoutManualPorts.visibility = inputsVis
         layoutSplitManualPorts.visibility = inputsVis
         val connectHint = context.getString(
@@ -606,7 +722,7 @@ internal class ProvisioningWizardViewBinder {
         tilManualPairingPort.visibility = pairingVisibility
         tilSplitManualPairingPort.visibility = pairingVisibility
         if (state.isConnectRecovery || state.resumeConnectDiscoveryAttempt != null) {
-            if (!etPairingCode.text.isNullOrEmpty()) etPairingCode.setText("")
+            inputSyncHelper.clearPairingCodeSilently()
             tvStep3Title?.setText(R.string.provisioning_connect_recovery_title)
             tvSplitModeTitle?.setText(R.string.provisioning_connect_recovery_title)
             tvSplitModeSubtitle?.setText(R.string.provisioning_connect_recovery_subtitle)
@@ -621,9 +737,9 @@ internal class ProvisioningWizardViewBinder {
         }
 
         cardStuckNotificationFallback.visibility =
-            if (state.shouldSuggestSplitScreenFallback()) View.VISIBLE else View.GONE
+            if (state.shouldSuggestSplitScreenFallback() && !decision.isBusy) View.VISIBLE else View.GONE
 
-        val showFastPath = state.shouldShowFastPathCard()
+        val showFastPath = decision.showFastPathCard
         isFastPathCardVisible = showFastPath
         isResumeConnectDiscoveryActive = state.resumeConnectDiscoveryAttempt != null
         val fastPathVis = if (showFastPath) View.VISIBLE else View.GONE
@@ -634,16 +750,17 @@ internal class ProvisioningWizardViewBinder {
             btnStep3ReopenWireless?.visibility = View.GONE
             btnStep3ReopenWirelessSecondary?.visibility = View.GONE
             layoutStep3GuideSteps?.visibility = View.GONE
-            val isReady = state.isFastPathReadyToActivate()
-            val descRes = when {
-                isReady -> R.string.provisioning_fast_path_desc_ready
-                isDevOptionsEnabled -> R.string.provisioning_fast_path_desc_enable_wireless
-                else -> R.string.provisioning_step2_desc_disabled
+            val descRes = when (decision.fastPathMode) {
+                FastPathActionMode.TRY_CONNECT -> R.string.provisioning_fast_path_desc_ready
+                FastPathActionMode.OPEN_WIRELESS_DEBUGGING -> R.string.provisioning_fast_path_desc_enable_wireless
+                FastPathActionMode.OPEN_DEV_OPTIONS -> R.string.provisioning_step2_desc_disabled
+                FastPathActionMode.HIDDEN -> R.string.provisioning_fast_path_desc_ready
             }
-            val btnRes = when {
-                isReady -> R.string.provisioning_fast_path_btn_activate
-                isDevOptionsEnabled -> R.string.provisioning_fast_path_btn_enable_wireless
-                else -> R.string.provisioning_btn_enable_dev_options
+            val btnRes = when (decision.fastPathMode) {
+                FastPathActionMode.TRY_CONNECT -> R.string.provisioning_fast_path_btn_activate
+                FastPathActionMode.OPEN_WIRELESS_DEBUGGING -> R.string.provisioning_fast_path_btn_enable_wireless
+                FastPathActionMode.OPEN_DEV_OPTIONS -> R.string.provisioning_btn_enable_dev_options
+                FastPathActionMode.HIDDEN -> R.string.provisioning_fast_path_btn_activate
             }
             tvFastPathTitle.setText(R.string.provisioning_fast_path_title)
             tvSplitFastPathTitle.setText(R.string.provisioning_fast_path_title)
@@ -651,14 +768,86 @@ internal class ProvisioningWizardViewBinder {
             tvSplitFastPathDesc.setText(descRes)
             btnFastPathActivate.setText(btnRes)
             btnSplitFastPathActivate.setText(btnRes)
+            val manualPortBtnVis = if (decision.showFastPathManualPortAction) View.VISIBLE else View.GONE
+            btnFastPathManualPort?.visibility = manualPortBtnVis
+            btnSplitFastPathManualPort?.visibility = manualPortBtnVis
+            btnFastPathManualPort?.isEnabled = !decision.isBusy
+            btnSplitFastPathManualPort?.isEnabled = !decision.isBusy
         }
 
         inputSyncHelper.restoreManualPortFieldsIfNeeded(state)
-        updateRadarUi(context, state)
+        applyActionDecision(context, decision, opState, state.isConnectRecovery)
+        updateRadarUi(
+            context,
+            state,
+            isDiscoveryDenied = decision.isPairingDiscoveryDenied || decision.isConnectDiscoveryDenied,
+            isDiscoveryUnavailable = decision.isDiscoveryUnavailable
+        )
     }
 
-    fun updateRadarUi(context: Context, state: ProvisioningWizardUiState) {
-        statusRenderer.updateRadarUi(context, state)
+    private fun applyActionDecision(
+        context: Context,
+        decision: ActivationActionDecision,
+        opState: ActivationOperationState,
+        isConnectRecovery: Boolean
+    ) {
+        inputSyncHelper.renderValidationErrors(context, decision.validation, isConnectRecovery)
+
+        val inputsEnabled = !decision.isBusy
+        etPairingCode.isEnabled = inputsEnabled
+        etSplitPairingCode.isEnabled = inputsEnabled
+        etManualPairingPort.isEnabled = inputsEnabled
+        etSplitManualPairingPort.isEnabled = inputsEnabled
+        etManualConnectPort.isEnabled = inputsEnabled
+        etSplitManualConnectPort.isEnabled = inputsEnabled
+
+        btnFastPathActivate.isEnabled = decision.fastPathEnabled
+        btnSplitFastPathActivate.isEnabled = decision.fastPathEnabled
+        val fastPathReasonRes = if (!decision.fastPathEnabled && decision.showFastPathCard) {
+            ActivationActionUiStrings.disabledReasonMessage(decision.fastPathDisabledReason, opState.stage)
+        } else {
+            null
+        }
+        applyReasonText(tvFastPathDisabledReason, fastPathReasonRes)
+        applyReasonText(tvSplitFastPathDisabledReason, fastPathReasonRes)
+
+        btnPairAndActivate.isEnabled = decision.primaryActionEnabled
+        btnSplitPairAndActivate.isEnabled = decision.primaryActionEnabled
+        val primaryReasonRes = when {
+            decision.showNonCancellableProgressNote -> R.string.provisioning_non_cancellable_note
+            !decision.primaryActionEnabled ->
+                ActivationActionUiStrings.disabledReasonMessage(decision.primaryDisabledReason, opState.stage)
+            else -> null
+        }
+        applyReasonText(tvPrimaryDisabledReason, primaryReasonRes)
+        applyReasonText(tvSplitPrimaryDisabledReason, primaryReasonRes)
+
+        activeCancelOperationId = decision.cancelOperationId
+        val cancelVis = if (decision.showCancelAction) View.VISIBLE else View.GONE
+        btnCancelOperation?.visibility = cancelVis
+        btnSplitCancelOperation?.visibility = cancelVis
+        btnCancelOperation?.isEnabled = decision.showCancelAction
+        btnSplitCancelOperation?.isEnabled = decision.showCancelAction
+    }
+
+    private fun applyReasonText(view: TextView?, @StringRes resId: Int?) {
+        if (view == null) return
+        if (resId == null) {
+            view.visibility = View.GONE
+            view.text = ""
+        } else {
+            view.setText(resId)
+            view.visibility = View.VISIBLE
+        }
+    }
+
+    fun updateRadarUi(
+        context: Context,
+        state: ProvisioningWizardUiState,
+        isDiscoveryDenied: Boolean = false,
+        isDiscoveryUnavailable: Boolean = false
+    ) {
+        statusRenderer.updateRadarUi(context, state, isDiscoveryDenied, isDiscoveryUnavailable)
     }
 
     fun updateMultiWindowUi(context: Context, isInMultiWindow: Boolean, state: ProvisioningWizardUiState) {
@@ -684,37 +873,20 @@ internal class ProvisioningWizardViewBinder {
     }
 
     fun validateInputs(
+        context: Context,
         state: ProvisioningWizardUiState,
+        opState: ActivationOperationState,
         isBusy: Boolean,
-        isWifiValid: Boolean
+        isWifiValid: Boolean,
+        hasPendingFreezeRecovery: Boolean = false
     ) {
-        if (state.isPromoting || isBusy) {
-            btnPairAndActivate.isEnabled = false
-            btnSplitPairAndActivate.isEnabled = false
-            btnFastPathActivate.isEnabled = false
-            btnSplitFastPathActivate.isEnabled = false
-            return
-        }
-        val fastPathEnabled = if (state.isFastPathReadyToActivate()) {
-            state.canRunFastPathNow(isWifiValid) &&
-                !state.hasInvalidExpandedManualPort() &&
-                !state.hasMatchingManualPorts()
-        } else {
-            state.shouldShowFastPathCard()
-        }
-        btnFastPathActivate.isEnabled = fastPathEnabled
-        btnSplitFastPathActivate.isEnabled = fastPathEnabled
-        val isValid = if (state.resumeConnectDiscoveryAttempt != null) {
-            isWifiValid
-        } else if (state.isConnectRecovery) {
-            state.manualConnectPort != null && !state.isManualConnectPortInputInvalid && isWifiValid
-        } else currentPairingCode().length == 6 &&
-            state.effectivePairingPort() > 0 &&
-            !state.hasInvalidExpandedManualPort() &&
-            !state.hasMatchingManualPorts() &&
-            isWifiValid
-        btnPairAndActivate.isEnabled = isValid
-        btnSplitPairAndActivate.isEnabled = isValid
+        val decision = evaluateDecision(
+            state = state.copy(isPromoting = state.isPromoting || isBusy),
+            opState = opState,
+            isWifiValid = isWifiValid,
+            hasPendingFreezeRecovery = hasPendingFreezeRecovery
+        )
+        applyActionDecision(context, decision, opState, state.isConnectRecovery)
     }
 
     fun setupOemGuidance(context: Context) {

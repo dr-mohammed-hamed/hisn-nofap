@@ -152,4 +152,24 @@ class CoachNotificationReplyHandlerTest {
         val input = "1${bidiFlood}2${bidiFlood}3${bidiFlood}4${bidiFlood}5${bidiFlood}6"
         assertEquals("[REDACTED]", CoachNotificationReplyHandler.redactPairingCodes(input))
     }
+
+    @Test
+    fun u09_coachReplyBoxWithNullForwarder_redirectsSixDigitCodeWithoutCallingAiOrActivation() = runBlocking {
+        var aiCalled = false
+        val replies = mutableListOf<String>()
+
+        CoachNotificationReplyHandler.handleQuestionWithDeps(
+            question = "٠١٢٣٤٥",
+            onPairingCodeDetected = null,
+            askAi = {
+                aiCalled = true
+                "AI response"
+            },
+            onReply = { replies.add(it) },
+            redirectMessage = "Use dedicated pairing box"
+        )
+
+        assertFalse("AI must never receive standalone 6-digit pairing code", aiCalled)
+        assertEquals(listOf("Use dedicated pairing box"), replies)
+    }
 }

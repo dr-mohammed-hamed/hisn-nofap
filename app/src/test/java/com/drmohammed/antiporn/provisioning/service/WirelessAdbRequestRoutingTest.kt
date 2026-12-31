@@ -269,4 +269,67 @@ class WirelessAdbRequestRoutingTest {
             AdbPairingServiceController.pendingStartFlowMode = prevMode
         }
     }
+
+    @Test
+    fun u08_u09_validateLivePairingSubmission_rejectsLostOrChangedPortAndAcceptsMatchingLivePort() {
+        // 1. Live pairing port disappeared before submit (even if Intent still carries old port and token)
+        val lostPort = WirelessAdbRequestRouter.validateLivePairingSubmission(
+            action = AdbPairingNotificationService.ACTION_SUBMIT_PAIRING_CODE,
+            intentFlowMode = WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING,
+            intentAttemptToken = "tok-live-1",
+            intentPairingPort = 37123,
+            liveFlowMode = WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING,
+            liveAttemptToken = "tok-live-1",
+            livePairingPort = 0
+        )
+        assertEquals(
+            WirelessAdbRequestRouter.ReplyDecision.Reject(WirelessAdbRequestRouter.RejectReason.MISSING_LIVE_PAIRING_PORT),
+            lostPort
+        )
+
+        // 2. Old reply arrives after a new pairing dialog opened with a different live port
+        val changedPort = WirelessAdbRequestRouter.validateLivePairingSubmission(
+            action = AdbPairingNotificationService.ACTION_SUBMIT_PAIRING_CODE,
+            intentFlowMode = WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING,
+            intentAttemptToken = "tok-live-1",
+            intentPairingPort = 37123,
+            liveFlowMode = WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING,
+            liveAttemptToken = "tok-live-1",
+            livePairingPort = 37999
+        )
+        assertEquals(
+            WirelessAdbRequestRouter.ReplyDecision.Reject(WirelessAdbRequestRouter.RejectReason.PAIRING_PORT_MISMATCH),
+            changedPort
+        )
+
+        // 3. Port lost during async danger-ack check (token invalidated on service lost)
+        val invalidatedDuringAck = WirelessAdbRequestRouter.validateLivePairingSubmission(
+            action = AdbPairingNotificationService.ACTION_SUBMIT_PAIRING_CODE,
+            intentFlowMode = WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING,
+            intentAttemptToken = "tok-live-1",
+            intentPairingPort = 37123,
+            liveFlowMode = WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING,
+            liveAttemptToken = "",
+            livePairingPort = 0
+        )
+        assertEquals(
+            WirelessAdbRequestRouter.ReplyDecision.Reject(WirelessAdbRequestRouter.RejectReason.MISSING_OR_STALE_TOKEN),
+            invalidatedDuringAck
+        )
+
+        // 4. Exact matching live pairing port, mode, action, and token succeeds
+        val valid = WirelessAdbRequestRouter.validateLivePairingSubmission(
+            action = AdbPairingNotificationService.ACTION_SUBMIT_SILENT_UPGRADE_CODE,
+            intentFlowMode = WirelessAdbFlowMode.SILENT_PERMISSION_UPGRADE,
+            intentAttemptToken = "sil-live-2",
+            intentPairingPort = 37555,
+            liveFlowMode = WirelessAdbFlowMode.SILENT_PERMISSION_UPGRADE,
+            liveAttemptToken = "sil-live-2",
+            livePairingPort = 37555
+        )
+        assertEquals(
+            WirelessAdbRequestRouter.ReplyDecision.Accept(WirelessAdbFlowMode.SILENT_PERMISSION_UPGRADE),
+            valid
+        )
+    }
 }

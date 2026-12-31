@@ -486,4 +486,46 @@ class WizardChecklistPlannerTest {
         assertTrue(plan.showManualPairingInputsByDefault)
         assertFalse(plan.emphasizeSplitScreenAsPrimary)
     }
+
+    @Test
+    fun u02_u05_discoveryDeniedOrManualPortsExpanded_keepsManualSectionOpenAcrossRerenders() {
+        val profile = resolveProfile(manufacturer = "Google", model = "Pixel 8", sdkInt = 35)
+        val deniedPlan = WizardChecklistPlanner.plan(
+            WizardChecklistInput(
+                profile = profile,
+                isWifiConnected = true,
+                isDevOptionsEnabled = true,
+                isWirelessDebuggingEnabled = true,
+                isPairingPortFound = false,
+                isNotificationReady = true,
+                oemPreFlight = OemPreFlightInspection(OemPreFlightStatus.NOT_APPLICABLE, null),
+                isOemUnknownAcknowledged = false,
+                isAlternativeMethodsExpanded = false,
+                isConnectRecovery = false,
+                isFastPathReady = false,
+                sdkInt = 35,
+                isDiscoveryDeniedOrUnavailable = true
+            )
+        )
+        assertTrue("Discovery denial must open manual pairing inputs immediately", deniedPlan.showManualPairingInputsByDefault)
+
+        val userExpandedPlan = WizardChecklistPlanner.plan(
+            WizardChecklistInput(
+                profile = profile,
+                isWifiConnected = true,
+                isDevOptionsEnabled = true,
+                isWirelessDebuggingEnabled = true,
+                isPairingPortFound = false,
+                isNotificationReady = true,
+                oemPreFlight = OemPreFlightInspection(OemPreFlightStatus.NOT_APPLICABLE, null),
+                isOemUnknownAcknowledged = false,
+                isAlternativeMethodsExpanded = false,
+                isConnectRecovery = false,
+                isFastPathReady = false,
+                sdkInt = 35,
+                isManualPortsExpanded = true
+            )
+        )
+        assertTrue("Manual ports expanded must keep manual pairing section open", userExpandedPlan.showManualPairingInputsByDefault)
+    }
 }

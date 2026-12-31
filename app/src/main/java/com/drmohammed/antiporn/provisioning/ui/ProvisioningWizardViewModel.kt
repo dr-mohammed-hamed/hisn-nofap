@@ -95,30 +95,41 @@ data class ProvisioningWizardUiState(
         shouldShowFastPathCard() && isWifiValid && isFastPathReadyToActivate()
 
     // N07: Prefer valid manual pairing port when expanded; ignore collapsed manual ports.
-    fun effectivePairingPort(): Int =
-        (if (isManualPortExpanded) manualPairingPort?.takeIf { it in 1..65535 } else null)
-            ?: discoveredPairingPort.takeIf { it in 1..65535 }
-            ?: 0
+    // Never silently fall back to mDNS when the user entered invalid text into the expanded field.
+    fun effectivePairingPort(): Int = when {
+        isConnectRecovery -> 0
+        isManualPortExpanded && isManualPairingPortInputInvalid -> 0
+        isManualPortExpanded && manualPairingPort != null && manualPairingPort in 1..65535 -> manualPairingPort
+        else -> discoveredPairingPort.takeIf { it in 1..65535 } ?: 0
+    }
 
-    fun effectiveConnectPort(): Int =
-        (if (isManualPortExpanded) manualConnectPort?.takeIf { it in 1..65535 } else null)
-            ?: discoveredConnectPort.takeIf { it in 1..65535 }
-            ?: 0
+    fun effectiveConnectPort(): Int = when {
+        (isManualPortExpanded || isConnectRecovery) && isManualConnectPortInputInvalid -> 0
+        (isManualPortExpanded || isConnectRecovery) && manualConnectPort != null && manualConnectPort in 1..65535 -> manualConnectPort
+        else -> discoveredConnectPort.takeIf { it in 1..65535 } ?: 0
+    }
 
     // N08: Only pass explicitPort when the user actively entered a valid expanded manual connect port.
     fun explicitManualConnectPort(): Int =
-        if (isManualPortExpanded) manualConnectPort?.takeIf { it in 1..65535 } ?: 0 else 0
+        if ((isManualPortExpanded || isConnectRecovery) && !isManualConnectPortInputInvalid) {
+            manualConnectPort?.takeIf { it in 1..65535 } ?: 0
+        } else {
+            0
+        }
 
     fun hasInvalidExpandedManualPort(): Boolean =
-        isManualPortExpanded && (isManualPairingPortInputInvalid || isManualConnectPortInputInvalid)
+        if (isConnectRecovery) {
+            isManualConnectPortInputInvalid
+        } else {
+            isManualPortExpanded && (isManualPairingPortInputInvalid || isManualConnectPortInputInvalid)
+        }
 
-    fun hasMatchingManualPorts(): Boolean =
-        isManualPortExpanded &&
-            !isConnectRecovery &&
-            manualPairingPort != null &&
-            manualConnectPort != null &&
-            manualPairingPort in 1..65535 &&
-            manualPairingPort == manualConnectPort
+    fun hasMatchingManualPorts(): Boolean {
+        if (isConnectRecovery) return false
+        val effPairing = effectivePairingPort()
+        val effConnect = effectiveConnectPort()
+        return effPairing in 1..65535 && effConnect in 1..65535 && effPairing == effConnect
+    }
 }
 
 sealed class ProvisioningWizardEvent {
@@ -250,6 +261,7 @@ class ProvisioningWizardViewModel(
     private var profileWarmJob: Job? = null
     private var externalOutcomeKeyJob: Job? = null
     private var recoveryLoadJob: Job? = null
+    private var userCollapsedManualPorts: Boolean = false
 
     @VisibleForTesting
     internal var connectRecoveryStageReader: (Context) -> ConnectRecoveryStore.Stage? = { ctx ->
@@ -395,10 +407,35 @@ class ProvisioningWizardViewModel(
     }
 
     fun setAutoDiscoveryExhausted(exhausted: Boolean) {
-        _uiState.update { it.copy(isAutoDiscoveryExhausted = exhausted) }
+        _uiState.update { state ->
+            val autoExpand = exhausted && !userCollapsedManualPorts
+            state.copy(
+                isAutoDiscoveryExhausted = exhausted,
+                isManualPortExpanded = if (autoExpand) true else state.isManualPortExpanded
+            )
+        }
+    }
+
+    /**
+     * One-time state transition invoked when discovery is terminally denied or unavailable.
+     * Expands manual port fields in ViewModel state so display and execution stay identical,
+     * while respecting an explicit user collapse afterward.
+     */
+    fun onDiscoveryTerminallyStopped() {
+        _uiState.update { state ->
+            if (state.isAutoDiscoveryExhausted && (state.isManualPortExpanded || userCollapsedManualPorts)) {
+                state
+            } else {
+                state.copy(
+                    isAutoDiscoveryExhausted = true,
+                    isManualPortExpanded = if (userCollapsedManualPorts) state.isManualPortExpanded else true
+                )
+            }
+        }
     }
 
     fun setManualPortExpanded(expanded: Boolean) {
+        userCollapsedManualPorts = !expanded
         _uiState.update { it.copy(isManualPortExpanded = expanded) }
     }
 
@@ -555,8 +592,14 @@ class ProvisioningWizardViewModel(
         val state = _uiState.value
         if (state.isPromoting || isPromotionActiveCheck()) return
         val resumeAttempt = state.resumeConnectDiscoveryAttempt
-        if (state.isConnectRecovery && (state.manualConnectPort == null || state.isManualConnectPortInputInvalid)) return
-        // N08: Only pass explicitPort when the user actively entered a valid expanded manual connect port.
+        if (state.isConnectRecovery) {
+            if (state.isManualConnectPortInputInvalid) return
+            if (state.effectiveConnectPort() !in 1..65535) return
+        } else if (resumeAttempt == null) {
+            if (state.isManualConnectPortInputInvalid || state.hasMatchingManualPorts()) return
+        }
+        // N08: Pass explicit manual connect port when user entered one; pass 0 when using live mDNS/discovery
+        // so the engine preserves port source and runs automatic connect resolution.
         val connectPort = state.explicitManualConnectPort()
         val lastKnownConnectPort = connectPort.takeIf { it > 0 } ?: AdbPairingNotificationService.capturedConnectPort
         _uiState.update {
@@ -612,7 +655,10 @@ class ProvisioningWizardViewModel(
     fun startPairingAndPromotion(code: String) {
         val state = _uiState.value
         if (state.isPromoting || isPromotionActiveCheck()) return
+        val normalizedCode = ActivationInputValidator.validatePairingCode(code).validCodeOrNull ?: return
         if (state.hasInvalidExpandedManualPort() || state.hasMatchingManualPorts()) return
+        val pairingPort = state.effectivePairingPort()
+        if (pairingPort !in 1..65535) return
 
         _uiState.update {
             it.copy(
@@ -621,7 +667,6 @@ class ProvisioningWizardViewModel(
                 unsubmittedPortCaptureCount = 0
             )
         }
-        val pairingPort = state.effectivePairingPort()
         // N07 + N08: Zero lets the engine use live discovery and retry alternate candidates;
         // collapsed manual ports are never submitted.
         val connectPort = state.explicitManualConnectPort()
@@ -630,7 +675,7 @@ class ProvisioningWizardViewModel(
         workScope.launch {
             try {
                 val result = withContext(ioDispatcher) {
-                    pairAndPromoteAction(pairingPort, connectPort, code)
+                    pairAndPromoteAction(pairingPort, connectPort, normalizedCode)
                 }
                 _uiState.update {
                     it.copy(

@@ -21,7 +21,9 @@ internal data class WizardChecklistInput(
     val isConnectRecovery: Boolean,
     val isFastPathReady: Boolean,
     val isPreFlightLoaded: Boolean = true,
-    val sdkInt: Int = Build.VERSION.SDK_INT
+    val sdkInt: Int = Build.VERSION.SDK_INT,
+    val isDiscoveryDeniedOrUnavailable: Boolean = false,
+    val isManualPortsExpanded: Boolean = false
 )
 
 internal data class WizardChecklistPlan(
@@ -123,7 +125,10 @@ internal object WizardChecklistPlanner {
 
         val allCoreComplete = supportsWireless && completed >= totalCore
         val isXiaomiFamily = profile.oemFamily == com.drmohammed.antiporn.provisioning.profiles.OemFamily.XIAOMI
-        val showManualByDefault = input.isPairingPortFound || input.isConnectRecovery
+        val showManualByDefault = input.isPairingPortFound ||
+            input.isConnectRecovery ||
+            input.isDiscoveryDeniedOrUnavailable ||
+            input.isManualPortsExpanded
 
         return WizardChecklistPlan(
             showWifiCard = showWifi,

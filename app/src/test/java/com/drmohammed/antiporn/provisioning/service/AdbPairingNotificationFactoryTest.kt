@@ -143,4 +143,35 @@ class AdbPairingNotificationFactoryTest {
         assertEquals(2, pushAttempts)
         AdbPairingNotificationFactory.clearShortcutCacheForTest()
     }
+
+    @Test
+    fun u09_discoveryDeniedOrMissingPort_usesManualEntryActionAndDropsRemoteInput() {
+        val deniedPromptPlan = AdbPairingNotificationFactory.resolvePairingPromptRenderPlan(
+            capturedPairingPort = 37123,
+            allowNotificationSubmit = true,
+            shortcutReady = true,
+            discoveryDeniedOrUnavailable = true
+        )
+        assertEquals(AdbPairingNotificationFactory.PairingPromptRenderMode.MISSING_PORT_REOPEN, deniedPromptPlan.mode)
+        assertFalse(deniedPromptPlan.includesRemoteInput)
+        assertTrue(deniedPromptPlan.includesManualEntryAction)
+
+        val guideDeniedPlan = AdbPairingNotificationFactory.resolveGuideNotificationPlan(
+            isWirelessAdbOn = true,
+            isDiscoveryDeniedOrUnavailable = true,
+            showReopenPromptAction = true
+        )
+        assertTrue(guideDeniedPlan.includesManualEntryAction)
+        assertTrue(guideDeniedPlan.usesDiscoveryDeniedCopy)
+        assertFalse(guideDeniedPlan.includesReopenPromptAction)
+
+        val guideNormalPlan = AdbPairingNotificationFactory.resolveGuideNotificationPlan(
+            isWirelessAdbOn = true,
+            isDiscoveryDeniedOrUnavailable = false,
+            showReopenPromptAction = true
+        )
+        assertFalse(guideNormalPlan.includesManualEntryAction)
+        assertFalse(guideNormalPlan.usesDiscoveryDeniedCopy)
+        assertTrue(guideNormalPlan.includesReopenPromptAction)
+    }
 }

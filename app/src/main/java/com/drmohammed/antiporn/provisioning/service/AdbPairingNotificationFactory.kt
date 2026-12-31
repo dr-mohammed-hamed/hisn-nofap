@@ -92,23 +92,43 @@ internal object AdbPairingNotificationFactory {
         val remoteInputKey: String?,
         val usesMessagingStyle: Boolean,
         val attachesShortcutId: Boolean,
-        val priority: Int
+        val priority: Int,
+        val includesManualEntryAction: Boolean = false
+    )
+
+    internal data class GuideNotificationPlan(
+        val includesManualEntryAction: Boolean,
+        val includesReopenPromptAction: Boolean,
+        val usesDiscoveryDeniedCopy: Boolean
+    )
+
+    @VisibleForTesting
+    internal fun resolveGuideNotificationPlan(
+        isWirelessAdbOn: Boolean,
+        isDiscoveryDeniedOrUnavailable: Boolean,
+        showReopenPromptAction: Boolean
+    ): GuideNotificationPlan = GuideNotificationPlan(
+        includesManualEntryAction = isDiscoveryDeniedOrUnavailable,
+        includesReopenPromptAction = showReopenPromptAction && !isDiscoveryDeniedOrUnavailable,
+        usesDiscoveryDeniedCopy = isDiscoveryDeniedOrUnavailable
     )
 
     @VisibleForTesting
     internal fun resolvePairingPromptRenderPlan(
         capturedPairingPort: Int,
         allowNotificationSubmit: Boolean,
-        shortcutReady: Boolean
+        shortcutReady: Boolean,
+        discoveryDeniedOrUnavailable: Boolean = false
     ): PairingPromptRenderPlan {
-        if (capturedPairingPort !in 1..65535) {
+        if (capturedPairingPort !in 1..65535 || discoveryDeniedOrUnavailable) {
             return PairingPromptRenderPlan(
                 mode = PairingPromptRenderMode.MISSING_PORT_REOPEN,
                 includesRemoteInput = false,
                 remoteInputKey = null,
                 usesMessagingStyle = false,
                 attachesShortcutId = false,
-                priority = NotificationCompat.PRIORITY_HIGH
+                priority = NotificationCompat.PRIORITY_HIGH,
+                includesManualEntryAction = true
             )
         }
         if (!allowNotificationSubmit) {
@@ -118,7 +138,8 @@ internal object AdbPairingNotificationFactory {
                 remoteInputKey = null,
                 usesMessagingStyle = false,
                 attachesShortcutId = false,
-                priority = NotificationCompat.PRIORITY_MAX
+                priority = NotificationCompat.PRIORITY_MAX,
+                includesManualEntryAction = false
             )
         }
         val spec = pairingPromptNotificationSpec()
@@ -128,7 +149,8 @@ internal object AdbPairingNotificationFactory {
             remoteInputKey = spec.remoteInputKey,
             usesMessagingStyle = true,
             attachesShortcutId = shortcutReady,
-            priority = spec.priority
+            priority = spec.priority,
+            includesManualEntryAction = false
         )
     }
 
@@ -250,12 +272,19 @@ internal object AdbPairingNotificationFactory {
         context: Context,
         isWirelessAdbOn: Boolean,
         flowMode: WirelessAdbFlowMode = WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING,
-        showReopenPromptAction: Boolean = false
+        showReopenPromptAction: Boolean = false,
+        isDiscoveryDeniedOrUnavailable: Boolean = false,
+        allowDirectEnable: Boolean = false
     ): Notification {
-        val message = if (isWirelessAdbOn) {
-            context.getString(R.string.provisioning_guide_notif_toggle_done)
-        } else {
-            context.getString(R.string.provisioning_guide_notif_waiting_toggle)
+        val guidePlan = resolveGuideNotificationPlan(
+            isWirelessAdbOn = isWirelessAdbOn,
+            isDiscoveryDeniedOrUnavailable = isDiscoveryDeniedOrUnavailable,
+            showReopenPromptAction = showReopenPromptAction
+        )
+        val message = when {
+            guidePlan.usesDiscoveryDeniedCopy -> context.getString(R.string.provisioning_notif_discovery_denied_desc)
+            isWirelessAdbOn -> context.getString(R.string.provisioning_guide_notif_toggle_done)
+            else -> context.getString(R.string.provisioning_guide_notif_waiting_toggle)
         }
         val titleRes = if (flowMode == WirelessAdbFlowMode.SILENT_PERMISSION_UPGRADE) {
             R.string.silent_upgrade_guide_notif_title
@@ -305,7 +334,19 @@ internal object AdbPairingNotificationFactory {
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .addAction(askAction)
             .setOngoing(true)
-        if (showReopenPromptAction) {
+        if (guidePlan.includesManualEntryAction) {
+            val manualPending = createManualEntryPendingIntent(context, flowMode, allowDirectEnable)
+            builder.setContentIntent(manualPending)
+            builder.addAction(
+                NotificationCompat.Action.Builder(
+                    R.drawable.ic_shield_device_owner,
+                    context.getString(R.string.provisioning_notif_action_manual_entry),
+                    manualPending
+                )
+                    .setShowsUserInterface(true)
+                    .build()
+            )
+        } else if (guidePlan.includesReopenPromptAction) {
             val reopenIntent = Intent(context, AdbPairingNotificationService::class.java).apply {
                 action = AdbPairingNotificationService.ACTION_REOPEN_PAIRING_PROMPT
                 putExtra(WirelessAdbFlowMode.EXTRA_FLOW_MODE, flowMode.name)
@@ -341,6 +382,82 @@ internal object AdbPairingNotificationFactory {
             )
         }
         return builder.buildPrivate(context, AdbPairingNotificationService.CHANNEL_ID_GUIDE)
+    }
+
+    private fun createManualEntryPendingIntent(
+        context: Context,
+        flowMode: WirelessAdbFlowMode,
+        allowDirectEnable: Boolean
+    ): PendingIntent {
+        val isSilentUpgrade = flowMode == WirelessAdbFlowMode.SILENT_PERMISSION_UPGRADE
+        val targetActivity = if (isSilentUpgrade) {
+            SilentActivationUpgradeActivity::class.java
+        } else {
+            ProvisioningWizardActivity::class.java
+        }
+        val manualIntent = Intent(context, targetActivity).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(ProvisioningWizardActivity.EXTRA_OPEN_MANUAL_ENTRY, true)
+            if (isSilentUpgrade) {
+                putExtra(WirelessAdbFlowMode.EXTRA_ALLOW_DIRECT_ENABLE, allowDirectEnable)
+            }
+        }
+        val requestCode = if (isSilentUpgrade) {
+            NotificationRegistry.REQUEST_CODE_MANUAL_ENTRY_SILENT_UPGRADE
+        } else {
+            NotificationRegistry.REQUEST_CODE_MANUAL_ENTRY_DEVICE_OWNER
+        }
+        return PendingIntent.getActivity(
+            context,
+            requestCode,
+            manualIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    fun buildConnectRecoveryNotification(
+        context: Context,
+        targetIntent: Intent,
+        flowMode: WirelessAdbFlowMode = WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING
+    ): Notification {
+        val isSilentUpgrade = flowMode == WirelessAdbFlowMode.SILENT_PERMISSION_UPGRADE
+        val requestCode = if (isSilentUpgrade) {
+            NotificationRegistry.REQUEST_CODE_CONNECT_RECOVERY_SILENT_UPGRADE
+        } else {
+            NotificationRegistry.REQUEST_CODE_CONNECT_RECOVERY_DEVICE_OWNER
+        }
+        val pending = PendingIntent.getActivity(
+            context,
+            requestCode,
+            targetIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val titleRes = if (isSilentUpgrade) {
+            R.string.silent_upgrade_connect_recovery_title
+        } else {
+            R.string.provisioning_connect_recovery_title
+        }
+        val desc = context.getString(R.string.provisioning_connect_recovery_notification)
+        return NotificationCompat.Builder(context, AdbPairingNotificationService.CHANNEL_ID_HEADS_UP)
+            .setSmallIcon(R.drawable.ic_stat_hisn)
+            .setContentTitle(context.getString(titleRes))
+            .setContentText(desc)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(desc))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setContentIntent(pending)
+            .addAction(
+                NotificationCompat.Action.Builder(
+                    R.drawable.ic_shield_device_owner,
+                    context.getString(R.string.provisioning_notif_action_complete_connect),
+                    pending
+                )
+                    .setShowsUserInterface(true)
+                    .build()
+            )
+            .setAutoCancel(true)
+            .setOngoing(false)
+            .buildPrivate(context, AdbPairingNotificationService.CHANNEL_ID_HEADS_UP)
     }
 
     fun buildTestHeadsUpNotification(context: Context): Notification {
@@ -704,7 +821,8 @@ internal object AdbPairingNotificationFactory {
         allowDirectEnable: Boolean = false,
         canSubmitFromNotif: Boolean? = null,
         errorHint: String? = null,
-        attemptToken: String = ""
+        attemptToken: String = "",
+        discoveryDeniedOrUnavailable: Boolean = false
     ): Notification {
         val isSilentUpgrade = flowMode == WirelessAdbFlowMode.SILENT_PERMISSION_UPGRADE
         val titleRes = if (isSilentUpgrade) R.string.silent_upgrade_prompt_title else R.string.provisioning_prompt_title
@@ -712,29 +830,18 @@ internal object AdbPairingNotificationFactory {
         val preliminaryPlan = resolvePairingPromptRenderPlan(
             capturedPairingPort = capturedPairingPort,
             allowNotificationSubmit = true,
-            shortcutReady = false
+            shortcutReady = false,
+            discoveryDeniedOrUnavailable = discoveryDeniedOrUnavailable
         )
 
-        // N10: Never display "port 0" or attach a broken RemoteInput when no live pairing port exists.
+        // N10 / U09: Never display "port 0" or attach a broken RemoteInput when no live pairing port exists
+        // or discovery was denied; offer an explicit manual-entry action opening the right screen.
         if (preliminaryPlan.mode == PairingPromptRenderMode.MISSING_PORT_REOPEN) {
-            val targetActivity = if (isSilentUpgrade) {
-                SilentActivationUpgradeActivity::class.java
-            } else {
-                ProvisioningWizardActivity::class.java
-            }
-            val reopenIntent = Intent(context, targetActivity).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                if (isSilentUpgrade) {
-                    putExtra(WirelessAdbFlowMode.EXTRA_ALLOW_DIRECT_ENABLE, allowDirectEnable)
-                }
-            }
-            val reopenPending = PendingIntent.getActivity(
-                context,
-                if (isSilentUpgrade) NotificationRegistry.REQUEST_CODE_REOPEN_SILENT_UPGRADE else NotificationRegistry.REQUEST_CODE_REOPEN_DEVICE_OWNER,
-                reopenIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            val manualPending = createManualEntryPendingIntent(context, flowMode, allowDirectEnable)
+            val missingDesc = context.getString(
+                if (discoveryDeniedOrUnavailable) R.string.provisioning_notif_discovery_denied_desc
+                else R.string.provisioning_prompt_missing_port_desc
             )
-            val missingDesc = context.getString(R.string.provisioning_prompt_missing_port_desc)
             return NotificationCompat.Builder(context, AdbPairingNotificationService.CHANNEL_ID_HEADS_UP)
                 .setSmallIcon(R.drawable.ic_stat_hisn)
                 .setContentTitle(context.getString(titleRes))
@@ -744,7 +851,16 @@ internal object AdbPairingNotificationFactory {
                 .setCategory(NotificationCompat.CATEGORY_REMINDER)
                 .setOnlyAlertOnce(alertOnce)
                 .setColor(ContextCompat.getColor(context, R.color.md_theme_light_primary))
-                .setContentIntent(reopenPending)
+                .setContentIntent(manualPending)
+                .addAction(
+                    NotificationCompat.Action.Builder(
+                        R.drawable.ic_shield_device_owner,
+                        context.getString(R.string.provisioning_notif_action_manual_entry),
+                        manualPending
+                    )
+                        .setShowsUserInterface(true)
+                        .build()
+                )
                 .setOngoing(false)
                 .setAutoCancel(true)
                 .buildPrivate(context, AdbPairingNotificationService.CHANNEL_ID_HEADS_UP)

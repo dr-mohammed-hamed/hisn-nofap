@@ -956,6 +956,26 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="10dp"
                         android:text="@string/provisioning_fast_path_btn_activate" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnFastPathManualPort"
+                        style="@style/Widget.Hisn.Button.Outlined"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text="@string/provisioning_fast_path_btn_manual_port"
+                        android:visibility="gone" />
+
+                    <TextView
+                        android:id="@+id/tvFastPathDisabledReason"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:accessibilityLiveRegion="polite"
+                        android:lineSpacingExtra="2dp"
+                        android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                        android:textColor="?attr/colorOnSurfaceVariant"
+                        android:visibility="gone" />
                 </LinearLayout>
 
                 <!-- Toggle to expand manual 6-digit input & notification test when no live port exists -->
@@ -990,14 +1010,17 @@
                     app:boxCornerRadiusTopStart="12dp">
 
                     <com.google.android.material.textfield.TextInputEditText
-                        android:id="@+id/etPairingCode" android:saveEnabled="false"
+                        android:id="@+id/etPairingCode"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:gravity="center"
                         android:hint="@string/provisioning_input_hint"
-                        android:inputType="number"
+                        android:importantForAutofill="no"
+                        android:inputType="textNoSuggestions"
                         android:letterSpacing="0.15"
-                        android:maxLength="6"
+                        android:maxLength="20"
+                        android:maxLines="1"
+                        android:saveEnabled="false"
                         android:textAppearance="@style/TextAppearance.Hisn.HeadlineSmall"
                         android:textColor="?attr/colorOnSurface"
                         android:textDirection="ltr" />
@@ -1053,9 +1076,10 @@
                                 android:hint="@string/provisioning_manual_pairing_port_hint"
                                 android:imeOptions="actionNext"
                                 android:importantForAutofill="no"
-                                android:inputType="number"
-                                android:maxLength="5"
+                                android:inputType="textNoSuggestions"
+                                android:maxLength="32"
                                 android:maxLines="1"
+                                android:saveEnabled="false"
                                 android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
                                 android:textColor="?attr/colorOnSurface"
                                 android:textDirection="ltr" />
@@ -1073,16 +1097,17 @@
                             app:boxCornerRadiusTopStart="12dp">
 
                             <com.google.android.material.textfield.TextInputEditText
-                                android:id="@+id/etManualConnectPort" android:saveEnabled="false"
+                                android:id="@+id/etManualConnectPort"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:gravity="center"
                                 android:hint="@string/provisioning_manual_connect_port_hint"
                                 android:imeOptions="actionDone"
                                 android:importantForAutofill="no"
-                                android:inputType="number"
-                                android:maxLength="20"
+                                android:inputType="textNoSuggestions"
+                                android:maxLength="32"
                                 android:maxLines="1"
+                                android:saveEnabled="false"
                                 android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
                                 android:textColor="?attr/colorOnSurface"
                                 android:textDirection="ltr" />
@@ -1098,6 +1123,26 @@
                     android:layout_marginTop="14dp"
                     android:enabled="false"
                     android:text="@string/provisioning_btn_pair_and_activate" />
+
+                <TextView
+                    android:id="@+id/tvPrimaryDisabledReason"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:accessibilityLiveRegion="polite"
+                    android:lineSpacingExtra="2dp"
+                    android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                    android:textColor="?attr/colorOnSurfaceVariant"
+                    android:visibility="gone" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnCancelOperation"
+                    style="@style/Widget.Hisn.Button.Outlined"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="@string/provisioning_btn_cancel_operation"
+                    android:visibility="gone" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnTestHeadsUpNotif"
@@ -1441,6 +1486,26 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="8dp"
                             android:text="@string/provisioning_fast_path_btn_activate" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnSplitFastPathManualPort"
+                            style="@style/Widget.Hisn.Button.Outlined"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:text="@string/provisioning_fast_path_btn_manual_port"
+                            android:visibility="gone" />
+
+                        <TextView
+                            android:id="@+id/tvSplitFastPathDisabledReason"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:accessibilityLiveRegion="polite"
+                            android:lineSpacingExtra="2dp"
+                            android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                            android:textColor="?attr/colorOnSurfaceVariant"
+                            android:visibility="gone" />
                     </LinearLayout>
 
                     <!-- High Contrast 6-Digit Code Input -->
@@ -1455,14 +1520,17 @@
                         app:boxCornerRadiusTopStart="14dp">
 
                         <com.google.android.material.textfield.TextInputEditText
-                            android:id="@+id/etSplitPairingCode" android:saveEnabled="false"
+                            android:id="@+id/etSplitPairingCode"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:gravity="center"
                             android:hint="@string/provisioning_input_hint"
-                            android:inputType="number"
+                            android:importantForAutofill="no"
+                            android:inputType="textNoSuggestions"
                             android:letterSpacing="0.15"
-                            android:maxLength="6"
+                            android:maxLength="20"
+                            android:maxLines="1"
+                            android:saveEnabled="false"
                             android:textAppearance="@style/TextAppearance.Hisn.HeadlineSmall"
                             android:textColor="?attr/colorOnSurface"
                             android:textDirection="ltr" />
@@ -1518,9 +1586,10 @@
                                     android:hint="@string/provisioning_manual_pairing_port_hint"
                                     android:imeOptions="actionNext"
                                     android:importantForAutofill="no"
-                                    android:inputType="number"
-                                    android:maxLength="5"
+                                    android:inputType="textNoSuggestions"
+                                    android:maxLength="32"
                                     android:maxLines="1"
+                                    android:saveEnabled="false"
                                     android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
                                     android:textColor="?attr/colorOnSurface"
                                     android:textDirection="ltr" />
@@ -1538,16 +1607,17 @@
                                 app:boxCornerRadiusTopStart="12dp">
 
                                 <com.google.android.material.textfield.TextInputEditText
-                                    android:id="@+id/etSplitManualConnectPort" android:saveEnabled="false"
+                                    android:id="@+id/etSplitManualConnectPort"
                                     android:layout_width="match_parent"
                                     android:layout_height="wrap_content"
                                     android:gravity="center"
                                     android:hint="@string/provisioning_manual_connect_port_hint"
                                     android:imeOptions="actionDone"
                                     android:importantForAutofill="no"
-                                    android:inputType="number"
-                                    android:maxLength="20"
+                                    android:inputType="textNoSuggestions"
+                                    android:maxLength="32"
                                     android:maxLines="1"
+                                    android:saveEnabled="false"
                                     android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
                                     android:textColor="?attr/colorOnSurface"
                                     android:textDirection="ltr" />
@@ -1564,6 +1634,26 @@
                         android:layout_marginTop="12dp"
                         android:enabled="false"
                         android:text="@string/provisioning_btn_pair_and_activate" />
+
+                    <TextView
+                        android:id="@+id/tvSplitPrimaryDisabledReason"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:accessibilityLiveRegion="polite"
+                        android:lineSpacingExtra="2dp"
+                        android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                        android:textColor="?attr/colorOnSurfaceVariant"
+                        android:visibility="gone" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnSplitCancelOperation"
+                        style="@style/Widget.Hisn.Button.Outlined"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text="@string/provisioning_btn_cancel_operation"
+                        android:visibility="gone" />
 
                     <!-- Re-launch Adjacent Settings Button -->
                     <com.google.android.material.button.MaterialButton

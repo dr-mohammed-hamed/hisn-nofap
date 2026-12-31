@@ -14,8 +14,11 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.text.InputType
 import android.view.View
+import android.widget.TextView
 import android.widget.Toast
+import androidx.annotation.StringRes
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -32,8 +35,11 @@ import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.accessibility.control.AccessibilitySelfActivator
 import com.drmohammed.antiporn.accessibility.ui.AccessibilityActivationOutcome
 import com.drmohammed.antiporn.databinding.ActivitySilentActivationUpgradeBinding
+import com.drmohammed.antiporn.provisioning.engine.ActivationOperationOwner
 import com.drmohammed.antiporn.provisioning.engine.ActivationOperationState
+import com.drmohammed.antiporn.provisioning.engine.CancelRequestResult
 import com.drmohammed.antiporn.provisioning.engine.DeviceOwnerPromoter
+import com.drmohammed.antiporn.provisioning.engine.DiscoveryAccessPolicy
 import com.drmohammed.antiporn.provisioning.profiles.ActivationProfileRegistry
 import com.drmohammed.antiporn.provisioning.engine.OemPermissionType
 import com.drmohammed.antiporn.provisioning.engine.OemPreFlightStatus
@@ -45,6 +51,7 @@ import com.drmohammed.antiporn.provisioning.engine.WirelessAdbFlowMode
 import com.drmohammed.antiporn.provisioning.receiver.PairingCodeReceiver
 import com.drmohammed.antiporn.provisioning.service.AdbPairingNotificationService
 import com.drmohammed.antiporn.provisioning.service.AdbPairingOutcomeDispatcher
+import com.drmohammed.antiporn.ui.common.HisnFeedback
 import com.drmohammed.antiporn.ui.guide.FeatureGuideBottomSheet
 import com.google.android.material.color.MaterialColors
 import kotlinx.coroutines.CancellationException
@@ -72,6 +79,7 @@ class SilentActivationUpgradeActivity : AppCompatActivity() {
     private var adbWifiObserver: ContentObserver? = null
     private var oemObserverSetupJob: Job? = null
     private var resumeReconcileJob: Job? = null
+    private var activeCancelOperationId: Long = 0L
     private val devOptionsHandler = SilentUpgradeDevOptionsHandler(::finishWithSuccessResult)
 
     private val wifiWatcher by lazy {
@@ -374,21 +382,34 @@ class SilentActivationUpgradeActivity : AppCompatActivity() {
 
         binding.btnFastPathActivate.setOnClickListener {
             val state = effectiveUiState()
-            if (state.isPromoting) return@setOnClickListener
-            if (state.isConnectRecovery ||
-                state.resumeConnectDiscoveryAttempt != null ||
-                (state.hasSavedPairingKey && (state.isWirelessDebuggingEnabled || state.effectiveConnectPort() in 1..65535))
-            ) {
-                if (!state.canFastPathRetry()) return@setOnClickListener
+            val opState = viewModel.operationState.value
+            val decision = evaluateActionDecision(state, opState)
+            if (decision.isBusy) return@setOnClickListener
+            val inConnectRecovery = state.isConnectRecovery || state.resumeConnectDiscoveryAttempt != null
+            if (inConnectRecovery) {
+                if (!decision.primaryActionEnabled) return@setOnClickListener
                 viewModel.clearError()
                 viewModel.retryWithExistingPairing(this, allowDirectEnable)
-            } else if (!state.hasSavedPairingKey) {
                 return@setOnClickListener
-            } else if (state.isDeveloperOptionsEnabled) {
-                OemDeveloperSettingNavigator.openWirelessDebuggingHighlighted(this)
-            } else {
-                launchAboutPhoneSettings()
             }
+            if (!decision.fastPathEnabled) return@setOnClickListener
+            when (decision.fastPathMode) {
+                FastPathActionMode.TRY_CONNECT -> {
+                    viewModel.clearError()
+                    viewModel.retryWithExistingPairing(this, allowDirectEnable)
+                }
+                FastPathActionMode.OPEN_WIRELESS_DEBUGGING -> {
+                    OemDeveloperSettingNavigator.openWirelessDebuggingHighlighted(this)
+                }
+                FastPathActionMode.OPEN_DEV_OPTIONS -> launchAboutPhoneSettings()
+                FastPathActionMode.HIDDEN -> Unit
+            }
+        }
+
+        binding.btnFastPathManualPort.setOnClickListener {
+            if (effectiveUiState().isPromoting) return@setOnClickListener
+            viewModel.setManualPortsExpanded(true)
+            binding.etManualConnectPort.requestFocus()
         }
 
         binding.btnToggleManualPorts.setOnClickListener {
@@ -396,17 +417,50 @@ class SilentActivationUpgradeActivity : AppCompatActivity() {
             viewModel.toggleManualPortsExpanded()
         }
 
+        binding.btnCancelOperation.setOnClickListener {
+            val opId = activeCancelOperationId
+            if (opId > 0L) {
+                val res = viewModel.requestCancelActiveOperation(opId)
+                if (res is CancelRequestResult.Cancelled) {
+                    HisnFeedback.show(
+                        anchorContainer = binding.rootSilentUpgrade,
+                        messageRes = R.string.provisioning_cancel_requested,
+                        severity = HisnFeedback.Severity.INFO
+                    )
+                }
+            }
+        }
+
+        listOf(binding.etPairingCode, binding.etManualPairingPort, binding.etManualConnectPort).forEach { field ->
+            field.setRawInputType(InputType.TYPE_CLASS_NUMBER)
+        }
+
         binding.etPairingCode.doAfterTextChanged {
             viewModel.clearError()
-            updateSubmitButtonState(effectiveUiState())
+            updateSubmitButtonState(effectiveUiState(), viewModel.operationState.value)
         }
 
         binding.etManualPairingPort.doAfterTextChanged { syncManualPortsFromInputs() }
         binding.etManualConnectPort.doAfterTextChanged { syncManualPortsFromInputs() }
 
         binding.btnSubmitPairing.setOnClickListener {
-            if (effectiveUiState().isPromoting) return@setOnClickListener
-            val code = binding.etPairingCode.text?.toString().orEmpty()
+            val state = effectiveUiState()
+            val opState = viewModel.operationState.value
+            val decision = evaluateActionDecision(state, opState)
+            if (!decision.primaryActionEnabled) {
+                val reasonRes = ActivationActionUiStrings.disabledReasonMessage(
+                    decision.primaryDisabledReason,
+                    opState.stage
+                ) ?: R.string.silent_upgrade_error_invalid_code
+                HisnFeedback.show(
+                    anchorContainer = binding.rootSilentUpgrade,
+                    messageRes = reasonRes,
+                    severity = HisnFeedback.Severity.WARNING
+                )
+                return@setOnClickListener
+            }
+            val code = decision.validation.codeResult.validCodeOrNull
+                ?: binding.etPairingCode.text?.toString().orEmpty()
             viewModel.submitPairingCode(this, code, allowDirectEnable)
         }
 
@@ -448,13 +502,19 @@ class SilentActivationUpgradeActivity : AppCompatActivity() {
                 launch {
                     viewModel.operationState.collect { opState ->
                         if (isFinishing || isDestroyed) return@collect
-                        renderState(effectiveUiState(viewModel.uiState.value, opState))
+                        if (DiscoveryAccessPolicy.isTerminalStopReason(opState.pairingDiscoveryStopReason) ||
+                            DiscoveryAccessPolicy.isTerminalStopReason(opState.connectDiscoveryStopReason)
+                        ) {
+                            viewModel.onDiscoveryTerminallyStopped()
+                        }
+                        renderState(effectiveUiState(viewModel.uiState.value, opState), opState)
                     }
                 }
                 launch {
                     viewModel.uiState.collect { state ->
                         if (isFinishing || isDestroyed) return@collect
-                        renderState(effectiveUiState(state, viewModel.operationState.value))
+                        val opState = viewModel.operationState.value
+                        renderState(effectiveUiState(state, opState), opState)
                     }
                 }
                 launch {
@@ -481,7 +541,10 @@ class SilentActivationUpgradeActivity : AppCompatActivity() {
         opState: ActivationOperationState = viewModel.operationState.value
     ): SilentUpgradeUiState = state.copy(isPromoting = state.isPromoting || opState.isActive)
 
-    private fun renderState(state: SilentUpgradeUiState) {
+    private fun renderState(
+        state: SilentUpgradeUiState,
+        opState: ActivationOperationState = viewModel.operationState.value
+    ) {
         binding.progressPromoting.isVisible = state.isPromoting
         binding.cardWifiWarning.isVisible = !state.isWifiConnected
 
@@ -494,7 +557,7 @@ class SilentActivationUpgradeActivity : AppCompatActivity() {
         renderOemPreStepCard(state)
         renderStep1Card(state)
         renderOemGuidanceCard(state)
-        renderStep2Card(state)
+        renderStep2Card(state, opState)
     }
 
     private fun renderOemPreStepCard(state: SilentUpgradeUiState) {
@@ -633,22 +696,66 @@ class SilentActivationUpgradeActivity : AppCompatActivity() {
         binding.btnOemOpenDevOptions.isEnabled = !state.isPromoting
     }
 
-    private fun renderStep2Card(state: SilentUpgradeUiState) {
+    private fun evaluateActionDecision(
+        state: SilentUpgradeUiState,
+        opState: ActivationOperationState
+    ): ActivationActionDecision = ActivationActionPolicy.evaluate(
+        ActivationActionInput(
+            flowMode = WirelessAdbFlowMode.SILENT_PERMISSION_UPGRADE,
+            screenOwner = ActivationOperationOwner.SILENT_UPGRADE_UI,
+            isWifiConnected = state.isWifiConnected,
+            isDevOptionsEnabled = state.isDeveloperOptionsEnabled,
+            isWirelessDebuggingEnabled = state.isWirelessDebuggingEnabled,
+            hasSavedPairingKey = state.hasSavedPairingKey,
+            isConnectRecovery = state.isConnectRecovery,
+            resumeConnectDiscoveryAttempt = state.resumeConnectDiscoveryAttempt,
+            hasPendingFreezeRecovery = false,
+            discoveredPairingPort = state.pairingPort,
+            discoveredConnectPort = state.connectPort,
+            rawPairingCode = binding.etPairingCode.text?.toString().orEmpty(),
+            rawManualPairingPort = binding.etManualPairingPort.text?.toString().orEmpty(),
+            rawManualConnectPort = binding.etManualConnectPort.text?.toString().orEmpty(),
+            isManualPortsExpanded = state.isManualPortsExpanded,
+            isLocalPromoting = state.isPromoting,
+            operationState = opState
+        )
+    )
+
+    private fun renderStep2Card(
+        state: SilentUpgradeUiState,
+        opState: ActivationOperationState = viewModel.operationState.value
+    ) {
+        val decision = evaluateActionDecision(state, opState)
         val inConnectRecovery = state.isConnectRecovery || state.resumeConnectDiscoveryAttempt != null
-        val showFastPath = !state.isPromoting && (inConnectRecovery || state.hasSavedPairingKey)
+        val showFastPath = !decision.isBusy && (inConnectRecovery || decision.showFastPathCard)
         binding.layoutFastPath.isVisible = showFastPath
         if (inConnectRecovery) {
             binding.tvFastPathTitle.setText(R.string.silent_upgrade_connect_recovery_title)
             binding.tvFastPathDesc.setText(R.string.silent_upgrade_connect_recovery_desc)
             binding.btnFastPathActivate.setText(R.string.silent_upgrade_connect_recovery_btn)
-            binding.btnFastPathActivate.isEnabled = state.canFastPathRetry()
-        } else if (state.isWirelessDebuggingEnabled || state.effectiveConnectPort() in 1..65535) {
-            binding.tvFastPathTitle.setText(R.string.provisioning_fast_path_title)
-            binding.tvFastPathDesc.setText(R.string.provisioning_fast_path_desc_ready)
-            binding.btnFastPathActivate.setText(R.string.provisioning_fast_path_btn_activate)
-            binding.btnFastPathActivate.isEnabled = state.canFastPathRetry()
+            binding.btnFastPathActivate.isEnabled = decision.primaryActionEnabled
+            binding.btnFastPathManualPort.isVisible = false
+            val reasonRes = if (!decision.primaryActionEnabled) {
+                ActivationActionUiStrings.disabledReasonMessage(decision.primaryDisabledReason, opState.stage)
+            } else {
+                null
+            }
+            applyReasonText(binding.tvFastPathDisabledReason, reasonRes)
+        } else if (decision.fastPathMode == FastPathActionMode.TRY_CONNECT) {
+            binding.tvFastPathTitle.setText(R.string.silent_upgrade_fast_path_title)
+            binding.tvFastPathDesc.setText(R.string.silent_upgrade_fast_path_desc)
+            binding.btnFastPathActivate.setText(R.string.silent_upgrade_btn_fast_path)
+            binding.btnFastPathActivate.isEnabled = decision.fastPathEnabled
+            binding.btnFastPathManualPort.isVisible = decision.showFastPathManualPortAction
+            binding.btnFastPathManualPort.isEnabled = !decision.isBusy
+            val reasonRes = if (!decision.fastPathEnabled) {
+                ActivationActionUiStrings.disabledReasonMessage(decision.fastPathDisabledReason, opState.stage)
+            } else {
+                null
+            }
+            applyReasonText(binding.tvFastPathDisabledReason, reasonRes)
         } else {
-            binding.tvFastPathTitle.setText(R.string.provisioning_fast_path_title)
+            binding.tvFastPathTitle.setText(R.string.silent_upgrade_fast_path_title)
             binding.tvFastPathDesc.setText(
                 if (state.isDeveloperOptionsEnabled) R.string.provisioning_fast_path_desc_enable_wireless
                 else R.string.silent_upgrade_step1_desc_dev_off
@@ -657,7 +764,10 @@ class SilentActivationUpgradeActivity : AppCompatActivity() {
                 if (state.isDeveloperOptionsEnabled) R.string.provisioning_fast_path_btn_enable_wireless
                 else R.string.silent_upgrade_btn_about_phone
             )
-            binding.btnFastPathActivate.isEnabled = !state.isPromoting
+            binding.btnFastPathActivate.isEnabled = decision.fastPathEnabled
+            binding.btnFastPathManualPort.isVisible = decision.showFastPathManualPortAction
+            binding.btnFastPathManualPort.isEnabled = !decision.isBusy
+            applyReasonText(binding.tvFastPathDisabledReason, null)
         }
 
         // W03: When in connect-recovery mode after pairing succeeded, ask for connect port instead of 6-digit code.
@@ -665,51 +775,124 @@ class SilentActivationUpgradeActivity : AppCompatActivity() {
         binding.btnSubmitPairing.isVisible = !inConnectRecovery
         binding.tilManualPairingPort.isVisible = !inConnectRecovery
 
-        // W04: Clearly distinguish auto-detected vs manually entered ports.
-        val effectivePort = if (inConnectRecovery) state.effectiveConnectPort() else state.effectivePairingPort()
-        val isManualPort = if (inConnectRecovery) {
-            state.isEffectiveConnectPortManual()
+        // W04: Clearly distinguish auto-detected vs manually entered ports and surface discovery denial immediately.
+        val effectivePort = if (inConnectRecovery) {
+            decision.validation.effectiveConnectPort
         } else {
-            state.isEffectivePairingPortManual()
+            decision.validation.effectivePairingPort
         }
-        if (state.connectDiscoveryAttempt in 1..2 && !inConnectRecovery) {
-            binding.tvRadarStatus.text = getString(
-                R.string.provisioning_connect_discovery_attempt,
-                state.connectDiscoveryAttempt
-            )
-        } else if (effectivePort in 1..65535) {
-            binding.tvRadarStatus.text = getString(
-                if (isManualPort) R.string.silent_upgrade_radar_manual_ready
-                else R.string.silent_upgrade_radar_ready,
-                effectivePort
-            )
+        val isManualPort = if (inConnectRecovery) {
+            decision.validation.isEffectiveConnectPortManual
         } else {
-            binding.tvRadarStatus.setText(R.string.silent_upgrade_radar_waiting)
+            decision.validation.isEffectivePairingPortManual
+        }
+        when {
+            state.connectDiscoveryAttempt in 1..2 && !inConnectRecovery -> {
+                binding.tvRadarStatus.text = getString(
+                    R.string.provisioning_connect_discovery_attempt,
+                    state.connectDiscoveryAttempt
+                )
+            }
+            effectivePort in 1..65535 -> {
+                binding.tvRadarStatus.text = getString(
+                    if (isManualPort) R.string.silent_upgrade_radar_manual_ready
+                    else R.string.silent_upgrade_radar_ready,
+                    effectivePort
+                )
+            }
+            decision.isPairingDiscoveryDenied || decision.isConnectDiscoveryDenied -> {
+                binding.tvRadarStatus.setText(R.string.provisioning_radar_discovery_denied)
+            }
+            decision.isDiscoveryUnavailable -> {
+                binding.tvRadarStatus.setText(R.string.provisioning_radar_discovery_unavailable)
+            }
+            else -> {
+                binding.tvRadarStatus.setText(R.string.silent_upgrade_radar_waiting)
+            }
         }
 
-        binding.layoutManualPorts.isVisible = state.isManualPortsExpanded || inConnectRecovery
-        binding.etPairingCode.isEnabled = !state.isPromoting
-        binding.etManualPairingPort.isEnabled = !state.isPromoting
-        binding.etManualConnectPort.isEnabled = !state.isPromoting
+        val showManualPorts = decision.showManualPortsInputs
+        binding.layoutManualPorts.isVisible = showManualPorts
+        binding.etPairingCode.isEnabled = !decision.isBusy
+        binding.etManualPairingPort.isEnabled = !decision.isBusy
+        binding.etManualConnectPort.isEnabled = !decision.isBusy
         binding.btnToggleManualPorts.isVisible = !inConnectRecovery
-        binding.btnToggleManualPorts.isEnabled = !state.isPromoting && !inConnectRecovery
+        binding.btnToggleManualPorts.isEnabled = !decision.isBusy && !inConnectRecovery
+        binding.btnToggleManualPorts.setText(
+            if (showManualPorts) R.string.provisioning_manual_port_toggle_hide
+            else R.string.silent_upgrade_btn_manual_ports
+        )
 
         binding.btnSubmitPairing.setText(
-            if (state.isPromoting) R.string.silent_upgrade_btn_activating
-            else R.string.silent_upgrade_btn_submit
+            if (decision.isBusy) {
+                ActivationActionUiStrings.stageLabel(opState.stage) ?: R.string.silent_upgrade_btn_activating
+            } else {
+                R.string.silent_upgrade_btn_submit
+            }
         )
-        updateSubmitButtonState(state)
+        updateSubmitButtonState(state, opState, decision)
     }
 
-    private fun updateSubmitButtonState(state: SilentUpgradeUiState) {
-        val code = binding.etPairingCode.text?.toString().orEmpty()
-        binding.btnSubmitPairing.isEnabled = state.canSubmitPairingCode(code)
+    private fun updateSubmitButtonState(
+        state: SilentUpgradeUiState,
+        opState: ActivationOperationState = viewModel.operationState.value,
+        precomputedDecision: ActivationActionDecision? = null
+    ) {
+        val decision = precomputedDecision ?: evaluateActionDecision(state, opState)
+        val inConnectRecovery = state.isConnectRecovery || state.resumeConnectDiscoveryAttempt != null
+
+        val codeErr = if (inConnectRecovery) null else {
+            ActivationActionUiStrings.pairingCodeFieldError(decision.validation.codeResult)?.let { getString(it) }
+        }
+        val pairingErr = if (inConnectRecovery) null else {
+            ActivationActionUiStrings.portFieldError(decision.validation.manualPairingPortResult)?.let { getString(it) }
+        }
+        val connectErr = when {
+            decision.validation.isManualConnectPortInvalid ->
+                ActivationActionUiStrings.portFieldError(decision.validation.manualConnectPortResult)?.let { getString(it) }
+            decision.validation.hasMatchingSessionPorts ->
+                getString(R.string.provisioning_manual_ports_same_warning)
+            else -> null
+        }
+        if (binding.tilPairingCode.error?.toString() != codeErr) binding.tilPairingCode.error = codeErr
+        if (binding.tilManualPairingPort.error?.toString() != pairingErr) binding.tilManualPairingPort.error = pairingErr
+        if (binding.tilManualConnectPort.error?.toString() != connectErr) binding.tilManualConnectPort.error = connectErr
+
+        binding.btnSubmitPairing.isEnabled = !inConnectRecovery && decision.primaryActionEnabled
+        val submitReasonRes = when {
+            decision.showNonCancellableProgressNote -> R.string.provisioning_non_cancellable_note
+            !inConnectRecovery && !decision.primaryActionEnabled ->
+                ActivationActionUiStrings.disabledReasonMessage(decision.primaryDisabledReason, opState.stage)
+            else -> null
+        }
+        applyReasonText(binding.tvSubmitDisabledReason, submitReasonRes)
+
+        activeCancelOperationId = decision.cancelOperationId
+        binding.btnCancelOperation.isVisible = decision.showCancelAction
+        binding.btnCancelOperation.isEnabled = decision.showCancelAction
+    }
+
+    private fun applyReasonText(view: TextView, @StringRes resId: Int?) {
+        if (resId == null) {
+            view.isVisible = false
+            view.text = ""
+        } else {
+            view.setText(resId)
+            view.isVisible = true
+        }
     }
 
     private fun syncManualPortsFromInputs() {
-        val pairPort = PairingCodeReceiver.sanitizePairingCode(binding.etManualPairingPort.text?.toString()).toIntOrNull() ?: 0
-        val connPort = PairingCodeReceiver.sanitizePairingCode(binding.etManualConnectPort.text?.toString()).toIntOrNull() ?: 0
-        viewModel.updateManualPorts(pairPort, connPort)
+        val pairResult = ActivationInputValidator.validatePort(binding.etManualPairingPort.text?.toString())
+        val connResult = ActivationInputValidator.validatePort(binding.etManualConnectPort.text?.toString())
+        viewModel.updateManualPortValidation(
+            pairingInvalid = pairResult.isInvalid,
+            connectInvalid = connResult.isInvalid
+        )
+        viewModel.updateManualPorts(
+            pairingPort = pairResult.validPortOrNull ?: 0,
+            connectPort = connResult.validPortOrNull ?: 0
+        )
     }
 
     private fun handleOutcomeIntentExtras(targetIntent: Intent?) {
@@ -734,9 +917,17 @@ class SilentActivationUpgradeActivity : AppCompatActivity() {
             viewModel.updateDiscoveredPorts(viewModel.uiState.value.pairingPort, connPort)
             targetIntent.removeExtra(ProvisioningWizardActivity.EXTRA_CONNECT_PORT)
         }
-        if (targetIntent.getBooleanExtra(PairingCodeReceiver.EXTRA_CONNECT_PORT_RECOVERY, false)) {
+        if (targetIntent.getBooleanExtra(PairingCodeReceiver.EXTRA_CONNECT_PORT_RECOVERY, false) ||
+            targetIntent.getBooleanExtra(ProvisioningWizardActivity.EXTRA_OPEN_CONNECT_PORT, false)
+        ) {
             targetIntent.removeExtra(PairingCodeReceiver.EXTRA_CONNECT_PORT_RECOVERY)
+            targetIntent.removeExtra(ProvisioningWizardActivity.EXTRA_OPEN_CONNECT_PORT)
             viewModel.enterConnectRecovery()
+            binding.etManualConnectPort.requestFocus()
+        } else if (targetIntent.getBooleanExtra(ProvisioningWizardActivity.EXTRA_OPEN_MANUAL_ENTRY, false)) {
+            targetIntent.removeExtra(ProvisioningWizardActivity.EXTRA_OPEN_MANUAL_ENTRY)
+            viewModel.setManualPortsExpanded(true)
+            binding.etManualPairingPort.requestFocus()
         }
         val oemName = targetIntent.getStringExtra(ProvisioningWizardActivity.EXTRA_OEM_PERMISSION_TYPE)
         if (!oemName.isNullOrBlank()) {

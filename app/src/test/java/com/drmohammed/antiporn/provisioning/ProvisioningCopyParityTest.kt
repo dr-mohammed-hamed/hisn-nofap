@@ -237,4 +237,109 @@ class ProvisioningCopyParityTest {
             dialogXml.contains("android:text=\"@string/provisioning_blocking_btn_confirm_selected_count\"")
         )
     }
+
+    @Test
+    fun phase6Strings_haveExactKeyAndPlaceholderParityAcrossAllThreeLocales() {
+        val defaultStrings = parseStrings(resolveResFile("values/strings.xml"))
+        val arStrings = parseStrings(resolveResFile("values-ar/strings.xml"))
+        val enStrings = parseStrings(resolveResFile("values-en/strings.xml"))
+
+        val phase6Keys = listOf(
+            "provisioning_fast_path_btn_manual_port",
+            "provisioning_manual_port_toggle_hide",
+            "provisioning_radar_discovery_denied",
+            "provisioning_radar_discovery_unavailable",
+            "provisioning_manual_port_ip_error",
+            "provisioning_manual_port_invalid_format",
+            "provisioning_code_error_too_long",
+            "provisioning_code_error_invalid_chars",
+            "provisioning_disabled_wifi_required",
+            "provisioning_disabled_freeze_recovery",
+            "provisioning_disabled_busy_self",
+            "provisioning_disabled_busy_other",
+            "provisioning_disabled_enter_code",
+            "provisioning_disabled_code_incomplete",
+            "provisioning_disabled_missing_pairing_port",
+            "provisioning_disabled_missing_connect_port",
+            "provisioning_stage_preparing",
+            "provisioning_stage_pairing",
+            "provisioning_stage_connect_discovery",
+            "provisioning_stage_connecting",
+            "provisioning_stage_verifying",
+            "provisioning_stage_recovering",
+            "provisioning_btn_cancel_operation",
+            "provisioning_cancel_requested",
+            "provisioning_non_cancellable_note",
+            "provisioning_notif_action_manual_entry",
+            "provisioning_notif_action_complete_connect",
+            "provisioning_notif_discovery_denied_desc",
+            "provisioning_screen_share_hint"
+        )
+
+        for (key in phase6Keys) {
+            val vDefault = defaultStrings[key]
+            val vAr = arStrings[key]
+            val vEn = enStrings[key]
+            assertTrue("Missing key $key in values/strings.xml", !vDefault.isNullOrBlank())
+            assertTrue("Missing key $key in values-ar/strings.xml", !vAr.isNullOrBlank())
+            assertTrue("Missing key $key in values-en/strings.xml", !vEn.isNullOrBlank())
+            assertEquals("Default and AR must match for $key", vDefault, vAr)
+            assertEquals("Placeholder mismatch for $key (ar vs en)", placeholders(vAr!!), placeholders(vEn!!))
+        }
+    }
+
+    @Test
+    fun u04_u05_pairingAndPortInputs_disableSaveStateEnforceLtrAndAvoidSilentXmlTruncation() {
+        val layouts = mapOf(
+            "layout/activity_provisioning_wizard.xml" to listOf(
+                "etPairingCode",
+                "etSplitPairingCode",
+                "etManualPairingPort",
+                "etSplitManualPairingPort",
+                "etManualConnectPort",
+                "etSplitManualConnectPort"
+            ),
+            "layout/activity_silent_activation_upgrade.xml" to listOf(
+                "etPairingCode",
+                "etManualPairingPort",
+                "etManualConnectPort"
+            )
+        )
+
+        for ((path, expectedIds) in layouts) {
+            val doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(resolveResFile(path))
+            val editTexts = doc.getElementsByTagName("com.google.android.material.textfield.TextInputEditText")
+            val byId = buildMap {
+                for (i in 0 until editTexts.length) {
+                    val node = editTexts.item(i)
+                    val idAttr = node.attributes?.getNamedItem("android:id")?.nodeValue ?: continue
+                    put(idAttr.substringAfter("@+id/"), node)
+                }
+            }
+            for (id in expectedIds) {
+                val node = byId[id]
+                assertTrue("Expected $id in $path", node != null)
+                val attrs = node!!.attributes
+                assertEquals(
+                    "$path:$id must disable view state restoration (saveEnabled=false)",
+                    "false",
+                    attrs?.getNamedItem("android:saveEnabled")?.nodeValue
+                )
+                assertEquals(
+                    "$path:$id must force LTR textDirection",
+                    "ltr",
+                    attrs?.getNamedItem("android:textDirection")?.nodeValue
+                )
+                val maxLen = attrs?.getNamedItem("android:maxLength")?.nodeValue?.toIntOrNull() ?: 0
+                assertTrue(
+                    "$path:$id maxLength ($maxLen) must exceed valid code/port length to prevent silent paste truncation",
+                    maxLen >= 20
+                )
+                assertFalse(
+                    "$path:$id must not use stripping android:inputType=\"number\"",
+                    attrs?.getNamedItem("android:inputType")?.nodeValue == "number"
+                )
+            }
+        }
+    }
 }

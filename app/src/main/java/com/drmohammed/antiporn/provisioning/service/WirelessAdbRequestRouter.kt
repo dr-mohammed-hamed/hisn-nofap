@@ -4,7 +4,8 @@ import com.drmohammed.antiporn.provisioning.engine.WirelessAdbFlowMode
 
 /**
  * Pure routing guard ensuring notification-reply submissions match the exact active flow mode,
- * explicit submit action, and live attempt token (W02). Never fails open to Device Owner.
+ * explicit submit action, live attempt token, and live pairing port (W02 / U08 / U09).
+ * Never fails open to Device Owner and never trusts a stale Intent port when the live port is gone.
  */
 internal object WirelessAdbRequestRouter {
 
@@ -12,7 +13,9 @@ internal object WirelessAdbRequestRouter {
         MISSING_OR_UNKNOWN_MODE,
         ACTION_MODE_MISMATCH,
         MODE_MISMATCH,
-        MISSING_OR_STALE_TOKEN
+        MISSING_OR_STALE_TOKEN,
+        MISSING_LIVE_PAIRING_PORT,
+        PAIRING_PORT_MISMATCH
     }
 
     sealed class ReplyDecision {
@@ -44,7 +47,40 @@ internal object WirelessAdbRequestRouter {
     }
 
     /**
-     * Resolves which screen the safe reopen notification should open when a reply is rejected.
+     * Full live-session validation for notification pairing-code submission (and re-validation after
+     * async danger-ack checks). Requires an active live pairing port matching the prompt's port,
+     * never falling back to a dead Intent port or routing an old reply to a newer port.
+     */
+    fun validateLivePairingSubmission(
+        action: String?,
+        intentFlowMode: WirelessAdbFlowMode?,
+        intentAttemptToken: String?,
+        intentPairingPort: Int,
+        liveFlowMode: WirelessAdbFlowMode,
+        liveAttemptToken: String,
+        livePairingPort: Int
+    ): ReplyDecision {
+        val baseDecision = validateReply(
+            action = action,
+            intentFlowMode = intentFlowMode,
+            intentAttemptToken = intentAttemptToken,
+            liveFlowMode = liveFlowMode,
+            liveAttemptToken = liveAttemptToken
+        )
+        if (baseDecision is ReplyDecision.Reject) {
+            return baseDecision
+        }
+        if (livePairingPort !in 1..65535) {
+            return ReplyDecision.Reject(RejectReason.MISSING_LIVE_PAIRING_PORT)
+        }
+        if (intentPairingPort !in 1..65535 || intentPairingPort != livePairingPort) {
+            return ReplyDecision.Reject(RejectReason.PAIRING_PORT_MISMATCH)
+        }
+        return baseDecision
+    }
+
+    /**
+     * Resolves which screen the safe reopen/manual-entry notification should open when a reply is rejected.
      * When no live session is active (`liveAttemptToken` blank), honor `intentFlowMode` so a stale
      * Silent Upgrade reply never misroutes the user into Device Owner provisioning.
      */

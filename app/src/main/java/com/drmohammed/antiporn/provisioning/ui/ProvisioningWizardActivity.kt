@@ -29,7 +29,9 @@ import com.drmohammed.antiporn.provisioning.coach.ui.ActivationCoachWizardBridge
 import com.drmohammed.antiporn.provisioning.engine.ActivationOperationState
 import com.drmohammed.antiporn.provisioning.engine.AdbSecondaryUserInspector
 import com.drmohammed.antiporn.provisioning.engine.BlockingSecondaryUser
+import com.drmohammed.antiporn.provisioning.engine.CancelRequestResult
 import com.drmohammed.antiporn.provisioning.engine.DeviceOwnerPromoter
+import com.drmohammed.antiporn.provisioning.engine.DiscoveryAccessPolicy
 import com.drmohammed.antiporn.provisioning.engine.LedgerReadResult
 import com.drmohammed.antiporn.provisioning.engine.LocalNetworkPermissionHelper
 import com.drmohammed.antiporn.provisioning.engine.NotificationBlockReason
@@ -310,6 +312,27 @@ class ProvisioningWizardActivity : AppCompatActivity() {
                 intent?.removeExtra(CoachActionExecutor.EXTRA_OPEN_SPLIT_GUIDE)
                 onSplitScreenRequested()
             }
+            handleManualEntryIntentExtras(intent)
+        }
+    }
+
+    private fun handleManualEntryIntentExtras(targetIntent: Intent?) {
+        if (targetIntent == null) return
+        if (targetIntent.getBooleanExtra(EXTRA_OPEN_CONNECT_PORT, false) ||
+            targetIntent.getBooleanExtra(PairingCodeReceiver.EXTRA_CONNECT_PORT_RECOVERY, false)
+        ) {
+            targetIntent.removeExtra(EXTRA_OPEN_CONNECT_PORT)
+            targetIntent.removeExtra(PairingCodeReceiver.EXTRA_CONNECT_PORT_RECOVERY)
+            viewModel.enterConnectRecovery()
+            viewBinder.setManualSectionExpanded(true)
+            viewBinder.focusConnectPortInput()
+            return
+        }
+        if (targetIntent.getBooleanExtra(EXTRA_OPEN_MANUAL_ENTRY, false)) {
+            targetIntent.removeExtra(EXTRA_OPEN_MANUAL_ENTRY)
+            viewModel.setManualPortExpanded(true)
+            viewBinder.setManualSectionExpanded(true)
+            viewBinder.focusPairingPortInput()
         }
     }
 
@@ -366,6 +389,7 @@ class ProvisioningWizardActivity : AppCompatActivity() {
             intent.removeExtra(CoachActionExecutor.EXTRA_OPEN_SPLIT_GUIDE)
             onSplitScreenRequested()
         }
+        handleManualEntryIntentExtras(intent)
     }
 
     private fun handleBlockingUsersIntentExtra(targetIntent: Intent?) {
@@ -398,10 +422,37 @@ class ProvisioningWizardActivity : AppCompatActivity() {
                 },
                 onFastPathAction = {
                     val s = viewModel.uiState.value
-                    if (!isOperationBusy(s) && s.shouldShowFastPathCard()) {
-                        if (s.isFastPathReadyToActivate()) {
-                            if (s.canRunFastPathNow(isWifiValid) && !s.hasInvalidExpandedManualPort() && !s.hasMatchingManualPorts()) executeRetryAlreadyPaired()
-                        } else onOpenDevOptionsClicked(requireWifi = false)
+                    val opState = viewModel.operationState.value
+                    val decision = viewBinder.evaluateDecision(
+                        state = s.copy(isPromoting = isOperationBusy(s, opState)),
+                        opState = opState,
+                        isWifiValid = isWifiValid,
+                        hasPendingFreezeRecovery = recoveryCoordinator.hasPendingFreezeRecovery
+                    )
+                    if (!decision.isBusy && decision.fastPathEnabled) {
+                        when (decision.fastPathMode) {
+                            FastPathActionMode.TRY_CONNECT -> executeRetryAlreadyPaired()
+                            FastPathActionMode.OPEN_WIRELESS_DEBUGGING,
+                            FastPathActionMode.OPEN_DEV_OPTIONS -> onOpenDevOptionsClicked(requireWifi = false)
+                            FastPathActionMode.HIDDEN -> Unit
+                        }
+                    }
+                },
+                onFastPathManualPort = {
+                    viewModel.setManualPortExpanded(true)
+                    viewBinder.setManualSectionExpanded(true)
+                    viewBinder.focusConnectPortInput()
+                },
+                onCancelOperation = { operationId ->
+                    val cancelResult = viewModel.requestCancelActiveOperation(operationId)
+                    if (cancelResult is CancelRequestResult.Cancelled) {
+                        findViewById<android.view.View>(R.id.layoutWizardContent)?.let { anchor ->
+                            HisnFeedback.show(
+                                anchorContainer = anchor,
+                                messageRes = R.string.provisioning_cancel_requested,
+                                severity = HisnFeedback.Severity.INFO
+                            )
+                        }
                     }
                 },
                 onTestHeadsUpNotification = ::onTestHeadsUpNotificationClicked,
@@ -460,24 +511,30 @@ class ProvisioningWizardActivity : AppCompatActivity() {
 
     private fun onPairAndActivateClicked(code: String) {
         val state = viewModel.uiState.value
-        if (isOperationBusy(state)) {
-            Toast.makeText(this, R.string.provisioning_error_already_in_progress, Toast.LENGTH_SHORT).show()
+        val opState = viewModel.operationState.value
+        val decision = viewBinder.evaluateDecision(
+            state = state.copy(isPromoting = isOperationBusy(state, opState)),
+            opState = opState,
+            isWifiValid = isWifiValid,
+            hasPendingFreezeRecovery = recoveryCoordinator.hasPendingFreezeRecovery
+        )
+        if (!decision.primaryActionEnabled) {
+            val reasonRes = ActivationActionUiStrings.disabledReasonMessage(
+                decision.primaryDisabledReason,
+                opState.stage
+            ) ?: R.string.provisioning_input_label
+            findViewById<android.view.View>(R.id.layoutWizardContent)?.let { anchor ->
+                HisnFeedback.show(
+                    anchorContainer = anchor,
+                    messageRes = reasonRes,
+                    severity = HisnFeedback.Severity.WARNING
+                )
+            }
             return
         }
-        if (code.length != 6 || state.effectivePairingPort() <= 0) {
-            Toast.makeText(this, R.string.provisioning_input_label, Toast.LENGTH_SHORT).show()
-            return
-        }
-        if (state.hasInvalidExpandedManualPort()) {
-            Toast.makeText(this, R.string.provisioning_manual_port_invalid_range, Toast.LENGTH_SHORT).show()
-            return
-        }
-        if (state.hasMatchingManualPorts()) {
-            Toast.makeText(this, R.string.provisioning_manual_ports_same_warning, Toast.LENGTH_SHORT).show()
-            return
-        }
-        ensureDangerAcknowledgedBeforeAction(DANGER_ACTION_PAIR, code) {
-            executePairingAndPromotion(code)
+        val normalizedCode = decision.validation.codeResult.validCodeOrNull ?: code
+        ensureDangerAcknowledgedBeforeAction(DANGER_ACTION_PAIR, normalizedCode) {
+            executePairingAndPromotion(normalizedCode)
         }
     }
 
@@ -493,7 +550,15 @@ class ProvisioningWizardActivity : AppCompatActivity() {
                     viewModel.operationState.collect { opState ->
                         val uiState = viewModel.uiState.value
                         val effectiveState = uiState.copy(isPromoting = isOperationBusy(uiState, opState))
-                        viewBinder.renderPromotionUi(this@ProvisioningWizardActivity, effectiveState, uiState.isDevOptionsEnabled)
+                        viewBinder.renderPromotionUi(
+                            context = this@ProvisioningWizardActivity,
+                            state = effectiveState,
+                            opState = opState,
+                            isWifiValid = isWifiValid,
+                            hasPendingFreezeRecovery = recoveryCoordinator.hasPendingFreezeRecovery
+                        )
+                        applyChecklistPlan(effectiveState, opState)
+                        syncAutoDiscoveryEscalation(effectiveState, opState)
                         validateInputs(uiState, opState)
                     }
                 }
@@ -501,9 +566,15 @@ class ProvisioningWizardActivity : AppCompatActivity() {
                     viewModel.uiState.collect { state ->
                         val opState = viewModel.operationState.value
                         val effectiveState = state.copy(isPromoting = isOperationBusy(state, opState))
-                        viewBinder.renderPromotionUi(this@ProvisioningWizardActivity, effectiveState, state.isDevOptionsEnabled)
-                        applyChecklistPlan(effectiveState)
-                        syncAutoDiscoveryEscalation(effectiveState)
+                        viewBinder.renderPromotionUi(
+                            context = this@ProvisioningWizardActivity,
+                            state = effectiveState,
+                            opState = opState,
+                            isWifiValid = isWifiValid,
+                            hasPendingFreezeRecovery = recoveryCoordinator.hasPendingFreezeRecovery
+                        )
+                        applyChecklistPlan(effectiveState, opState)
+                        syncAutoDiscoveryEscalation(effectiveState, opState)
                         validateInputs(state, opState)
                     }
                 }
@@ -601,10 +672,36 @@ class ProvisioningWizardActivity : AppCompatActivity() {
                         }
                         DANGER_ACTION_ADJACENT -> launchAdjacentDevSettings()
                         DANGER_ACTION_SPLIT_GUIDE -> SplitScreenGuideDialogHelper.show(this)
-                        DANGER_ACTION_RETRY_PAIRED -> doExecuteRetryAlreadyPaired()
+                        DANGER_ACTION_RETRY_PAIRED -> {
+                            val s = viewModel.uiState.value
+                            val opState = viewModel.operationState.value
+                            val decision = viewBinder.evaluateDecision(
+                                state = s.copy(isPromoting = isOperationBusy(s, opState)),
+                                opState = opState,
+                                isWifiValid = isWifiValid,
+                                hasPendingFreezeRecovery = recoveryCoordinator.hasPendingFreezeRecovery
+                            )
+                            val allowed = if (s.isConnectRecovery || s.resumeConnectDiscoveryAttempt != null) {
+                                decision.primaryActionEnabled
+                            } else {
+                                decision.fastPathEnabled && decision.fastPathMode == FastPathActionMode.TRY_CONNECT
+                            }
+                            if (allowed) doExecuteRetryAlreadyPaired()
+                        }
                         DANGER_ACTION_PAIR -> {
-                            val code = pendingCode.orEmpty()
-                            if (code.length == 6) executePairingAndPromotion(code)
+                            val s = viewModel.uiState.value
+                            val opState = viewModel.operationState.value
+                            val decision = viewBinder.evaluateDecision(
+                                state = s.copy(isPromoting = isOperationBusy(s, opState)),
+                                opState = opState,
+                                isWifiValid = isWifiValid,
+                                hasPendingFreezeRecovery = recoveryCoordinator.hasPendingFreezeRecovery
+                            )
+                            val code = decision.validation.codeResult.validCodeOrNull
+                                ?: ActivationInputValidator.validatePairingCode(pendingCode).validCodeOrNull
+                            if (decision.primaryActionEnabled && code != null) {
+                                executePairingAndPromotion(code)
+                            }
                         }
                     }
                 }
@@ -791,7 +888,18 @@ class ProvisioningWizardActivity : AppCompatActivity() {
         validateInputs()
     }
 
-    private fun syncAutoDiscoveryEscalation(state: ProvisioningWizardUiState) {
+    private fun syncAutoDiscoveryEscalation(
+        state: ProvisioningWizardUiState,
+        opState: ActivationOperationState = viewModel.operationState.value
+    ) {
+        val discoveryTerminallyStopped =
+            DiscoveryAccessPolicy.isTerminalStopReason(opState.pairingDiscoveryStopReason) ||
+                DiscoveryAccessPolicy.isTerminalStopReason(opState.connectDiscoveryStopReason)
+        if (discoveryTerminallyStopped) {
+            cancelAutoDiscoveryEscalation()
+            viewModel.onDiscoveryTerminallyStopped()
+            return
+        }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R ||
             !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) ||
             ProtectionEngine.isDeviceOwner(this) ||
@@ -954,8 +1062,14 @@ class ProvisioningWizardActivity : AppCompatActivity() {
         applyChecklistPlan()
     }
 
-    private fun applyChecklistPlan(state: ProvisioningWizardUiState = viewModel.uiState.value) {
+    private fun applyChecklistPlan(
+        state: ProvisioningWizardUiState = viewModel.uiState.value,
+        opState: ActivationOperationState = viewModel.operationState.value
+    ) {
         val isNotifReady = (lastNotifDiagnostic?.readiness ?: NotificationReadiness.Ready) is NotificationReadiness.Ready
+        val isDiscoveryDeniedOrUnavailable =
+            DiscoveryAccessPolicy.isTerminalStopReason(opState.pairingDiscoveryStopReason) ||
+                DiscoveryAccessPolicy.isTerminalStopReason(opState.connectDiscoveryStopReason)
         val plan = WizardChecklistPlanner.plan(
             WizardChecklistInput(
                 profile = state.activationProfile,
@@ -969,7 +1083,9 @@ class ProvisioningWizardActivity : AppCompatActivity() {
                 isAlternativeMethodsExpanded = state.isAlternativeMethodsExpanded,
                 isConnectRecovery = state.isConnectRecovery,
                 isFastPathReady = state.isFastPathReadyToActivate(),
-                isPreFlightLoaded = state.isPreFlightLoaded
+                isPreFlightLoaded = state.isPreFlightLoaded,
+                isDiscoveryDeniedOrUnavailable = isDiscoveryDeniedOrUnavailable,
+                isManualPortsExpanded = state.isManualPortExpanded
             )
         )
         viewBinder.applyChecklistPlan(this, plan)
@@ -1103,9 +1219,12 @@ class ProvisioningWizardActivity : AppCompatActivity() {
         state: ProvisioningWizardUiState = viewModel.uiState.value,
         opState: ActivationOperationState = viewModel.operationState.value
     ) = viewBinder.validateInputs(
-        state.copy(isPromoting = isOperationBusy(state, opState)),
-        recoveryCoordinator.isHealing || opState.isActive,
-        isWifiValid
+        context = this,
+        state = state.copy(isPromoting = isOperationBusy(state, opState)),
+        opState = opState,
+        isBusy = recoveryCoordinator.isHealing || opState.isActive,
+        isWifiValid = isWifiValid,
+        hasPendingFreezeRecovery = recoveryCoordinator.hasPendingFreezeRecovery
     )
 
     private fun onPartialSuccessMissingWss() = postSuccessHandler.onPartialSuccessMissingWss(this)
@@ -1153,5 +1272,7 @@ class ProvisioningWizardActivity : AppCompatActivity() {
         const val EXTRA_BLOCKING_ACCOUNTS_JSON = "extra_blocking_accounts_json"
         const val EXTRA_SHOW_RECOVERY_DIALOG = "extra_show_recovery_dialog"
         const val EXTRA_CONNECT_PORT = "extra_connect_port"
+        const val EXTRA_OPEN_MANUAL_ENTRY = "extra_open_manual_entry"
+        const val EXTRA_OPEN_CONNECT_PORT = "extra_open_connect_port"
     }
 }

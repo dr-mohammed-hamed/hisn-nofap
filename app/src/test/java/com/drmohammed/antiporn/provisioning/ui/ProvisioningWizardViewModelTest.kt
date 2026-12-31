@@ -169,6 +169,7 @@ class ProvisioningWizardViewModelTest {
                 scope = scope,
                 pairAction = { _, _, _ -> PromotionResult.SecondaryUsersBlocking(users) }
             )
+            vm.updateDiscoveredPorts(37000, 0)
 
             vm.startPairingAndPromotion("654321")
 
@@ -196,6 +197,7 @@ class ProvisioningWizardViewModelTest {
             ).apply {
                 ioDispatcher = Dispatchers.IO
             }
+            vm.updateDiscoveredPorts(37000, 0)
 
             vm.startPairingAndPromotion("111111")
             assertTrue(vm.uiState.value.isPromoting)
@@ -689,6 +691,7 @@ class ProvisioningWizardViewModelTest {
             assertFalse(vm.uiState.value.hasSavedPairingKey)
             assertFalse(vm.uiState.value.shouldShowFastPathCard())
 
+            vm.updateDiscoveredPorts(37000, 0)
             vm.startPairingAndPromotion("123456")
             assertTrue(vm.uiState.value.hasSavedPairingKey)
             assertTrue(vm.uiState.value.shouldShowFastPathCard())
@@ -741,6 +744,7 @@ class ProvisioningWizardViewModelTest {
             vm.refreshPairingReadiness(Application())
             assertFalse(vm.uiState.value.hasSavedPairingKey)
 
+            vm.updateDiscoveredPorts(37000, 0)
             vm.startPairingAndPromotion("123456")
             assertTrue(vm.uiState.value.hasSavedPairingKey)
             assertTrue(vm.uiState.value.shouldShowFastPathCard())
@@ -843,6 +847,218 @@ class ProvisioningWizardViewModelTest {
             vm.warmProfileAndPreFlight(app)
             assertTrue(vm.uiState.value.isPreFlightLoaded)
             assertEquals("oplus_coloros_15", vm.uiState.value.activationProfile.id)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `u04_u05_wizardViewModel rejects invalid manual fallback and normalizes Arabic leading-zero code`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            var submittedCode: String? = null
+            val vm = createViewModel(
+                scope = scope,
+                pairAction = { _, _, code ->
+                    submittedCode = code
+                    PromotionResult.Success
+                }
+            )
+            vm.updateDiscoveredPorts(37123, 41234)
+            vm.setManualPortExpanded(true)
+            vm.updateManualPortValidation(pairingInvalid = true, connectInvalid = false)
+            assertEquals("Invalid expanded manual pairing port must not fall back to mDNS", 0, vm.uiState.value.effectivePairingPort())
+
+            // Matching manual connect port with discovered pairing port blocks submission
+            vm.updateManualPortValidation(pairingInvalid = false, connectInvalid = false)
+            vm.updateManualPorts(pairingPort = null, connectPort = 37123)
+            assertTrue(vm.uiState.value.hasMatchingManualPorts())
+            vm.startPairingAndPromotion("٠٠١٢٣٤")
+            assertNull("Matching session ports must block startPairingAndPromotion", submittedCode)
+
+            // Distinct valid connect port + Arabic digits with leading zeros succeeds
+            vm.updateManualPorts(pairingPort = null, connectPort = 41234)
+            assertFalse(vm.uiState.value.hasMatchingManualPorts())
+            vm.startPairingAndPromotion("٠٠١٢٣٤")
+            assertEquals("001234", submittedCode)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `review6_timeoutAndDenialAutoExpandAndDeliverExactPortsToEngineWithoutZeroPortCalls`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val pairCalls = mutableListOf<Triple<Int, Int, String>>()
+            val retryCalls = mutableListOf<Int>()
+            val coordinator = com.drmohammed.antiporn.provisioning.engine.ActivationOperationCoordinator()
+            val vm = ProvisioningWizardViewModel(Application(), coordinator).apply {
+                ioDispatcher = Dispatchers.Unconfined
+                coroutineScopeOverride = scope
+                hasSavedPairingKeyCheck = { true }
+                pairAndPromoteAction = { p, c, code ->
+                    pairCalls.add(Triple(p, c, code))
+                    PromotionResult.Success
+                }
+                promoteIfAlreadyPairedAction = { c ->
+                    retryCalls.add(c)
+                    PromotionResult.Success
+                }
+            }
+
+            // 1. Timeout (setAutoDiscoveryExhausted) performs real one-time expansion in ViewModel state.
+            vm.setAutoDiscoveryExhausted(true)
+            assertTrue("Timeout must expand manual ports in ViewModel state", vm.uiState.value.isManualPortExpanded)
+
+            val rawPair = "٣٧٠٠١"
+            val rawConnect = "٣٧٠٠٢"
+            val rawCode = "٠١٢٣٤٥"
+            vm.updateManualPorts(
+                ActivationInputValidator.validatePort(rawPair).validPortOrNull,
+                ActivationInputValidator.validatePort(rawConnect).validPortOrNull
+            )
+            val timeoutDecision = ActivationActionPolicy.evaluate(
+                ActivationActionInput(
+                    flowMode = com.drmohammed.antiporn.provisioning.engine.WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING,
+                    screenOwner = com.drmohammed.antiporn.provisioning.engine.ActivationOperationOwner.WIZARD_UI,
+                    isWifiConnected = true,
+                    isDevOptionsEnabled = true,
+                    isWirelessDebuggingEnabled = true,
+                    hasSavedPairingKey = true,
+                    isConnectRecovery = false,
+                    resumeConnectDiscoveryAttempt = null,
+                    discoveredPairingPort = 0,
+                    discoveredConnectPort = 0,
+                    rawPairingCode = rawCode,
+                    rawManualPairingPort = rawPair,
+                    rawManualConnectPort = rawConnect,
+                    isManualPortsExpanded = vm.uiState.value.isManualPortExpanded,
+                    isAutoDiscoveryExhausted = vm.uiState.value.isAutoDiscoveryExhausted,
+                    operationState = coordinator.state.value
+                )
+            )
+            assertTrue(timeoutDecision.showManualPortsInputs)
+            assertTrue(timeoutDecision.primaryActionEnabled)
+            assertEquals(37001, timeoutDecision.validation.effectivePairingPort)
+            assertEquals(37002, timeoutDecision.validation.effectiveConnectPort)
+
+            vm.startPairingAndPromotion(timeoutDecision.validation.codeResult.validCodeOrNull.orEmpty())
+            assertEquals(listOf(Triple(37001, 37002, "012345")), pairCalls)
+
+            // 2. Saved-key fast path in same timeout state delivers explicit manual connect port 37002 (NOT 0).
+            assertTrue(timeoutDecision.fastPathEnabled)
+            vm.retryAlreadyPaired()
+            assertEquals(listOf(37002), retryCalls)
+
+            // 3. Explicit user Hide is respected by BOTH policy and ViewModel, and never submits port 0.
+            vm.setManualPortExpanded(false)
+            vm.onDiscoveryTerminallyStopped() // Must NOT re-open over user's explicit Hide.
+            assertFalse(vm.uiState.value.isManualPortExpanded)
+            val hiddenDecision = ActivationActionPolicy.evaluate(
+                ActivationActionInput(
+                    flowMode = com.drmohammed.antiporn.provisioning.engine.WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING,
+                    screenOwner = com.drmohammed.antiporn.provisioning.engine.ActivationOperationOwner.WIZARD_UI,
+                    isWifiConnected = true,
+                    isDevOptionsEnabled = true,
+                    isWirelessDebuggingEnabled = true,
+                    hasSavedPairingKey = false,
+                    isConnectRecovery = false,
+                    resumeConnectDiscoveryAttempt = null,
+                    discoveredPairingPort = 0,
+                    discoveredConnectPort = 0,
+                    rawPairingCode = rawCode,
+                    rawManualPairingPort = rawPair,
+                    rawManualConnectPort = rawConnect,
+                    isManualPortsExpanded = vm.uiState.value.isManualPortExpanded,
+                    isAutoDiscoveryExhausted = vm.uiState.value.isAutoDiscoveryExhausted,
+                    operationState = coordinator.state.value
+                )
+            )
+            assertFalse("Hidden manual fields must stay hidden in display policy", hiddenDecision.showManualPortsInputs)
+            assertFalse("Hidden manual fields with no mDNS port must disable submit", hiddenDecision.primaryActionEnabled)
+            vm.startPairingAndPromotion("012345")
+            assertEquals("startPairingAndPromotion must never call engine with pairingPort=0", 1, pairCalls.size)
+
+            // 4. Late discovery arriving while manual fields are open must NOT collapse user's active fields.
+            vm.setManualPortExpanded(true)
+            vm.updateDiscoveredPorts(pairingPort = 39999, connectPort = 0)
+            assertTrue(vm.uiState.value.isManualPortExpanded)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `review6_connectRecovery_matchesPolicyForLivePortManualPortMissingAndInvalidInput`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val retryCalls = mutableListOf<Int>()
+            val coordinator = com.drmohammed.antiporn.provisioning.engine.ActivationOperationCoordinator()
+            val vm = ProvisioningWizardViewModel(Application(), coordinator).apply {
+                ioDispatcher = Dispatchers.Unconfined
+                coroutineScopeOverride = scope
+                promoteIfAlreadyPairedAction = { c ->
+                    retryCalls.add(c)
+                    PromotionResult.Success
+                }
+            }
+
+            fun evalPolicy(rawConnect: String) = ActivationActionPolicy.evaluate(
+                ActivationActionInput(
+                    flowMode = com.drmohammed.antiporn.provisioning.engine.WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING,
+                    screenOwner = com.drmohammed.antiporn.provisioning.engine.ActivationOperationOwner.WIZARD_UI,
+                    isWifiConnected = true,
+                    isDevOptionsEnabled = true,
+                    isWirelessDebuggingEnabled = true,
+                    hasSavedPairingKey = true,
+                    isConnectRecovery = vm.uiState.value.isConnectRecovery,
+                    resumeConnectDiscoveryAttempt = vm.uiState.value.resumeConnectDiscoveryAttempt,
+                    discoveredPairingPort = vm.uiState.value.discoveredPairingPort,
+                    discoveredConnectPort = vm.uiState.value.discoveredConnectPort,
+                    rawPairingCode = "",
+                    rawManualPairingPort = "",
+                    rawManualConnectPort = rawConnect,
+                    isManualPortsExpanded = vm.uiState.value.isManualPortExpanded,
+                    operationState = coordinator.state.value
+                )
+            )
+
+            // Case A: Connect recovery with neither manual nor live port -> disabled & 0 engine calls.
+            vm.enterConnectRecovery()
+            val missingDecision = evalPolicy("")
+            assertFalse(missingDecision.primaryActionEnabled)
+            assertEquals(ActivationDisabledReason.MISSING_CONNECT_PORT, missingDecision.primaryDisabledReason)
+            vm.retryAlreadyPaired()
+            assertTrue(retryCalls.isEmpty())
+
+            // Case B: Live connect port 37003 arrives with empty manual field -> enabled & calls auto path (0) once.
+            vm.updateDiscoveredPorts(0, 37003)
+            val liveDecision = evalPolicy("")
+            assertTrue(liveDecision.primaryActionEnabled)
+            assertEquals(37003, liveDecision.validation.effectiveConnectPort)
+            assertEquals(0, liveDecision.validation.explicitManualConnectPort)
+            vm.retryAlreadyPaired()
+            assertEquals(listOf(0), retryCalls)
+
+            // Case C: Invalid manual input while live port 37003 exists -> disabled & 0 engine calls (no silent fallback).
+            vm.enterConnectRecovery()
+            vm.updateDiscoveredPorts(0, 37003)
+            vm.updateManualPortValidation(pairingInvalid = false, connectInvalid = true)
+            val invalidDecision = evalPolicy("192.168.1.5:37003")
+            assertFalse(invalidDecision.primaryActionEnabled)
+            assertEquals(ActivationDisabledReason.INVALID_CONNECT_PORT_IP, invalidDecision.primaryDisabledReason)
+            vm.retryAlreadyPaired()
+            assertEquals(1, retryCalls.size)
+
+            // Case D: Valid manual connect port 37002 -> enabled & invokes engine once with explicit port 37002 (no code).
+            vm.updateManualPortValidation(pairingInvalid = false, connectInvalid = false)
+            vm.updateManualPorts(null, 37002)
+            val manualDecision = evalPolicy("37002")
+            assertTrue(manualDecision.primaryActionEnabled)
+            assertEquals(37002, manualDecision.validation.explicitManualConnectPort)
+            vm.retryAlreadyPaired()
+            assertEquals(listOf(0, 37002), retryCalls)
         } finally {
             scope.cancel()
         }

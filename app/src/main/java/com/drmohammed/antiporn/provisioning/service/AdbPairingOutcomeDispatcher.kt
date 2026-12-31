@@ -195,16 +195,66 @@ internal object AdbPairingOutcomeDispatcher {
         context: Context,
         isWirelessAdbOn: Boolean,
         flowMode: WirelessAdbFlowMode = WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING,
-        showReopenPromptAction: Boolean = false
+        showReopenPromptAction: Boolean = false,
+        isDiscoveryDeniedOrUnavailable: Boolean = false,
+        allowDirectEnable: Boolean = false
     ) {
         safeNotify(
             context,
             AdbPairingNotificationService.NOTIFICATION_ID,
             AdbPairingNotificationFactory.buildGuideNotification(
-                context,
-                isWirelessAdbOn,
-                flowMode,
-                showReopenPromptAction = showReopenPromptAction
+                context = context,
+                isWirelessAdbOn = isWirelessAdbOn,
+                flowMode = flowMode,
+                showReopenPromptAction = showReopenPromptAction,
+                isDiscoveryDeniedOrUnavailable = isDiscoveryDeniedOrUnavailable,
+                allowDirectEnable = allowDirectEnable
+            )
+        )
+    }
+
+    fun notifyDiscoveryDeniedFallback(
+        context: Context,
+        isWirelessAdbOn: Boolean,
+        flowMode: WirelessAdbFlowMode = WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING,
+        allowDirectEnable: Boolean = false
+    ) {
+        invalidatePendingPrompt()
+        notifyGuideStatus(
+            context = context,
+            isWirelessAdbOn = isWirelessAdbOn,
+            flowMode = flowMode,
+            showReopenPromptAction = false,
+            isDiscoveryDeniedOrUnavailable = true,
+            allowDirectEnable = allowDirectEnable
+        )
+        notifyMissingLivePortManualFallback(
+            context = context,
+            flowMode = flowMode,
+            allowDirectEnable = allowDirectEnable,
+            discoveryDeniedOrUnavailable = true
+        )
+    }
+
+    fun notifyMissingLivePortManualFallback(
+        context: Context,
+        flowMode: WirelessAdbFlowMode = WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING,
+        allowDirectEnable: Boolean = false,
+        discoveryDeniedOrUnavailable: Boolean = false
+    ) {
+        invalidatePendingPrompt()
+        safeNotify(
+            context,
+            AdbPairingNotificationService.PAIRING_PROMPT_NOTIFICATION_ID,
+            AdbPairingNotificationFactory.buildPairingPromptNotification(
+                context = context,
+                capturedPairingPort = 0,
+                capturedConnectPort = 0,
+                alertOnce = false,
+                flowMode = flowMode,
+                allowDirectEnable = allowDirectEnable,
+                canSubmitFromNotif = false,
+                discoveryDeniedOrUnavailable = discoveryDeniedOrUnavailable
             )
         )
     }
@@ -744,18 +794,28 @@ internal object AdbPairingOutcomeDispatcher {
                 putExtra(WirelessAdbFlowMode.EXTRA_ALLOW_DIRECT_ENABLE, dispatchCtx.allowDirectEnable)
                 if (connectRecovery) {
                     putExtra(PairingCodeReceiver.EXTRA_CONNECT_PORT_RECOVERY, true)
+                    putExtra(ProvisioningWizardActivity.EXTRA_OPEN_CONNECT_PORT, true)
                 }
             }
-            safeNotify(
-                context,
-                AdbPairingNotificationService.PAIRING_PROMPT_NOTIFICATION_ID,
+            val notif = if (connectRecovery) {
+                AdbPairingNotificationFactory.buildConnectRecoveryNotification(
+                    context = context,
+                    targetIntent = retryIntent,
+                    flowMode = dispatchCtx.flowMode
+                )
+            } else {
                 AdbPairingNotificationFactory.buildFailureNotification(
                     context = context,
-                    errorMessage = if (connectRecovery) context.getString(R.string.provisioning_connect_recovery_notification) else message,
+                    errorMessage = message,
                     targetIntent = retryIntent,
                     flowMode = dispatchCtx.flowMode,
                     allowDirectEnable = dispatchCtx.allowDirectEnable
                 )
+            }
+            safeNotify(
+                context,
+                AdbPairingNotificationService.PAIRING_PROMPT_NOTIFICATION_ID,
+                notif
             )
             return
         }
@@ -791,14 +851,26 @@ internal object AdbPairingOutcomeDispatcher {
                 NotificationRegistry.EVENT_FREEZE_RECOVERY_ID,
                 AdbPairingNotificationFactory.buildFreezeRecoveryNotification(context, stranded.size, recoveryIntent)
             )
+        } else if (connectRecovery) {
+            val connectIntent = Intent(context, ProvisioningWizardActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra(PairingCodeReceiver.EXTRA_CONNECT_PORT_RECOVERY, true)
+                putExtra(ProvisioningWizardActivity.EXTRA_OPEN_CONNECT_PORT, true)
+            }
+            safeNotify(
+                context,
+                AdbPairingNotificationService.PAIRING_PROMPT_NOTIFICATION_ID,
+                AdbPairingNotificationFactory.buildConnectRecoveryNotification(
+                    context = context,
+                    targetIntent = connectIntent,
+                    flowMode = dispatchCtx.flowMode
+                )
+            )
         } else {
             safeNotify(
                 context,
                 AdbPairingNotificationService.PAIRING_PROMPT_NOTIFICATION_ID,
-                AdbPairingNotificationFactory.buildFailureNotification(
-                    context,
-                    if (connectRecovery) context.getString(R.string.provisioning_connect_recovery_notification) else message
-                )
+                AdbPairingNotificationFactory.buildFailureNotification(context, message)
             )
         }
     }

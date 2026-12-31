@@ -81,7 +81,12 @@ internal class ProvisioningWizardStatusRenderer(
         cardStep3.strokeColor = if (step1Done) colorPrimary else colorOutlineVariant
     }
 
-    fun updateRadarUi(context: Context, state: ProvisioningWizardUiState) {
+    fun updateRadarUi(
+        context: Context,
+        state: ProvisioningWizardUiState,
+        isDiscoveryDenied: Boolean = false,
+        isDiscoveryUnavailable: Boolean = false
+    ) {
         val colorGreen = MaterialColors.getColor(
             context,
             R.attr.colorSuccess,
@@ -98,7 +103,9 @@ internal class ProvisioningWizardStatusRenderer(
         val hasActionableStatus = state.isConnectRecovery ||
             state.resumeConnectDiscoveryAttempt != null ||
             state.connectDiscoveryAttempt in 1..2 ||
-            effectivePort in 1..65535
+            effectivePort in 1..65535 ||
+            isDiscoveryDenied ||
+            isDiscoveryUnavailable
         layoutRadarPill?.visibility = if (hasActionableStatus) View.VISIBLE else View.GONE
 
         val (text, color) = when {
@@ -115,6 +122,12 @@ internal class ProvisioningWizardStatusRenderer(
             effectivePort in 1..65535 -> {
                 // N16: Unverified manually entered port uses amber/neutral status, not green success.
                 context.getString(R.string.provisioning_radar_port_manual, effectivePort) to colorOrange
+            }
+            isDiscoveryDenied -> {
+                context.getString(R.string.provisioning_radar_discovery_denied) to colorOrange
+            }
+            isDiscoveryUnavailable -> {
+                context.getString(R.string.provisioning_radar_discovery_unavailable) to colorOrange
             }
             else -> {
                 context.getString(R.string.provisioning_radar_waiting) to colorOrange

@@ -56,6 +56,8 @@ data class SilentUpgradeUiState(
     val connectPort: Int = 0,
     val manualPairingPort: Int = 0,
     val manualConnectPort: Int = 0,
+    val isManualPairingPortInputInvalid: Boolean = false,
+    val isManualConnectPortInputInvalid: Boolean = false,
     val isManualPortsExpanded: Boolean = false,
     val isPromoting: Boolean = false,
     val isInSplitScreen: Boolean = false,
@@ -68,40 +70,57 @@ data class SilentUpgradeUiState(
     val isCompleted: Boolean = false,
     val postUpgradeResult: SilentUpgradePostResult? = null
 ) {
-    fun effectivePairingPort(): Int =
-        if (isManualPortsExpanded) {
-            manualPairingPort.takeIf { it in 1..65535 } ?: pairingPort.takeIf { it in 1..65535 } ?: 0
-        } else {
-            pairingPort.takeIf { it in 1..65535 } ?: 0
-        }
+    fun effectivePairingPort(): Int = when {
+        isConnectRecovery -> 0
+        isManualPortsExpanded && isManualPairingPortInputInvalid -> 0
+        isManualPortsExpanded && manualPairingPort in 1..65535 -> manualPairingPort
+        else -> pairingPort.takeIf { it in 1..65535 } ?: 0
+    }
 
-    fun effectiveConnectPort(): Int =
-        if (isManualPortsExpanded || isConnectRecovery) {
-            manualConnectPort.takeIf { it in 1..65535 } ?: connectPort.takeIf { it in 1..65535 } ?: 0
-        } else {
-            connectPort.takeIf { it in 1..65535 } ?: 0
-        }
+    fun effectiveConnectPort(): Int = when {
+        (isManualPortsExpanded || isConnectRecovery) && isManualConnectPortInputInvalid -> 0
+        (isManualPortsExpanded || isConnectRecovery) && manualConnectPort in 1..65535 -> manualConnectPort
+        else -> connectPort.takeIf { it in 1..65535 } ?: 0
+    }
 
     fun isEffectivePairingPortManual(): Boolean =
-        isManualPortsExpanded && manualPairingPort in 1..65535
+        !isConnectRecovery && isManualPortsExpanded && !isManualPairingPortInputInvalid && manualPairingPort in 1..65535
 
     fun isEffectiveConnectPortManual(): Boolean =
-        (isManualPortsExpanded || isConnectRecovery) && manualConnectPort in 1..65535
+        (isManualPortsExpanded || isConnectRecovery) && !isManualConnectPortInputInvalid && manualConnectPort in 1..65535
 
     fun explicitManualConnectPort(): Int =
         if (isEffectiveConnectPortManual()) manualConnectPort else 0
 
+    fun hasInvalidExpandedManualPort(): Boolean =
+        if (isConnectRecovery) {
+            isManualConnectPortInputInvalid
+        } else {
+            isManualPortsExpanded && (isManualPairingPortInputInvalid || isManualConnectPortInputInvalid)
+        }
+
+    fun hasMatchingManualPorts(): Boolean {
+        if (isConnectRecovery) return false
+        val effPairing = effectivePairingPort()
+        val effConnect = effectiveConnectPort()
+        return effPairing in 1..65535 && effConnect in 1..65535 && effPairing == effConnect
+    }
+
     fun canSubmitPairingCode(code: String): Boolean {
-        val sanitized = PairingCodeReceiver.sanitizePairingCode(code)
+        val codeValid = ActivationInputValidator.validatePairingCode(code) is ActivationInputValidator.PairingCodeResult.Valid
         return !isPromoting &&
             isWifiConnected &&
-            sanitized.length == 6 &&
+            codeValid &&
+            !hasInvalidExpandedManualPort() &&
+            !hasMatchingManualPorts() &&
             effectivePairingPort() in 1..65535
     }
 
     fun canFastPathRetry(): Boolean =
         !isPromoting &&
             isWifiConnected &&
+            !isManualConnectPortInputInvalid &&
+            !hasMatchingManualPorts() &&
             (
                 resumeConnectDiscoveryAttempt != null ||
                     (isConnectRecovery && effectiveConnectPort() in 1..65535) ||
@@ -201,6 +220,7 @@ class SilentActivationUpgradeViewModel(
     private var oemRefreshJob: Job? = null
     private var savedKeyRefreshJob: Job? = null
     private var recoveryLoadJob: Job? = null
+    private var userCollapsedManualPorts: Boolean = false
 
     private val _uiState = MutableStateFlow(SilentUpgradeUiState())
     val uiState: StateFlow<SilentUpgradeUiState> = _uiState.asStateFlow()
@@ -395,8 +415,42 @@ class SilentActivationUpgradeViewModel(
         }
     }
 
+    fun updateManualPortValidation(pairingInvalid: Boolean, connectInvalid: Boolean) {
+        _uiState.update {
+            it.copy(
+                isManualPairingPortInputInvalid = pairingInvalid,
+                isManualConnectPortInputInvalid = connectInvalid
+            )
+        }
+    }
+
+    fun setManualPortsExpanded(expanded: Boolean) {
+        userCollapsedManualPorts = !expanded
+        _uiState.update {
+            if (it.isManualPortsExpanded == expanded) it else it.copy(isManualPortsExpanded = expanded)
+        }
+    }
+
+    /**
+     * One-time state transition invoked when discovery is terminally denied or unavailable.
+     * Expands manual port fields in ViewModel state while respecting an explicit user hide afterward.
+     */
+    fun onDiscoveryTerminallyStopped() {
+        _uiState.update { state ->
+            if (state.isManualPortsExpanded || userCollapsedManualPorts) {
+                state
+            } else {
+                state.copy(isManualPortsExpanded = true)
+            }
+        }
+    }
+
     fun toggleManualPortsExpanded() {
-        _uiState.update { it.copy(isManualPortsExpanded = !it.isManualPortsExpanded) }
+        _uiState.update { state ->
+            val next = !state.isManualPortsExpanded
+            userCollapsedManualPorts = !next
+            state.copy(isManualPortsExpanded = next)
+        }
     }
 
     fun submitPairingCode(context: Context, code: String, allowDirectEnable: Boolean) {
@@ -409,9 +463,19 @@ class SilentActivationUpgradeViewModel(
             emitError(msg)
             return
         }
-        val sanitizedCode = PairingCodeReceiver.sanitizePairingCode(code)
-        if (sanitizedCode.length != 6) {
+        val sanitizedCode = ActivationInputValidator.validatePairingCode(code).validCodeOrNull
+        if (sanitizedCode == null) {
             val msg = safeString(appCtx, R.string.silent_upgrade_error_invalid_code, "Invalid 6-digit pairing code.")
+            emitError(msg)
+            return
+        }
+        if (state.hasInvalidExpandedManualPort()) {
+            val msg = safeString(appCtx, R.string.provisioning_manual_port_invalid_range, "Invalid port range.")
+            emitError(msg)
+            return
+        }
+        if (state.hasMatchingManualPorts()) {
+            val msg = safeString(appCtx, R.string.provisioning_manual_ports_same_warning, "Pairing and connect ports cannot match.")
             emitError(msg)
             return
         }
@@ -475,9 +539,24 @@ class SilentActivationUpgradeViewModel(
             emitError(msg)
             return
         }
+        if (state.isManualConnectPortInputInvalid) {
+            val msg = safeString(appCtx, R.string.provisioning_manual_port_invalid_range, "Invalid port range.")
+            emitError(msg)
+            return
+        }
+        if (state.hasMatchingManualPorts()) {
+            val msg = safeString(appCtx, R.string.provisioning_manual_ports_same_warning, "Pairing and connect ports cannot match.")
+            emitError(msg)
+            return
+        }
 
         val connectPort = state.explicitManualConnectPort()
         val resumeAttempt = state.resumeConnectDiscoveryAttempt
+        if (state.isConnectRecovery && resumeAttempt == null && state.effectiveConnectPort() !in 1..65535) {
+            val msg = safeString(appCtx, R.string.provisioning_disabled_missing_connect_port, "Connect port required.")
+            emitError(msg)
+            return
+        }
 
         _uiState.update {
             it.copy(

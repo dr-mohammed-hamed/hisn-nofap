@@ -458,6 +458,26 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="10dp"
                             android:text="@string/silent_upgrade_btn_fast_path" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnFastPathManualPort"
+                            style="@style/Widget.Hisn.Button.Outlined"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:text="@string/provisioning_fast_path_btn_manual_port"
+                            android:visibility="gone" />
+
+                        <TextView
+                            android:id="@+id/tvFastPathDisabledReason"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:accessibilityLiveRegion="polite"
+                            android:lineSpacingExtra="2dp"
+                            android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                            android:textColor="?attr/colorOnSurfaceVariant"
+                            android:visibility="gone" />
                     </LinearLayout>
 
                     <!-- Live Radar Status Indicator -->
@@ -509,9 +529,10 @@
                             android:hint="@string/silent_upgrade_code_hint"
                             android:imeOptions="actionDone"
                             android:importantForAutofill="no"
-                            android:inputType="number"
+                            android:inputType="textNoSuggestions"
                             android:letterSpacing="0.15"
-                            android:maxLength="6"
+                            android:maxLength="20"
+                            android:maxLines="1"
                             android:saveEnabled="false"
                             android:textAppearance="@style/TextAppearance.Hisn.HeadlineSmall"
                             android:textColor="?attr/colorOnSurface"
@@ -563,9 +584,10 @@
                                 android:hint="@string/silent_upgrade_manual_pairing_port_hint"
                                 android:imeOptions="actionNext"
                                 android:importantForAutofill="no"
-                                android:inputType="number"
-                                android:maxLength="5"
+                                android:inputType="textNoSuggestions"
+                                android:maxLength="32"
                                 android:maxLines="1"
+                                android:saveEnabled="false"
                                 android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
                                 android:textColor="?attr/colorOnSurface"
                                 android:textDirection="ltr" />
@@ -590,8 +612,8 @@
                                 android:hint="@string/silent_upgrade_manual_connect_port_hint"
                                 android:imeOptions="actionDone"
                                 android:importantForAutofill="no"
-                                android:inputType="number"
-                                android:maxLength="5"
+                                android:inputType="textNoSuggestions"
+                                android:maxLength="32"
                                 android:maxLines="1"
                                 android:saveEnabled="false"
                                 android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
@@ -608,6 +630,26 @@
                         android:layout_marginTop="14dp"
                         android:enabled="false"
                         android:text="@string/silent_upgrade_btn_submit" />
+
+                    <TextView
+                        android:id="@+id/tvSubmitDisabledReason"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:accessibilityLiveRegion="polite"
+                        android:lineSpacingExtra="2dp"
+                        android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                        android:textColor="?attr/colorOnSurfaceVariant"
+                        android:visibility="gone" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnCancelOperation"
+                        style="@style/Widget.Hisn.Button.Outlined"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text="@string/provisioning_btn_cancel_operation"
+                        android:visibility="gone" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
         </LinearLayout>

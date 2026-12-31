@@ -29,6 +29,7 @@ import com.drmohammed.antiporn.provisioning.engine.ProvisioningAckStore
 import com.drmohammed.antiporn.provisioning.engine.ProvisioningFreezeRecoveryStore
 import com.drmohammed.antiporn.provisioning.engine.WirelessAdbFlowMode
 import com.drmohammed.antiporn.provisioning.receiver.PairingCodeReceiver
+import com.drmohammed.antiporn.provisioning.ui.ActivationInputValidator
 import com.drmohammed.antiporn.provisioning.ui.ProvisioningWizardActivity
 import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
 import kotlinx.coroutines.CancellationException
@@ -226,7 +227,19 @@ class AdbPairingNotificationService : Service() {
                 return START_NOT_STICKY
             }
         } else if (action == ACTION_START_SERVICE) {
-            AdbPairingOutcomeDispatcher.notifyGuideStatus(this, isWirelessAdbEnabled(), currentFlowMode)
+            val anyChannelDenied =
+                DiscoveryAccessPolicy.isTerminalStopReason(
+                    AdbPairingServiceController.channelStopReason(isPairing = true, flowMode = currentFlowMode)
+                ) || DiscoveryAccessPolicy.isTerminalStopReason(
+                    AdbPairingServiceController.channelStopReason(isPairing = false, flowMode = currentFlowMode)
+                )
+            AdbPairingOutcomeDispatcher.notifyGuideStatus(
+                context = this,
+                isWirelessAdbOn = isWirelessAdbEnabled(),
+                flowMode = currentFlowMode,
+                isDiscoveryDeniedOrUnavailable = anyChannelDenied,
+                allowDirectEnable = currentAllowDirectEnable
+            )
         }
         when (action) {
             ACTION_REFRESH_ACK_STATE -> {
@@ -280,21 +293,13 @@ class AdbPairingNotificationService : Service() {
                 return START_NOT_STICKY
             }
             ACTION_ASK_COACH_TEXT -> {
+                // §9.2: Keep assistant Q&A strictly separated from the dedicated pairing reply box.
+                // Any standalone 6-digit code typed here is intercepted locally and redirected
+                // without invoking activation, sending to AI, or logging the code.
                 CoachNotificationReplyHandler.handle(
                     context = this,
                     intent = intent,
-                    onPairingCodeDetected = { code ->
-                        val ports = promptState.currentPorts()
-                        if (ports.first in 1..65535 &&
-                            !promptState.isPromoting &&
-                            !DeviceOwnerPromoter.isPromotionActive
-                        ) {
-                            handlePairingCodeSubmission(code, ports.first, ports.second, currentFlowMode)
-                            true
-                        } else {
-                            false
-                        }
-                    }
+                    onPairingCodeDetected = null
                 ) {
                     mainHandler.post {
                         if (isServiceDestroyed) return@post
@@ -394,37 +399,57 @@ class AdbPairingNotificationService : Service() {
     private fun handleSubmitPairingCodeIntent(intent: Intent) {
         val intentFlowMode = WirelessAdbFlowMode.fromIntentOrNull(intent)
         val intentToken = intent.getStringExtra(WirelessAdbFlowMode.EXTRA_ATTEMPT_TOKEN)
-        val routingDecision = WirelessAdbRequestRouter.validateReply(
+        val intentPairingPort = intent.getIntExtra(EXTRA_PAIRING_PORT, 0)
+        val ports = promptState.currentPorts()
+        val livePairingPort = ports.first
+        val routingDecision = WirelessAdbRequestRouter.validateLivePairingSubmission(
             action = intent.action,
             intentFlowMode = intentFlowMode,
             intentAttemptToken = intentToken,
+            intentPairingPort = intentPairingPort,
             liveFlowMode = currentFlowMode,
-            liveAttemptToken = currentAttemptToken
+            liveAttemptToken = currentAttemptToken,
+            livePairingPort = livePairingPort
         )
         if (routingDecision is WirelessAdbRequestRouter.ReplyDecision.Reject) {
             Timber.tag(TAG).w(
-                "Rejected pairing reply (reason=%s, action=%s, intentMode=%s, liveMode=%s)",
+                "Rejected pairing reply (reason=%s, action=%s, intentMode=%s, liveMode=%s, livePortAvailable=%b)",
                 routingDecision.reason,
                 intent.action,
                 intentFlowMode?.name,
-                currentFlowMode.name
+                currentFlowMode.name,
+                livePairingPort in 1..65535
             )
             BlackBoxRecorder.recordPairing(
                 this,
                 "PAIRING_REPLY_REJECTED",
                 isSuccess = false,
-                details = "reason=${routingDecision.reason}, liveMode=${currentFlowMode.name}"
+                details = "reason=${routingDecision.reason}, liveMode=${currentFlowMode.name}, livePortAvailable=${livePairingPort in 1..65535}"
             )
             val targetMode = WirelessAdbRequestRouter.resolveRejectedReplyTargetMode(
                 intentFlowMode = intentFlowMode,
                 liveFlowMode = currentFlowMode,
                 liveAttemptToken = currentAttemptToken
             )
-            AdbPairingOutcomeDispatcher.dispatchStaleOrInvalidReply(
-                this,
-                targetMode,
-                if (targetMode == currentFlowMode) currentAllowDirectEnable else false
-            )
+            val targetAllowDirect = if (targetMode == currentFlowMode) currentAllowDirectEnable else false
+            if (routingDecision.reason == WirelessAdbRequestRouter.RejectReason.MISSING_LIVE_PAIRING_PORT ||
+                (livePairingPort !in 1..65535 &&
+                    (routingDecision.reason == WirelessAdbRequestRouter.RejectReason.MISSING_OR_STALE_TOKEN ||
+                        routingDecision.reason == WirelessAdbRequestRouter.RejectReason.PAIRING_PORT_MISMATCH))
+            ) {
+                AdbPairingOutcomeDispatcher.notifyMissingLivePortManualFallback(
+                    context = this,
+                    flowMode = targetMode,
+                    allowDirectEnable = targetAllowDirect,
+                    discoveryDeniedOrUnavailable = isPairingDiscoveryDenied(targetMode)
+                )
+            } else {
+                AdbPairingOutcomeDispatcher.dispatchStaleOrInvalidReply(
+                    this,
+                    targetMode,
+                    targetAllowDirect
+                )
+            }
             if (!isRadarRunning && !promptState.isPromoting && !DeviceOwnerPromoter.isPromotionActive && pendingSubmissionCheckJob?.isActive != true) {
                 ensureForegroundPromotedSafely()
                 stopForegroundAndSelf()
@@ -437,21 +462,24 @@ class AdbPairingNotificationService : Service() {
             ?.getCharSequence(PairingCodeReceiver.EXTRA_PAIRING_CODE)
             ?.toString()
             ?: intent.getStringExtra(PairingCodeReceiver.EXTRA_PAIRING_CODE)
-        val code = PairingCodeReceiver.sanitizePairingCode(rawCode)
-        val ports = promptState.currentPorts()
-        val port = intent.getIntExtra(EXTRA_PAIRING_PORT, 0).takeIf { it in 1..65535 } ?: ports.first
-        val connectPort = ports.second.takeIf { it in 1..65535 }
-            ?: intent.getIntExtra(EXTRA_CONNECT_PORT, 0).takeIf { it in 1..65535 }
-            ?: 0
+        val validatedCode = ActivationInputValidator.validatePairingCode(rawCode).validCodeOrNull
+        val connectPort = ports.second.takeIf { it in 1..65535 } ?: 0
 
-        if (code.length == 6 && port > 0) {
-            handlePairingCodeSubmission(code, port, connectPort, acceptedMode)
+        if (validatedCode != null) {
+            handlePairingCodeSubmission(
+                code = validatedCode,
+                port = livePairingPort,
+                connectPort = connectPort,
+                flowMode = acceptedMode,
+                expectedAttemptToken = intentToken.orEmpty(),
+                expectedAction = intent.action
+            )
         } else {
             AdbPairingOutcomeDispatcher.dispatchInvalidPairingInput(
                 this,
                 rawCode == null,
-                code.length,
-                port,
+                rawCode?.trim()?.length ?: 0,
+                livePairingPort,
                 ports,
                 acceptedMode,
                 currentAllowDirectEnable,
@@ -464,11 +492,31 @@ class AdbPairingNotificationService : Service() {
         code: String,
         port: Int,
         connectPort: Int,
-        flowMode: WirelessAdbFlowMode = currentFlowMode
+        flowMode: WirelessAdbFlowMode = currentFlowMode,
+        expectedAttemptToken: String = currentAttemptToken,
+        expectedAction: String? = submitActionForMode(flowMode)
     ) {
         val allowDirectEnable = currentAllowDirectEnable
         val isSilentUpgrade = flowMode == WirelessAdbFlowMode.SILENT_PERMISSION_UPGRADE
         if (isSilentUpgrade || ProvisioningAckStore.hasValidAck(this)) {
+            val liveCheck = WirelessAdbRequestRouter.validateLivePairingSubmission(
+                action = expectedAction,
+                intentFlowMode = flowMode,
+                intentAttemptToken = expectedAttemptToken,
+                intentPairingPort = port,
+                liveFlowMode = currentFlowMode,
+                liveAttemptToken = currentAttemptToken,
+                livePairingPort = promptState.currentPorts().first
+            )
+            if (liveCheck is WirelessAdbRequestRouter.ReplyDecision.Reject) {
+                AdbPairingOutcomeDispatcher.notifyMissingLivePortManualFallback(
+                    context = this,
+                    flowMode = flowMode,
+                    allowDirectEnable = allowDirectEnable,
+                    discoveryDeniedOrUnavailable = isPairingDiscoveryDenied(flowMode)
+                )
+                return
+            }
             beginPromotionWithPairingCode(code, port, connectPort, flowMode, allowDirectEnable)
             return
         }
@@ -503,7 +551,37 @@ class AdbPairingNotificationService : Service() {
                 )
                 return@launch
             }
-            beginPromotionWithPairingCode(code, port, connectPort, flowMode, allowDirectEnable)
+            // Re-validate live port, flowMode, and attemptToken immediately before executing
+            // in case the pairing dialog closed or changed while checking pre-activation risk.
+            val livePortsNow = promptState.currentPorts()
+            val postAckDecision = WirelessAdbRequestRouter.validateLivePairingSubmission(
+                action = expectedAction,
+                intentFlowMode = flowMode,
+                intentAttemptToken = expectedAttemptToken,
+                intentPairingPort = port,
+                liveFlowMode = currentFlowMode,
+                liveAttemptToken = currentAttemptToken,
+                livePairingPort = livePortsNow.first
+            )
+            if (postAckDecision is WirelessAdbRequestRouter.ReplyDecision.Reject) {
+                Timber.tag(TAG).w("Aborted pairing submission after ack check: %s", postAckDecision.reason)
+                if (livePortsNow.first !in 1..65535) {
+                    AdbPairingOutcomeDispatcher.notifyMissingLivePortManualFallback(
+                        context = this@AdbPairingNotificationService,
+                        flowMode = flowMode,
+                        allowDirectEnable = allowDirectEnable,
+                        discoveryDeniedOrUnavailable = isPairingDiscoveryDenied(flowMode)
+                    )
+                } else {
+                    AdbPairingOutcomeDispatcher.dispatchStaleOrInvalidReply(
+                        this@AdbPairingNotificationService,
+                        flowMode,
+                        allowDirectEnable
+                    )
+                }
+                return@launch
+            }
+            beginPromotionWithPairingCode(code, livePortsNow.first, livePortsNow.second, flowMode, allowDirectEnable)
         }
     }
 
@@ -712,6 +790,15 @@ class AdbPairingNotificationService : Service() {
         }
         if (!allowPairingStart && !allowConnectStart) {
             Timber.tag(TAG).w("Both mDNS channels terminally stopped in session; not creating discovery instance")
+            if (isForegroundPromoted && !promptState.isPromoting && !DeviceOwnerPromoter.isPromotionActive) {
+                AdbPairingOutcomeDispatcher.notifyGuideStatus(
+                    context = this,
+                    isWirelessAdbOn = isWirelessAdbEnabled(),
+                    flowMode = radarFlowMode,
+                    isDiscoveryDeniedOrUnavailable = true,
+                    allowDirectEnable = currentAllowDirectEnable
+                )
+            }
             return
         }
         mdnsDiscovery = AdbMdnsDiscovery(
@@ -755,8 +842,9 @@ class AdbPairingNotificationService : Service() {
                 }
             },
             onPairingServiceLost = {
-                Timber.tag(TAG).i("Pairing service lost via mDNS. Resetting pairing port.")
+                Timber.tag(TAG).i("Pairing service lost via mDNS. Resetting pairing port and invalidating prompt token.")
                 postMdnsEventOnMain(generation) {
+                    invalidateAttemptToken()
                     val snapshot = promptState.onPairingServiceLost(DeviceOwnerPromoter.isPromotionActive)
                     AdbPairingOutcomeDispatcher.dispatchServiceLost(
                         this,
@@ -790,6 +878,24 @@ class AdbPairingNotificationService : Service() {
                         Timber.tag(TAG).w("mDNS $channelName channel terminally stopped (reason=$reason, code=$errorCode); suppressing auto-retry")
                         if (isPairing) isPairingDiscoveryHealthy = false
                         activeRadarFlowMode = radarFlowMode
+                        if (isForegroundPromoted && !promptState.isPromoting && !DeviceOwnerPromoter.isPromotionActive) {
+                            if (isPairing && promptState.capturedPairingPort <= 0) {
+                                AdbPairingOutcomeDispatcher.notifyDiscoveryDeniedFallback(
+                                    context = this,
+                                    isWirelessAdbOn = isWirelessAdbEnabled(),
+                                    flowMode = radarFlowMode,
+                                    allowDirectEnable = currentAllowDirectEnable
+                                )
+                            } else {
+                                AdbPairingOutcomeDispatcher.notifyGuideStatus(
+                                    context = this,
+                                    isWirelessAdbOn = isWirelessAdbEnabled(),
+                                    flowMode = radarFlowMode,
+                                    isDiscoveryDeniedOrUnavailable = true,
+                                    allowDirectEnable = currentAllowDirectEnable
+                                )
+                            }
+                        }
                     }
                 }
             },
@@ -1048,6 +1154,12 @@ class AdbPairingNotificationService : Service() {
         currentAttemptToken = token
         persistFlowState(currentFlowMode, currentAllowDirectEnable)
         return token
+    }
+
+    private fun invalidateAttemptToken() {
+        currentAttemptToken = ""
+        cancelPendingIntentForMode(currentFlowMode)
+        persistFlowState(currentFlowMode, currentAllowDirectEnable)
     }
 
     private fun cancelPendingIntentForMode(mode: WirelessAdbFlowMode) =

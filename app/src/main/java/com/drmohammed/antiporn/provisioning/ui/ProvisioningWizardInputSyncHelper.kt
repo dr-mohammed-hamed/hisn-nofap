@@ -1,15 +1,17 @@
 package com.drmohammed.antiporn.provisioning.ui
 
 import android.content.Context
+import android.text.InputType
+import android.text.TextWatcher
 import androidx.core.widget.doAfterTextChanged
 import com.drmohammed.antiporn.R
-import com.drmohammed.antiporn.provisioning.receiver.PairingCodeReceiver
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
 
 /**
  * Synchronizes pairing code and manual port inputs between the standard
- * and split-screen layouts of [ProvisioningWizardActivity].
+ * and split-screen layouts of [ProvisioningWizardActivity], using
+ * [ActivationInputValidator] as the single strict validation engine.
  */
 internal class ProvisioningWizardInputSyncHelper(
     private val etPairingCode: TextInputEditText,
@@ -18,12 +20,15 @@ internal class ProvisioningWizardInputSyncHelper(
     private val etSplitManualPairingPort: TextInputEditText,
     private val etManualConnectPort: TextInputEditText,
     private val etSplitManualConnectPort: TextInputEditText,
+    private val tilPairingCode: TextInputLayout,
+    private val tilSplitPairingCode: TextInputLayout,
     private val tilManualPairingPort: TextInputLayout,
     private val tilSplitManualPairingPort: TextInputLayout,
     private val tilManualConnectPort: TextInputLayout,
     private val tilSplitManualConnectPort: TextInputLayout
 ) {
     private var isSyncingInputs = false
+    private val attachedWatchers = mutableListOf<Pair<TextInputEditText, TextWatcher>>()
 
     fun bind(
         context: Context,
@@ -31,6 +36,19 @@ internal class ProvisioningWizardInputSyncHelper(
         onManualPortsChanged: (pairingPort: Int?, connectPort: Int?) -> Unit,
         onManualPortErrorsChanged: (pairingInvalid: Boolean, connectInvalid: Boolean) -> Unit = { _, _ -> }
     ) {
+        detachWatchers()
+        listOf(
+            etPairingCode,
+            etSplitPairingCode,
+            etManualPairingPort,
+            etSplitManualPairingPort,
+            etManualConnectPort,
+            etSplitManualConnectPort
+        ).forEach { field ->
+            // Show numeric keypad without installing a character-stripping DigitsKeyListener
+            // so pasted IP:port or long strings reach ActivationInputValidator intact.
+            field.setRawInputType(InputType.TYPE_CLASS_NUMBER)
+        }
         bindMirroredInput(etPairingCode, etSplitPairingCode, onCodeChanged)
         bindMirroredInput(etManualPairingPort, etSplitManualPairingPort) {
             emitManualPorts(context, onManualPortsChanged, onManualPortErrorsChanged)
@@ -40,21 +58,93 @@ internal class ProvisioningWizardInputSyncHelper(
         }
     }
 
+    fun rawPairingCode(isSplit: Boolean): String =
+        (if (isSplit) etSplitPairingCode else etPairingCode).text?.toString().orEmpty()
+
+    fun rawManualPairingPort(isSplit: Boolean): String =
+        (if (isSplit) etSplitManualPairingPort else etManualPairingPort).text?.toString().orEmpty()
+
+    fun rawManualConnectPort(isSplit: Boolean): String =
+        (if (isSplit) etSplitManualConnectPort else etManualConnectPort).text?.toString().orEmpty()
+
+    fun renderValidationErrors(
+        context: Context,
+        validation: ActivationInputValidator.SessionInputValidation,
+        isConnectRecovery: Boolean
+    ) {
+        val codeErr = if (isConnectRecovery) {
+            null
+        } else {
+            ActivationActionUiStrings.pairingCodeFieldError(validation.codeResult)
+                ?.let { context.getString(it) }
+        }
+        val pairingErr = if (isConnectRecovery) {
+            null
+        } else {
+            ActivationActionUiStrings.portFieldError(validation.manualPairingPortResult)
+                ?.let { context.getString(it) }
+        }
+        val connectErr = when {
+            validation.isManualConnectPortInvalid ->
+                ActivationActionUiStrings.portFieldError(validation.manualConnectPortResult)
+                    ?.let { context.getString(it) }
+            validation.hasMatchingSessionPorts ->
+                context.getString(R.string.provisioning_manual_ports_same_warning)
+            else -> null
+        }
+
+        if (tilPairingCode.error?.toString() != codeErr) tilPairingCode.error = codeErr
+        if (tilSplitPairingCode.error?.toString() != codeErr) tilSplitPairingCode.error = codeErr
+        if (tilManualPairingPort.error?.toString() != pairingErr) tilManualPairingPort.error = pairingErr
+        if (tilSplitManualPairingPort.error?.toString() != pairingErr) tilSplitManualPairingPort.error = pairingErr
+        if (tilManualConnectPort.error?.toString() != connectErr) tilManualConnectPort.error = connectErr
+        if (tilSplitManualConnectPort.error?.toString() != connectErr) tilSplitManualConnectPort.error = connectErr
+    }
+
     fun restoreManualPortFieldsIfNeeded(state: ProvisioningWizardUiState) {
         isSyncingInputs = true
         try {
-            state.manualPairingPort?.toString()?.let { expected ->
-                if (!etManualPairingPort.isFocused && !etSplitManualPairingPort.isFocused) {
-                    syncInputText(etManualPairingPort, expected)
-                    syncInputText(etSplitManualPairingPort, expected)
+            if (!state.isManualPairingPortInputInvalid) {
+                state.manualPairingPort?.toString()?.let { expected ->
+                    if (!etManualPairingPort.isFocused && !etSplitManualPairingPort.isFocused &&
+                        etManualPairingPort.text.isNullOrEmpty() && etSplitManualPairingPort.text.isNullOrEmpty()
+                    ) {
+                        syncInputText(etManualPairingPort, expected)
+                        syncInputText(etSplitManualPairingPort, expected)
+                    }
                 }
             }
-            state.manualConnectPort?.toString()?.let { expected ->
-                if (!etManualConnectPort.isFocused && !etSplitManualConnectPort.isFocused) {
-                    syncInputText(etManualConnectPort, expected)
-                    syncInputText(etSplitManualConnectPort, expected)
+            if (!state.isManualConnectPortInputInvalid) {
+                state.manualConnectPort?.toString()?.let { expected ->
+                    if (!etManualConnectPort.isFocused && !etSplitManualConnectPort.isFocused &&
+                        etManualConnectPort.text.isNullOrEmpty() && etSplitManualConnectPort.text.isNullOrEmpty()
+                    ) {
+                        syncInputText(etManualConnectPort, expected)
+                        syncInputText(etSplitManualConnectPort, expected)
+                    }
                 }
             }
+        } finally {
+            isSyncingInputs = false
+        }
+    }
+
+    fun clearPairingCodeSilently() {
+        isSyncingInputs = true
+        try {
+            if (!etPairingCode.text.isNullOrEmpty()) etPairingCode.setText("")
+            if (!etSplitPairingCode.text.isNullOrEmpty()) etSplitPairingCode.setText("")
+        } finally {
+            isSyncingInputs = false
+        }
+    }
+
+    fun clearConnectPortSilentlyIfUnfocused() {
+        if (etManualConnectPort.isFocused || etSplitManualConnectPort.isFocused) return
+        isSyncingInputs = true
+        try {
+            if (!etManualConnectPort.text.isNullOrEmpty()) etManualConnectPort.setText("")
+            if (!etSplitManualConnectPort.text.isNullOrEmpty()) etSplitManualConnectPort.setText("")
         } finally {
             isSyncingInputs = false
         }
@@ -77,12 +167,17 @@ internal class ProvisioningWizardInputSyncHelper(
         }
     }
 
+    private fun detachWatchers() {
+        attachedWatchers.forEach { (field, watcher) -> field.removeTextChangedListener(watcher) }
+        attachedWatchers.clear()
+    }
+
     private fun bindMirroredInput(
         primary: TextInputEditText,
         mirror: TextInputEditText,
         onChanged: () -> Unit
     ) {
-        primary.doAfterTextChanged {
+        val primaryWatcher = primary.doAfterTextChanged {
             if (isSyncingInputs) return@doAfterTextChanged
             isSyncingInputs = true
             try {
@@ -92,7 +187,7 @@ internal class ProvisioningWizardInputSyncHelper(
             }
             onChanged()
         }
-        mirror.doAfterTextChanged {
+        val mirrorWatcher = mirror.doAfterTextChanged {
             if (isSyncingInputs) return@doAfterTextChanged
             isSyncingInputs = true
             try {
@@ -102,6 +197,8 @@ internal class ProvisioningWizardInputSyncHelper(
             }
             onChanged()
         }
+        attachedWatchers.add(primary to primaryWatcher)
+        attachedWatchers.add(mirror to mirrorWatcher)
     }
 
     private fun emitManualPorts(
@@ -109,26 +206,20 @@ internal class ProvisioningWizardInputSyncHelper(
         onManualPortsChanged: (pairingPort: Int?, connectPort: Int?) -> Unit,
         onManualPortErrorsChanged: (pairingInvalid: Boolean, connectInvalid: Boolean) -> Unit
     ) {
-        val rawPairing = PairingCodeReceiver.sanitizePairingCode(etManualPairingPort.text?.toString())
-        val inputConnect = etManualConnectPort.text?.toString().orEmpty()
-        val rawConnect = inputConnect.map { ch ->
-            Character.digit(ch, 10).let { if (it >= 0) ('0'.code + it).toChar() else ch }
-        }.joinToString("")
-        val pairingPort = rawPairing.toIntOrNull()
-        val connectPort = rawConnect.takeIf { it.length in 1..5 && it.all { ch -> ch in '0'..'9' } }?.toIntOrNull()
+        val pairingResult = ActivationInputValidator.validatePort(etManualPairingPort.text?.toString())
+        val connectResult = ActivationInputValidator.validatePort(etManualConnectPort.text?.toString())
 
-        val pairingInvalid = rawPairing.isNotEmpty() && pairingPort !in 1..65535
-        val connectInvalid = rawConnect.isNotEmpty() && (connectPort == null || connectPort !in 1..65535)
-        val samePorts = pairingPort != null &&
-            connectPort != null &&
-            pairingPort in 1..65535 &&
-            pairingPort == connectPort
+        val pairingPort = pairingResult.validPortOrNull
+        val connectPort = connectResult.validPortOrNull
+        val pairingInvalid = pairingResult.isInvalid
+        val connectInvalid = connectResult.isInvalid
+        val samePorts = pairingPort != null && connectPort != null && pairingPort == connectPort
 
-        val pairingErr = if (pairingInvalid) {
-            context.getString(R.string.provisioning_manual_port_invalid_range)
-        } else null
+        val pairingErr = ActivationActionUiStrings.portFieldError(pairingResult)
+            ?.let { context.getString(it) }
         val connectErr = when {
-            connectInvalid -> context.getString(R.string.provisioning_manual_port_invalid_range)
+            connectInvalid -> ActivationActionUiStrings.portFieldError(connectResult)
+                ?.let { context.getString(it) }
             samePorts -> context.getString(R.string.provisioning_manual_ports_same_warning)
             else -> null
         }
@@ -143,8 +234,9 @@ internal class ProvisioningWizardInputSyncHelper(
 
     private fun syncInputText(target: TextInputEditText, value: String) {
         if (target.text?.toString() != value) {
+            val prevSelection = target.selectionStart.coerceIn(0, value.length)
             target.setText(value)
-            target.setSelection(value.length)
+            target.setSelection(if (target.isFocused) prevSelection else value.length)
         }
     }
 }

@@ -599,4 +599,82 @@ class SilentActivationUpgradeViewModelTest {
             hasSavedPairingKeyCheck = hasKeyCheck
         }
     }
+
+    @Test
+    fun `u03_u04_u05_silentUpgrade rejects invalid manual ports, matching ports, and preserves leading zeros`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            var submittedCode: String? = null
+            val vm = createViewModel(
+                scope = scope,
+                pairAction = { _, _, _, code ->
+                    submittedCode = code
+                    PromotionResult.Success
+                }
+            )
+            vm.updateWifiConnected(true)
+            vm.updateDiscoveredPorts(37123, 41234)
+            vm.setManualPortsExpanded(true)
+            vm.updateManualPortValidation(pairingInvalid = true, connectInvalid = false)
+            assertEquals("Invalid manual pairing port must not fall back to mDNS", 0, vm.uiState.value.effectivePairingPort())
+            assertFalse(vm.uiState.value.canSubmitPairingCode("٠٠١٢٣٤"))
+
+            // Matching manual connect port with discovered pairing port blocks submit
+            vm.updateManualPortValidation(pairingInvalid = false, connectInvalid = false)
+            vm.updateManualPorts(pairingPort = 0, connectPort = 37123)
+            assertTrue(vm.uiState.value.hasMatchingManualPorts())
+            assertFalse(vm.uiState.value.canSubmitPairingCode("٠٠١٢٣٤"))
+            vm.submitPairingCode(Application(), "٠٠١٢٣٤", allowDirectEnable = false)
+            assertNull(submittedCode)
+
+            // Valid distinct ports + >6 digit code rejected without silent truncation
+            vm.updateManualPorts(pairingPort = 0, connectPort = 41234)
+            assertFalse(vm.uiState.value.canSubmitPairingCode("1234567"))
+            assertTrue(vm.uiState.value.canSubmitPairingCode("٠٠١٢٣٤"))
+            vm.submitPairingCode(Application(), "٠٠١٢٣٤", allowDirectEnable = false)
+            assertEquals("001234", submittedCode)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `review6_silentUpgrade_denialAutoExpandsRespectsUserHideAndMatchesConnectRecoveryPolicy`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val retryCalls = mutableListOf<Int>()
+            val vm = createViewModel(
+                scope = scope,
+                retryAction = { _, port, _ ->
+                    retryCalls.add(port)
+                    PromotionResult.Success
+                }
+            )
+            vm.updateWifiConnected(true)
+
+            // Denial triggers real one-time expansion; explicit Hide is respected afterwards.
+            vm.onDiscoveryTerminallyStopped()
+            assertTrue(vm.uiState.value.isManualPortsExpanded)
+            vm.toggleManualPortsExpanded()
+            assertFalse(vm.uiState.value.isManualPortsExpanded)
+            vm.onDiscoveryTerminallyStopped()
+            assertFalse("Explicit user Hide must not be overridden on subsequent denial emissions", vm.uiState.value.isManualPortsExpanded)
+
+            // Connect recovery without any port refuses retry; live port allows auto path (0); manual port sends explicit port.
+            vm.enterConnectRecovery()
+            vm.retryWithExistingPairing(Application(), allowDirectEnable = false)
+            assertTrue("Missing connect port in recovery must not invoke engine", retryCalls.isEmpty())
+
+            vm.updateDiscoveredPorts(0, 37003)
+            vm.retryWithExistingPairing(Application(), allowDirectEnable = false)
+            assertEquals(listOf(0), retryCalls)
+
+            vm.enterConnectRecovery()
+            vm.updateManualPorts(0, 37002)
+            vm.retryWithExistingPairing(Application(), allowDirectEnable = false)
+            assertEquals(listOf(0, 37002), retryCalls)
+        } finally {
+            scope.cancel()
+        }
+    }
 }
