@@ -10,7 +10,6 @@ import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
 import io.github.rhythmcache.adb.AdbClient
 import io.github.rhythmcache.adb.AdbException
 import io.github.rhythmcache.adb.FileKeyProvider
-import io.github.rhythmcache.adb.pairing.PairingException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import timber.log.Timber
@@ -19,7 +18,6 @@ import java.net.ConnectException
 import java.net.NoRouteToHostException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
-import java.util.Locale
 
 /**
  * Handles local wireless ADB connect-port discovery, host candidate filtering, TLS connection
@@ -196,24 +194,8 @@ internal object AdbConnectSessionController {
         )
     }
 
-    fun isRecoverableWrongPairingCode(t: Throwable): Boolean {
-        var cur: Throwable? = t
-        while (cur != null) {
-            if (cur is PairingException) {
-                val msg = cur.message?.lowercase(Locale.ROOT).orEmpty()
-                if (msg.contains("wrong pairing code") ||
-                    msg.contains("incorrect") ||
-                    msg.contains("decrypt") ||
-                    msg.contains("authentication failed") ||
-                    msg.contains("peer info")
-                ) {
-                    return true
-                }
-            }
-            cur = cur.cause
-        }
-        return false
-    }
+    fun isRecoverableWrongPairingCode(t: Throwable): Boolean =
+        AdbPairingGateway.isRecoverableWrongPairingCode(t)
 
     fun isTransportConnectFailure(t: Throwable): Boolean {
         var cur: Throwable? = t
@@ -253,6 +235,19 @@ internal object AdbConnectSessionController {
                 message = notPairedMsg,
                 cause = lastException,
                 reason = PromotionFailureReason.NOT_PAIRED
+            )
+        }
+        if (justPairedInCurrentRun && !keyVerifiedForRetry && lastException != null &&
+            (usedLoopbackFallbackOnly ||
+                isTransportConnectFailure(lastException) ||
+                (lastExceptionIsFallback && isNotPairedException(lastException)))
+        ) {
+            val storageErr = localizedString(appContext, R.string.provisioning_error_pairing_key_storage_failed)
+                ?: "Could not save the pairing key on this device. Please pair again."
+            return PromotionResult.Failure(
+                message = storageErr,
+                cause = lastException,
+                reason = PromotionFailureReason.PAIRING_KEY_STORAGE_FAILED
             )
         }
         if (usedLoopbackFallbackOnly ||
@@ -304,10 +299,13 @@ internal object AdbConnectSessionController {
         reserveBudgetMs: Long,
         maxTimeoutMs: Long = LOOPBACK_CONNECT_TIMEOUT_MS
     ): Long? {
-        if (candidateIndex > 0 && remainingBudgetMs <= reserveBudgetMs) return null
-        if (remainingBudgetMs == Long.MAX_VALUE) return maxTimeoutMs
-        val availableMs = if (candidateIndex > 0) remainingBudgetMs - reserveBudgetMs else remainingBudgetMs
-        return availableMs.coerceIn(500L, maxTimeoutMs)
+        val safeMax = maxTimeoutMs.coerceAtLeast(1L)
+        if (remainingBudgetMs == Long.MAX_VALUE) return safeMax
+        if (remainingBudgetMs <= 0L) return null
+        val safeReserve = reserveBudgetMs.coerceAtLeast(0L)
+        val availableMs = if (candidateIndex > 0) remainingBudgetMs - safeReserve else remainingBudgetMs
+        if (availableMs < 500L) return null
+        return availableMs.coerceAtMost(safeMax)
     }
 
     suspend fun resolveConnectPort(
@@ -353,6 +351,12 @@ internal object AdbConnectSessionController {
                 }
             },
             startAttempt = startAttempt,
+            isDiscoveryDenied = { AdbPairingNotificationService.isConnectDiscoveryDenied(flowMode) },
+            isDiscoveryInvalidConfig = { AdbPairingNotificationService.isConnectDiscoveryInvalidConfig(flowMode) },
+            isDiscoveryUnavailable = {
+                !AdbPairingNotificationService.isServiceActive() ||
+                    AdbPairingNotificationService.activeFlowMode() != flowMode
+            },
             fallbackCandidatesProvider = {
                 if (connectPort in 1..65535) {
                     emptyList()
@@ -392,11 +396,13 @@ internal object AdbConnectSessionController {
         )
         for (host in hosts) {
             try {
-                val client = if (connectTimeoutMs != null) {
-                    AdbClient.connectTls(host, port, keyProvider, null, connectTimeoutMs)
-                } else {
-                    AdbClient.connectTls(host, port, keyProvider)
-                }
+                val effectiveTimeoutMs = (connectTimeoutMs ?: DEFAULT_TLS_CONNECT_TIMEOUT_MS).coerceAtLeast(1L)
+                val client = AdbSessionConnector.connectTlsBounded(
+                    host = host,
+                    port = port,
+                    keyProvider = keyProvider,
+                    timeoutMs = effectiveTimeoutMs
+                )
                 AdbLoopbackPortProber.saveLastConnectPort(appContext, port)
                 return client
             } catch (e: CancellationException) {
@@ -439,10 +445,35 @@ internal object AdbConnectSessionController {
         )
         var effectiveConnectPort = resolution.primaryPort
         if (effectiveConnectPort <= 0) {
+            if (justPairedInCurrentRun && !keyVerifiedForRetry) {
+                val storageErr = localizedString(appContext, R.string.provisioning_error_pairing_key_storage_failed)
+                    ?: "Could not save the pairing key on this device. Please pair again."
+                Timber.tag(TAG).e(storageErr)
+                BlackBoxRecorder.recordPairing(
+                    appContext,
+                    "CONNECT_PORT_TIMEOUT_KEY_UNPERSISTED",
+                    isSuccess = false,
+                    details = "discoveryReason=${resolution.reason.name}",
+                    error = "key_unpersisted"
+                )
+                return PromotionResult.Failure(storageErr, reason = PromotionFailureReason.PAIRING_KEY_STORAGE_FAILED)
+            }
+            val discoveryEvent = when (resolution.reason) {
+                ConnectDiscoveryResolutionReason.PERMISSION_DENIED -> "CONNECT_DISCOVERY_DENIED"
+                ConnectDiscoveryResolutionReason.INVALID_CONFIGURATION -> "CONNECT_DISCOVERY_INVALID_CONFIG"
+                ConnectDiscoveryResolutionReason.DISCOVERY_UNAVAILABLE -> "CONNECT_DISCOVERY_UNAVAILABLE"
+                else -> "CONNECT_PORT_TIMEOUT"
+            }
             val timeoutErr = localizedString(appContext, R.string.provisioning_error_connect_port_timeout)
                 ?: "Connect port discovery timed out after successful pairing"
-            Timber.tag(TAG).e(timeoutErr)
-            BlackBoxRecorder.recordPairing(appContext, "CONNECT_PORT_TIMEOUT", isSuccess = false, error = timeoutErr)
+            Timber.tag(TAG).w("Connect discovery ended without port (event=$discoveryEvent, reason=${resolution.reason})")
+            BlackBoxRecorder.recordPairing(
+                appContext,
+                discoveryEvent,
+                isSuccess = false,
+                details = "discoveryReason=${resolution.reason.name}, flowMode=${flowMode.name}",
+                error = resolution.reason.name
+            )
             return PromotionResult.Failure(timeoutErr, reason = PromotionFailureReason.CONNECT_PORT_TIMEOUT)
         }
         Timber.tag(TAG).i("Connecting to discovered ADB service")
@@ -488,11 +519,13 @@ internal object AdbConnectSessionController {
             candidateReserveBudgetMs = candidateReserveBudgetMs,
             capturedConnectPortProvider = { AdbPairingNotificationService.capturedConnectPort },
             connector = { host, port, _, timeoutMs, _ ->
-                if (timeoutMs != null) {
-                    AdbClient.connectTls(host, port, keyProvider, null, timeoutMs)
-                } else {
-                    AdbClient.connectTls(host, port, keyProvider)
-                }
+                val effectiveTimeoutMs = (timeoutMs ?: DEFAULT_TLS_CONNECT_TIMEOUT_MS).coerceAtLeast(1L)
+                AdbSessionConnector.connectTlsBounded(
+                    host = host,
+                    port = port,
+                    keyProvider = keyProvider,
+                    timeoutMs = effectiveTimeoutMs
+                )
             },
             onConnected = { connectedPort ->
                 onConnected()
@@ -514,14 +547,18 @@ internal object AdbConnectSessionController {
                 keyVerifiedForRetry = keyVerifiedForRetry
             )
             if (classified != null) {
-                val event = if (classified.reason == PromotionFailureReason.NOT_PAIRED) "CONNECT_NOT_PAIRED" else "CONNECT_PORT_TIMEOUT"
-                Timber.tag(TAG).e(lastException, "Connect failed ($event); reason=${classified.reason}")
+                val event = when (classified.reason) {
+                    PromotionFailureReason.NOT_PAIRED -> "CONNECT_NOT_PAIRED"
+                    PromotionFailureReason.PAIRING_KEY_STORAGE_FAILED -> "CONNECT_KEY_STORAGE_FAILED"
+                    else -> "CONNECT_PORT_TIMEOUT"
+                }
+                Timber.tag(TAG).e("Connect failed ($event); reason=${classified.reason}")
                 BlackBoxRecorder.recordPairing(
                     appContext,
                     event,
                     isSuccess = false,
-                    details = "loopbackFallbackCandidates=${probedLoopbackPorts.size}, hasExplicitPort=$hasExplicitPort, justPaired=$justPairedInCurrentRun",
-                    error = lastException?.let { "${it.javaClass.simpleName}: ${it.message ?: classified.message}" } ?: classified.message
+                    details = "loopbackFallbackCandidates=${probedLoopbackPorts.size}, hasExplicitPort=$hasExplicitPort, justPaired=$justPairedInCurrentRun, keyResumable=$keyVerifiedForRetry",
+                    error = lastException?.javaClass?.simpleName ?: classified.reason.name
                 )
                 return classified
             }

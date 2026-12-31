@@ -51,6 +51,7 @@ internal class FakeProvisioningContext : ContextWrapper(null) {
             R.string.provisioning_error_admin_removing -> "admin_removing"
             R.string.provisioning_error_adb_not_paired -> "adb_not_paired"
             R.string.provisioning_error_adb_key_sync_delayed -> "adb_key_sync_delayed"
+            R.string.provisioning_error_pairing_key_storage_failed -> "pairing_key_storage_failed"
             R.string.provisioning_accounts_list_item -> "• %1\$s"
             R.string.provisioning_account_label_payment_app -> localized("تطبيق دفع", "Payment app")
             R.string.provisioning_account_label_google -> localized("جوجل (Google)", "Google")

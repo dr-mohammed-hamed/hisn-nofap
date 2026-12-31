@@ -20,6 +20,8 @@ import com.drmohammed.antiporn.provisioning.coach.data.ActivationCoachStateStore
 import com.drmohammed.antiporn.provisioning.coach.notification.CoachNotificationReplyHandler
 import com.drmohammed.antiporn.provisioning.engine.AdbMdnsDiscovery
 import com.drmohammed.antiporn.provisioning.engine.DeviceOwnerPromoter
+import com.drmohammed.antiporn.provisioning.engine.DiscoveryAccessPolicy
+import com.drmohammed.antiporn.provisioning.engine.DiscoveryStopReason
 import com.drmohammed.antiporn.provisioning.engine.OemProvisioningHelper
 import com.drmohammed.antiporn.provisioning.engine.PromotionResult
 import com.drmohammed.antiporn.provisioning.engine.ProvisioningAckStore
@@ -316,20 +318,59 @@ class AdbPairingNotificationService : Service() {
             }
             ACTION_REFRESH_MDNS -> {
                 isStopping = false
-                if (!promptState.isPromoting && isWirelessAdbEnabled() &&
-                    (promptState.capturedPairingPort <= 0 || promptState.capturedConnectPort <= 0)
-                ) {
-                    Timber.tag(TAG).i("Refreshing mDNS radar after stalled discovery")
-                    mdnsDiscovery?.restartDiscovery() ?: startMdnsRadar()
-                } else if (mdnsDiscovery == null) {
-                    startMdnsRadar()
+                val explicitUserRetry = intent.getBooleanExtra(EXTRA_EXPLICIT_USER_RETRY, false)
+                val forConnectOnly = intent.getBooleanExtra(EXTRA_FOR_CONNECT_PORT, false)
+                AdbPairingServiceController.ensureDiscoveryOwner(currentFlowMode)
+                if (explicitUserRetry) {
+                    if (forConnectOnly) {
+                        AdbPairingServiceController.resetChannelStopReason(isPairing = false)
+                    } else {
+                        AdbPairingServiceController.resetChannelStopReason(isPairing = true)
+                    }
+                }
+                val allowPairing = !forConnectOnly &&
+                    !promptState.isPromoting &&
+                    promptState.capturedPairingPort <= 0 &&
+                    DiscoveryAccessPolicy.shouldAutoRestartChannel(
+                        AdbPairingServiceController.channelStopReason(isPairing = true, flowMode = currentFlowMode),
+                        explicitUserRetry = explicitUserRetry
+                    )
+                val allowConnect = forConnectOnly &&
+                    promptState.capturedConnectPort <= 0 &&
+                    DiscoveryAccessPolicy.shouldAutoRestartChannel(
+                        AdbPairingServiceController.channelStopReason(isPairing = false, flowMode = currentFlowMode),
+                        explicitUserRetry = explicitUserRetry
+                    )
+                if (!allowPairing && !allowConnect) {
+                    Timber.tag(TAG).w("Skipping ACTION_REFRESH_MDNS: target channel ineligible or denied (forConnect=$forConnectOnly)")
+                    return START_NOT_STICKY
+                }
+                if (isWirelessAdbEnabled()) {
+                    val discovery = mdnsDiscovery
+                    if (discovery != null) {
+                        if (allowPairing) discovery.restartChannel(isPairing = true, explicitUserRetry = explicitUserRetry)
+                        if (allowConnect) discovery.restartChannel(isPairing = false, explicitUserRetry = explicitUserRetry)
+                    } else {
+                        startMdnsRadar()
+                    }
                 }
                 return START_NOT_STICKY
             }
         }
         isStopping = false
-        // N06: Make ACTION_START_SERVICE idempotent when live discovery is already active and pairing channel is healthy for the same flow mode.
-        if (action == ACTION_START_SERVICE && isRadarRunning && isPairingDiscoveryHealthy && mdnsDiscovery != null && activeRadarFlowMode == currentFlowMode) {
+        AdbPairingServiceController.ensureDiscoveryOwner(currentFlowMode)
+        val pairingTerminal = DiscoveryAccessPolicy.isTerminalStopReason(
+            AdbPairingServiceController.channelStopReason(isPairing = true, flowMode = currentFlowMode)
+        )
+        val connectTerminal = DiscoveryAccessPolicy.isTerminalStopReason(
+            AdbPairingServiceController.channelStopReason(isPairing = false, flowMode = currentFlowMode)
+        )
+        if (action == ACTION_START_SERVICE && pairingTerminal && connectTerminal && activeRadarFlowMode == currentFlowMode) {
+            Timber.tag(TAG).w("Skipping auto-restart of mDNS radar: both channels terminally stopped in this session")
+            return START_NOT_STICKY
+        }
+        // N06: Make ACTION_START_SERVICE idempotent when live discovery is already active for the same flow mode.
+        if (action == ACTION_START_SERVICE && isRadarRunning && (isPairingDiscoveryHealthy || pairingTerminal) && mdnsDiscovery != null && activeRadarFlowMode == currentFlowMode) {
             Timber.tag(TAG).d("mDNS radar already active for flowMode=$currentFlowMode; skipping restart")
             val currentSnapshot = promptState.currentPortSnapshot(DeviceOwnerPromoter.isPromotionActive)
             if (currentSnapshot.pairingPort > 0 || currentSnapshot.connectPort > 0) {
@@ -588,6 +629,7 @@ class AdbPairingNotificationService : Service() {
                     // stop any existing discovery now and start a fresh instance after 250ms so
                     // asynchronous NsdManager.stopServiceDiscovery() finishes before restarting.
                     if (isEnabled && prev != true && !promptState.isPromoting && promptState.capturedPairingPort <= 0) {
+                        resetDiscoveryStopReasons()
                         Timber.tag(TAG).i("adb_wifi_enabled turned ON with no pairing port; scheduling settled mDNS radar restart")
                         pendingRadarNudgeRunnable?.let { mainHandler.removeCallbacks(it) }
                         val stoppedGeneration = radarGeneration.incrementAndGet()
@@ -629,11 +671,17 @@ class AdbPairingNotificationService : Service() {
     private fun startMdnsRadar() {
         // N05: Advance generation token and stop any previous discovery instance BEFORE emitting snapshots.
         val generation = radarGeneration.incrementAndGet()
+        val radarFlowMode = currentFlowMode
+        AdbPairingServiceController.ensureDiscoveryOwner(radarFlowMode)
+        val initialPairingReason = AdbPairingServiceController.channelStopReason(isPairing = true, flowMode = radarFlowMode)
+        val initialConnectReason = AdbPairingServiceController.channelStopReason(isPairing = false, flowMode = radarFlowMode)
+        val allowPairingStart = DiscoveryAccessPolicy.shouldAutoRestartChannel(initialPairingReason, explicitUserRetry = false)
+        val allowConnectStart = DiscoveryAccessPolicy.shouldAutoRestartChannel(initialConnectReason, explicitUserRetry = false)
         mdnsDiscovery?.stopDiscovery()
         mdnsDiscovery = null
-        isRadarRunning = true
-        isPairingDiscoveryHealthy = true
-        activeRadarFlowMode = currentFlowMode
+        isRadarRunning = allowPairingStart || allowConnectStart
+        isPairingDiscoveryHealthy = allowPairingStart
+        activeRadarFlowMode = radarFlowMode
         AdbPairingOutcomeDispatcher.cancelStaleReplyReopenNotification(this)
 
         val initialSnapshot = promptState.currentPortSnapshot(DeviceOwnerPromoter.isPromotionActive)
@@ -643,14 +691,20 @@ class AdbPairingNotificationService : Service() {
                 this,
                 initialSnapshot,
                 syncCompanionPortsFromState(),
-                currentFlowMode,
+                radarFlowMode,
                 currentAllowDirectEnable,
                 attemptToken = token,
                 discoveryGeneration = generation
             )
         }
+        if (!allowPairingStart && !allowConnectStart) {
+            Timber.tag(TAG).w("Both mDNS channels terminally stopped in session; not creating discovery instance")
+            return
+        }
         mdnsDiscovery = AdbMdnsDiscovery(
             context = this,
+            initialPairingStopReason = initialPairingReason,
+            initialConnectStopReason = initialConnectReason,
             onPairingPortDiscovered = { port ->
                 postMdnsEventOnMain(generation) {
                     val previousPairingPort = promptState.capturedPairingPort
@@ -714,25 +768,58 @@ class AdbPairingNotificationService : Service() {
                     )
                 }
             },
+            onChannelFailure = { isPairing, reason, errorCode ->
+                postMdnsEventOnMain(generation) {
+                    if (currentFlowMode != radarFlowMode) return@postMdnsEventOnMain
+                    recordChannelStopReason(isPairing, reason, radarFlowMode)
+                    if (DiscoveryAccessPolicy.isTerminalStopReason(reason)) {
+                        val channelName = if (isPairing) "pairing" else "connect"
+                        Timber.tag(TAG).w("mDNS $channelName channel terminally stopped (reason=$reason, code=$errorCode); suppressing auto-retry")
+                        if (isPairing) isPairingDiscoveryHealthy = false
+                        activeRadarFlowMode = radarFlowMode
+                    }
+                }
+            },
+            onServiceFailure = { isPairing, _, reason, errorCode ->
+                postMdnsEventOnMain(generation) {
+                    if (currentFlowMode != radarFlowMode) return@postMdnsEventOnMain
+                    val channelName = if (isPairing) "pairing" else "connect"
+                    Timber.tag(TAG).w("Single mDNS service rejected on $channelName (reason=$reason, code=$errorCode); sibling services remain active")
+                }
+            },
             onPairingDiscoveryFailed = {
                 postMdnsEventOnMain(generation) {
-                    Timber.tag(TAG).w("Pairing mDNS discovery channel failed; marking pairing discovery unhealthy so next entry retries")
+                    Timber.tag(TAG).w("Pairing mDNS discovery channel failed; marking pairing discovery unhealthy")
                     isPairingDiscoveryHealthy = false
                 }
             },
             onAllDiscoveryFailed = {
                 postMdnsEventOnMain(generation) {
-                    Timber.tag(TAG).w("All mDNS discovery channels failed; clearing isRadarRunning so next entry retries")
+                    val bothTerminal = DiscoveryAccessPolicy.isTerminalStopReason(
+                        AdbPairingServiceController.channelStopReason(isPairing = true, flowMode = radarFlowMode)
+                    ) && DiscoveryAccessPolicy.isTerminalStopReason(
+                        AdbPairingServiceController.channelStopReason(isPairing = false, flowMode = radarFlowMode)
+                    )
+                    Timber.tag(TAG).w("All mDNS discovery channels failed (bothTerminal=$bothTerminal)")
                     isRadarRunning = false
                     isPairingDiscoveryHealthy = false
-                    activeRadarFlowMode = null
+                    if (!bothTerminal) {
+                        activeRadarFlowMode = null
+                    }
                 }
             }
         ).also { discovery ->
-            if (!discovery.startDiscovery()) {
+            if (!discovery.startDiscovery(allowPairing = allowPairingStart, allowConnect = allowConnectStart)) {
                 isRadarRunning = false
                 isPairingDiscoveryHealthy = false
-                activeRadarFlowMode = null
+                val bothTerminal = DiscoveryAccessPolicy.isTerminalStopReason(
+                    AdbPairingServiceController.channelStopReason(isPairing = true, flowMode = radarFlowMode)
+                ) && DiscoveryAccessPolicy.isTerminalStopReason(
+                    AdbPairingServiceController.channelStopReason(isPairing = false, flowMode = radarFlowMode)
+                )
+                if (!bothTerminal) {
+                    activeRadarFlowMode = null
+                }
             }
         }
     }
@@ -903,13 +990,31 @@ class AdbPairingNotificationService : Service() {
         refreshPrompt = refreshPrompt
     )
 
-    internal fun restartMdnsIfNeeded(forConnectPort: Boolean) {
+    internal fun restartMdnsIfNeeded(forConnectPort: Boolean, explicitUserRetry: Boolean = false) {
         if (!isLive() || !isWirelessAdbEnabled()) return
+        val targetMode = currentFlowMode
+        if (explicitUserRetry) {
+            AdbPairingServiceController.resetChannelStopReason(isPairing = !forConnectPort)
+        }
+        val channelReason = AdbPairingServiceController.channelStopReason(isPairing = !forConnectPort, flowMode = targetMode)
+        if (!DiscoveryAccessPolicy.shouldAutoRestartChannel(channelReason, explicitUserRetry)) {
+            Timber.tag(TAG).w(
+                "Skipping restartMdnsIfNeeded(forConnectPort=%b): stopped in this session (%s)",
+                forConnectPort,
+                channelReason
+            )
+            return
+        }
         val needsPairing = !forConnectPort && promptState.capturedPairingPort <= 0 && !promptState.isPromoting
         val needsConnect = forConnectPort && promptState.capturedConnectPort <= 0
         if (needsPairing || needsConnect) {
-            Timber.tag(TAG).i("Refreshing mDNS radar in-process after stalled discovery (forConnectPort=$forConnectPort)")
-            mdnsDiscovery?.restartDiscovery() ?: startMdnsRadar()
+            Timber.tag(TAG).i("Refreshing single mDNS channel (forConnectPort=$forConnectPort, explicitRetry=$explicitUserRetry)")
+            val discovery = mdnsDiscovery
+            if (discovery != null) {
+                discovery.restartChannel(isPairing = !forConnectPort, explicitUserRetry = explicitUserRetry)
+            } else {
+                startMdnsRadar()
+            }
         }
     }
 
@@ -976,6 +1081,29 @@ class AdbPairingNotificationService : Service() {
         @Volatile var capturedConnectPort: Int = 0
         @Volatile var unsubmittedPortCaptureCount: Int = 0
         @Volatile var pendingStickyOutcome: StickyOutcomePayload? = null
+        internal var pairingDiscoveryStopReason: DiscoveryStopReason
+            get() = AdbPairingServiceController.pairingDiscoveryStopReason
+            set(value) { AdbPairingServiceController.pairingDiscoveryStopReason = value }
+        internal var connectDiscoveryStopReason: DiscoveryStopReason
+            get() = AdbPairingServiceController.connectDiscoveryStopReason
+            set(value) { AdbPairingServiceController.connectDiscoveryStopReason = value }
+
+        internal fun recordChannelStopReason(
+            isPairing: Boolean,
+            reason: DiscoveryStopReason,
+            flowMode: WirelessAdbFlowMode? = AdbPairingServiceController.discoveryOwnerFlowMode
+        ) = AdbPairingServiceController.recordChannelStopReason(isPairing, reason, flowMode)
+
+        internal fun resetDiscoveryStopReasons() = AdbPairingServiceController.resetDiscoveryStopReasons()
+
+        fun isPairingDiscoveryDenied(flowMode: WirelessAdbFlowMode? = null): Boolean =
+            AdbPairingServiceController.isPairingDiscoveryDenied(flowMode)
+
+        fun isConnectDiscoveryDenied(flowMode: WirelessAdbFlowMode? = null): Boolean =
+            AdbPairingServiceController.isConnectDiscoveryDenied(flowMode)
+
+        fun isConnectDiscoveryInvalidConfig(flowMode: WirelessAdbFlowMode? = null): Boolean =
+            AdbPairingServiceController.isConnectDiscoveryInvalidConfig(flowMode)
 
         private var activeInstance: WeakReference<AdbPairingNotificationService>?
             get() = AdbPairingServiceController.activeInstance
@@ -995,6 +1123,8 @@ class AdbPairingNotificationService : Service() {
         const val EXTRA_COACH_QUESTION = "extra_coach_question"
         const val EXTRA_DISCOVERY_GENERATION = "extra_discovery_generation"
         const val ACTION_REFRESH_MDNS = "com.drmohammed.antiporn.ACTION_REFRESH_MDNS"
+        const val EXTRA_EXPLICIT_USER_RETRY = "extra_explicit_user_retry"
+        const val EXTRA_FOR_CONNECT_PORT = "extra_for_connect_port"
         const val ACTION_PORTS_DISCOVERED = "com.drmohammed.antiporn.PORTS_DISCOVERED"
         const val ACTION_FGS_START_FAILED = "com.drmohammed.antiporn.ACTION_FGS_START_FAILED"
         const val EXTRA_FGS_ERROR_MESSAGE = "extra_fgs_error_message"
@@ -1038,8 +1168,9 @@ class AdbPairingNotificationService : Service() {
             forConnectPort: Boolean = false,
             flowMode: WirelessAdbFlowMode = WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING,
             allowDirectEnable: Boolean = false,
-            allowServiceStart: Boolean = true
-        ) = AdbPairingServiceController.refreshMdns(context, forConnectPort, flowMode, allowDirectEnable, allowServiceStart)
+            allowServiceStart: Boolean = true,
+            explicitUserRetry: Boolean = false
+        ) = AdbPairingServiceController.refreshMdns(context, forConnectPort, flowMode, allowDirectEnable, allowServiceStart, explicitUserRetry)
 
         fun start(
             context: Context,
@@ -1063,6 +1194,8 @@ class AdbPairingNotificationService : Service() {
         )
 
         fun isServiceActive(): Boolean = AdbPairingServiceController.isServiceActive()
+
+        fun activeFlowMode(): WirelessAdbFlowMode? = AdbPairingServiceController.activeFlowMode()
 
         fun stopIfOwnedBy(context: Context, expectedMode: WirelessAdbFlowMode): Boolean =
             AdbPairingServiceController.stopIfOwnedBy(context, expectedMode)

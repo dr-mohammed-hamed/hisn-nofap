@@ -184,7 +184,7 @@ class ProvisioningWizardViewModel(
 
     @VisibleForTesting
     internal var hasSavedPairingKeyCheck: (Context) -> Boolean = { ctx ->
-        DeviceOwnerPromoter.hasVerifiedPairingKey(ctx)
+        com.drmohammed.antiporn.provisioning.engine.AdbPairingKeyStore.isResumableSavedKey(ctx)
     }
 
     @VisibleForTesting

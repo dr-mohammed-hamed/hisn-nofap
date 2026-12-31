@@ -319,6 +319,11 @@ dependencies {
     implementation(libs.adb.kt) {
         exclude(group = "com.github.rhythmcache", module = "spake2-kt")
     }
+    // Pinned direct deps matching resolved adb-kt v1.0.13 runtime classpath for BoundedTlsPacketTransport
+    implementation(libs.okio)
+    implementation(libs.bouncycastle.tls)
+    implementation(libs.bouncycastle.pkix)
+    implementation(libs.bouncycastle.prov)
 
     // QR Code Generation & Scanning (CameraX + ML Kit) & Printing
     implementation(libs.zxing.core)

@@ -1945,6 +1945,7 @@
     <string name="provisioning_error_not_paired">Device has not been paired yet.</string>
     <string name="provisioning_error_timeout_seconds">Activation timed out after %1$d seconds.</string>
     <string name="provisioning_error_connect_port_timeout">Connect port discovery timed out after successful pairing.</string>
+    <string name="provisioning_error_pairing_key_storage_failed">Could not save the pairing key securely on this device. Please check free storage and pair again with a new code.</string>
     <string name="provisioning_error_post_verify_failed">Device Owner verification failed after activation. Wireless debugging was kept open for safety; please retry.</string>
     <string name="provisioning_partial_success_title">Device Owner Active (Action Needed)</string>
     <string name="provisioning_partial_success_desc">Device Owner is active and available shields were applied, but some additional permissions still need setup: %1$s</string>

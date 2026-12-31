@@ -7,6 +7,8 @@ import android.content.Intent
 import android.os.Build
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.provisioning.engine.DeviceOwnerPromoter
+import com.drmohammed.antiporn.provisioning.engine.DiscoveryAccessPolicy
+import com.drmohammed.antiporn.provisioning.engine.DiscoveryStopReason
 import com.drmohammed.antiporn.provisioning.engine.WirelessAdbFlowMode
 import com.drmohammed.antiporn.telemetry.SafeDpmGateway
 import timber.log.Timber
@@ -27,6 +29,56 @@ internal object AdbPairingServiceController {
     internal val startSequence = AtomicLong(0L)
     @Volatile internal var pendingStopBeforeBind: Boolean = false
     @Volatile internal var pendingStartFlowMode: WirelessAdbFlowMode? = null
+    @Volatile internal var discoveryOwnerFlowMode: WirelessAdbFlowMode? = null
+    @Volatile internal var pairingDiscoveryStopReason: DiscoveryStopReason = DiscoveryStopReason.NONE
+    @Volatile internal var connectDiscoveryStopReason: DiscoveryStopReason = DiscoveryStopReason.NONE
+
+    fun ensureDiscoveryOwner(flowMode: WirelessAdbFlowMode) {
+        val currentOwner = discoveryOwnerFlowMode
+        if (currentOwner != null && currentOwner != flowMode) {
+            // Different flow mode taking ownership starts with a fresh denial slate.
+            resetDiscoveryStopReasons()
+        }
+        discoveryOwnerFlowMode = flowMode
+    }
+
+    fun recordChannelStopReason(
+        isPairing: Boolean,
+        reason: DiscoveryStopReason,
+        flowMode: WirelessAdbFlowMode? = discoveryOwnerFlowMode
+    ) {
+        if (flowMode != null && discoveryOwnerFlowMode != null && discoveryOwnerFlowMode != flowMode) return
+        if (flowMode != null) discoveryOwnerFlowMode = flowMode
+        if (isPairing) pairingDiscoveryStopReason = reason else connectDiscoveryStopReason = reason
+    }
+
+    fun resetChannelStopReason(isPairing: Boolean) {
+        if (isPairing) pairingDiscoveryStopReason = DiscoveryStopReason.NONE
+        else connectDiscoveryStopReason = DiscoveryStopReason.NONE
+    }
+
+    fun resetDiscoveryStopReasons() {
+        pairingDiscoveryStopReason = DiscoveryStopReason.NONE
+        connectDiscoveryStopReason = DiscoveryStopReason.NONE
+    }
+
+    fun channelStopReason(isPairing: Boolean, flowMode: WirelessAdbFlowMode? = null): DiscoveryStopReason {
+        if (flowMode != null && discoveryOwnerFlowMode != null && discoveryOwnerFlowMode != flowMode) {
+            return DiscoveryStopReason.NONE
+        }
+        return if (isPairing) pairingDiscoveryStopReason else connectDiscoveryStopReason
+    }
+
+    fun isPairingDiscoveryDenied(flowMode: WirelessAdbFlowMode? = null): Boolean =
+        DiscoveryAccessPolicy.isDeniedStopReason(channelStopReason(isPairing = true, flowMode = flowMode))
+
+    fun isConnectDiscoveryDenied(flowMode: WirelessAdbFlowMode? = null): Boolean =
+        DiscoveryAccessPolicy.isDeniedStopReason(channelStopReason(isPairing = false, flowMode = flowMode))
+
+    fun isConnectDiscoveryInvalidConfig(flowMode: WirelessAdbFlowMode? = null): Boolean =
+        channelStopReason(isPairing = false, flowMode = flowMode) == DiscoveryStopReason.INVALID_CONFIGURATION
+
+    fun activeFlowMode(): WirelessAdbFlowMode? = activeInstance?.get()?.takeIf { it.isLive() }?.activeFlowMode()
 
     fun isProcessForegrounded(): Boolean = try {
         val info = ActivityManager.RunningAppProcessInfo()
@@ -129,14 +181,30 @@ internal object AdbPairingServiceController {
         forConnectPort: Boolean = false,
         flowMode: WirelessAdbFlowMode = WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING,
         allowDirectEnable: Boolean = false,
-        allowServiceStart: Boolean = true
+        allowServiceStart: Boolean = true,
+        explicitUserRetry: Boolean = false
     ) {
         if (!forConnectPort && (AdbPairingNotificationService.capturedPairingPort > 0 || DeviceOwnerPromoter.isPromotionActive)) return
         if (forConnectPort && AdbPairingNotificationService.capturedConnectPort > 0) return
+        val channelReason = channelStopReason(isPairing = !forConnectPort, flowMode = flowMode)
+        if (!DiscoveryAccessPolicy.shouldAutoRestartChannel(channelReason, explicitUserRetry)) {
+            Timber.tag(TAG).w(
+                "Skipping refreshMdns(forConnectPort=%b): channel stopped (%s) in this session",
+                forConnectPort,
+                channelReason
+            )
+            return
+        }
         val svc = activeInstance?.get()
         if (svc != null && svc.isLive()) {
+            if (svc.activeFlowMode() != flowMode) {
+                Timber.tag(TAG).d("Skipping refreshMdns: active service owns %s, requested %s", svc.activeFlowMode(), flowMode)
+                return
+            }
             svc.postToMain {
-                svc.restartMdnsIfNeeded(forConnectPort)
+                if (svc.isLive() && svc.activeFlowMode() == flowMode) {
+                    svc.restartMdnsIfNeeded(forConnectPort, explicitUserRetry = explicitUserRetry)
+                }
             }
             return
         }
@@ -147,6 +215,9 @@ internal object AdbPairingServiceController {
                 isProcessForegrounded()
             )
             return
+        }
+        if (explicitUserRetry) {
+            resetChannelStopReason(isPairing = !forConnectPort)
         }
         start(context.applicationContext ?: context, flowMode = flowMode, allowDirectEnable = allowDirectEnable)
     }

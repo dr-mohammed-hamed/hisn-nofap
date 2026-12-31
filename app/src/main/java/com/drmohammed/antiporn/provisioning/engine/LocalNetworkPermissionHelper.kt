@@ -12,6 +12,16 @@ import timber.log.Timber
  * when targeting API 37+. Uses raw permission string for API 37+ ACCESS_LOCAL_NETWORK so compilation
  * stays independent of compileSdk 37.
  */
+/**
+ * Outcome of checking whether the app itself must request the runtime local-network permission.
+ * Distinct from an actual [DiscoveryStopReason.PERMISSION_DENIED] emitted by `NsdManager`.
+ */
+enum class LocalNetworkPermissionPolicyStatus {
+    NOT_REQUIRED,
+    GRANTED,
+    DENIED
+}
+
 object LocalNetworkPermissionHelper {
 
     const val PERMISSION_ACCESS_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
@@ -26,13 +36,24 @@ object LocalNetworkPermissionHelper {
         return requiredPermissionForSdk(Build.VERSION.SDK_INT, targetSdk)
     }
 
+    fun policyStatus(context: Context): LocalNetworkPermissionPolicyStatus {
+        val permission = requiredPermission(context) ?: return LocalNetworkPermissionPolicyStatus.NOT_REQUIRED
+        return if (isPermissionGranted(context, permission)) {
+            LocalNetworkPermissionPolicyStatus.GRANTED
+        } else {
+            LocalNetworkPermissionPolicyStatus.DENIED
+        }
+    }
+
     fun isGranted(context: Context): Boolean {
         val permission = requiredPermission(context) ?: return true
-        return try {
-            ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
-        } catch (e: Exception) {
-            Timber.tag("Hisn_LocalNetPerm").w(e, "Failed checking permission: $permission")
-            false
-        }
+        return isPermissionGranted(context, permission)
+    }
+
+    private fun isPermissionGranted(context: Context, permission: String): Boolean = try {
+        ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+    } catch (e: Exception) {
+        Timber.tag("Hisn_LocalNetPerm").w(e, "Failed checking permission: $permission")
+        false
     }
 }

@@ -28,6 +28,8 @@ kotlin = "2.4.10"
 ksp = "2.3.15"
 room = "2.7.0"
 desugar = "2.1.4"
+okio = "3.18.1"
+bouncycastle = "1.85"
 workmanager = "2.9.1"
 enterpriseFeedback = "1.1.0"
 swiperefreshlayout = "1.1.0"
@@ -41,6 +43,10 @@ onnxruntime-android = { group = "com.microsoft.onnxruntime", name = "onnxruntime
 androidx-print = { group = "androidx.print", name = "print", version.ref = "print" }
 json-test = { group = "org.json", name = "json", version.ref = "jsonTest" }
 adb-kt = { group = "com.github.rhythmcache", name = "adb-kt", version.ref = "adbKt" }
+okio = { group = "com.squareup.okio", name = "okio", version.ref = "okio" }
+bouncycastle-tls = { group = "org.bouncycastle", name = "bctls-jdk18on", version.ref = "bouncycastle" }
+bouncycastle-pkix = { group = "org.bouncycastle", name = "bcpkix-jdk18on", version.ref = "bouncycastle" }
+bouncycastle-prov = { group = "org.bouncycastle", name = "bcprov-jdk18on", version.ref = "bouncycastle" }
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 androidx-core-splashscreen = { group = "androidx.core", name = "core-splashscreen", version.ref = "coreSplashscreen" }
 androidx-biometric = { group = "androidx.biometric", name = "biometric", version.ref = "biometric" }

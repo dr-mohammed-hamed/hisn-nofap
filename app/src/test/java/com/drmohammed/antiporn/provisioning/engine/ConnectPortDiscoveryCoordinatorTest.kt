@@ -75,7 +75,109 @@ class ConnectPortDiscoveryCoordinatorTest {
             }
         )
         assertEquals(1, fallbackCalls)
-        assertEquals(DiscoveryResolution(primaryPort = 42222, fallbackPorts = listOf(43333, 44444)), res)
+        assertEquals(DiscoveryResolution(primaryPort = 42222, fallbackPorts = listOf(43333, 44444), reason = ConnectDiscoveryResolutionReason.LOOPBACK_FALLBACK), res)
+    }
+
+    @Test fun `n03 denied discovery exits immediately with zero rounds and zero loopback fallback`() = runBlocking {
+        var refreshes = 0
+        var fallbackCalls = 0
+        var waited = 0L
+        val res = ConnectPortDiscoveryCoordinator.resolveWithCandidates(
+            explicitPort = 0,
+            currentPort = { 0 },
+            refresh = { refreshes++ },
+            now = { waited },
+            wait = { waited += it },
+            fallbackCandidatesProvider = {
+                fallbackCalls++
+                listOf(42222)
+            },
+            isDiscoveryDenied = { true }
+        )
+        assertEquals(DiscoveryResolution(0, emptyList(), ConnectDiscoveryResolutionReason.PERMISSION_DENIED), res)
+        assertEquals(0, refreshes)
+        assertEquals(0, fallbackCalls)
+        assertEquals(0L, waited)
+    }
+
+    @Test fun `n09 unavailable discovery service exits immediately without burning two rounds`() = runBlocking {
+        var refreshes = 0
+        var waited = 0L
+        val res = ConnectPortDiscoveryCoordinator.resolveWithCandidates(
+            explicitPort = 0,
+            currentPort = { 0 },
+            refresh = { refreshes++ },
+            now = { waited },
+            wait = { waited += it },
+            isDiscoveryUnavailable = { true }
+        )
+        assertEquals(DiscoveryResolution(0, emptyList(), ConnectDiscoveryResolutionReason.DISCOVERY_UNAVAILABLE), res)
+        assertEquals(0, refreshes)
+        assertEquals(0L, waited)
+    }
+
+    @Test fun `c01 explicit manual port wins even when discovery is denied`() = runBlocking {
+        var refreshes = 0
+        var fallbackCalls = 0
+        val res = ConnectPortDiscoveryCoordinator.resolveWithCandidates(
+            explicitPort = 39999,
+            currentPort = { 0 },
+            refresh = { refreshes++ },
+            now = { 0L },
+            wait = {},
+            fallbackCandidatesProvider = {
+                fallbackCalls++
+                listOf(42222)
+            },
+            isDiscoveryDenied = { true }
+        )
+        assertEquals(DiscoveryResolution(39999, emptyList(), ConnectDiscoveryResolutionReason.EXPLICIT_PORT), res)
+        assertEquals(0, refreshes)
+        assertEquals(0, fallbackCalls)
+    }
+
+    @Test fun `n03 mid-wait denial wakes immediately without waiting full 8s or running round 2`() = runBlocking {
+        var time = 0L
+        var refreshes = 0
+        var fallbackCalls = 0
+        val res = ConnectPortDiscoveryCoordinator.resolveWithCandidates(
+            explicitPort = 0,
+            currentPort = { 0 },
+            refresh = { refreshes++ },
+            now = { time },
+            wait = { time += it },
+            fallbackCandidatesProvider = {
+                fallbackCalls++
+                listOf(42222)
+            },
+            isDiscoveryDenied = { time >= 500L }
+        )
+        assertEquals(DiscoveryResolution(0, emptyList(), ConnectDiscoveryResolutionReason.PERMISSION_DENIED), res)
+        assertEquals(1, refreshes)
+        assertEquals(0, fallbackCalls)
+        assertEquals(500L, time)
+    }
+
+    @Test fun `p31 invalid configuration exits immediately with zero rounds and zero fallback`() = runBlocking {
+        var refreshes = 0
+        var fallbackCalls = 0
+        var waited = 0L
+        val res = ConnectPortDiscoveryCoordinator.resolveWithCandidates(
+            explicitPort = 0,
+            currentPort = { 0 },
+            refresh = { refreshes++ },
+            now = { waited },
+            wait = { waited += it },
+            fallbackCandidatesProvider = {
+                fallbackCalls++
+                listOf(42222)
+            },
+            isDiscoveryInvalidConfig = { true }
+        )
+        assertEquals(DiscoveryResolution(0, emptyList(), ConnectDiscoveryResolutionReason.INVALID_CONFIGURATION), res)
+        assertEquals(0, refreshes)
+        assertEquals(0, fallbackCalls)
+        assertEquals(0L, waited)
     }
 
     @Test fun `shouldTreatConnectFailureAsPortTimeout returns true only for pure loopback fallback`() {
@@ -148,7 +250,7 @@ class ConnectPortDiscoveryCoordinatorTest {
             )
         )
         assertEquals(
-            500L,
+            null,
             DeviceOwnerPromoter.computeLoopbackCandidateTimeoutMs(
                 candidateIndex = 1,
                 remainingBudgetMs = reserve + 100L,

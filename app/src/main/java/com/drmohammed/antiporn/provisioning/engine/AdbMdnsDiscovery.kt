@@ -73,68 +73,70 @@ internal class SerialResolveCoordinator<T>(
         scheduler = null
     }
 
-    @Synchronized
     fun enqueue(item: T) {
-        if (isStopped) return
-        queue.add(PendingItem(item, epoch))
-        processNextLocked()
+        val dispatch = synchronized(this) {
+            if (isStopped) return
+            queue.add(PendingItem(item, epoch))
+            claimNextLocked()
+        }
+        dispatch?.invoke()
     }
 
-    @Synchronized
-    private fun processNextLocked() {
-        if (isStopped || isResolving || queue.isEmpty()) return
-        val pending = queue.removeFirstOrNull() ?: return
-        if (pending.epoch != epoch) {
-            processNextLocked()
-            return
-        }
+    private fun claimNextLocked(): (() -> Unit)? {
+        while (!isStopped && !isResolving && queue.isNotEmpty()) {
+            val pending = queue.removeFirstOrNull() ?: return null
+            if (pending.epoch != epoch) continue
 
-        isResolving = true
-        val attemptId = attemptSeq.incrementAndGet()
-        activeAttemptId = attemptId
-        val completed = AtomicBoolean(false)
-        val future = try {
-            ensureScheduler().schedule({
+            isResolving = true
+            val attemptId = attemptSeq.incrementAndGet()
+            activeAttemptId = attemptId
+            val completed = AtomicBoolean(false)
+            val future = try {
+                ensureScheduler().schedule({
+                    if (completed.compareAndSet(false, true)) {
+                        Timber.tag("AntiPorn_AdbMdns").w("mDNS resolveService timed out after ${timeoutMs}ms for ${labelOf(pending.item)}")
+                        finishStep(attemptId, pending.epoch)
+                    }
+                }, timeoutMs, TimeUnit.MILLISECONDS)
+            } catch (e: Exception) {
+                Timber.tag("AntiPorn_AdbMdns").w(e, "Failed scheduling resolve timeout for ${labelOf(pending.item)}")
+                null
+            }
+            timeoutFuture = future
+
+            val onResolved = {
                 if (completed.compareAndSet(false, true)) {
-                    Timber.tag("AntiPorn_AdbMdns").w("mDNS resolveService timed out after ${timeoutMs}ms for ${labelOf(pending.item)}")
+                    future?.cancel(false)
                     finishStep(attemptId, pending.epoch)
                 }
-            }, timeoutMs, TimeUnit.MILLISECONDS)
-        } catch (e: Exception) {
-            Timber.tag("AntiPorn_AdbMdns").w(e, "Failed scheduling resolve timeout for ${labelOf(pending.item)}")
-            null
-        }
-        timeoutFuture = future
+            }
+            val onBusyFailure = {
+                if (completed.compareAndSet(false, true)) {
+                    future?.cancel(false)
+                    scheduleBusyRetryIfEligible(pending)
+                    finishStep(attemptId, pending.epoch)
+                }
+            }
+            val onFailed = {
+                if (completed.compareAndSet(false, true)) {
+                    future?.cancel(false)
+                    finishStep(attemptId, pending.epoch)
+                }
+            }
 
-        val onResolved = {
-            if (completed.compareAndSet(false, true)) {
-                future?.cancel(false)
-                finishStep(attemptId, pending.epoch)
+            return {
+                try {
+                    dispatchResolve(pending.item, onResolved, onBusyFailure, onFailed)
+                } catch (e: Exception) {
+                    if (completed.compareAndSet(false, true)) {
+                        future?.cancel(false)
+                        Timber.tag("AntiPorn_AdbMdns").w(e, "Exception dispatching resolve for ${labelOf(pending.item)}")
+                        finishStep(attemptId, pending.epoch)
+                    }
+                }
             }
         }
-        val onBusyFailure = {
-            if (completed.compareAndSet(false, true)) {
-                future?.cancel(false)
-                scheduleBusyRetryIfEligible(pending)
-                finishStep(attemptId, pending.epoch)
-            }
-        }
-        val onFailed = {
-            if (completed.compareAndSet(false, true)) {
-                future?.cancel(false)
-                finishStep(attemptId, pending.epoch)
-            }
-        }
-
-        try {
-            dispatchResolve(pending.item, onResolved, onBusyFailure, onFailed)
-        } catch (e: Exception) {
-            if (completed.compareAndSet(false, true)) {
-                future?.cancel(false)
-                Timber.tag("AntiPorn_AdbMdns").w(e, "Exception dispatching resolve for ${labelOf(pending.item)}")
-                finishStep(attemptId, pending.epoch)
-            }
-        }
+        return null
     }
 
     @Synchronized
@@ -142,24 +144,29 @@ internal class SerialResolveCoordinator<T>(
         if (isStopped || pending.epoch != epoch || pending.retriedAfterBusy) return
         try {
             ensureScheduler().schedule({
-                synchronized(this) {
+                val dispatch = synchronized(this) {
                     if (!isStopped && pending.epoch == epoch) {
                         queue.add(pending.copy(retriedAfterBusy = true))
-                        processNextLocked()
+                        claimNextLocked()
+                    } else {
+                        null
                     }
                 }
+                dispatch?.invoke()
             }, busyRetryDelayMs, TimeUnit.MILLISECONDS)
         } catch (e: Exception) {
             Timber.tag("AntiPorn_AdbMdns").w(e, "Failed scheduling busy resolve retry for ${labelOf(pending.item)}")
         }
     }
 
-    @Synchronized
     private fun finishStep(expectedAttemptId: Long, expectedEpoch: Long) {
-        if (expectedEpoch != epoch || activeAttemptId != expectedAttemptId) return
-        timeoutFuture = null
-        isResolving = false
-        processNextLocked()
+        val dispatch = synchronized(this) {
+            if (expectedEpoch != epoch || activeAttemptId != expectedAttemptId) return
+            timeoutFuture = null
+            isResolving = false
+            claimNextLocked()
+        }
+        dispatch?.invoke()
     }
 }
 
@@ -176,7 +183,11 @@ class AdbMdnsDiscovery(
     private val onPairingServiceLost: () -> Unit = {},
     private val onConnectServiceLost: () -> Unit = {},
     private val onAllDiscoveryFailed: () -> Unit = {},
-    private val onPairingDiscoveryFailed: () -> Unit = {}
+    private val onPairingDiscoveryFailed: () -> Unit = {},
+    private val onChannelFailure: (isPairing: Boolean, reason: DiscoveryStopReason, errorCode: Int?) -> Unit = { _, _, _ -> },
+    private val onServiceFailure: (isPairing: Boolean, serviceKey: String, reason: DiscoveryStopReason, errorCode: Int?) -> Unit = { _, _, _, _ -> },
+    initialPairingStopReason: DiscoveryStopReason = DiscoveryStopReason.NONE,
+    initialConnectStopReason: DiscoveryStopReason = DiscoveryStopReason.NONE
 ) {
 
     private val appContext = context.applicationContext ?: context
@@ -189,15 +200,49 @@ class AdbMdnsDiscovery(
     @Volatile private var pendingStopPairing = false
     @Volatile private var pendingStopConnect = false
     @Volatile private var isStopped = false
-    @Volatile private var pairingStartFailed = false
-    @Volatile private var connectStartFailed = false
-    private var pairingFailureReported = false
-    private var allFailureReported = false
+    @Volatile private var pairingStartFailed = DiscoveryAccessPolicy.isTerminalStopReason(initialPairingStopReason)
+    @Volatile private var connectStartFailed = DiscoveryAccessPolicy.isTerminalStopReason(initialConnectStopReason)
+    @Volatile private var pairingStopReason = initialPairingStopReason
+    @Volatile private var connectStopReason = initialConnectStopReason
+    private var pairingFailureReported = pairingStartFailed
+    private var connectFailureReported = connectStartFailed
+    private var allFailureReported = pairingStartFailed && connectStartFailed
 
     private val discoveryEpoch = AtomicLong(0L)
+    private val pairingChannelEpoch = AtomicLong(0L)
+    private val connectChannelEpoch = AtomicLong(0L)
     private val pairingStartRetryAttempt = AtomicInteger(0)
     private val connectStartRetryAttempt = AtomicInteger(0)
     private var retryScheduler: ScheduledExecutorService? = null
+    private var pairingStartRetryFuture: ScheduledFuture<*>? = null
+    private var connectStartRetryFuture: ScheduledFuture<*>? = null
+    private val deniedServices = ConcurrentHashMap<String, DiscoveryStopReason>()
+    private val deniedServiceChannels = ConcurrentHashMap<String, Boolean>()
+    @Volatile internal var resolveServiceOverrideForTest: ((NsdServiceInfo, NsdManager.ResolveListener) -> Unit)? = null
+    @Volatile internal var startChannelOverrideForTest: ((isPairing: Boolean) -> Unit)? = null
+    @Volatile internal var stopChannelOverrideForTest: ((isPairing: Boolean) -> Unit)? = null
+
+    private fun channelEpochFor(isPairing: Boolean): Long =
+        if (isPairing) pairingChannelEpoch.get() else connectChannelEpoch.get()
+
+    private fun isChannelEpochCurrent(isPairing: Boolean, epoch: Long, channelEpoch: Long): Boolean =
+        !isStopped && discoveryEpoch.get() == epoch && channelEpochFor(isPairing) == channelEpoch
+
+    private fun markServiceDenied(serviceKey: String, isPairing: Boolean, reason: DiscoveryStopReason) {
+        deniedServices[serviceKey] = reason
+        deniedServiceChannels[serviceKey] = isPairing
+    }
+
+    private fun clearDeniedServicesForChannel(isPairing: Boolean) {
+        val keys = deniedServiceChannels.entries.filter { it.value == isPairing }.map { it.key }
+        keys.forEach { key ->
+            deniedServices.remove(key)
+            deniedServiceChannels.remove(key)
+        }
+    }
+
+    @VisibleForTesting
+    internal fun isServiceDeniedForTest(serviceKey: String): Boolean = deniedServices.containsKey(serviceKey)
     private val activePairingServices = mutableSetOf<String>()
     private val pairingServicePorts = linkedMapOf<String, Pair<Int, String?>>()
     private val activeConnectServices = mutableSetOf<String>()
@@ -210,7 +255,10 @@ class AdbMdnsDiscovery(
 
     private data class ResolveRequest(
         val serviceInfo: NsdServiceInfo,
+        val isPairing: Boolean,
+        val serviceKey: String,
         val epoch: Long,
+        val channelEpoch: Long,
         val onResolved: (Int, String?) -> Unit
     )
 
@@ -219,22 +267,41 @@ class AdbMdnsDiscovery(
         busyRetryDelayMs = RESOLVE_BUSY_RETRY_DELAY_MS,
         labelOf = { it.serviceInfo.serviceName ?: "unknown" }
     ) { req, onResolvedDone, onBusyFailure, onFailed ->
-        val manager = nsdManager
-        if (manager == null || isStopped || discoveryEpoch.get() != req.epoch) {
+        if (!isChannelEpochCurrent(req.isPairing, req.epoch, req.channelEpoch) || deniedServices.containsKey(req.serviceKey)) {
             onFailed()
             return@SerialResolveCoordinator
         }
-        manager.resolveService(req.serviceInfo, object : NsdManager.ResolveListener {
+        val listener = object : NsdManager.ResolveListener {
             override fun onResolveFailed(failedInfo: NsdServiceInfo, errorCode: Int) {
-                Timber.tag(TAG).w("Failed to resolve service ${failedInfo.serviceName}: error $errorCode")
-                if (errorCode == NsdManager.FAILURE_ALREADY_ACTIVE) onBusyFailure() else onFailed()
+                val errorClass = DiscoveryAccessPolicy.classifyNsdErrorCode(errorCode)
+                if (errorClass == NsdErrorClass.PERMISSION_DENIED) {
+                    val stopReason = DiscoveryAccessPolicy.toStopReason(errorClass)
+                    markServiceDenied(req.serviceKey, req.isPairing, stopReason)
+                    Timber.tag(TAG).w("Resolve denied for service key=${req.serviceKey}: error $errorCode")
+                    BlackBoxRecorder.recordPairing(
+                        appContext,
+                        "MDNS_RESOLVE_PERMISSION_DENIED",
+                        isSuccess = false,
+                        details = "channel=${if (req.isPairing) "pairing" else "connect"}, code=$errorCode"
+                    )
+                    if (isChannelEpochCurrent(req.isPairing, req.epoch, req.channelEpoch)) {
+                        onServiceFailure(req.isPairing, req.serviceKey, stopReason, errorCode)
+                    }
+                    onFailed()
+                    return
+                }
+                Timber.tag(TAG).w("Failed to resolve service key=${req.serviceKey}: error $errorCode")
+                if (errorClass == NsdErrorClass.BUSY) onBusyFailure() else onFailed()
             }
 
             override fun onServiceResolved(resolvedInfo: NsdServiceInfo) {
                 try {
                     val port = resolvedInfo.port
                     val host = resolvedInfo.host?.hostAddress
-                    if (!isStopped && discoveryEpoch.get() == req.epoch && port in 1..65535) {
+                    if (isChannelEpochCurrent(req.isPairing, req.epoch, req.channelEpoch) &&
+                        !deniedServices.containsKey(req.serviceKey) &&
+                        port in 1..65535
+                    ) {
                         req.onResolved(port, host)
                     }
                 } catch (e: Exception) {
@@ -243,7 +310,87 @@ class AdbMdnsDiscovery(
                     onResolvedDone()
                 }
             }
-        })
+        }
+        val override = resolveServiceOverrideForTest
+        if (override != null) {
+            try {
+                override(req.serviceInfo, listener)
+            } catch (e: Exception) {
+                handleSyncResolveException(req, e, onFailed)
+            }
+            return@SerialResolveCoordinator
+        }
+        val manager = nsdManager
+        if (manager == null) {
+            onFailed()
+            return@SerialResolveCoordinator
+        }
+        try {
+            @Suppress("DEPRECATION")
+            manager.resolveService(req.serviceInfo, listener)
+        } catch (e: Exception) {
+            handleSyncResolveException(req, e, onFailed)
+        }
+    }
+
+    private fun handleSyncResolveException(req: ResolveRequest, e: Exception, onFailed: () -> Unit) {
+        val errorClass = DiscoveryAccessPolicy.classifyStartException(e)
+        Timber.tag(TAG).w("resolveService threw ${e.javaClass.simpleName} (class=$errorClass)")
+        if (DiscoveryAccessPolicy.isTerminalAccessOrConfigError(errorClass)) {
+            val stopReason = DiscoveryAccessPolicy.toStopReason(errorClass)
+            markServiceDenied(req.serviceKey, req.isPairing, stopReason)
+            if (isChannelEpochCurrent(req.isPairing, req.epoch, req.channelEpoch)) {
+                onServiceFailure(req.isPairing, req.serviceKey, stopReason, null)
+            }
+        }
+        onFailed()
+    }
+
+    @VisibleForTesting
+    internal fun enqueueLegacyResolveForTest(
+        serviceKey: String,
+        isPairing: Boolean,
+        serviceInfo: NsdServiceInfo,
+        onResolved: (Int, String?) -> Unit = { _, _ -> }
+    ) {
+        synchronized(this) {
+            isStopped = false
+            resolveCoordinator.resetForStart()
+            if (isPairing) activePairingServices.add(serviceKey) else activeConnectServices.add(serviceKey)
+        }
+        resolveCoordinator.enqueue(
+            ResolveRequest(
+                serviceInfo = serviceInfo,
+                isPairing = isPairing,
+                serviceKey = serviceKey,
+                epoch = discoveryEpoch.get(),
+                channelEpoch = channelEpochFor(isPairing),
+                onResolved = onResolved
+            )
+        )
+    }
+
+    @VisibleForTesting
+    internal fun enqueueLegacyResolveItemForTest(
+        serviceKey: String,
+        isPairing: Boolean,
+        serviceInfo: NsdServiceInfo,
+        onResolved: (Int, String?) -> Unit = { _, _ -> }
+    ) {
+        synchronized(this) {
+            isStopped = false
+            if (isPairing) activePairingServices.add(serviceKey) else activeConnectServices.add(serviceKey)
+        }
+        resolveCoordinator.enqueue(
+            ResolveRequest(
+                serviceInfo = serviceInfo,
+                isPairing = isPairing,
+                serviceKey = serviceKey,
+                epoch = discoveryEpoch.get(),
+                channelEpoch = channelEpochFor(isPairing),
+                onResolved = onResolved
+            )
+        )
     }
 
     private var probeExecutor: ExecutorService? = null
@@ -273,16 +420,16 @@ class AdbMdnsDiscovery(
         }
     }
 
-    private fun createDiscoveryListener(isPairing: Boolean, epoch: Long): NsdManager.DiscoveryListener {
+    private fun createDiscoveryListener(isPairing: Boolean, epoch: Long, channelEpoch: Long = channelEpochFor(isPairing)): NsdManager.DiscoveryListener {
         val label = if (isPairing) "Pairing" else "Connect"
         val marker = if (isPairing) SERVICE_TYPE_PAIRING else SERVICE_TYPE_CONNECT
         return object : NsdManager.DiscoveryListener {
             override fun onDiscoveryStarted(regType: String) {
                 Timber.tag(TAG).d("mDNS $label discovery started: $regType")
-                val stale = isStopped || discoveryEpoch.get() != epoch
+                val stale = !isChannelEpochCurrent(isPairing, epoch, channelEpoch)
                 val pending = if (isPairing) pendingStopPairing else pendingStopConnect
                 if (stale || pending) {
-                    if (discoveryEpoch.get() == epoch) {
+                    if (discoveryEpoch.get() == epoch && channelEpochFor(isPairing) == channelEpoch) {
                         updateChannel(isPairing, active = false, pending = false)
                     }
                     safely("Error stopping $label discovery") { nsdManager?.stopServiceDiscovery(this) }
@@ -293,31 +440,36 @@ class AdbMdnsDiscovery(
             }
 
             override fun onServiceFound(serviceInfo: NsdServiceInfo) {
-                if (isStopped || discoveryEpoch.get() != epoch || serviceInfo.serviceType?.contains(marker) != true) return
+                if (!isChannelEpochCurrent(isPairing, epoch, channelEpoch) || serviceInfo.serviceType?.contains(marker) != true) return
                 val serviceKey = serviceKeyFor(serviceInfo)
+                if (deniedServices.containsKey(serviceKey)) return
                 val isNew = recordServiceFound(serviceKey, isPairing, epoch)
                 if (isPairing) Timber.tag(TAG).d("mDNS Service found: ${serviceInfo.serviceName} (${serviceInfo.serviceType})")
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                     if (shouldRegisterModernCallbackOnServiceFound(serviceKey, isNew)) {
-                        registerModernServiceInfoCallback(serviceInfo, isPairing, epoch)
+                        registerModernServiceInfoCallback(serviceInfo, isPairing, epoch, channelEpoch)
                     }
                 } else {
-                    resolveCoordinator.enqueue(ResolveRequest(serviceInfo, epoch) { port, host ->
-                        if (isPairing) handleDiscoveredPairingPort(port, host, epoch, serviceKey = serviceKey)
-                        else handleDiscoveredConnectPort(port, host, api34Plus = false, epoch = epoch, serviceKey = serviceKey)
-                    })
+                    resolveCoordinator.enqueue(
+                        ResolveRequest(serviceInfo, isPairing, serviceKey, epoch, channelEpoch) { port, host ->
+                            if (isPairing) handleDiscoveredPairingPort(port, host, epoch, serviceKey = serviceKey)
+                            else handleDiscoveredConnectPort(port, host, api34Plus = false, epoch = epoch, serviceKey = serviceKey)
+                        }
+                    )
                 }
             }
 
             override fun onServiceLost(serviceInfo: NsdServiceInfo) {
-                if (isStopped || discoveryEpoch.get() != epoch) return
+                if (!isChannelEpochCurrent(isPairing, epoch, channelEpoch)) return
                 Timber.tag(TAG).d("mDNS $label service lost: ${serviceInfo.serviceName}")
                 val serviceKey = serviceKeyFor(serviceInfo)
                 synchronized(this@AdbMdnsDiscovery) {
                     modernCallbackRetryAttempts.remove(serviceKey)
                 }
+                deniedServices.remove(serviceKey)
+                deniedServiceChannels.remove(serviceKey)
                 val alreadyReported = unregisterCallbackByKey(serviceKey)
-                if (isStopped || discoveryEpoch.get() != epoch || alreadyReported) return
+                if (!isChannelEpochCurrent(isPairing, epoch, channelEpoch) || alreadyReported) return
                 if (!isPairing) {
                     handleConnectServiceLost(serviceKey, epoch)
                 } else {
@@ -327,53 +479,18 @@ class AdbMdnsDiscovery(
 
             override fun onDiscoveryStopped(serviceType: String) {
                 if (isPairing) Timber.tag(TAG).d("mDNS Pairing discovery stopped")
-                if (discoveryEpoch.get() == epoch) {
+                if (discoveryEpoch.get() == epoch && channelEpochFor(isPairing) == channelEpoch) {
                     updateChannel(isPairing, active = false, pending = false)
                 }
             }
 
             override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
-                Timber.tag(TAG).e("mDNS $label discovery start failed with error: $errorCode")
-                BlackBoxRecorder.recordPairing(appContext, "MDNS_DISCOVERY_START_FAILED", isSuccess = false, details = "channel=$label, code=$errorCode")
-                var retryDelayMs: Long? = null
-                var retryAttempt = 0
-                val shouldCheckTerminal = synchronized(this@AdbMdnsDiscovery) {
-                    if (isStopped || discoveryEpoch.get() != epoch) return@synchronized false
-                    val attempt = if (isPairing) {
-                        pairingStartRetryAttempt.incrementAndGet()
-                    } else {
-                        connectStartRetryAttempt.incrementAndGet()
-                    }
-                    val delay = computeStartRetryDelayMs(attempt)
-                    updateChannel(isPairing, active = false, pending = false)
-                    if (delay != null) {
-                        retryAttempt = attempt
-                        retryDelayMs = delay
-                        return@synchronized false
-                    }
-                    true
-                }
-                val scheduledDelay = retryDelayMs
-                if (scheduledDelay != null) {
-                    Timber.tag(TAG).w(
-                        "Scheduling mDNS %s discovery retry %d/%d in %dms (code=%d)",
-                        label,
-                        retryAttempt,
-                        MAX_START_DISCOVERY_RETRIES,
-                        scheduledDelay,
-                        errorCode
-                    )
-                    scheduleStartRetry(isPairing = isPairing, epoch = epoch, delayMs = scheduledDelay)
-                    return
-                }
-                if (shouldCheckTerminal) {
-                    handleTerminalChannelStartFailure(isPairing = isPairing, epoch = epoch)
-                }
+                handleChannelStartFailed(isPairing = isPairing, epoch = epoch, channelEpoch = channelEpoch, label = label, errorCode = errorCode)
             }
 
             override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {
                 Timber.tag(TAG).e("mDNS $label discovery stop failed with error: $errorCode")
-                if (discoveryEpoch.get() == epoch) {
+                if (discoveryEpoch.get() == epoch && channelEpochFor(isPairing) == channelEpoch) {
                     updateChannel(isPairing, active = false, pending = false)
                 }
             }
@@ -524,10 +641,22 @@ class AdbMdnsDiscovery(
 
     @VisibleForTesting
     internal fun shouldRegisterModernCallbackOnServiceFound(serviceKey: String, isNew: Boolean): Boolean {
+        if (deniedServices.containsKey(serviceKey)) return false
         if (isNew) return true
         return synchronized(this) {
-            !serviceInfoCallbacks.containsKey(serviceKey) && !pendingModernRetryFutures.containsKey(serviceKey)
+            !deniedServices.containsKey(serviceKey) &&
+                !serviceInfoCallbacks.containsKey(serviceKey) &&
+                !pendingModernRetryFutures.containsKey(serviceKey)
         }
+    }
+
+    @VisibleForTesting
+    internal fun recordModernCallbackDeniedForTest(serviceKey: String, isPairing: Boolean, reason: DiscoveryStopReason, errorCode: Int? = 7) {
+        markServiceDenied(serviceKey, isPairing, reason)
+        synchronized(this) {
+            cancelModernCallbackTimersLocked(serviceKey)
+        }
+        onServiceFailure(isPairing, serviceKey, reason, errorCode)
     }
 
     @VisibleForTesting
@@ -785,24 +914,116 @@ class AdbMdnsDiscovery(
     }
 
     @VisibleForTesting
-    internal fun handleTerminalChannelStartFailure(isPairing: Boolean, epoch: Long) {
+    internal fun handleChannelStartFailed(
+        isPairing: Boolean,
+        epoch: Long,
+        channelEpoch: Long = channelEpochFor(isPairing),
+        label: String = if (isPairing) "Pairing" else "Connect",
+        errorCode: Int
+    ) {
+        val errorClass = DiscoveryAccessPolicy.classifyNsdErrorCode(errorCode)
+        Timber.tag(TAG).e("mDNS $label discovery start failed with error: $errorCode (class=$errorClass)")
+        BlackBoxRecorder.recordPairing(
+            appContext,
+            "MDNS_DISCOVERY_START_FAILED",
+            isSuccess = false,
+            details = "channel=$label, code=$errorCode, class=${errorClass.name}"
+        )
+        var retryDelayMs: Long? = null
+        var retryAttempt = 0
+        var terminalReason: DiscoveryStopReason? = null
+        synchronized(this@AdbMdnsDiscovery) {
+            if (!isChannelEpochCurrent(isPairing, epoch, channelEpoch)) return
+            updateChannel(isPairing, active = false, pending = false)
+            if (DiscoveryAccessPolicy.isTerminalAccessOrConfigError(errorClass)) {
+                cancelStartRetryLocked(isPairing)
+                terminalReason = DiscoveryAccessPolicy.toStopReason(errorClass)
+            } else {
+                val attempt = if (isPairing) {
+                    pairingStartRetryAttempt.incrementAndGet()
+                } else {
+                    connectStartRetryAttempt.incrementAndGet()
+                }
+                val delay = computeStartRetryDelayMs(attempt)
+                if (delay != null) {
+                    retryAttempt = attempt
+                    retryDelayMs = delay
+                } else {
+                    terminalReason = DiscoveryStopReason.TRANSIENT_EXHAUSTED
+                }
+            }
+        }
+        val scheduledDelay = retryDelayMs
+        if (scheduledDelay != null) {
+            Timber.tag(TAG).w(
+                "Scheduling mDNS %s discovery retry %d/%d in %dms (code=%d)",
+                label,
+                retryAttempt,
+                MAX_START_DISCOVERY_RETRIES,
+                scheduledDelay,
+                errorCode
+            )
+            scheduleStartRetry(isPairing = isPairing, epoch = epoch, channelEpoch = channelEpoch, delayMs = scheduledDelay)
+            return
+        }
+        terminalReason?.let { reason ->
+            handleTerminalChannelStartFailure(
+                isPairing = isPairing,
+                epoch = epoch,
+                channelEpoch = channelEpoch,
+                reason = reason,
+                errorCode = errorCode
+            )
+        }
+    }
+
+    @VisibleForTesting
+    internal fun channelStopReasonForTest(isPairing: Boolean): DiscoveryStopReason =
+        if (isPairing) pairingStopReason else connectStopReason
+
+    @VisibleForTesting
+    internal fun hasPendingStartRetryForTest(isPairing: Boolean): Boolean = synchronized(this) {
+        val future = if (isPairing) pairingStartRetryFuture else connectStartRetryFuture
+        future != null && !future.isDone && !future.isCancelled
+    }
+
+    @VisibleForTesting
+    internal fun handleTerminalChannelStartFailure(
+        isPairing: Boolean,
+        epoch: Long,
+        channelEpoch: Long = channelEpochFor(isPairing),
+        reason: DiscoveryStopReason = DiscoveryStopReason.TRANSIENT_EXHAUSTED,
+        errorCode: Int? = null
+    ) {
+        var notifyChannel = false
         var notifyPairingFailed = false
         var notifyAllFailed = false
         synchronized(this) {
-            if (isStopped || discoveryEpoch.get() != epoch) return
+            if (!isChannelEpochCurrent(isPairing, epoch, channelEpoch)) return
+            cancelStartRetryLocked(isPairing)
             if (isPairing) {
                 pairingStartFailed = true
+                pairingStopReason = reason
+                if (!pairingFailureReported) {
+                    pairingFailureReported = true
+                    notifyPairingFailed = true
+                    notifyChannel = true
+                }
             } else {
                 connectStartFailed = true
-            }
-            if (pairingStartFailed && !pairingFailureReported) {
-                pairingFailureReported = true
-                notifyPairingFailed = true
+                connectStopReason = reason
+                if (!connectFailureReported) {
+                    connectFailureReported = true
+                    notifyChannel = true
+                }
             }
             if (pairingStartFailed && connectStartFailed && !allFailureReported) {
                 allFailureReported = true
                 notifyAllFailed = true
             }
+        }
+        if (notifyChannel) {
+            onChannelFailure(isPairing, reason, errorCode)
         }
         if (notifyPairingFailed) {
             onPairingDiscoveryFailed()
@@ -819,7 +1040,13 @@ class AdbMdnsDiscovery(
         keys.forEach { unregisterCallbackByKey(it) }
         synchronized(this) {
             lostReportedFlags.clear()
+            cancelStartRetryLocked(isPairing = true)
+            cancelStartRetryLocked(isPairing = false)
             cancelAllModernCallbackTimersLocked()
+            deniedServices.clear()
+            deniedServiceChannels.clear()
+            pairingChannelEpoch.incrementAndGet()
+            connectChannelEpoch.incrementAndGet()
         }
     }
 
@@ -864,12 +1091,18 @@ class AdbMdnsDiscovery(
         scheduleModernCallbackRetry(serviceKey, isPairing = true, epoch = epoch, retryAction = retryAction)
     }
 
-    private fun registerModernServiceInfoCallback(serviceInfo: NsdServiceInfo, isPairing: Boolean, epoch: Long) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE || isStopped || discoveryEpoch.get() != epoch) return
+    private fun registerModernServiceInfoCallback(
+        serviceInfo: NsdServiceInfo,
+        isPairing: Boolean,
+        epoch: Long,
+        channelEpoch: Long = channelEpochFor(isPairing)
+    ) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE || !isChannelEpochCurrent(isPairing, epoch, channelEpoch)) return
         val serviceKey = serviceKeyFor(serviceInfo)
+        if (deniedServices.containsKey(serviceKey)) return
         unregisterCallbackByKey(serviceKey)
         synchronized(this) {
-            if (isStopped || discoveryEpoch.get() != epoch) return
+            if (!isChannelEpochCurrent(isPairing, epoch, channelEpoch)) return
             ensureProbeExecutor()
             ensureCallbackExecutor()
         }
@@ -879,7 +1112,7 @@ class AdbMdnsDiscovery(
 
         val callback = object : NsdManager.ServiceInfoCallback {
             override fun onServiceUpdated(updatedInfo: NsdServiceInfo) {
-                if (isStopped || discoveryEpoch.get() != epoch || serviceInfoCallbacks[serviceKey] !== this) return
+                if (!isChannelEpochCurrent(isPairing, epoch, channelEpoch) || serviceInfoCallbacks[serviceKey] !== this) return
                 val port = updatedInfo.port
                 val rawHosts = updatedInfo.hostAddresses.mapNotNull { it?.hostAddress }
                     .ifEmpty { listOfNotNull(updatedInfo.host?.hostAddress) }
@@ -904,7 +1137,7 @@ class AdbMdnsDiscovery(
                                         }
                                     },
                                     retryAction = {
-                                        registerModernServiceInfoCallback(serviceInfo, isPairing = true, epoch = epoch)
+                                        registerModernServiceInfoCallback(serviceInfo, isPairing = true, epoch = epoch, channelEpoch = channelEpoch)
                                     }
                                 )
                             }
@@ -921,12 +1154,14 @@ class AdbMdnsDiscovery(
             }
 
             override fun onServiceLost() {
-                if (isStopped || discoveryEpoch.get() != epoch) return
+                if (!isChannelEpochCurrent(isPairing, epoch, channelEpoch)) return
                 if (!claimCallbackLoss(serviceKey, this)) return
                 synchronized(this@AdbMdnsDiscovery) {
                     cancelModernCallbackTimersLocked(serviceKey)
                     modernCallbackRetryAttempts.remove(serviceKey)
                 }
+                deniedServices.remove(serviceKey)
+                deniedServiceChannels.remove(serviceKey)
                 Timber.tag(TAG).d("mDNS ${if (isPairing) "Pairing" else "Connect"} service lost (API 34+): ${serviceInfo.serviceName}")
                 if (!isPairing) {
                     handleConnectServiceLost(serviceKey, epoch)
@@ -936,12 +1171,27 @@ class AdbMdnsDiscovery(
             }
 
             override fun onServiceInfoCallbackRegistrationFailed(errorCode: Int) {
-                if (isStopped || discoveryEpoch.get() != epoch || serviceInfoCallbacks[serviceKey] !== this) return
-                Timber.tag(TAG).w("registerServiceInfoCallback failed for ${serviceInfo.serviceName}: error $errorCode")
-                BlackBoxRecorder.recordPairing(appContext, "MDNS_CALLBACK_REGISTRATION_FAILED", isSuccess = false, details = "channel=${if (isPairing) "pairing" else "connect"}, code=$errorCode")
+                if (!isChannelEpochCurrent(isPairing, epoch, channelEpoch) || serviceInfoCallbacks[serviceKey] !== this) return
+                val errorClass = DiscoveryAccessPolicy.classifyNsdErrorCode(errorCode)
+                Timber.tag(TAG).w("registerServiceInfoCallback failed for ${serviceInfo.serviceName}: error $errorCode (class=$errorClass)")
+                BlackBoxRecorder.recordPairing(
+                    appContext,
+                    "MDNS_CALLBACK_REGISTRATION_FAILED",
+                    isSuccess = false,
+                    details = "channel=${if (isPairing) "pairing" else "connect"}, code=$errorCode, class=${errorClass.name}"
+                )
                 detachCallback(serviceKey, this)
+                if (DiscoveryAccessPolicy.isTerminalAccessOrConfigError(errorClass)) {
+                    val stopReason = DiscoveryAccessPolicy.toStopReason(errorClass)
+                    markServiceDenied(serviceKey, isPairing, stopReason)
+                    synchronized(this@AdbMdnsDiscovery) {
+                        cancelModernCallbackTimersLocked(serviceKey)
+                    }
+                    onServiceFailure(isPairing, serviceKey, stopReason, errorCode)
+                    return
+                }
                 scheduleModernCallbackRetry(serviceKey, isPairing, epoch) {
-                    registerModernServiceInfoCallback(serviceInfo, isPairing, epoch)
+                    registerModernServiceInfoCallback(serviceInfo, isPairing, epoch, channelEpoch)
                 }
             }
 
@@ -952,7 +1202,7 @@ class AdbMdnsDiscovery(
         }
 
         val registered = synchronized(this) {
-            if (isStopped || discoveryEpoch.get() != epoch) {
+            if (!isChannelEpochCurrent(isPairing, epoch, channelEpoch) || deniedServices.containsKey(serviceKey)) {
                 false
             } else {
                 serviceInfoCallbacks[serviceKey] = callback
@@ -964,7 +1214,7 @@ class AdbMdnsDiscovery(
         if (!registered) return
         try {
             nsdManager?.registerServiceInfoCallback(serviceInfo, callbackExecutor, callback)
-            if (synchronized(this) { isStopped || discoveryEpoch.get() != epoch }) {
+            if (synchronized(this) { !isChannelEpochCurrent(isPairing, epoch, channelEpoch) }) {
                 safely("Failed unregistering late ServiceInfoCallback: $serviceKey") {
                     nsdManager?.unregisterServiceInfoCallback(callback)
                 }
@@ -978,14 +1228,22 @@ class AdbMdnsDiscovery(
                 }
                 detachCallback(serviceKey, callback)
                 scheduleModernCallbackRetry(serviceKey, isPairing, epoch) {
-                    registerModernServiceInfoCallback(serviceInfo, isPairing, epoch)
+                    registerModernServiceInfoCallback(serviceInfo, isPairing, epoch, channelEpoch)
                 }
             }
         } catch (e: Exception) {
-            Timber.tag(TAG).w(e, "Error registering ServiceInfoCallback for ${serviceInfo.serviceName}")
+            val errorClass = DiscoveryAccessPolicy.classifyStartException(e)
+            Timber.tag(TAG).w("Error registering ServiceInfoCallback for ${serviceInfo.serviceName}: ${e.javaClass.simpleName} (class=$errorClass)")
             detachCallback(serviceKey, callback)
+            if (DiscoveryAccessPolicy.isTerminalAccessOrConfigError(errorClass)) {
+                val stopReason = DiscoveryAccessPolicy.toStopReason(errorClass)
+                markServiceDenied(serviceKey, isPairing, stopReason)
+                synchronized(this) { cancelModernCallbackTimersLocked(serviceKey) }
+                onServiceFailure(isPairing, serviceKey, stopReason, null)
+                return
+            }
             scheduleModernCallbackRetry(serviceKey, isPairing, epoch) {
-                registerModernServiceInfoCallback(serviceInfo, isPairing, epoch)
+                registerModernServiceInfoCallback(serviceInfo, isPairing, epoch, channelEpoch)
             }
         }
     }
@@ -1008,20 +1266,35 @@ class AdbMdnsDiscovery(
         return Executors.newSingleThreadScheduledExecutor().also { retryScheduler = it }
     }
 
-    private fun scheduleStartRetry(isPairing: Boolean, epoch: Long, delayMs: Long) {
+    private fun cancelStartRetryLocked(isPairing: Boolean) {
+        if (isPairing) {
+            pairingStartRetryFuture?.cancel(false)
+            pairingStartRetryFuture = null
+        } else {
+            connectStartRetryFuture?.cancel(false)
+            connectStartRetryFuture = null
+        }
+    }
+
+    private fun scheduleStartRetry(isPairing: Boolean, epoch: Long, channelEpoch: Long = channelEpochFor(isPairing), delayMs: Long) {
         safely("Failed scheduling mDNS start retry") {
             synchronized(this) {
-                if (isStopped || discoveryEpoch.get() != epoch) return
-                ensureRetryScheduler().schedule({
-                    runStartRetry(isPairing = isPairing, epoch = epoch)
+                if (!isChannelEpochCurrent(isPairing, epoch, channelEpoch)) return
+                cancelStartRetryLocked(isPairing)
+                val future = ensureRetryScheduler().schedule({
+                    synchronized(this) {
+                        if (isPairing) pairingStartRetryFuture = null else connectStartRetryFuture = null
+                    }
+                    runStartRetry(isPairing = isPairing, epoch = epoch, channelEpoch = channelEpoch)
                 }, delayMs, TimeUnit.MILLISECONDS)
+                if (isPairing) pairingStartRetryFuture = future else connectStartRetryFuture = future
             }
         }
     }
 
-    private fun runStartRetry(isPairing: Boolean, epoch: Long) {
-        if (isStopped || discoveryEpoch.get() != epoch) return
-        startSingleChannelDiscovery(isPairing = isPairing, epoch = epoch)
+    private fun runStartRetry(isPairing: Boolean, epoch: Long, channelEpoch: Long = channelEpochFor(isPairing)) {
+        if (!isChannelEpochCurrent(isPairing, epoch, channelEpoch)) return
+        startSingleChannelDiscovery(isPairing = isPairing, epoch = epoch, channelEpoch = channelEpoch)
     }
 
     @VisibleForTesting
@@ -1032,24 +1305,42 @@ class AdbMdnsDiscovery(
     ): Boolean = startSingleChannelDiscoveryInternal(
         isPairing = isPairing,
         epoch = epoch,
+        channelEpoch = channelEpochFor(isPairing),
         listener = null,
         discoverAction = discoverAction
     )
 
-    private fun startSingleChannelDiscovery(isPairing: Boolean, epoch: Long): Boolean {
+    private fun startSingleChannelDiscovery(isPairing: Boolean, epoch: Long, channelEpoch: Long = channelEpochFor(isPairing)): Boolean {
+        val testOverride = startChannelOverrideForTest
+        if (testOverride != null) {
+            return startSingleChannelDiscoveryInternal(
+                isPairing = isPairing,
+                epoch = epoch,
+                channelEpoch = channelEpoch,
+                listener = null,
+                discoverAction = { testOverride(isPairing) }
+            )
+        }
         val manager = nsdManager ?: run {
-            handleTerminalChannelStartFailure(isPairing = isPairing, epoch = epoch)
+            handleTerminalChannelStartFailure(
+                isPairing = isPairing,
+                epoch = epoch,
+                channelEpoch = channelEpoch,
+                reason = DiscoveryStopReason.UNAVAILABLE,
+                errorCode = null
+            )
             return false
         }
         val serviceType = if (isPairing) "$SERVICE_TYPE_PAIRING._tcp" else "$SERVICE_TYPE_CONNECT._tcp"
-        val listener = createDiscoveryListener(isPairing = isPairing, epoch = epoch)
+        val listener = createDiscoveryListener(isPairing = isPairing, epoch = epoch, channelEpoch = channelEpoch)
         synchronized(this) {
-            if (isStopped || discoveryEpoch.get() != epoch) return false
+            if (!isChannelEpochCurrent(isPairing, epoch, channelEpoch)) return false
             if (isPairing) activePairingListener = listener else activeConnectListener = listener
         }
         return startSingleChannelDiscoveryInternal(
             isPairing = isPairing,
             epoch = epoch,
+            channelEpoch = channelEpoch,
             listener = listener,
             discoverAction = { manager.discoverServices(serviceType, NsdManager.PROTOCOL_DNS_SD, listener) }
         )
@@ -1058,6 +1349,7 @@ class AdbMdnsDiscovery(
     private fun startSingleChannelDiscoveryInternal(
         isPairing: Boolean,
         epoch: Long,
+        channelEpoch: Long = channelEpochFor(isPairing),
         listener: NsdManager.DiscoveryListener? = null,
         discoverAction: () -> Unit
     ): Boolean {
@@ -1066,7 +1358,8 @@ class AdbMdnsDiscovery(
             discoverAction()
             true
         } catch (e: Exception) {
-            val isTerminalException = e is SecurityException || e is IllegalArgumentException
+            val errorClass = DiscoveryAccessPolicy.classifyStartException(e)
+            val isTerminalException = DiscoveryAccessPolicy.isTerminalAccessOrConfigError(errorClass)
             var retryDelayMs: Long? = null
             var retryAttempt = 0
             val shouldTerminate = synchronized(this) {
@@ -1074,8 +1367,9 @@ class AdbMdnsDiscovery(
                     if (isPairing && activePairingListener === listener) activePairingListener = null
                     if (!isPairing && activeConnectListener === listener) activeConnectListener = null
                 }
-                if (isStopped || discoveryEpoch.get() != epoch) return@synchronized false
+                if (!isChannelEpochCurrent(isPairing, epoch, channelEpoch)) return@synchronized false
                 if (isTerminalException) {
+                    cancelStartRetryLocked(isPairing)
                     true
                 } else {
                     val attempt = if (isPairing) {
@@ -1093,7 +1387,7 @@ class AdbMdnsDiscovery(
                     }
                 }
             }
-            Timber.tag(TAG).w(e, "Error starting $label discovery (terminal=$isTerminalException)")
+            Timber.tag(TAG).w("Error starting $label discovery: ${e.javaClass.simpleName} (class=$errorClass)")
             val scheduledDelay = retryDelayMs
             if (scheduledDelay != null) {
                 Timber.tag(TAG).w(
@@ -1103,11 +1397,17 @@ class AdbMdnsDiscovery(
                     MAX_START_DISCOVERY_RETRIES,
                     scheduledDelay
                 )
-                scheduleStartRetry(isPairing = isPairing, epoch = epoch, delayMs = scheduledDelay)
+                scheduleStartRetry(isPairing = isPairing, epoch = epoch, channelEpoch = channelEpoch, delayMs = scheduledDelay)
                 false
             } else {
                 if (shouldTerminate) {
-                    handleTerminalChannelStartFailure(isPairing = isPairing, epoch = epoch)
+                    handleTerminalChannelStartFailure(
+                        isPairing = isPairing,
+                        epoch = epoch,
+                        channelEpoch = channelEpoch,
+                        reason = DiscoveryAccessPolicy.toStopReason(errorClass),
+                        errorCode = null
+                    )
                 }
                 false
             }
@@ -1124,27 +1424,53 @@ class AdbMdnsDiscovery(
     }
 
     /**
-     * Starts monitoring for both pairing and connect mDNS services.
+     * Starts monitoring eligible mDNS services without restarting channels that are already
+     * terminals (permission denied, SecurityException, or invalid configuration) unless
+     * explicitly cleared via [restartChannel] with `explicitUserRetry = true`.
      */
-    fun startDiscovery(): Boolean {
-        if (nsdManager == null) {
+    @JvmOverloads
+    fun startDiscovery(
+        allowPairing: Boolean = true,
+        allowConnect: Boolean = true
+    ): Boolean {
+        if (nsdManager == null && startChannelOverrideForTest == null) {
             Timber.tag(TAG).e("NsdManager is not available on this device")
             return false
         }
-        val epoch = synchronized(this) {
+        val canStartPairing = allowPairing && DiscoveryAccessPolicy.shouldAutoRestartChannel(pairingStopReason, explicitUserRetry = false)
+        val canStartConnect = allowConnect && DiscoveryAccessPolicy.shouldAutoRestartChannel(connectStopReason, explicitUserRetry = false)
+        if (!canStartPairing && !canStartConnect) {
+            Timber.tag(TAG).w("Skipping startDiscovery: no eligible mDNS channel (pairing=$pairingStopReason, connect=$connectStopReason)")
+            return false
+        }
+        val epoch: Long
+        val pairEpoch: Long
+        val connEpoch: Long
+        synchronized(this) {
             isStopped = false
             ensureProbeExecutor()
             ensureCallbackExecutor()
             resolveCoordinator.resetForStart()
-            pairingStartRetryAttempt.set(0)
-            connectStartRetryAttempt.set(0)
-            pendingStopPairing = false
-            pendingStopConnect = false
-            pairingStartFailed = false
-            connectStartFailed = false
-            pairingFailureReported = false
-            allFailureReported = false
-            discoveryEpoch.incrementAndGet()
+            epoch = discoveryEpoch.incrementAndGet()
+            pairEpoch = pairingChannelEpoch.incrementAndGet()
+            connEpoch = connectChannelEpoch.incrementAndGet()
+            if (canStartPairing) {
+                pairingStartRetryAttempt.set(0)
+                pendingStopPairing = false
+                pairingStartFailed = false
+                pairingStopReason = DiscoveryStopReason.NONE
+                pairingFailureReported = false
+                cancelStartRetryLocked(isPairing = true)
+            }
+            if (canStartConnect) {
+                connectStartRetryAttempt.set(0)
+                pendingStopConnect = false
+                connectStartFailed = false
+                connectStopReason = DiscoveryStopReason.NONE
+                connectFailureReported = false
+                cancelStartRetryLocked(isPairing = false)
+            }
+            allFailureReported = pairingStartFailed && connectStartFailed
         }
 
         safely("Failed acquiring WifiManager.MulticastLock") {
@@ -1157,9 +1483,77 @@ class AdbMdnsDiscovery(
             }
         }
 
-        startSingleChannelDiscovery(isPairing = true, epoch = epoch)
-        startSingleChannelDiscovery(isPairing = false, epoch = epoch)
-        return synchronized(this) { !isStopped && (!pairingStartFailed || !connectStartFailed) }
+        if (canStartPairing) {
+            startSingleChannelDiscovery(isPairing = true, epoch = epoch, channelEpoch = pairEpoch)
+        }
+        if (canStartConnect) {
+            startSingleChannelDiscovery(isPairing = false, epoch = epoch, channelEpoch = connEpoch)
+        }
+        return synchronized(this) { !isStopped && ((canStartPairing && !pairingStartFailed) || (canStartConnect && !connectStartFailed)) }
+    }
+
+    /**
+     * Restarts only one channel ([isPairing]) without stopping, clearing, or resetting the
+     * healthy sibling channel or any denied channel unless [explicitUserRetry] is true.
+     */
+    fun restartChannel(isPairing: Boolean, explicitUserRetry: Boolean = false): Boolean {
+        val currentReason = if (isPairing) pairingStopReason else connectStopReason
+        if (!DiscoveryAccessPolicy.shouldAutoRestartChannel(currentReason, explicitUserRetry)) {
+            Timber.tag(TAG).w("Skipping restartChannel(isPairing=$isPairing): terminal reason=$currentReason")
+            return false
+        }
+        if (nsdManager == null && startChannelOverrideForTest == null) {
+            return false
+        }
+        val listenerToStop: NsdManager.DiscoveryListener?
+        val wasActive: Boolean
+        val epoch: Long
+        val newChannelEpoch: Long
+        synchronized(this) {
+            isStopped = false
+            ensureProbeExecutor()
+            ensureCallbackExecutor()
+            resolveCoordinator.resetForStart()
+            epoch = discoveryEpoch.get()
+            if (isPairing) {
+                newChannelEpoch = pairingChannelEpoch.incrementAndGet()
+                listenerToStop = activePairingListener
+                activePairingListener = null
+                wasActive = isPairingDiscoveryActive
+                pairingStartRetryAttempt.set(0)
+                pendingStopPairing = false
+                pairingStartFailed = false
+                pairingStopReason = DiscoveryStopReason.NONE
+                pairingFailureReported = false
+                cancelStartRetryLocked(isPairing = true)
+                activePairingServices.clear()
+                pairingServicePorts.clear()
+                lastDiscoveredPairingHost = null
+            } else {
+                newChannelEpoch = connectChannelEpoch.incrementAndGet()
+                listenerToStop = activeConnectListener
+                activeConnectListener = null
+                wasActive = isConnectDiscoveryActive
+                connectStartRetryAttempt.set(0)
+                pendingStopConnect = false
+                connectStartFailed = false
+                connectStopReason = DiscoveryStopReason.NONE
+                connectFailureReported = false
+                cancelStartRetryLocked(isPairing = false)
+                activeConnectServices.clear()
+                connectServicePorts.clear()
+                lastDiscoveredConnectHost = null
+            }
+            allFailureReported = pairingStartFailed && connectStartFailed
+            clearDeniedServicesForChannel(isPairing)
+        }
+        val stopOverride = stopChannelOverrideForTest
+        if (stopOverride != null) {
+            stopOverride(isPairing)
+        } else if (listenerToStop != null && nsdManager != null) {
+            stopChannel(wasActive, listenerToStop, isPairing = isPairing, if (isPairing) "pairing" else "connect")
+        }
+        return startSingleChannelDiscovery(isPairing = isPairing, epoch = epoch, channelEpoch = newChannelEpoch)
     }
 
     /**
@@ -1190,7 +1584,13 @@ class AdbMdnsDiscovery(
             lastDiscoveredPairingHost = null
             lastDiscoveredConnectHost = null
             lastDiscoveredHost = null
+            cancelStartRetryLocked(isPairing = true)
+            cancelStartRetryLocked(isPairing = false)
             cancelAllModernCallbackTimersLocked()
+            deniedServices.clear()
+            deniedServiceChannels.clear()
+            pairingChannelEpoch.incrementAndGet()
+            connectChannelEpoch.incrementAndGet()
             executorToShutdown = probeExecutor
             probeExecutor = null
             callbackExecutorToShutdown = callbackExecutorService
@@ -1227,8 +1627,10 @@ class AdbMdnsDiscovery(
      * instance after a short settle delay (e.g., 250ms) when restarting from a settings observer.
      */
     fun restartDiscovery() {
-        stopDiscovery()
-        startDiscovery()
+        val allowPairing = DiscoveryAccessPolicy.shouldAutoRestartChannel(pairingStopReason, explicitUserRetry = false)
+        val allowConnect = DiscoveryAccessPolicy.shouldAutoRestartChannel(connectStopReason, explicitUserRetry = false)
+        if (allowPairing) restartChannel(isPairing = true, explicitUserRetry = false)
+        if (allowConnect) restartChannel(isPairing = false, explicitUserRetry = false)
     }
 
     private fun stopChannel(isActive: Boolean, listener: NsdManager.DiscoveryListener, isPairing: Boolean, label: String) {

@@ -7,6 +7,7 @@ import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.provisioning.engine.AdbMdnsDiscovery
 import com.drmohammed.antiporn.provisioning.engine.DeviceOwnerPromoter
 import com.drmohammed.antiporn.provisioning.engine.OemProvisioningHelper
+import com.drmohammed.antiporn.provisioning.engine.PairingHandshakeProof
 import com.drmohammed.antiporn.provisioning.engine.SerialResolveCoordinator
 import com.drmohammed.antiporn.provisioning.receiver.PairingCodeReceiver
 import com.drmohammed.antiporn.provisioning.service.AdbPairingPromptState
@@ -234,10 +235,15 @@ class ProvisioningFlowUnitTest {
 
             // Transport ConnectException falls back to pairing host and succeeds
             val triedTransport = mutableListOf<String>()
-            DeviceOwnerPromoter.pairWithHostFallback(37111, "123456", localAddressesProvider = localProvider) { host, _, _ ->
+            val proof = DeviceOwnerPromoter.pairWithHostFallback(37111, "123456", localAddressesProvider = localProvider) { host, _, _ ->
                 triedTransport.add(host)
-                if (host == "127.0.0.1") throw ConnectException("Connection refused")
+                if (host == "127.0.0.1") {
+                    Result.failure(ConnectException("Connection refused"))
+                } else {
+                    Result.success(PairingHandshakeProof.Verified)
+                }
             }
+            assertEquals(PairingHandshakeProof.Verified, proof)
             assertEquals(listOf("127.0.0.1", "192.168.1.50"), triedTransport)
 
             // Non-transport SPAKE2 auth failure must NOT retry wrong pairing code on other hosts
@@ -246,7 +252,7 @@ class ProvisioningFlowUnitTest {
             try {
                 DeviceOwnerPromoter.pairWithHostFallback(37111, "000000", localAddressesProvider = localProvider) { host, _, _ ->
                     triedAuthFail.add(host)
-                    throw IllegalStateException("SPAKE2 authentication failed")
+                    Result.failure(IllegalStateException("SPAKE2 authentication failed"))
                 }
             } catch (_: IllegalStateException) {
                 threwAuth = true

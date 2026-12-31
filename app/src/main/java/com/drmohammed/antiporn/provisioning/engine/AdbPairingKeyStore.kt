@@ -1,8 +1,10 @@
 package com.drmohammed.antiporn.provisioning.engine
 
 import android.content.Context
+import io.github.rhythmcache.adb.AdbAuth
 import timber.log.Timber
 import java.io.File
+import java.security.MessageDigest
 
 /**
  * Manages the persisted local Wireless ADB pairing key and its verification marker.
@@ -22,6 +24,54 @@ internal object AdbPairingKeyStore {
 
     fun keyFile(context: Context): File? =
         safeFilesDir(context)?.let { File(it, ADB_KEY_FILENAME) }
+
+    fun hasNonEmptyKeyFile(context: Context): Boolean {
+        val file = keyFile(context) ?: return false
+        return runCatching { file.isFile && file.length() > 0L }.getOrDefault(false)
+    }
+
+    /**
+     * Read-only verification that the key file on disk exists, parses as a valid RSA private
+     * key reloadable by a fresh `FileKeyProvider`, and matches [expectedPrivateKeyBytes]
+     * from the completed handshake. Never generates a key, writes to disk, or logs key bytes.
+     */
+    fun verifyPersistedKeyMatches(context: Context, expectedPrivateKeyBytes: ByteArray?): Boolean {
+        if (expectedPrivateKeyBytes == null || expectedPrivateKeyBytes.isEmpty()) return false
+        val file = keyFile(context) ?: return false
+        return try {
+            if (!file.isFile || file.length() <= 0L) return false
+            val diskBytes = file.readBytes()
+            val parsed = AdbAuth.parsePrivateKey(diskBytes) ?: return false
+            val derived = AdbAuth.deriveKeyPair(parsed)
+            val parsedEncoded = parsed.encoded ?: return false
+            val derivedPrivateEncoded = derived.private?.encoded ?: return false
+            MessageDigest.isEqual(parsedEncoded, expectedPrivateKeyBytes) &&
+                MessageDigest.isEqual(derivedPrivateEncoded, expectedPrivateKeyBytes)
+        } catch (e: Exception) {
+            Timber.tag(TAG).w("Persisted ADB key verification failed: ${e.javaClass.simpleName}")
+            false
+        }
+    }
+
+    /**
+     * Read-only check proving a saved key can be resumed across process restarts:
+     * file exists, unverified marker is absent, and bytes parse as a valid RSA key.
+     * Never deletes or modifies the key file on transient read errors.
+     */
+    fun isResumableSavedKey(context: Context): Boolean {
+        val filesDir = safeFilesDir(context) ?: return false
+        val keyFile = File(filesDir, ADB_KEY_FILENAME)
+        val unverifiedMarker = File(filesDir, ADB_KEY_UNVERIFIED_MARKER)
+        return try {
+            if (!keyFile.isFile || keyFile.length() <= 0L || unverifiedMarker.exists()) return false
+            val parsed = AdbAuth.parsePrivateKey(keyFile.readBytes()) ?: return false
+            AdbAuth.deriveKeyPair(parsed)
+            true
+        } catch (e: Exception) {
+            Timber.tag(TAG).w("Resumable ADB key check failed: ${e.javaClass.simpleName}")
+            false
+        }
+    }
 
     fun hasVerifiedPairingKey(context: Context): Boolean {
         val filesDir = safeFilesDir(context) ?: return false

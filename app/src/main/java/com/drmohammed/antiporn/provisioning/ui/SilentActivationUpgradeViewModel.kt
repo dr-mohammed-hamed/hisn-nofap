@@ -155,7 +155,7 @@ class SilentActivationUpgradeViewModel(
 
     @VisibleForTesting
     internal var hasSavedPairingKeyCheck: (Context) -> Boolean = { ctx ->
-        DeviceOwnerPromoter.hasVerifiedPairingKey(safeAppContext(ctx))
+        com.drmohammed.antiporn.provisioning.engine.AdbPairingKeyStore.isResumableSavedKey(safeAppContext(ctx))
     }
 
     @VisibleForTesting

@@ -2265,6 +2265,7 @@
     <string name="provisioning_error_not_paired">لم يتم إقران الجهاز بعد.</string>
     <string name="provisioning_error_timeout_seconds">انتهت مهلة التفعيل بعد %1$d ثانية.</string>
     <string name="provisioning_error_connect_port_timeout">انتهت مهلة اكتشاف منفذ الاتصال بعد نجاح الاقتران.</string>
+    <string name="provisioning_error_pairing_key_storage_failed">تعذر حفظ مفتاح الاقتران على الجهاز بأمان. يرجى إعادة الاقتران برمز جديد بعد التحقق من مساحة التخزين.</string>
     <string name="provisioning_error_post_verify_failed">تعذر التحقق من تفعيل صلاحية مالك الجهاز بعد الانتهاء. تم الإبقاء على التصحيح اللاسلكي مفتوحاً للأمان، يرجى إعادة المحاولة.</string>
     <string name="provisioning_partial_success_title">تم تفعيل مالك الجهاز (يلزم استكمال خطوة)</string>
     <string name="provisioning_partial_success_desc">تم تفعيل صلاحية مالك الجهاز بنجاح وتطبيق دروع الحماية المتاحة، لكن تعذر استكمال بعض الصلاحيات الإضافية: %1$s</string>
