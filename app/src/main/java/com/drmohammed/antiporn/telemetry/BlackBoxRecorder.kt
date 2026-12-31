@@ -253,7 +253,9 @@ object BlackBoxRecorder {
         error: String? = null,
         executionTimeMs: Long = 0L
     ) {
-        record(context, TAG_PAIRING, action, isSuccess, executionTimeMs, error, details)
+        val safeDetails = details?.let { ActivationAttemptSummary.sanitizeActivationDetail(it) }
+        val safeError = error?.let { ActivationAttemptSummary.sanitizeActivationDetail(it) }
+        record(context, TAG_PAIRING, action, isSuccess, executionTimeMs, safeError, safeDetails)
     }
 
     fun recordWaqfa(

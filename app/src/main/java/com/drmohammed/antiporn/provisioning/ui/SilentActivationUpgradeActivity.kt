@@ -40,6 +40,8 @@ import com.drmohammed.antiporn.provisioning.engine.ActivationOperationState
 import com.drmohammed.antiporn.provisioning.engine.CancelRequestResult
 import com.drmohammed.antiporn.provisioning.engine.DeviceOwnerPromoter
 import com.drmohammed.antiporn.provisioning.engine.DiscoveryAccessPolicy
+import com.drmohammed.antiporn.provisioning.engine.LocalNetworkPermissionHelper
+import com.drmohammed.antiporn.provisioning.engine.ProvisioningNotificationHealthChecker
 import com.drmohammed.antiporn.provisioning.profiles.ActivationProfileRegistry
 import com.drmohammed.antiporn.provisioning.engine.OemPermissionType
 import com.drmohammed.antiporn.provisioning.engine.OemPreFlightStatus
@@ -51,6 +53,7 @@ import com.drmohammed.antiporn.provisioning.engine.WirelessAdbFlowMode
 import com.drmohammed.antiporn.provisioning.receiver.PairingCodeReceiver
 import com.drmohammed.antiporn.provisioning.service.AdbPairingNotificationService
 import com.drmohammed.antiporn.provisioning.service.AdbPairingOutcomeDispatcher
+import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
 import com.drmohammed.antiporn.ui.common.HisnFeedback
 import com.drmohammed.antiporn.ui.guide.FeatureGuideBottomSheet
 import com.google.android.material.color.MaterialColors
@@ -80,6 +83,7 @@ class SilentActivationUpgradeActivity : AppCompatActivity() {
     private var oemObserverSetupJob: Job? = null
     private var resumeReconcileJob: Job? = null
     private var activeCancelOperationId: Long = 0L
+    private var lastLoggedDisabledReasonKey: String? = null
     private val devOptionsHandler = SilentUpgradeDevOptionsHandler(::finishWithSuccessResult)
 
     private val wifiWatcher by lazy {
@@ -208,6 +212,16 @@ class SilentActivationUpgradeActivity : AppCompatActivity() {
         viewModel.refreshEnvironmentState(this)
         if (savedInstanceState == null) {
             handleOutcomeIntentExtras(intent)
+            val appCtx = applicationContext ?: this
+            val targetSdk = appCtx.applicationInfo?.targetSdkVersion ?: 0
+            val notifTag = ProvisioningNotificationHealthChecker.inspect(this).readinessTag()
+            val localNetPermStatus = LocalNetworkPermissionHelper.policyStatus(appCtx).name
+            BlackBoxRecorder.recordPairing(
+                context = appCtx,
+                action = "WIZARD_OPENED",
+                isSuccess = true,
+                details = "schema=v2, flow=SILENT_PERMISSION_UPGRADE, sdk=${Build.VERSION.SDK_INT}, targetSdk=$targetSdk, notif=$notifTag, localNetPerm=$localNetPermStatus"
+            )
         }
     }
 
@@ -461,6 +475,22 @@ class SilentActivationUpgradeActivity : AppCompatActivity() {
             }
             val code = decision.validation.codeResult.validCodeOrNull
                 ?: binding.etPairingCode.text?.toString().orEmpty()
+            val pairingPortSource = when {
+                decision.validation.isEffectivePairingPortManual -> "MANUAL"
+                state.pairingPort > 0 -> "MDNS"
+                else -> "NONE"
+            }
+            val connectPortSource = when {
+                decision.validation.isEffectiveConnectPortManual -> "MANUAL"
+                state.connectPort > 0 -> "MDNS"
+                else -> "NONE"
+            }
+            BlackBoxRecorder.recordPairing(
+                context = this,
+                action = "PAIR_SUBMITTED",
+                isSuccess = true,
+                details = "schema=v2, flow=SILENT_PERMISSION_UPGRADE, pairingPortSource=$pairingPortSource, connectPortSource=$connectPortSource, pairPortAvailable=${decision.validation.effectivePairingPort > 0}, connectPortAvailable=${decision.validation.effectiveConnectPort > 0}"
+            )
             viewModel.submitPairingCode(this, code, allowDirectEnable)
         }
 
@@ -870,6 +900,17 @@ class SilentActivationUpgradeActivity : AppCompatActivity() {
         activeCancelOperationId = decision.cancelOperationId
         binding.btnCancelOperation.isVisible = decision.showCancelAction
         binding.btnCancelOperation.isEnabled = decision.showCancelAction
+
+        val disableKey = "${decision.primaryDisabledReason.name}|${decision.fastPathDisabledReason.name}|${opState.owner.name}"
+        if (disableKey != lastLoggedDisabledReasonKey) {
+            lastLoggedDisabledReasonKey = disableKey
+            BlackBoxRecorder.recordPairing(
+                context = this,
+                action = "BUTTON_DISABLED_STATE",
+                isSuccess = decision.primaryActionEnabled || decision.fastPathEnabled,
+                details = "flow=SILENT_PERMISSION_UPGRADE, reason=${decision.primaryDisabledReason.name}, fastPathReason=${decision.fastPathDisabledReason.name}, owner=${opState.owner.name}"
+            )
+        }
     }
 
     private fun applyReasonText(view: TextView, @StringRes resId: Int?) {

@@ -96,6 +96,7 @@ class ProvisioningWizardActivity : AppCompatActivity() {
     private var autoDiscoveryEscalationJob: Job? = null
     private var dangerAckCheckJob: Job? = null
     private var lastNotifDiagnostic: NotificationDiagnosticSnapshot? = null
+    private var lastLoggedDisabledReasonKey: String? = null
 
     private val wifiWatcher by lazy {
         ProvisioningWifiWatcher(this) { isConnected -> onWifiStateChanged(isConnected) }
@@ -289,6 +290,8 @@ class ProvisioningWizardActivity : AppCompatActivity() {
             val appCtx = applicationContext ?: this
             val devOpts = isDevOptionsEnabled()
             val notifTag = ProvisioningNotificationHealthChecker.inspect(this).readinessTag()
+            val targetSdk = appCtx.applicationInfo?.targetSdkVersion ?: 0
+            val localNetPermStatus = LocalNetworkPermissionHelper.policyStatus(appCtx).name
             lifecycleScope.launch(Dispatchers.IO) {
                 val hasConflict = OemProvisioningHelper.hasConflictingProfile(appCtx)
                 coachBridge.updateConflictProfile(hasConflict)
@@ -296,7 +299,7 @@ class ProvisioningWizardActivity : AppCompatActivity() {
                     context = appCtx,
                     action = "WIZARD_OPENED",
                     isSuccess = true,
-                    details = "sdk=${Build.VERSION.SDK_INT}, samsung=${OemProvisioningHelper.isSamsung()}, conflictProfile=$hasConflict, devOpts=$devOpts, notif=$notifTag"
+                    details = "schema=v2, flow=DEVICE_OWNER_PROVISIONING, sdk=${Build.VERSION.SDK_INT}, targetSdk=$targetSdk, samsung=${OemProvisioningHelper.isSamsung()}, conflictProfile=$hasConflict, devOpts=$devOpts, notif=$notifTag, localNetPerm=$localNetPermStatus"
                 )
             }
             if (intent?.getBooleanExtra(EXTRA_REQUIRE_DANGER_ACK, false) == true) {
@@ -615,11 +618,27 @@ class ProvisioningWizardActivity : AppCompatActivity() {
 
     private fun executePairingAndPromotion(code: String) {
         val state = viewModel.uiState.value
+        val decision = viewBinder.evaluateDecision(
+            state = state,
+            opState = viewModel.operationState.value,
+            isWifiValid = isWifiValid,
+            hasPendingFreezeRecovery = recoveryCoordinator.hasPendingFreezeRecovery
+        )
+        val pairingPortSource = when {
+            decision.validation.isEffectivePairingPortManual -> "MANUAL"
+            state.discoveredPairingPort > 0 -> "MDNS"
+            else -> "NONE"
+        }
+        val connectPortSource = when {
+            decision.validation.isEffectiveConnectPortManual -> "MANUAL"
+            state.discoveredConnectPort > 0 -> "MDNS"
+            else -> "NONE"
+        }
         BlackBoxRecorder.recordPairing(
             context = this,
             action = "PAIR_SUBMITTED",
             isSuccess = true,
-            details = "pairPortAvailable=${state.effectivePairingPort() > 0}, connectPortAvailable=${state.effectiveConnectPort() > 0}"
+            details = "schema=v2, flow=DEVICE_OWNER_PROVISIONING, pairingPortSource=$pairingPortSource, connectPortSource=$connectPortSource, pairPortAvailable=${decision.validation.effectivePairingPort > 0}, connectPortAvailable=${decision.validation.effectiveConnectPort > 0}"
         )
         AdbPairingNotificationService.resetUnsubmittedCaptureCount()
         viewModel.startPairingAndPromotion(code)
@@ -1218,14 +1237,33 @@ class ProvisioningWizardActivity : AppCompatActivity() {
     private fun validateInputs(
         state: ProvisioningWizardUiState = viewModel.uiState.value,
         opState: ActivationOperationState = viewModel.operationState.value
-    ) = viewBinder.validateInputs(
-        context = this,
-        state = state.copy(isPromoting = isOperationBusy(state, opState)),
-        opState = opState,
-        isBusy = recoveryCoordinator.isHealing || opState.isActive,
-        isWifiValid = isWifiValid,
-        hasPendingFreezeRecovery = recoveryCoordinator.hasPendingFreezeRecovery
-    )
+    ) {
+        val effectiveState = state.copy(isPromoting = isOperationBusy(state, opState))
+        viewBinder.validateInputs(
+            context = this,
+            state = effectiveState,
+            opState = opState,
+            isBusy = recoveryCoordinator.isHealing || opState.isActive,
+            isWifiValid = isWifiValid,
+            hasPendingFreezeRecovery = recoveryCoordinator.hasPendingFreezeRecovery
+        )
+        val decision = viewBinder.evaluateDecision(
+            state = effectiveState,
+            opState = opState,
+            isWifiValid = isWifiValid,
+            hasPendingFreezeRecovery = recoveryCoordinator.hasPendingFreezeRecovery
+        )
+        val disableKey = "${decision.primaryDisabledReason.name}|${decision.fastPathDisabledReason.name}|${opState.owner.name}"
+        if (disableKey != lastLoggedDisabledReasonKey) {
+            lastLoggedDisabledReasonKey = disableKey
+            BlackBoxRecorder.recordPairing(
+                context = this,
+                action = "BUTTON_DISABLED_STATE",
+                isSuccess = decision.primaryActionEnabled || decision.fastPathEnabled,
+                details = "flow=DEVICE_OWNER_PROVISIONING, reason=${decision.primaryDisabledReason.name}, fastPathReason=${decision.fastPathDisabledReason.name}, owner=${opState.owner.name}"
+            )
+        }
+    }
 
     private fun onPartialSuccessMissingWss() = postSuccessHandler.onPartialSuccessMissingWss(this)
     private fun onProvisioningPartialSuccess(message: String, missingWriteSecureSettings: Boolean) {

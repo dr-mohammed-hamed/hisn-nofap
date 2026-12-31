@@ -873,8 +873,14 @@ class AdbPairingNotificationService : Service() {
                 postMdnsEventOnMain(generation) {
                     if (currentFlowMode != radarFlowMode) return@postMdnsEventOnMain
                     recordChannelStopReason(isPairing, reason, radarFlowMode)
+                    val channelName = if (isPairing) "pairing" else "connect"
+                    BlackBoxRecorder.recordPairing(
+                        context = this,
+                        action = "MDNS_CHANNEL_STOPPED",
+                        isSuccess = false,
+                        details = "channel=$channelName, reason=${reason.name}, code=$errorCode, gen=$generation, flow=${radarFlowMode.name}"
+                    )
                     if (DiscoveryAccessPolicy.isTerminalStopReason(reason)) {
-                        val channelName = if (isPairing) "pairing" else "connect"
                         Timber.tag(TAG).w("mDNS $channelName channel terminally stopped (reason=$reason, code=$errorCode); suppressing auto-retry")
                         if (isPairing) isPairingDiscoveryHealthy = false
                         activeRadarFlowMode = radarFlowMode

@@ -226,6 +226,9 @@ object AiTelemetryReporter {
             cloudReadError = true
             emptyList()
         }.sortedByDescending { it.timestamp }
+        val (activationPairingEvents, _) = queryEventsSafely("activation_pairing") {
+            diagDao.getDiagnosticEventsBlocking(80, BlackBoxRecorder.TAG_PAIRING).map { it.toDto() }
+        }
 
         val (curfewEvents, curfewReadError) = queryEventsSafely("curfew") {
             diagDao.getDiagnosticEventsBlocking(40, BlackBoxRecorder.TAG_CURFEW).map { it.toDto() }
@@ -705,6 +708,15 @@ object AiTelemetryReporter {
             readError = cloudReadError,
             events = cloudEvents.take(25)
         )
+        val liveActivationState = com.drmohammed.antiporn.provisioning.engine.ActivationOperationCoordinator
+            .defaultInstance()
+            .state
+            .value
+        val activationSummary = ActivationAttemptSummary.summarize(
+            pairingEvents = activationPairingEvents,
+            liveState = liveActivationState
+        )
+        sb.append(ActivationAttemptSummary.formatMarkdownSection(activationSummary))
         appendEventSection(
             sb = sb,
             title = "## 6. Curfew & Alarm Lifecycle Events (أحداث الحظر الليلي والمنبهات)",

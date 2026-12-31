@@ -853,69 +853,115 @@ object DeviceOwnerPromoter {
         operationCoordinator: ActivationOperationCoordinator = coordinator,
         block: suspend (startTime: Long) -> PromotionResult
     ): PromotionResult {
-        val runResult = operationCoordinator.runExclusive(
-            flowMode = flowMode,
-            owner = owner,
-            kind = kind,
-            outcomeClassifier = ActivationOperationCoordinator::classifyPromotionResult,
-            onBeforeUnlock = { value, cancellationKind ->
-                if (ownsRecovery) {
-                    when (cancellationKind) {
-                        ActivationCancellationKind.EXPLICIT_USER_CANCEL -> {
-                            // Clear transient auto-resume markers only on explicit user cancel;
-                            // preserve MANUAL_REQUIRED and any verified saved key.
-                            ConnectRecoveryStore.clearPendingAttemptOnly(appContext, flowMode)
-                        }
-                        ActivationCancellationKind.SCOPE_INTERRUPTED -> {
-                            // Unintentional UI/service scope interruption: preserve valid recovery markers
-                            // (FIRST_PENDING, SECOND_PENDING, MANUAL_REQUIRED) for safe resumption.
-                        }
-                        ActivationCancellationKind.NONE -> if (value != null) {
-                            val resumableForRecovery = if (requiresPairingPhase) keyResumableInRun.get() else true
-                            val timedOutBeforeConnect = value is PromotionResult.Failure &&
-                                value.cause is TimeoutCancellationException &&
-                                hasPairingContext.get() &&
-                                resumableForRecovery &&
-                                !promotionConnected.get()
-                            val justPairedInCurrentRun = requiresPairingPhase && pairingSucceededInRun.get()
-                            updateConnectRecoveryAfterPromotion(
-                                appContext = appContext,
-                                result = value,
-                                flowMode = flowMode,
-                                timedOutBeforeConnect = timedOutBeforeConnect,
-                                justPairedInCurrentRun = justPairedInCurrentRun,
-                                keyResumable = resumableForRecovery
-                            )
+        val opStartMs = nowMs()
+        var opIdForTelemetry = 0L
+        var pendingOutcomePayload: Triple<Boolean, Long, String>? = null
+        val runResult = try {
+            operationCoordinator.runExclusive(
+                flowMode = flowMode,
+                owner = owner,
+                kind = kind,
+                outcomeClassifier = ActivationOperationCoordinator::classifyPromotionResult,
+                onBeforeUnlock = { value, cancellationKind ->
+                    val stageSnapshot = operationCoordinator.state.value.stage
+                    val durationMs = (nowMs() - opStartMs).coerceAtLeast(0L)
+                    val (outcomeTag, reasonTag, isSuccessOutcome) = when {
+                        cancellationKind != ActivationCancellationKind.NONE ->
+                            Triple("CANCELLED", cancellationKind.name, false)
+                        value is PromotionResult.Success ->
+                            Triple("VERIFIED_SUCCESS", "NONE", true)
+                        value is PromotionResult.PartialSuccess ->
+                            Triple("PARTIAL_SUCCESS", "PARTIAL", true)
+                        value is PromotionResult.Failure && value.reason == PromotionFailureReason.CONNECT_PORT_TIMEOUT ->
+                            Triple("AWAITING_INPUT", value.reason.name, false)
+                        value is PromotionResult.Failure && value.reason == PromotionFailureReason.ACK_REQUIRED ->
+                            Triple("AWAITING_INPUT", value.reason.name, false)
+                        value is PromotionResult.Failure ->
+                            Triple("FAILED", value.reason.name, false)
+                        value is PromotionResult.SecondaryUsersBlocking ->
+                            Triple("AWAITING_INPUT", "SECONDARY_USERS_BLOCKING", false)
+                        value is PromotionResult.OemPermissionRequired ->
+                            Triple("AWAITING_INPUT", value.oemType.name, false)
+                        value is PromotionResult.AccountsBlocking ->
+                            Triple("AWAITING_INPUT", "ACCOUNTS_BLOCKING", false)
+                        else -> Triple("FAILED", "UNKNOWN", false)
+                    }
+                    if (ownsRecovery) {
+                        when (cancellationKind) {
+                            ActivationCancellationKind.EXPLICIT_USER_CANCEL -> {
+                                // Clear transient auto-resume markers only on explicit user cancel;
+                                // preserve MANUAL_REQUIRED and any verified saved key.
+                                ConnectRecoveryStore.clearPendingAttemptOnly(appContext, flowMode)
+                            }
+                            ActivationCancellationKind.SCOPE_INTERRUPTED -> {
+                                // Unintentional UI/service scope interruption: preserve valid recovery markers
+                                // (FIRST_PENDING, SECOND_PENDING, MANUAL_REQUIRED) for safe resumption.
+                            }
+                            ActivationCancellationKind.NONE -> if (value != null) {
+                                val resumableForRecovery = if (requiresPairingPhase) keyResumableInRun.get() else true
+                                val timedOutBeforeConnect = value is PromotionResult.Failure &&
+                                    value.cause is TimeoutCancellationException &&
+                                    hasPairingContext.get() &&
+                                    resumableForRecovery &&
+                                    !promotionConnected.get()
+                                val justPairedInCurrentRun = requiresPairingPhase && pairingSucceededInRun.get()
+                                updateConnectRecoveryAfterPromotion(
+                                    appContext = appContext,
+                                    result = value,
+                                    flowMode = flowMode,
+                                    timedOutBeforeConnect = timedOutBeforeConnect,
+                                    justPairedInCurrentRun = justPairedInCurrentRun,
+                                    keyResumable = resumableForRecovery
+                                )
+                            }
                         }
                     }
+                    pendingOutcomePayload = Triple(
+                        isSuccessOutcome,
+                        durationMs,
+                        "schema=v2, opId=$opIdForTelemetry, flow=${flowMode.name}, owner=${owner.name}, kind=${kind.name}, stage=${stageSnapshot.name}, outcome=$outcomeTag, reason=$reasonTag, durationMs=$durationMs, lockReleased=true"
+                    )
+                    promotionConnected.set(false)
+                    pairingSucceededInRun.set(false)
+                    keyResumableInRun.set(false)
+                    hasPairingContext.set(false)
                 }
+            ) { handle ->
+                opIdForTelemetry = handle.operationId
+                activeOperationHandle = handle
                 promotionConnected.set(false)
                 pairingSucceededInRun.set(false)
-                keyResumableInRun.set(false)
-                hasPairingContext.set(false)
-            }
-        ) { handle ->
-            activeOperationHandle = handle
-            promotionConnected.set(false)
-            pairingSucceededInRun.set(false)
-            keyResumableInRun.set(!requiresPairingPhase)
-            hasPairingContext.set(!requiresPairingPhase)
-            try {
-                runLockedPromotion(
-                    appContext = appContext,
-                    timeoutMs = timeoutMs,
-                    checkDangerAck = checkDangerAck,
-                    operationName = operationName,
-                    exceptionEventName = exceptionEventName,
-                    applyOuterTimeout = applyOuterTimeout,
-                    allowDoTimeoutSuccessRecovery = allowDoTimeoutSuccessRecovery,
-                    nowMs = nowMs,
-                    block = block
-                )
-            } finally {
-                if (activeOperationHandle?.operationId == handle.operationId) {
-                    activeOperationHandle = null
+                keyResumableInRun.set(!requiresPairingPhase)
+                hasPairingContext.set(!requiresPairingPhase)
+                try {
+                    runLockedPromotion(
+                        appContext = appContext,
+                        timeoutMs = timeoutMs,
+                        checkDangerAck = checkDangerAck,
+                        operationName = operationName,
+                        exceptionEventName = exceptionEventName,
+                        applyOuterTimeout = applyOuterTimeout,
+                        allowDoTimeoutSuccessRecovery = allowDoTimeoutSuccessRecovery,
+                        nowMs = nowMs,
+                        block = block
+                    )
+                } finally {
+                    if (activeOperationHandle?.operationId == handle.operationId) {
+                        activeOperationHandle = null
+                    }
                 }
+            }
+        } finally {
+            // Recorded only after runExclusive exits, so operationMutex.unlock() has already executed
+            // for opIdForTelemetry while preserving lock/recovery ordering untouched.
+            pendingOutcomePayload?.let { (isSuccessOutcome, durationMs, details) ->
+                BlackBoxRecorder.recordPairing(
+                    context = appContext,
+                    action = "ACTIVATION_ATTEMPT_OUTCOME",
+                    isSuccess = isSuccessOutcome,
+                    executionTimeMs = durationMs,
+                    details = details
+                )
             }
         }
         return when (runResult) {
