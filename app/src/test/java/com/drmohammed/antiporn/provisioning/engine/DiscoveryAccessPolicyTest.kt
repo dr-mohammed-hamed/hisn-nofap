@@ -474,4 +474,113 @@ class DiscoveryAccessPolicyTest {
             discovery.stopDiscovery()
         }
     }
+
+    @Test
+    fun finalReview_c2_restartChannelBeforeOldOnDiscoveryStarted_keepsNewListenerAndSiblingAlive() {
+        val pairingListeners = mutableListOf<NsdManager.DiscoveryListener>()
+        val connectListeners = mutableListOf<NsdManager.DiscoveryListener>()
+        val stoppedListeners = mutableListOf<NsdManager.DiscoveryListener>()
+
+        val discovery = AdbMdnsDiscovery(
+            context = dummyContext(),
+            onPairingPortDiscovered = {},
+            onConnectPortDiscovered = {}
+        )
+        discovery.nsdDiscoverOverrideForTest = { serviceType, listener ->
+            if (serviceType.contains("_adb-tls-pairing")) {
+                pairingListeners.add(listener)
+            } else {
+                connectListeners.add(listener)
+            }
+        }
+        discovery.nsdStopOverrideForTest = { listener ->
+            stoppedListeners.add(listener)
+        }
+        try {
+            assertTrue(discovery.startDiscovery())
+            assertEquals(1, pairingListeners.size)
+            assertEquals(1, connectListeners.size)
+
+            // Confirm sibling connect channel started, while pairing channel is still pending onDiscoveryStarted.
+            val connectListener = connectListeners[0]
+            connectListener.onDiscoveryStarted("_adb-tls-connect._tcp")
+            val oldPairingListener = pairingListeners[0]
+
+            // Track a callback per channel so we verify restartChannel only drops the restarted channel's callback.
+            val pairingCb = Any()
+            val connectCb = Any()
+            discovery.putCallbackForTest("pair_svc", pairingCb, isPairing = true)
+            discovery.putCallbackForTest("conn_svc", connectCb, isPairing = false)
+
+            // Restart pairing channel BEFORE oldPairingListener.onDiscoveryStarted() arrives.
+            assertTrue(discovery.restartChannel(isPairing = true))
+            assertEquals(2, pairingListeners.size)
+            val newPairingListener = pairingListeners[1]
+
+            // Late start callback for the superseded pairing listener self-stops the old listener ONLY.
+            oldPairingListener.onDiscoveryStarted("_adb-tls-pairing._tcp")
+            // Start callback for the brand-new pairing listener MUST remain active (not poisoned by pendingStopPairing).
+            newPairingListener.onDiscoveryStarted("_adb-tls-pairing._tcp")
+
+            assertTrue("Superseded pairing listener must self-stop", stoppedListeners.contains(oldPairingListener))
+            assertFalse("New pairing listener must stay alive after restartChannel", stoppedListeners.contains(newPairingListener))
+            assertFalse("Sibling connect listener must remain untouched", stoppedListeners.contains(connectListener))
+            assertTrue("Sibling connect callback must remain registered", discovery.isCallbackCurrentForTest("conn_svc", connectCb))
+        } finally {
+            discovery.stopDiscovery()
+        }
+    }
+
+    @Test
+    fun finalReview_m6_unavailableNsdManager_emitsUnavailableDistinctFromDeniedAndOpensManualInput() {
+        val channelFailures = mutableListOf<Pair<Boolean, DiscoveryStopReason>>()
+        var allFailed = false
+        val discovery = AdbMdnsDiscovery(
+            context = dummyContext(),
+            onPairingPortDiscovered = {},
+            onConnectPortDiscovered = {},
+            onChannelFailure = { isPairing, reason, _ -> channelFailures.add(isPairing to reason) },
+            onAllDiscoveryFailed = { allFailed = true }
+        )
+
+        assertFalse(discovery.startDiscovery())
+        assertTrue(allFailed)
+        assertEquals(
+            listOf(true to DiscoveryStopReason.UNAVAILABLE, false to DiscoveryStopReason.UNAVAILABLE),
+            channelFailures
+        )
+        assertTrue(DiscoveryAccessPolicy.isTerminalStopReason(DiscoveryStopReason.UNAVAILABLE))
+        assertFalse(DiscoveryAccessPolicy.isDeniedStopReason(DiscoveryStopReason.UNAVAILABLE))
+        assertFalse(DiscoveryAccessPolicy.shouldAutoRestartChannel(DiscoveryStopReason.UNAVAILABLE, explicitUserRetry = false))
+        assertTrue(DiscoveryAccessPolicy.shouldAutoRestartChannel(DiscoveryStopReason.UNAVAILABLE, explicitUserRetry = true))
+
+        val coordinator = ActivationOperationCoordinator()
+        coordinator.updateDiscoveryStopReason(isPairing = true, reason = DiscoveryStopReason.UNAVAILABLE)
+        coordinator.updateDiscoveryStopReason(isPairing = false, reason = DiscoveryStopReason.UNAVAILABLE)
+        assertEquals(ActivationBlockReason.DISCOVERY_UNAVAILABLE, coordinator.state.value.blockReason)
+
+        val decision = com.drmohammed.antiporn.provisioning.ui.ActivationActionPolicy.evaluate(
+            com.drmohammed.antiporn.provisioning.ui.ActivationActionInput(
+                flowMode = WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING,
+                screenOwner = ActivationOperationOwner.WIZARD_UI,
+                isWifiConnected = true,
+                isDevOptionsEnabled = true,
+                isWirelessDebuggingEnabled = true,
+                hasSavedPairingKey = false,
+                isConnectRecovery = false,
+                resumeConnectDiscoveryAttempt = null,
+                discoveredPairingPort = 0,
+                discoveredConnectPort = 0,
+                rawPairingCode = "",
+                rawManualPairingPort = "",
+                rawManualConnectPort = "",
+                isManualPortsExpanded = false,
+                operationState = coordinator.state.value
+            )
+        )
+        assertTrue("UNAVAILABLE must mark discovery unavailable", decision.isDiscoveryUnavailable)
+        assertFalse("UNAVAILABLE must stay distinct from PERMISSION_DENIED", decision.isPairingDiscoveryDenied)
+        assertFalse("UNAVAILABLE must stay distinct from PERMISSION_DENIED", decision.isConnectDiscoveryDenied)
+        assertTrue("UNAVAILABLE must auto-expand manual port input", decision.shouldAutoExpandManualPorts)
+    }
 }

@@ -84,7 +84,10 @@ class SilentActivationUpgradeActivity : AppCompatActivity() {
     private var resumeReconcileJob: Job? = null
     private var activeCancelOperationId: Long = 0L
     private var lastLoggedDisabledReasonKey: String? = null
+    private var pendingManualFocus: PendingManualFocus = PendingManualFocus.NONE
     private val devOptionsHandler = SilentUpgradeDevOptionsHandler(::finishWithSuccessResult)
+
+    private enum class PendingManualFocus { NONE, PAIRING_PORT, CONNECT_PORT }
 
     private val wifiWatcher by lazy {
         ProvisioningWifiWatcher(this) { isConnected ->
@@ -204,6 +207,17 @@ class SilentActivationUpgradeActivity : AppCompatActivity() {
 
         applyWindowInsets()
         setupListeners()
+        if (savedInstanceState != null) {
+            // Inputs use saveEnabled="false"; align ViewModel validation and restore valid manual ports.
+            val restored = viewModel.uiState.value
+            viewModel.updateManualPortValidation(pairingInvalid = false, connectInvalid = false)
+            if (restored.manualPairingPort in 1..65535 && binding.etManualPairingPort.text.isNullOrEmpty()) {
+                binding.etManualPairingPort.setText(restored.manualPairingPort.toString())
+            }
+            if (restored.manualConnectPort in 1..65535 && binding.etManualConnectPort.text.isNullOrEmpty()) {
+                binding.etManualConnectPort.setText(restored.manualConnectPort.toString())
+            }
+        }
         setupSplitScreenResultListener()
         devOptionsHandler.registerResultListeners(this)
         observeViewModel()
@@ -423,7 +437,7 @@ class SilentActivationUpgradeActivity : AppCompatActivity() {
         binding.btnFastPathManualPort.setOnClickListener {
             if (effectiveUiState().isPromoting) return@setOnClickListener
             viewModel.setManualPortsExpanded(true)
-            binding.etManualConnectPort.requestFocus()
+            requestManualPortFocus(PendingManualFocus.CONNECT_PORT)
         }
 
         binding.btnToggleManualPorts.setOnClickListener {
@@ -843,6 +857,19 @@ class SilentActivationUpgradeActivity : AppCompatActivity() {
 
         val showManualPorts = decision.showManualPortsInputs
         binding.layoutManualPorts.isVisible = showManualPorts
+        if (showManualPorts && pendingManualFocus != PendingManualFocus.NONE) {
+            val target = when (pendingManualFocus) {
+                PendingManualFocus.PAIRING_PORT -> binding.etManualPairingPort
+                PendingManualFocus.CONNECT_PORT -> binding.etManualConnectPort
+                PendingManualFocus.NONE -> null
+            }
+            pendingManualFocus = PendingManualFocus.NONE
+            target?.post {
+                if (target.isAttachedToWindow && target.isShown) {
+                    target.requestFocus()
+                }
+            }
+        }
         binding.etPairingCode.isEnabled = !decision.isBusy
         binding.etManualPairingPort.isEnabled = !decision.isBusy
         binding.etManualConnectPort.isEnabled = !decision.isBusy
@@ -964,11 +991,11 @@ class SilentActivationUpgradeActivity : AppCompatActivity() {
             targetIntent.removeExtra(PairingCodeReceiver.EXTRA_CONNECT_PORT_RECOVERY)
             targetIntent.removeExtra(ProvisioningWizardActivity.EXTRA_OPEN_CONNECT_PORT)
             viewModel.enterConnectRecovery()
-            binding.etManualConnectPort.requestFocus()
+            requestManualPortFocus(PendingManualFocus.CONNECT_PORT)
         } else if (targetIntent.getBooleanExtra(ProvisioningWizardActivity.EXTRA_OPEN_MANUAL_ENTRY, false)) {
             targetIntent.removeExtra(ProvisioningWizardActivity.EXTRA_OPEN_MANUAL_ENTRY)
             viewModel.setManualPortsExpanded(true)
-            binding.etManualPairingPort.requestFocus()
+            requestManualPortFocus(PendingManualFocus.PAIRING_PORT)
         }
         val oemName = targetIntent.getStringExtra(ProvisioningWizardActivity.EXTRA_OEM_PERMISSION_TYPE)
         if (!oemName.isNullOrBlank()) {
@@ -977,6 +1004,20 @@ class SilentActivationUpgradeActivity : AppCompatActivity() {
             if (oemType != null) {
                 viewModel.onExternalResult(success = false, oemType = oemType, errorMsg = null)
             }
+        }
+    }
+
+    private fun requestManualPortFocus(targetKind: PendingManualFocus) {
+        val target = when (targetKind) {
+            PendingManualFocus.PAIRING_PORT -> binding.etManualPairingPort
+            PendingManualFocus.CONNECT_PORT -> binding.etManualConnectPort
+            PendingManualFocus.NONE -> return
+        }
+        if (target.isShown) {
+            pendingManualFocus = PendingManualFocus.NONE
+            target.requestFocus()
+        } else {
+            pendingManualFocus = targetKind
         }
     }
 

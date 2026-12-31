@@ -8,6 +8,7 @@ import com.drmohammed.antiporn.provisioning.engine.ActivationOperationState
 import com.drmohammed.antiporn.provisioning.engine.DiscoveryStopReason
 import com.drmohammed.antiporn.provisioning.engine.PromotionFailureReason
 import com.drmohammed.antiporn.provisioning.engine.WirelessAdbFlowMode
+import java.util.Locale
 
 /**
  * Redacts and summarizes Wireless ADB activation events (`TAG_PAIRING`) alongside the live
@@ -20,18 +21,25 @@ object ActivationAttemptSummary {
     private const val MAX_TIMELINE_ROWS = 15
 
     private const val BIDI_CHARS = """\u200E\u200F\u202A-\u202E\u2066-\u2069\u200B\uFEFF"""
+    private val PEM_BLOCK_REGEX = Regex(
+        """-----BEGIN [A-Z0-9 ]+-----[\s\S]*?(?:-----END [A-Z0-9 ]+-----|$)"""
+    )
+    private val MDNS_SERVICE_REGEX = Regex(
+        """\badb-[A-Za-z0-9_-]+(?:\._adb-tls-(?:pairing|connect)\._tcp(?:\.local\.?)?)?\b""",
+        RegexOption.IGNORE_CASE
+    )
     private val IPV4_WITH_OPTIONAL_PORT_REGEX = Regex(
         """\b(?:\d{1,3}\.){3}\d{1,3}(?::\d{1,5})?\b"""
     )
     private val IPV6_REGEX = Regex(
-        """\[?[0-9a-fA-F]{0,4}:[0-9a-fA-F:]{2,}\]?(?::\d{1,5})?"""
+        """(?<![A-Za-z0-9_])\[?(?:(?:[0-9a-fA-F]{1,4}:){2,7}[0-9a-fA-F]{0,4}|[0-9a-fA-F]{0,4}::[0-9a-fA-F:]{0,39})(?:%[A-Za-z0-9._-]+)?\]?(?::\d{1,5})?(?![A-Za-z0-9_])"""
     )
     private val SENSITIVE_PORT_KV_REGEX = Regex(
         """\b(pairingPort|connectPort|remotePort|localPort|adbPort|port)\s*[:=]\s*[0-9\u0660-\u0669\u06F0-\u06F9]{1,5}\b""",
         RegexOption.IGNORE_CASE
     )
     private val PAIRING_CODE_KV_REGEX = Regex(
-        """\b(pairingCode|pairing_code)\s*[:=]\s*["']?[$BIDI_CHARS \t]*[0-9\u0660-\u0669\u06F0-\u06F9](?:[$BIDI_CHARS \t\u00A0\-\u2013\u2014]*[0-9\u0660-\u0669\u06F0-\u06F9])*["']?""",
+        """\b(pairingCode|pairing_code|code)\s*[:=]\s*["']?[$BIDI_CHARS \t]*[0-9\u0660-\u0669\u06F0-\u06F9](?:[$BIDI_CHARS \t\u00A0\-\u2013\u2014]*[0-9\u0660-\u0669\u06F0-\u06F9]){3,}["']?""",
         RegexOption.IGNORE_CASE
     )
     private val SENSITIVE_KV_REGEX = Regex(
@@ -41,6 +49,12 @@ object ActivationAttemptSummary {
     private val SIX_PLUS_DIGIT_CODE_REGEX = Regex(
         """[0-9\u0660-\u0669\u06F0-\u06F9](?:[$BIDI_CHARS \-\u2013\u2014]*[0-9\u0660-\u0669\u06F0-\u06F9]){5,}"""
     )
+    private val SAFE_NUMERIC_KV_PREFIX_REGEX = Regex(
+        """\b(?:durationMs|executionTimeMs|unlockAt|requestedAt|timestamp|opId|elapsedMs|timeoutMs)\s*[:=]\s*$""",
+        RegexOption.IGNORE_CASE
+    )
+    private val ISO_DATE_PREFIX_REGEX = Regex("""^(\d{4}-\d{2}-\d{2})([\sT]+)(.+)$""")
+    private val ISO_DATE_REGEX = Regex("""^\d{4}-\d{2}-\d{2}$""")
     private val KV_EXTRACT_REGEX = Regex("""\b([A-Za-z][A-Za-z0-9_]*)=([^\s,;|)]+)""")
 
     enum class TerminalStatus {
@@ -87,15 +101,17 @@ object ActivationAttemptSummary {
      */
     fun sanitizeActivationDetail(raw: String?): String {
         if (raw.isNullOrBlank()) return ""
-        var text = TelemetryRedactor.redactEmails(raw.trim())
+        var text = PEM_BLOCK_REGEX.replace(raw.trim(), "[REDACTED_KEY]")
+        text = TelemetryRedactor.redactEmails(text)
+        text = MDNS_SERVICE_REGEX.replace(text, "[REDACTED_SERVICE]")
+        text = SENSITIVE_PORT_KV_REGEX.replace(text) { match ->
+            "${match.groupValues[1]}=[REDACTED_PORT]"
+        }
         text = IPV4_WITH_OPTIONAL_PORT_REGEX.replace(text, "[REDACTED_IP]")
         text = IPV6_REGEX.replace(text) { match ->
             val candidate = match.value
             // Avoid redacting timestamps like 14:22:05 (pure digits with 2 colons and length 8).
             if (candidate.matches(Regex("""\d{2}:\d{2}:\d{2}"""))) candidate else "[REDACTED_IP]"
-        }
-        text = SENSITIVE_PORT_KV_REGEX.replace(text) { match ->
-            "${match.groupValues[1]}=[REDACTED_PORT]"
         }
         text = PAIRING_CODE_KV_REGEX.replace(text) { match ->
             "${match.groupValues[1]}=[REDACTED]"
@@ -103,18 +119,40 @@ object ActivationAttemptSummary {
         text = SENSITIVE_KV_REGEX.replace(text) { match ->
             val key = match.groupValues[1]
             val value = match.groupValues[2]
-            // Preserve short non-sensitive numeric error codes (e.g., NSD error code=3 or code=7).
-            if (key.equals("code", ignoreCase = true) && value.length <= 3 && value.all { it.isDigit() || it == '-' }) {
+            if (value.startsWith("[REDACTED") || value.contains("***")) {
+                match.value
+            } else if (key.equals("code", ignoreCase = true) && value.length <= 3 && value.all { it.isDigit() || it == '-' }) {
+                // Preserve short non-sensitive numeric error codes (e.g., NSD error code=3 or code=7).
                 match.value
             } else {
                 "$key=[REDACTED]"
             }
         }
         text = SIX_PLUS_DIGIT_CODE_REGEX.replace(text) { match ->
-            val digitsOnly = match.value.count { ch ->
-                ch in '0'..'9' || ch in '\u0660'..'\u0669' || ch in '\u06F0'..'\u06F9'
+            if (ISO_DATE_REGEX.matches(match.value)) {
+                match.value
+            } else {
+                val isoPrefixMatch = ISO_DATE_PREFIX_REGEX.matchEntire(match.value)
+                if (isoPrefixMatch != null) {
+                    val datePart = isoPrefixMatch.groupValues[1]
+                    val sep = isoPrefixMatch.groupValues[2]
+                    val tail = isoPrefixMatch.groupValues[3]
+                    val tailDigits = tail.count { ch ->
+                        ch in '0'..'9' || ch in '\u0660'..'\u0669' || ch in '\u06F0'..'\u06F9'
+                    }
+                    if (tailDigits >= 6) "$datePart$sep[REDACTED_CODE]" else match.value
+                } else {
+                    val prefix = text.substring(0, match.range.first)
+                    if (SAFE_NUMERIC_KV_PREFIX_REGEX.containsMatchIn(prefix)) {
+                        match.value
+                    } else {
+                        val digitsOnly = match.value.count { ch ->
+                            ch in '0'..'9' || ch in '\u0660'..'\u0669' || ch in '\u06F0'..'\u06F9'
+                        }
+                        if (digitsOnly >= 6) "[REDACTED_CODE]" else match.value
+                    }
+                }
             }
-            if (digitsOnly >= 6) "[REDACTED_CODE]" else match.value
         }
         return text
     }
@@ -123,11 +161,17 @@ object ActivationAttemptSummary {
         pairingEvents: List<DiagnosticEventDto>,
         liveState: ActivationOperationState
     ): Snapshot {
-        // Normalize newest-first order regardless of caller ordering.
-        val newestFirst = pairingEvents.sortedByDescending { it.timestamp }
+        // Filter out unrelated Guardian/Ward accountability TAG_PAIRING events and normalize
+        // newest-first order with deterministic id DESC tie-breaking for same-ms events.
+        val newestFirst = pairingEvents
+            .filterNot { isAccountabilityEvent(it.actionName) }
+            .sortedWith(compareByDescending<DiagnosticEventDto> { it.timestamp }.thenByDescending { it.id })
 
         // Pass 1: Global/environment counters kept separate from any single attempt.
-        val denialCounts = linkedMapOf<String, Int>()
+        // Track channel-level stops vs detailed NSD failures separately so a single denial emitting
+        // both MDNS_DISCOVERY_START_FAILED and MDNS_CHANNEL_STOPPED is never double-counted.
+        val channelStopCounts = linkedMapOf<String, Int>()
+        val detailDenialCounts = linkedMapOf<String, Int>()
         var latestWizardContext = "-"
         var latestDisabledReason = "-"
 
@@ -137,10 +181,12 @@ object ActivationAttemptSummary {
             val kv = parseKeyValues(safeMeta)
 
             if (isDiscoveryDenialEvent(action)) {
-                val channel = kv["channel"] ?: "unknown"
-                val reason = kv["reason"] ?: "UNKNOWN"
-                val key = "$channel:$reason"
-                denialCounts[key] = (denialCounts[key] ?: 0) + 1
+                val key = normalizedDenialBucketKey(action, kv)
+                if (isChannelLevelDenialAction(action)) {
+                    channelStopCounts[key] = (channelStopCounts[key] ?: 0) + 1
+                } else {
+                    detailDenialCounts[key] = (detailDenialCounts[key] ?: 0) + 1
+                }
             }
 
             if (latestWizardContext == "-" && action == "WIZARD_OPENED" && safeMeta.isNotEmpty()) {
@@ -153,8 +199,19 @@ object ActivationAttemptSummary {
             }
         }
 
+        val denialCounts = linkedMapOf<String, Int>()
+        val allDenialKeys = linkedSetOf<String>().apply {
+            addAll(channelStopCounts.keys)
+            addAll(detailDenialCounts.keys)
+        }
+        for (key in allDenialKeys) {
+            denialCounts[key] = maxOf(channelStopCounts[key] ?: 0, detailDenialCounts[key] ?: 0)
+        }
+
         // Pass 2: Isolate ONLY the latest attempt's events so fields and outcomes from older
-        // attempts (opId, port sources, flow, terminal status) are never borrowed into a newer one.
+        // attempts (opId, port sources, flow, terminal status) are never borrowed into a newer one,
+        // while allowing same-attempt companion outcome events (e.g. PROMOTION_SUCCESS right before
+        // ACTIVATION_ATTEMPT_OUTCOME) without losing PAIR_SUBMITTED port sources.
         var latestFlowMode = liveState.flowMode?.name ?: "UNKNOWN"
         var sliceOpId: String? = if (liveState.isActive && liveState.operationId > 0L) {
             liveState.operationId.toString()
@@ -166,6 +223,8 @@ object ActivationAttemptSummary {
         var connectPortSource = "UNKNOWN"
         var lastStageReached = if (liveState.stage != ActivationOperationStage.IDLE) liveState.stage.name else "-"
         var terminalFromEvents: TerminalStatus? = null
+        var sawCanonicalOutcome = false
+        var sawCompanionOutcome = false
         var sawAttemptStartInSlice = false
         var sawPairSubmittedInSlice = false
         var sliceStarted = liveState.isActive
@@ -180,19 +239,37 @@ object ActivationAttemptSummary {
             val terminal = classifyTerminalEvent(action, event.isSuccess, kv)
 
             if (terminal != null) {
-                if (sliceStarted || terminalFromEvents != null) break
-                if (eventOpId != null && sliceOpId != null && eventOpId != sliceOpId) break
-                terminalFromEvents = terminal
-                sliceStarted = true
-                if (sliceOpId == null && eventOpId != null) {
-                    sliceOpId = eventOpId
-                    latestAttemptId = "op-$eventOpId"
+                if (action == "ACTIVATION_ATTEMPT_OUTCOME") {
+                    if (sliceStarted || terminalFromEvents != null) break
+                    if (eventOpId != null && sliceOpId != null && eventOpId != sliceOpId) break
+                    terminalFromEvents = terminal
+                    sawCanonicalOutcome = true
+                    sliceStarted = true
+                    if (sliceOpId == null && eventOpId != null) {
+                        sliceOpId = eventOpId
+                        latestAttemptId = "op-$eventOpId"
+                    }
+                    if (latestFlowMode == "UNKNOWN") kv["flow"]?.let { latestFlowMode = it }
+                    if (lastStageReached == "-") kv["stage"]?.let { lastStageReached = it }
+                    if (pairingPortSource == "UNKNOWN") kv["pairingPortSource"]?.let { pairingPortSource = it }
+                    if (connectPortSource == "UNKNOWN") kv["connectPortSource"]?.let { connectPortSource = it }
+                    continue
+                } else {
+                    // Companion outcome emitted inside the lock immediately before ACTIVATION_ATTEMPT_OUTCOME.
+                    if (sawAttemptStartInSlice) break
+                    if (eventOpId != null && sliceOpId != null && eventOpId != sliceOpId) break
+                    if (sawCanonicalOutcome && !sawCompanionOutcome) {
+                        sawCompanionOutcome = true
+                        continue
+                    }
+                    if (sliceStarted || terminalFromEvents != null) break
+                    terminalFromEvents = terminal
+                    sawCompanionOutcome = true
+                    sliceStarted = true
+                    if (latestFlowMode == "UNKNOWN") kv["flow"]?.let { latestFlowMode = it }
+                    if (lastStageReached == "-") kv["stage"]?.let { lastStageReached = it }
+                    continue
                 }
-                if (latestFlowMode == "UNKNOWN") kv["flow"]?.let { latestFlowMode = it }
-                if (lastStageReached == "-") kv["stage"]?.let { lastStageReached = it }
-                if (pairingPortSource == "UNKNOWN") kv["pairingPortSource"]?.let { pairingPortSource = it }
-                if (connectPortSource == "UNKNOWN") kv["connectPortSource"]?.let { connectPortSource = it }
-                continue
             }
 
             if (eventOpId != null && sliceOpId != null && eventOpId != sliceOpId) break
@@ -217,7 +294,6 @@ object ActivationAttemptSummary {
             liveState.isActive -> TerminalStatus.IN_PROGRESS
             terminalFromEvents != null -> terminalFromEvents
             sawAttemptStartInSlice -> TerminalStatus.INTERRUPTED_BEFORE_OUTCOME
-            liveState.stage == ActivationOperationStage.COMPLETED -> TerminalStatus.VERIFIED_SUCCESS
             liveState.stage == ActivationOperationStage.CANCELLED -> TerminalStatus.CANCELLED
             liveState.stage == ActivationOperationStage.FAILED -> TerminalStatus.FAILED
             else -> TerminalStatus.NONE
@@ -250,7 +326,7 @@ object ActivationAttemptSummary {
         )
     }
 
-    fun formatMarkdownSection(snapshot: Snapshot): String {
+    fun formatMarkdownSection(snapshot: Snapshot, readError: Boolean = false): String {
         val sb = StringBuilder()
         sb.appendLine("## 5b. Wireless ADB Activation Summary (ملخص التفعيل اللاسلكي)")
         sb.appendLine("| Diagnostic Field | Value |")
@@ -271,7 +347,10 @@ object ActivationAttemptSummary {
             sb.appendLine("| **Wizard Open Context** | `${cell(snapshot.latestWizardContext)}` |")
         }
         sb.appendLine()
-        if (snapshot.compactedTimeline.isNotEmpty()) {
+        if (readError) {
+            sb.appendLine("[WARN] *READ_ERROR querying activation telemetry events from SQLite.*")
+            sb.appendLine()
+        } else if (snapshot.compactedTimeline.isNotEmpty()) {
             sb.appendLine("### Compact Activation Timeline (آخر مراحل التفعيل المختصرة)")
             sb.appendLine("| Timestamp | Action | Count | Status | Sanitized Details |")
             sb.appendLine("| :--- | :--- | :---: | :---: | :--- |")
@@ -304,7 +383,7 @@ object ActivationAttemptSummary {
             }
             if (isDiscoveryDenialEvent(event.actionName)) {
                 val kv = parseKeyValues(sanitizedMeta)
-                val bucketKey = "${event.actionName}|${kv["channel"] ?: "?"}|${kv["reason"] ?: "?"}"
+                val bucketKey = "${event.actionName}|${normalizedDenialBucketKey(event.actionName, kv)}"
                 val existingIdx = denialBucketIndex[bucketKey]
                 if (existingIdx != null) {
                     val prev = rows[existingIdx]
@@ -321,10 +400,41 @@ object ActivationAttemptSummary {
         return rows
     }
 
-    private fun isDiscoveryDenialEvent(action: String): Boolean =
+    private fun isAccountabilityEvent(action: String): Boolean =
+        action == "CODE_REGISTERED" ||
+            action == "PAIR_SUCCESS" ||
+            action == "PAIR_FAILED" ||
+            action.startsWith("SUPERVISION_") ||
+            action.startsWith("WARD_") ||
+            action.startsWith("GUARDIAN_") ||
+            action.startsWith("BREAKOUT_") ||
+            action.startsWith("DEACTIVATION_") ||
+            action.startsWith("UNLOCK_REQUEST_")
+
+    private fun isChannelLevelDenialAction(action: String): Boolean =
         action == "MDNS_CHANNEL_STOPPED" ||
+            action == "CONNECT_DISCOVERY_DENIED" ||
             action == "MDNS_DISCOVERY_DENIED" ||
             action == "MDNS_CHANNEL_FAILED"
+
+    private fun isDiscoveryDenialEvent(action: String): Boolean =
+        isChannelLevelDenialAction(action) ||
+            action == "MDNS_DISCOVERY_START_FAILED" ||
+            action == "MDNS_CALLBACK_REGISTRATION_FAILED" ||
+            action == "MDNS_RESOLVE_PERMISSION_DENIED"
+
+    private fun normalizedDenialBucketKey(action: String, kv: Map<String, String>): String {
+        val rawChannel = kv["channel"] ?: if (action == "CONNECT_DISCOVERY_DENIED") "connect" else "unknown"
+        val channel = rawChannel.lowercase(Locale.ROOT)
+        val reason = kv["reason"]
+            ?: kv["class"]
+            ?: if (action == "MDNS_RESOLVE_PERMISSION_DENIED" || action == "CONNECT_DISCOVERY_DENIED") {
+                "PERMISSION_DENIED"
+            } else {
+                "UNKNOWN"
+            }
+        return "$channel:$reason"
+    }
 
     private fun isAttemptScopedEvent(action: String): Boolean =
         isAttemptStartAction(action) ||
@@ -332,10 +442,19 @@ object ActivationAttemptSummary {
             action == "SILENT_UPGRADE_PAIR_TLS_SUCCESS" ||
             action == "ACTIVATION_ATTEMPT_OUTCOME" ||
             action == "PROMOTION_SUCCESS" ||
+            action == "PROMOTION_SUCCESS_AFTER_TIMEOUT" ||
+            action == "PROMOTION_SUCCESS_AFTER_USER_CLEANUP" ||
             action == "SILENT_UPGRADE_SUCCESS" ||
+            action == "SILENT_UPGRADE_ADB_SUCCESS" ||
             action == "PROMOTION_PARTIAL_SUCCESS" ||
+            action == "PROMOTION_PARTIAL_SUCCESS_AFTER_USER_CLEANUP" ||
+            action == "SILENT_UPGRADE_ADB_PARTIAL" ||
             action == "PROMOTION_FAILED" ||
-            action == "SILENT_UPGRADE_FAILED"
+            action == "PROMOTION_FAILURE" ||
+            action == "PROMOTION_FAILURE_AFTER_USER_CLEANUP" ||
+            action == "PROMOTION_TIMEOUT" ||
+            action == "SILENT_UPGRADE_FAILED" ||
+            action == "SILENT_UPGRADE_ADB_FAILURE"
 
     private fun isAttemptStartAction(action: String): Boolean =
         action == "PAIR_SUBMITTED" ||
@@ -367,11 +486,22 @@ object ActivationAttemptSummary {
                 else -> TerminalStatus.FAILED
             }
         }
-        return when {
-            action == "PROMOTION_SUCCESS" || action == "SILENT_UPGRADE_SUCCESS" ->
+        return when (action) {
+            "PROMOTION_SUCCESS",
+            "PROMOTION_SUCCESS_AFTER_TIMEOUT",
+            "PROMOTION_SUCCESS_AFTER_USER_CLEANUP",
+            "SILENT_UPGRADE_SUCCESS",
+            "SILENT_UPGRADE_ADB_SUCCESS" ->
                 if (isSuccess) TerminalStatus.VERIFIED_SUCCESS else TerminalStatus.FAILED
-            action == "PROMOTION_PARTIAL_SUCCESS" -> TerminalStatus.PARTIAL_SUCCESS
-            action == "PROMOTION_FAILED" || action == "SILENT_UPGRADE_FAILED" -> TerminalStatus.FAILED
+            "PROMOTION_PARTIAL_SUCCESS",
+            "PROMOTION_PARTIAL_SUCCESS_AFTER_USER_CLEANUP",
+            "SILENT_UPGRADE_ADB_PARTIAL" -> TerminalStatus.PARTIAL_SUCCESS
+            "PROMOTION_FAILED",
+            "PROMOTION_FAILURE",
+            "PROMOTION_FAILURE_AFTER_USER_CLEANUP",
+            "PROMOTION_TIMEOUT",
+            "SILENT_UPGRADE_FAILED",
+            "SILENT_UPGRADE_ADB_FAILURE" -> TerminalStatus.FAILED
             else -> null
         }
     }

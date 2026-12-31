@@ -129,9 +129,9 @@ internal class BoundedTlsPacketTransport private constructor(
     }
 
     private fun rethrowClassifiedRecvFailure(error: AdbException.Transport): Nothing {
-        if (guard.timedOut) {
-            throw AdbException.Timeout("ADB session timed out while receiving packet")
-        }
+        // Never map a watchdog-closed socket to AdbException.Timeout here: AdbConnection.ioLoop
+        // treats Timeout as a retryable poll timeout and would spin on the closed socket.
+        // AdbSessionConnector arbitrates guard.arbitrateCompletion() == TIMED_OUT into Timeout.
         val alert = findTlsFatalAlert(error)
         if (alert != null && isCertRejectionAlert(alert)) {
             throw AdbException.NotPaired("Peer rejected TLS certificate", error)

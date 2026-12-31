@@ -332,4 +332,17 @@ class WirelessAdbRequestRoutingTest {
             valid
         )
     }
+
+    @Test
+    fun finalReview_c3_idleServiceManualFallbackUsesSurvivingNotificationIdDistinctFrom9902() {
+        val activeId = AdbPairingOutcomeDispatcher.resolveManualFallbackNotificationId(surviveServiceStop = false)
+        val survivingId = AdbPairingOutcomeDispatcher.resolveManualFallbackNotificationId(surviveServiceStop = true)
+        assertEquals(AdbPairingNotificationService.PAIRING_PROMPT_NOTIFICATION_ID, activeId)
+        assertEquals(NotificationRegistry.EVENT_STALE_PAIRING_REPLY_ID, survivingId)
+        assertNotEquals(
+            "Manual fallback posted before stopping an idle service must survive cancelling 9902",
+            AdbPairingNotificationService.PAIRING_PROMPT_NOTIFICATION_ID,
+            survivingId
+        )
+    }
 }

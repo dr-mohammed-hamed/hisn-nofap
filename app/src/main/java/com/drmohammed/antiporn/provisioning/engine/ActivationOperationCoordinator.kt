@@ -152,6 +152,14 @@ class ActivationOperationCoordinator {
 
         return try {
             val value = block(handle)
+            val cancelledBeforeMutation = synchronized(stateLock) {
+                activeOperationId == opId &&
+                    activeCancellationRequested &&
+                    !_state.value.stage.isSystemMutationOrBeyond()
+            }
+            if (cancelledBeforeMutation) {
+                throw CancellationException("Activation operation cancelled by owner")
+            }
             completedValue = value
             hasCompletedValue = true
             terminalClassification = outcomeClassifier(value)
@@ -207,7 +215,7 @@ class ActivationOperationCoordinator {
                         operationMutex.unlock()
                         _state.value = terminalState
                     } else {
-                        operationMutex.unlock()
+                        if (operationMutex.isLocked) runCatching { operationMutex.unlock() }
                     }
                 }
             }

@@ -300,4 +300,63 @@ class ActivationAttemptSummaryTest {
         }
         assertTrue("Diagnostic NSD error code=7 must be preserved", md.contains("code=7"))
     }
+
+    @Test
+    fun finalReview_c6_m5_redactionPreservesDiagnosticsHandlesLegacyPathDualTerminalAndDeduplicatesDenials() {
+        // C6: Preserve real diagnostic error formats & durationMs while stripping spaced code=, PEM, IPv6 zone, and bare mDNS names.
+        val sample = "FAIL:AdbException:bad_cert, pairing:ACCESS_DENIED, stage:FAILED, code=7, code:12, " +
+            "durationMs=120500, ts=2026-12-31 14:22:05, " +
+            "code=1234 56, fe80::1a2b%wlan0, adb-R58N-phone._adb-tls-pairing._tcp, " +
+            "privateKey=-----BEGIN PRIVATE KEY-----\nMIIEvSecretBody\n-----END PRIVATE KEY-----"
+        val clean = ActivationAttemptSummary.sanitizeActivationDetail(sample)
+
+        assertTrue("Must preserve FAIL:AdbException:bad_cert: $clean", clean.contains("FAIL:AdbException:bad_cert"))
+        assertTrue("Must preserve pairing:ACCESS_DENIED: $clean", clean.contains("pairing:ACCESS_DENIED"))
+        assertTrue("Must preserve stage:FAILED: $clean", clean.contains("stage:FAILED"))
+        assertTrue("Must preserve code=7: $clean", clean.contains("code=7"))
+        assertTrue("Must preserve code:12: $clean", clean.contains("code:12"))
+        assertTrue("Must preserve durationMs=120500: $clean", clean.contains("durationMs=120500"))
+        assertTrue("Must preserve ISO date & time: $clean", clean.contains("2026-12-31 14:22:05"))
+        for (secret in listOf("1234", "56", "fe80", "wlan0", "adb-R58N-phone", "MIIEvSecretBody")) {
+            assertFalse("Sanitized output leaked '$secret': $clean", clean.contains(secret))
+        }
+
+        // C6: Legacy §5 TAG_PAIRING export path (AiTelemetryReporter.formatEventDetails) must apply identical redaction.
+        val legacyRow = AiTelemetryReporter.formatEventDetails(
+            event(ts = 500L, action = "PAIR_SUBMITTED", details = "code=1234 56, pairingPort=37123, host=192.168.1.42:41234, durationMs=120500")
+        )
+        for (secret in listOf("1234", "56", "37123", "41234", "192.168.1.42")) {
+            assertFalse("Legacy §5 row leaked '$secret': $legacyRow", legacyRow.contains(secret))
+        }
+        assertTrue("Legacy §5 row must keep durationMs=120500: $legacyRow", legacyRow.contains("durationMs=120500"))
+
+        // M5: Dual-terminal (PROMOTION_SUCCESS + ACTIVATION_ATTEMPT_OUTCOME in same ms) keeps PAIR_SUBMITTED port sources,
+        // does not mix older attempt, filters accountability events, and deduplicates paired channel denials.
+        val events = listOf(
+            DiagnosticEventDto(id = 1, timestamp = 1_000L, tag = BlackBoxRecorder.TAG_PAIRING, actionName = "PAIR_SUBMITTED", executionTimeMs = 0L, isSuccess = true, contextMetadata = "flow=DEVICE_OWNER_PROVISIONING, pairingPortSource=MDNS, connectPortSource=MDNS"),
+            DiagnosticEventDto(id = 2, timestamp = 1_500L, tag = BlackBoxRecorder.TAG_PAIRING, actionName = "ACTIVATION_ATTEMPT_OUTCOME", executionTimeMs = 100L, isSuccess = false, contextMetadata = "opId=1, flow=DEVICE_OWNER_PROVISIONING, stage=CONNECTING, outcome=FAILED"),
+            DiagnosticEventDto(id = 3, timestamp = 2_000L, tag = BlackBoxRecorder.TAG_PAIRING, actionName = "PAIR_SUBMITTED", executionTimeMs = 0L, isSuccess = true, contextMetadata = "flow=DEVICE_OWNER_PROVISIONING, pairingPortSource=MANUAL, connectPortSource=MANUAL"),
+            DiagnosticEventDto(id = 4, timestamp = 2_500L, tag = BlackBoxRecorder.TAG_PAIRING, actionName = "PROMOTION_SUCCESS", executionTimeMs = 120_500L, isSuccess = true),
+            DiagnosticEventDto(id = 5, timestamp = 2_500L, tag = BlackBoxRecorder.TAG_PAIRING, actionName = "ACTIVATION_ATTEMPT_OUTCOME", executionTimeMs = 120_500L, isSuccess = true, contextMetadata = "opId=2, flow=DEVICE_OWNER_PROVISIONING, stage=VERIFYING, outcome=VERIFIED_SUCCESS, durationMs=120500"),
+            DiagnosticEventDto(id = 6, timestamp = 2_600L, tag = BlackBoxRecorder.TAG_PAIRING, actionName = "MDNS_DISCOVERY_START_FAILED", executionTimeMs = 0L, isSuccess = false, contextMetadata = "channel=Pairing, code=7, class=PERMISSION_DENIED"),
+            DiagnosticEventDto(id = 7, timestamp = 2_601L, tag = BlackBoxRecorder.TAG_PAIRING, actionName = "MDNS_CHANNEL_STOPPED", executionTimeMs = 0L, isSuccess = false, contextMetadata = "channel=pairing, reason=PERMISSION_DENIED, code=7"),
+            DiagnosticEventDto(id = 8, timestamp = 2_700L, tag = BlackBoxRecorder.TAG_PAIRING, actionName = "BREAKOUT_REQUEST_FAILED", executionTimeMs = 0L, isSuccess = false, errorDetails = "unrelated accountability event")
+        )
+        val snap = ActivationAttemptSummary.summarize(events, ActivationOperationState())
+        assertEquals(ActivationAttemptSummary.TerminalStatus.VERIFIED_SUCCESS, snap.terminalStatus)
+        assertEquals("op-2", snap.latestAttemptId)
+        assertEquals("MANUAL", snap.pairingPortSource)
+        assertEquals("MANUAL", snap.connectPortSource)
+        assertEquals("Paired start-failed + channel-stopped must count once without double-counting", 1, snap.discoveryDenialCounts["pairing:PERMISSION_DENIED"])
+        assertFalse("Accountability events must be excluded from §5b timeline", snap.compactedTimeline.any { it.actionName == "BREAKOUT_REQUEST_FAILED" })
+
+        // M5: Missing outcome evidence (even when liveState.stage == COMPLETED) must NEVER fabricate VERIFIED_SUCCESS.
+        val noEventCompleted = ActivationAttemptSummary.summarize(
+            emptyList(),
+            ActivationOperationState(stage = ActivationOperationStage.COMPLETED)
+        )
+        assertEquals(ActivationAttemptSummary.TerminalStatus.NONE, noEventCompleted.terminalStatus)
+        val readErrMd = ActivationAttemptSummary.formatMarkdownSection(noEventCompleted, readError = true)
+        assertTrue(readErrMd.contains("READ_ERROR"))
+    }
 }

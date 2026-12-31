@@ -11,6 +11,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -18,6 +19,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -612,5 +614,52 @@ class ActivationOperationCoordinatorTest {
         } finally {
             scope.cancel()
         }
+    }
+
+    @Test
+    fun finalReview_m2_cancellationAcceptedBeforeNonMutatingReturn_resolvesCancelledWithoutNormalFailure() = runBlocking {
+        val started = CompletableDeferred<Long>()
+        val allowReturn = CompletableDeferred<Unit>()
+        var observedCancellationKind: ActivationCancellationKind? = null
+        var observedValue: PromotionResult? = null
+
+        val opJob = launch(Dispatchers.Default) {
+            try {
+                coordinator.runExclusive(
+                    flowMode = WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING,
+                    owner = ActivationOperationOwner.WIZARD_UI,
+                    kind = ActivationOperationKind.PROMOTE_EXISTING_KEY,
+                    outcomeClassifier = ActivationOperationCoordinator::classifyPromotionResult,
+                    onBeforeUnlock = { value, cancelKind ->
+                        observedValue = value
+                        observedCancellationKind = cancelKind
+                    }
+                ) { handle ->
+                    handle.transitionStage(ActivationOperationStage.CONNECTING)
+                    started.complete(handle.operationId)
+                    // Non-cancellable wait simulating a blocking call returning right after cancel is accepted.
+                    withContext(NonCancellable) { allowReturn.await() }
+                    PromotionResult.Failure("connect timeout", reason = PromotionFailureReason.CONNECT_PORT_TIMEOUT)
+                }
+            } catch (_: CancellationException) {
+                // Expected on explicit cancellation.
+            }
+        }
+
+        val opId = started.await()
+        val cancelResult = coordinator.requestCancellation(expectedOperationId = opId, requesterOwner = ActivationOperationOwner.WIZARD_UI)
+        assertEquals(CancelRequestResult.Cancelled(opId), cancelResult)
+        allowReturn.complete(Unit)
+        opJob.join()
+
+        assertEquals(
+            "Accepted cancel must reach onBeforeUnlock as EXPLICIT_USER_CANCEL, never NONE",
+            ActivationCancellationKind.EXPLICIT_USER_CANCEL,
+            observedCancellationKind
+        )
+        assertNull("Cancelled operation must not pass a normal Failure value into onBeforeUnlock", observedValue)
+        assertEquals(ActivationOperationStage.CANCELLED, coordinator.state.value.stage)
+        assertTrue(coordinator.state.value.cancellationRequested)
+        assertFalse(coordinator.isOperationActive)
     }
 }

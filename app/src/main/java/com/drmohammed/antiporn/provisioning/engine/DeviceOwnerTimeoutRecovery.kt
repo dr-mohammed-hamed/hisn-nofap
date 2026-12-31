@@ -28,7 +28,7 @@ internal object DeviceOwnerTimeoutRecovery {
 
     suspend fun resolve(
         appContext: Context,
-        te: TimeoutCancellationException,
+        te: Throwable,
         totalDurationMs: Long,
         timeoutMs: Long,
         allowDoTimeoutSuccessRecovery: Boolean,

@@ -280,6 +280,9 @@ class ProvisioningWizardActivity : AppCompatActivity() {
             )
             recoveryCoordinator.restoreState(savedInstanceState)
             outcomeDialogs.restoreState(savedInstanceState, this, ::executeRetryAlreadyPaired, coachBridge::askAiForError)
+            // Fields set saveEnabled="false"; clear stale invalid-input flags after recreation
+            // so blank/restored manual port boxes match ViewModel state.
+            viewModel.updateManualPortValidation(pairingInvalid = false, connectInvalid = false)
         }
 
         val restoredJson = savedInstanceState?.getString(KEY_PENDING_BLOCKING_USERS_JSON) ?: viewModel.uiState.value.pendingBlockingUsersJson
@@ -710,16 +713,24 @@ class ProvisioningWizardActivity : AppCompatActivity() {
                         DANGER_ACTION_PAIR -> {
                             val s = viewModel.uiState.value
                             val opState = viewModel.operationState.value
+                            val fallbackCode = viewBinder.currentPairingCode().ifBlank { pendingCode.orEmpty() }
                             val decision = viewBinder.evaluateDecision(
                                 state = s.copy(isPromoting = isOperationBusy(s, opState)),
                                 opState = opState,
                                 isWifiValid = isWifiValid,
-                                hasPendingFreezeRecovery = recoveryCoordinator.hasPendingFreezeRecovery
+                                hasPendingFreezeRecovery = recoveryCoordinator.hasPendingFreezeRecovery,
+                                rawPairingCodeOverride = fallbackCode
                             )
                             val code = decision.validation.codeResult.validCodeOrNull
-                                ?: ActivationInputValidator.validatePairingCode(pendingCode).validCodeOrNull
                             if (decision.primaryActionEnabled && code != null) {
                                 executePairingAndPromotion(code)
+                            } else if (code == null) {
+                                HisnFeedback.show(
+                                    findViewById(android.R.id.content),
+                                    R.string.provisioning_disabled_enter_code,
+                                    HisnFeedback.Severity.INFO
+                                )
+                                viewBinder.focusPairingCodeInput()
                             }
                         }
                     }
@@ -1023,7 +1034,20 @@ class ProvisioningWizardActivity : AppCompatActivity() {
             viewModel.uiState.value.effectivePairingPort() > 0,
             isWirelessStepDone = isDevOptionsEnabled() && viewModel.uiState.value.isWirelessDebuggingEnabled
         )
-        viewBinder.updateRadarUi(this, viewModel.uiState.value)
+        val resumeState = viewModel.uiState.value
+        val resumeOpState = viewModel.operationState.value
+        val resumeDecision = viewBinder.evaluateDecision(
+            state = resumeState.copy(isPromoting = isOperationBusy(resumeState, resumeOpState)),
+            opState = resumeOpState,
+            isWifiValid = isWifiValid,
+            hasPendingFreezeRecovery = recoveryCoordinator.hasPendingFreezeRecovery
+        )
+        viewBinder.updateRadarUi(
+            this,
+            resumeState,
+            isDiscoveryDenied = resumeDecision.isPairingDiscoveryDenied || resumeDecision.isConnectDiscoveryDenied,
+            isDiscoveryUnavailable = resumeDecision.isDiscoveryUnavailable
+        )
         applyChecklistPlan()
         validateInputs()
         outcomeDialogs.reconcilePendingStickyOutcome(
@@ -1146,11 +1170,11 @@ class ProvisioningWizardActivity : AppCompatActivity() {
     private fun handleMultiWindowChange(isInMultiWindow: Boolean) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
             // N15: On API 24–29 keep the legacy card visible even in multi-window mode.
-            viewBinder.updateMultiWindowUi(this, false, viewModel.uiState.value)
+            viewBinder.updateMultiWindowUi(this, false, viewModel.uiState.value, viewModel.operationState.value)
             viewBinder.setupLegacyPureSite()
             return
         }
-        viewBinder.updateMultiWindowUi(this, isInMultiWindow, viewModel.uiState.value)
+        viewBinder.updateMultiWindowUi(this, isInMultiWindow, viewModel.uiState.value, viewModel.operationState.value)
         if (isInMultiWindow) {
             SplitScreenGuideDialogHelper.dismissIfShowing(this)
             val hasPendingOutcome = outcomeDialogs.isAnyShowing() ||

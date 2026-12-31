@@ -129,7 +129,14 @@ internal object AdbConnectSessionController {
                     if (remaining != Long.MAX_VALUE) {
                         val safeReserve = candidateReserveBudgetMs.coerceAtLeast(0L)
                         val bounded = (remaining - safeReserve).coerceAtMost(DEFAULT_TLS_CONNECT_TIMEOUT_MS)
-                        if (bounded <= 0L) break@hostLoop
+                        if (bounded <= 0L) {
+                            if (lastException == null) {
+                                lastException = SocketTimeoutException("Connect budget exhausted")
+                                lastExceptionIsFallback = isFallbackPort
+                                lastExceptionIsExplicit = hasExplicitPort
+                            }
+                            break@hostLoop
+                        }
                         bounded
                     } else {
                         null

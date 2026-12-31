@@ -11,6 +11,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -331,5 +332,45 @@ class AdbConnectionOpenSignalTest {
 
         runFullQueueEarlyReply(reject = false)
         runFullQueueEarlyReply(reject = true)
+    }
+
+    @Test
+    fun finalReview_c1_cancelledOrTimedOutHandshake_stopsReaderAndClosesTransportWithoutSpin() = runBlocking {
+        val readerEntered = CountDownLatch(1)
+        val closed = java.util.concurrent.atomic.AtomicBoolean(false)
+        val recvCalls = AtomicInteger(0)
+        val readerExited = CountDownLatch(1)
+
+        val transport = object : PacketTransport {
+            override fun send(pkt: AdbPacket) = Unit
+            override fun recv(): AdbPacket {
+                recvCalls.incrementAndGet()
+                readerEntered.countDown()
+                try {
+                    while (!closed.get()) {
+                        Thread.sleep(5)
+                    }
+                    throw AdbException.Transport("Socket closed")
+                } finally {
+                    readerExited.countDown()
+                }
+            }
+
+            override fun close() {
+                closed.set(true)
+            }
+        }
+
+        val kp = MemoryKeyProvider()
+        val connectJob = launch(Dispatchers.IO) {
+            AdbConnection.connect(transport, kp, handshakeTimeoutMs = 10_000L, skipInitialCnxn = true)
+        }
+        assertTrue("readerJob must start receiving", readerEntered.await(2, TimeUnit.SECONDS))
+        connectJob.cancel()
+        connectJob.join()
+
+        assertTrue("Cancelling AdbConnection.connect must close transport", closed.get())
+        assertTrue("Cancelling AdbConnection.connect must stop readerJob cleanly", readerExited.await(2, TimeUnit.SECONDS))
+        assertEquals("Closed transport must terminate reader on first recv without spinning", 1, recvCalls.get())
     }
 }

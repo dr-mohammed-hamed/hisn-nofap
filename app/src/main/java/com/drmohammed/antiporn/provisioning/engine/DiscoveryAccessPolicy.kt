@@ -86,7 +86,8 @@ object DiscoveryAccessPolicy {
         if (explicitUserRetry) return true
         return currentStopReason != DiscoveryStopReason.PERMISSION_DENIED &&
             currentStopReason != DiscoveryStopReason.SECURITY_EXCEPTION &&
-            currentStopReason != DiscoveryStopReason.INVALID_CONFIGURATION
+            currentStopReason != DiscoveryStopReason.INVALID_CONFIGURATION &&
+            currentStopReason != DiscoveryStopReason.UNAVAILABLE
     }
 
     fun isDeniedStopReason(stopReason: DiscoveryStopReason): Boolean =
@@ -96,5 +97,6 @@ object DiscoveryAccessPolicy {
     fun isTerminalStopReason(stopReason: DiscoveryStopReason): Boolean =
         stopReason == DiscoveryStopReason.PERMISSION_DENIED ||
             stopReason == DiscoveryStopReason.SECURITY_EXCEPTION ||
-            stopReason == DiscoveryStopReason.INVALID_CONFIGURATION
+            stopReason == DiscoveryStopReason.INVALID_CONFIGURATION ||
+            stopReason == DiscoveryStopReason.UNAVAILABLE
 }

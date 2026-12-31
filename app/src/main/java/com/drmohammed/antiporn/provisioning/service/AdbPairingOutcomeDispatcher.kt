@@ -76,7 +76,7 @@ internal object AdbPairingOutcomeDispatcher {
     internal fun consumeCompletedSilentPostResult(): com.drmohammed.antiporn.provisioning.engine.SilentUpgradePostResult? =
         lastSilentPostResult.getAndSet(null)
 
-    private fun invalidatePendingPrompt() = synchronized(promptNotifyLock) {
+    internal fun invalidatePendingPrompt() = synchronized(promptNotifyLock) {
         promptGeneration.incrementAndGet()
     }
 
@@ -236,16 +236,25 @@ internal object AdbPairingOutcomeDispatcher {
         )
     }
 
+    internal fun resolveManualFallbackNotificationId(surviveServiceStop: Boolean): Int =
+        if (surviveServiceStop) {
+            NotificationRegistry.EVENT_STALE_PAIRING_REPLY_ID
+        } else {
+            AdbPairingNotificationService.PAIRING_PROMPT_NOTIFICATION_ID
+        }
+
     fun notifyMissingLivePortManualFallback(
         context: Context,
         flowMode: WirelessAdbFlowMode = WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING,
         allowDirectEnable: Boolean = false,
-        discoveryDeniedOrUnavailable: Boolean = false
+        discoveryDeniedOrUnavailable: Boolean = false,
+        surviveServiceStop: Boolean = false
     ) {
         invalidatePendingPrompt()
+        val notificationId = resolveManualFallbackNotificationId(surviveServiceStop)
         safeNotify(
             context,
-            AdbPairingNotificationService.PAIRING_PROMPT_NOTIFICATION_ID,
+            notificationId,
             AdbPairingNotificationFactory.buildPairingPromptNotification(
                 context = context,
                 capturedPairingPort = 0,
@@ -334,6 +343,7 @@ internal object AdbPairingOutcomeDispatcher {
         attemptToken: String
     ) = synchronized(promptNotifyLock) {
         if (promptGeneration.get() != token) return@synchronized
+        if (DeviceOwnerPromoter.isPromotionActive) return@synchronized
         cancelStaleReplyReopenNotification(appCtx)
         // Do NOT call nm.cancel(PAIRING_PROMPT_NOTIFICATION_ID) before notify():
         // cancel-then-notify causes One UI and HyperOS to swallow the Heads-Up banner.

@@ -116,16 +116,18 @@ data class SilentUpgradeUiState(
             effectivePairingPort() in 1..65535
     }
 
-    fun canFastPathRetry(): Boolean =
-        !isPromoting &&
+    fun canFastPathRetry(): Boolean {
+        val connectFieldActive = (isManualPortsExpanded || isConnectRecovery) && resumeConnectDiscoveryAttempt == null
+        return !isPromoting &&
             isWifiConnected &&
-            !isManualConnectPortInputInvalid &&
+            !(connectFieldActive && isManualConnectPortInputInvalid) &&
             !hasMatchingManualPorts() &&
             (
                 resumeConnectDiscoveryAttempt != null ||
                     (isConnectRecovery && effectiveConnectPort() in 1..65535) ||
                     (hasSavedPairingKey && (isWirelessDebuggingEnabled || effectiveConnectPort() in 1..65535))
                 )
+    }
 }
 
 sealed class SilentUpgradeEvent {
@@ -343,7 +345,12 @@ class SilentActivationUpgradeViewModel(
         _uiState.update { it.copy(connectDiscoveryAttempt = attempt) }
     }
 
-    fun enterConnectRecovery() {
+    private fun invalidatePendingRecoveryLoad() {
+        recoveryReadSeq.incrementAndGet()
+        recoveryLoadJob?.cancel()
+    }
+
+    private fun applyEnterConnectRecoveryState() {
         _uiState.update {
             if (it.isConnectRecovery && it.resumeConnectDiscoveryAttempt == null) it
             else it.copy(
@@ -353,6 +360,32 @@ class SilentActivationUpgradeViewModel(
                 connectDiscoveryAttempt = 0
             )
         }
+    }
+
+    private fun applyOfferConnectDiscoveryResumeState(attempt: Int) {
+        if (attempt !in 1..2 || _uiState.value.isPromoting || isPromotionActiveCheck()) return
+        _uiState.update {
+            it.copy(
+                isConnectRecovery = true,
+                resumeConnectDiscoveryAttempt = attempt,
+                isManualPortsExpanded = true
+            )
+        }
+    }
+
+    private fun applyExitConnectRecoveryState() {
+        _uiState.update {
+            it.copy(
+                isConnectRecovery = false,
+                resumeConnectDiscoveryAttempt = null,
+                connectDiscoveryAttempt = 0
+            )
+        }
+    }
+
+    fun enterConnectRecovery() {
+        invalidatePendingRecoveryLoad()
+        applyEnterConnectRecoveryState()
     }
 
     /**
@@ -377,36 +410,29 @@ class SilentActivationUpgradeViewModel(
             if (seq < recoveryReadSeq.get() || _uiState.value.isPromoting || isPromotionActiveCheck()) return@launch
             setConnectDiscoveryAttempt(0)
             when (stage) {
-                ConnectRecoveryStore.Stage.MANUAL_REQUIRED -> enterConnectRecovery()
-                ConnectRecoveryStore.Stage.FIRST_PENDING -> offerConnectDiscoveryResume(1)
-                ConnectRecoveryStore.Stage.SECOND_PENDING -> offerConnectDiscoveryResume(2)
-                null -> exitConnectRecovery()
+                ConnectRecoveryStore.Stage.MANUAL_REQUIRED -> applyEnterConnectRecoveryState()
+                ConnectRecoveryStore.Stage.FIRST_PENDING -> applyOfferConnectDiscoveryResumeState(1)
+                ConnectRecoveryStore.Stage.SECOND_PENDING -> applyOfferConnectDiscoveryResumeState(2)
+                null -> applyExitConnectRecoveryState()
             }
         }
     }
 
     fun offerConnectDiscoveryResume(attempt: Int) {
-        if (attempt !in 1..2) return
-        _uiState.update {
-            it.copy(
-                isConnectRecovery = true,
-                resumeConnectDiscoveryAttempt = attempt,
-                isManualPortsExpanded = true
-            )
-        }
+        if (attempt !in 1..2 || _uiState.value.isPromoting || isPromotionActiveCheck()) return
+        invalidatePendingRecoveryLoad()
+        applyOfferConnectDiscoveryResumeState(attempt)
     }
 
     fun exitConnectRecovery() {
-        _uiState.update {
-            it.copy(
-                isConnectRecovery = false,
-                resumeConnectDiscoveryAttempt = null,
-                connectDiscoveryAttempt = 0
-            )
-        }
+        invalidatePendingRecoveryLoad()
+        applyExitConnectRecoveryState()
     }
 
     fun updateManualPorts(pairingPort: Int, connectPort: Int) {
+        if (connectPort in 1..65535) {
+            invalidatePendingRecoveryLoad()
+        }
         _uiState.update {
             it.copy(
                 manualPairingPort = if (pairingPort in 1..65535) pairingPort else 0,
@@ -539,19 +565,20 @@ class SilentActivationUpgradeViewModel(
             emitError(msg)
             return
         }
-        if (state.isManualConnectPortInputInvalid) {
+        val resumeAttempt = state.resumeConnectDiscoveryAttempt
+        val connectFieldActive = (state.isManualPortsExpanded || state.isConnectRecovery) && resumeAttempt == null
+        if (connectFieldActive && state.isManualConnectPortInputInvalid) {
             val msg = safeString(appCtx, R.string.provisioning_manual_port_invalid_range, "Invalid port range.")
             emitError(msg)
             return
         }
-        if (state.hasMatchingManualPorts()) {
+        if (resumeAttempt == null && state.hasMatchingManualPorts()) {
             val msg = safeString(appCtx, R.string.provisioning_manual_ports_same_warning, "Pairing and connect ports cannot match.")
             emitError(msg)
             return
         }
 
         val connectPort = state.explicitManualConnectPort()
-        val resumeAttempt = state.resumeConnectDiscoveryAttempt
         if (state.isConnectRecovery && resumeAttempt == null && state.effectiveConnectPort() !in 1..65535) {
             val msg = safeString(appCtx, R.string.provisioning_disabled_missing_connect_port, "Connect port required.")
             emitError(msg)

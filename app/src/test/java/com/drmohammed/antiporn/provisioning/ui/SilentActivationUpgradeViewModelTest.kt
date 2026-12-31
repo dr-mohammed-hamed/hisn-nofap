@@ -677,4 +677,68 @@ class SilentActivationUpgradeViewModelTest {
             scope.cancel()
         }
     }
+
+    @Test
+    fun `finalReview_c4_m13_collapsedInvalidManualPortAndStaleRecoveryRead_matchPolicy`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val retryCalls = mutableListOf<Int>()
+            val retryCompleted = java.util.concurrent.CountDownLatch(1)
+            val readStarted = java.util.concurrent.CountDownLatch(1)
+            val allowReadFinish = java.util.concurrent.CountDownLatch(1)
+            val vm = createViewModel(
+                scope = scope,
+                retryAction = { _, port, _ ->
+                    retryCalls.add(port)
+                    retryCompleted.countDown()
+                    PromotionResult.Success
+                }
+            ).apply {
+                ioDispatcher = Dispatchers.Unconfined
+                isPromotionActiveCheck = { false }
+                hasSavedPairingKeyCheck = { true }
+                connectRecoveryStageReader = {
+                    readStarted.countDown()
+                    allowReadFinish.await(2, java.util.concurrent.TimeUnit.SECONDS)
+                    null
+                }
+            }
+            vm.updateWifiConnected(true)
+            vm.refreshEnvironmentState(Application())
+            vm.updateDiscoveredPorts(0, 44444)
+            vm.setManualPortsExpanded(true)
+            vm.updateManualPortValidation(pairingInvalid = false, connectInvalid = true)
+            vm.updateManualPorts(0, 41234)
+            vm.setManualPortsExpanded(false)
+
+            // Collapsed invalid manual connect port must neither block Fast-Path nor send hidden port.
+            assertTrue(vm.uiState.value.canFastPathRetry())
+            vm.retryWithExistingPairing(Application(), allowDirectEnable = false)
+            assertTrue(
+                "Collapsed invalid manual port must allow Fast-Path retry to invoke engine",
+                retryCompleted.await(2, java.util.concurrent.TimeUnit.SECONDS)
+            )
+            assertEquals(listOf(0), retryCalls)
+
+            // Wait for retryWithExistingPairing's finally block to clear isPromoting before part 2.
+            val deadlineMs = System.currentTimeMillis() + 2_000L
+            while (vm.uiState.value.isPromoting && System.currentTimeMillis() < deadlineMs) {
+                kotlinx.coroutines.delay(5L)
+            }
+            assertFalse(vm.uiState.value.isPromoting)
+
+            // Stale async recovery read returning null must not overwrite newer enterConnectRecovery or manual port.
+            vm.ioDispatcher = Dispatchers.IO
+            vm.loadConnectRecoveryStateAsync(Application())
+            assertTrue(readStarted.await(2, java.util.concurrent.TimeUnit.SECONDS))
+            vm.enterConnectRecovery()
+            vm.updateManualPorts(0, 43333)
+            allowReadFinish.countDown()
+            kotlinx.coroutines.delay(100L)
+            assertTrue("Stale recovery read must not exit Connect Recovery", vm.uiState.value.isConnectRecovery)
+            assertEquals("Stale recovery read must not erase manual connect port", 43333, vm.uiState.value.manualConnectPort)
+        } finally {
+            scope.cancel()
+        }
+    }
 }

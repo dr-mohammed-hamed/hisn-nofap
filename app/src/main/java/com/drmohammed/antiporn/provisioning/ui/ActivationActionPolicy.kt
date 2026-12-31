@@ -96,8 +96,10 @@ object ActivationActionPolicy {
 
         val isPairingDenied = DiscoveryAccessPolicy.isDeniedStopReason(opState.pairingDiscoveryStopReason)
         val isConnectDenied = DiscoveryAccessPolicy.isDeniedStopReason(opState.connectDiscoveryStopReason)
-        val isPairingUnavailable = opState.pairingDiscoveryStopReason == DiscoveryStopReason.INVALID_CONFIGURATION
-        val isConnectUnavailable = opState.connectDiscoveryStopReason == DiscoveryStopReason.INVALID_CONFIGURATION
+        val isPairingUnavailable = opState.pairingDiscoveryStopReason == DiscoveryStopReason.INVALID_CONFIGURATION ||
+            opState.pairingDiscoveryStopReason == DiscoveryStopReason.UNAVAILABLE
+        val isConnectUnavailable = opState.connectDiscoveryStopReason == DiscoveryStopReason.INVALID_CONFIGURATION ||
+            opState.connectDiscoveryStopReason == DiscoveryStopReason.UNAVAILABLE
         val isAnyDiscoveryDenied = isPairingDenied || isConnectDenied ||
             opState.blockReason == ActivationBlockReason.DISCOVERY_DENIED
         val isAnyDiscoveryUnavailable = isPairingUnavailable || isConnectUnavailable ||

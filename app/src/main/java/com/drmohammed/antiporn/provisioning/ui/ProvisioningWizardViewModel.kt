@@ -51,6 +51,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
@@ -439,15 +440,25 @@ class ProvisioningWizardViewModel(
         _uiState.update { it.copy(isManualPortExpanded = expanded) }
     }
 
-    fun exitConnectRecovery() {
+    private fun invalidatePendingRecoveryLoad() {
+        recoveryReadSeq.incrementAndGet()
+        recoveryLoadJob?.cancel()
+    }
+
+    private fun applyExitConnectRecoveryState() {
         _uiState.update {
             if (!it.isConnectRecovery && it.resumeConnectDiscoveryAttempt == null) it
-            else it.copy(isConnectRecovery = false, resumeConnectDiscoveryAttempt = null,
-                isManualPortExpanded = false, manualConnectPort = null, connectDiscoveryAttempt = 0)
+            else it.copy(
+                isConnectRecovery = false,
+                resumeConnectDiscoveryAttempt = null,
+                isManualPortExpanded = false,
+                manualConnectPort = null,
+                connectDiscoveryAttempt = 0
+            )
         }
     }
 
-    fun enterConnectRecovery() {
+    private fun applyEnterConnectRecoveryState() {
         _uiState.update {
             if (it.isConnectRecovery) it
             else it.copy(
@@ -459,6 +470,28 @@ class ProvisioningWizardViewModel(
                 discoveredConnectPort = 0
             )
         }
+    }
+
+    private fun applyOfferConnectDiscoveryResumeState(attempt: Int) {
+        if (attempt !in 1..2 || _uiState.value.isPromoting || isPromotionActiveCheck()) return
+        _uiState.update {
+            it.copy(
+                resumeConnectDiscoveryAttempt = attempt,
+                isConnectRecovery = false,
+                discoveredConnectPort = 0,
+                manualConnectPort = null
+            )
+        }
+    }
+
+    fun exitConnectRecovery() {
+        invalidatePendingRecoveryLoad()
+        applyExitConnectRecoveryState()
+    }
+
+    fun enterConnectRecovery() {
+        invalidatePendingRecoveryLoad()
+        applyEnterConnectRecoveryState()
     }
 
     /**
@@ -486,17 +519,18 @@ class ProvisioningWizardViewModel(
             if (seq < recoveryReadSeq.get() || _uiState.value.isPromoting || isPromotionActiveCheck()) return@launch
             setConnectDiscoveryAttempt(0)
             when (stage) {
-                ConnectRecoveryStore.Stage.MANUAL_REQUIRED -> enterConnectRecovery()
-                ConnectRecoveryStore.Stage.FIRST_PENDING -> offerConnectDiscoveryResume(1)
-                ConnectRecoveryStore.Stage.SECOND_PENDING -> offerConnectDiscoveryResume(2)
-                null -> exitConnectRecovery()
+                ConnectRecoveryStore.Stage.MANUAL_REQUIRED -> applyEnterConnectRecoveryState()
+                ConnectRecoveryStore.Stage.FIRST_PENDING -> applyOfferConnectDiscoveryResumeState(1)
+                ConnectRecoveryStore.Stage.SECOND_PENDING -> applyOfferConnectDiscoveryResumeState(2)
+                null -> applyExitConnectRecoveryState()
             }
         }
     }
 
     fun offerConnectDiscoveryResume(attempt: Int) {
         if (attempt !in 1..2 || _uiState.value.isPromoting || isPromotionActiveCheck()) return
-        _uiState.update { it.copy(resumeConnectDiscoveryAttempt = attempt, isConnectRecovery = false, discoveredConnectPort = 0, manualConnectPort = null) }
+        invalidatePendingRecoveryLoad()
+        applyOfferConnectDiscoveryResumeState(attempt)
     }
 
     fun setConnectDiscoveryAttempt(attempt: Int) {
@@ -504,10 +538,14 @@ class ProvisioningWizardViewModel(
     }
 
     fun updateManualPorts(pairingPort: Int?, connectPort: Int?) {
+        val validConnectPort = connectPort?.takeIf { p -> p in 1..65535 }
+        if (validConnectPort != null) {
+            invalidatePendingRecoveryLoad()
+        }
         _uiState.update {
             it.copy(
                 manualPairingPort = pairingPort?.takeIf { p -> p in 1..65535 },
-                manualConnectPort = connectPort?.takeIf { p -> p in 1..65535 }
+                manualConnectPort = validConnectPort
             )
         }
     }
@@ -596,11 +634,12 @@ class ProvisioningWizardViewModel(
             if (state.isManualConnectPortInputInvalid) return
             if (state.effectiveConnectPort() !in 1..65535) return
         } else if (resumeAttempt == null) {
-            if (state.isManualConnectPortInputInvalid || state.hasMatchingManualPorts()) return
+            val invalidActiveConnect = state.isManualPortExpanded && state.isManualConnectPortInputInvalid
+            if (invalidActiveConnect || state.hasMatchingManualPorts()) return
         }
         // N08: Pass explicit manual connect port when user entered one; pass 0 when using live mDNS/discovery
         // so the engine preserves port source and runs automatic connect resolution.
-        val connectPort = state.explicitManualConnectPort()
+        val connectPort = if (resumeAttempt != null) 0 else state.explicitManualConnectPort()
         val lastKnownConnectPort = connectPort.takeIf { it > 0 } ?: AdbPairingNotificationService.capturedConnectPort
         _uiState.update {
             it.copy(
@@ -769,7 +808,10 @@ class ProvisioningWizardViewModel(
     @VisibleForTesting
     internal fun performCancellationCleanup(connectPortSnapshot: Int) {
         val appCtx = getApplication<Application>()
-        if (!isPromotionActiveCheck() && !isDeviceOwnerCheck()) {
+        // Keep the live mDNS service running on in-screen user Cancel so immediate Retry works
+        // without leaving the Wizard; stop owned service on scope teardown / non-user cancellation.
+        val isExplicitInScreenCancel = workScope.isActive && operationCoordinator.state.value.cancellationRequested
+        if (!isExplicitInScreenCancel && !isPromotionActiveCheck() && !isDeviceOwnerCheck()) {
             stopOwnedServiceAction(appCtx)
         }
         try {

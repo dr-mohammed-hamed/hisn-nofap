@@ -212,10 +212,11 @@ class AdbPairingGatewayTest {
     @Test
     fun p03_nestedParentTimeout_propagatesOutOfLockWithoutFakeOutcomeAndUnlocksMutex() = runBlocking {
         val ctx = FakeProvisioningContext()
+        assertFalse(DeviceOwnerPromoter.isPromotionActive)
         var blockInvocations = 0
         var parentTimedOut = false
         try {
-            withTimeout(40L) {
+            withTimeout(250L) {
                 DeviceOwnerPromoter.runWithPromotionLockAndTimeout(
                     appContext = ctx,
                     timeoutMs = 5_000L,
@@ -428,6 +429,37 @@ class AdbPairingGatewayTest {
                 PairingException("Expected PEER_INFO, got type=9")
             )
         )
+    }
+
+    @Test
+    fun finalReview_m4_socketTimeoutFromHostFallback_classifiesAsPairingTimedOut() = runBlocking {
+        AdbMdnsDiscovery.lastDiscoveredPairingHost = "192.168.1.50"
+        val keyStore = RecordingKeyStore(initiallyVerified = false, hasFile = true)
+        val slowCaller = object : BudgetedPairingTransportCaller {
+            override suspend fun pairWithTimeout(
+                host: String,
+                port: Int,
+                pairingCode: String,
+                timeoutMs: Long
+            ): Result<PairingHandshakeProof> {
+                throw java.net.SocketTimeoutException("SPAKE2 peer silent")
+            }
+        }
+
+        val outcome = AdbPairingGateway.executePairingPhase(
+            pairingPort = 37123,
+            pairingCode = "123456",
+            keyStore = keyStore,
+            caller = slowCaller,
+            events = PairingPhaseEvents("PAIR_START", "PAIR_OK"),
+            eventSink = { _, _, _, _ -> },
+            startTimeMs = 1_000L,
+            nowMs = { 2_000L },
+            pairingTimeoutMs = 30_000L,
+            localAddressesProvider = localProvider
+        )
+        assertTrue("SocketTimeoutException in pairing phase must return PairingPhaseOutcome.TimedOut, got $outcome", outcome is PairingPhaseOutcome.TimedOut)
+        assertTrue("Unverified key must be cleaned up on pairing timeout", keyStore.deleteCalled)
     }
 
     private class RecordingKeyStore(

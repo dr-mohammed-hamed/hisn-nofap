@@ -493,4 +493,61 @@ class DeviceOwnerPromoterTimeoutRecoveryTest {
             ProvisioningFreezeRecoveryStore.readPendingLedgerResult(context) is LedgerReadResult.Corrupt
         )
     }
+
+    @Test
+    fun finalReview_m3_minor1_exhaustedConnectBudgetAndPreConnectTimeout_unifyConnectRecoveryWithoutOvergeneralizing() = runBlocking {
+        // Minor 1: Remaining budget <= reserve on index 0 must yield SocketTimeoutException (not null / IllegalStateException).
+        val exhaustedOutcome = AdbConnectSessionController.executeConnectAttempts<String>(
+            endpoints = listOf("127.0.0.1" to 40001),
+            initialPort = 40001,
+            hasExplicitPort = false,
+            excludedPort = null,
+            additionalPorts = emptySet(),
+            singleAttemptPorts = emptySet(),
+            justPairedInCurrentRun = true,
+            remainingBudgetProvider = { 5_000L },
+            candidateReserveBudgetMs = 8_000L,
+            sleeper = {},
+            connector = { _, _, _, _, _ -> error("Should not connect when budget is exhausted") }
+        )
+        assertNull(exhaustedOutcome.client)
+        assertTrue("Exhausted connect budget must record SocketTimeoutException", exhaustedOutcome.lastException is SocketTimeoutException)
+
+        val classifiedResumable = AdbConnectSessionController.classifyConnectFailure(
+            appContext = context,
+            lastException = exhaustedOutcome.lastException,
+            usedLoopbackFallbackOnly = false,
+            preserveRecoveryOnTransientError = true,
+            justPairedInCurrentRun = true,
+            keyVerifiedForRetry = true
+        )
+        assertEquals(PromotionFailureReason.CONNECT_PORT_TIMEOUT, classifiedResumable?.reason)
+
+        // Guardrail: unverified/unsaved key must NEVER enter CONNECT_PORT_TIMEOUT recovery.
+        val classifiedUnsavedKey = AdbConnectSessionController.classifyConnectFailure(
+            appContext = context,
+            lastException = exhaustedOutcome.lastException,
+            usedLoopbackFallbackOnly = false,
+            preserveRecoveryOnTransientError = true,
+            justPairedInCurrentRun = true,
+            keyVerifiedForRetry = false
+        )
+        assertEquals(PromotionFailureReason.PAIRING_KEY_STORAGE_FAILED, classifiedUnsavedKey?.reason)
+
+        // Guardrail: confirmed DO with pending freeze ledger timeout must stay OTHER (not CONNECT_PORT_TIMEOUT).
+        val te = createTimeoutException()
+        val freezePendingResult = DeviceOwnerPromoter.resolveTimeoutRecoveryOutcome(
+            appContext = context,
+            te = te,
+            totalDurationMs = 66_000L,
+            timeoutMs = 65_000L,
+            allowDoTimeoutSuccessRecovery = true,
+            setupStateRepair = {},
+            isDeviceOwnerChecker = { true },
+            pendingLedgerProvider = { FreezeRecoveryLedger(0, listOf("com.whatsapp"), 1_000L) },
+            finalizeLocalActivation = {}
+        )
+        assertTrue(freezePendingResult is PromotionResult.Failure)
+        assertEquals(PromotionFailureReason.OTHER, (freezePendingResult as PromotionResult.Failure).reason)
+    }
 }

@@ -28,10 +28,10 @@ interface DiagnosticEventDao {
     @Query("SELECT * FROM diagnostic_events ORDER BY timestamp DESC LIMIT :limit")
     fun getRecentEventsBlocking(limit: Int = 50): List<DiagnosticEventEntity>
 
-    @Query("SELECT * FROM diagnostic_events WHERE (:tag IS NULL OR tag = :tag) ORDER BY timestamp DESC LIMIT :limit")
+    @Query("SELECT * FROM diagnostic_events WHERE (:tag IS NULL OR tag = :tag) ORDER BY timestamp DESC, id DESC LIMIT :limit")
     suspend fun getDiagnosticEvents(limit: Int = 200, tag: String? = null): List<DiagnosticEventEntity>
 
-    @Query("SELECT * FROM diagnostic_events WHERE (:tag IS NULL OR tag = :tag) ORDER BY timestamp DESC LIMIT :limit")
+    @Query("SELECT * FROM diagnostic_events WHERE (:tag IS NULL OR tag = :tag) ORDER BY timestamp DESC, id DESC LIMIT :limit")
     fun getDiagnosticEventsBlocking(limit: Int = 200, tag: String? = null): List<DiagnosticEventEntity>
 
     @Query("SELECT COUNT(*) FROM diagnostic_events")

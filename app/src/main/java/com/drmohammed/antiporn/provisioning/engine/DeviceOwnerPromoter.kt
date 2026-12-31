@@ -23,6 +23,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import timber.log.Timber
 import java.io.File
+import java.net.SocketTimeoutException
 
 /**
  * OEM-specific ADB permission toggle required before Device Owner promotion can proceed.
@@ -96,7 +97,6 @@ object DeviceOwnerPromoter {
     private const val HEAL_TIMEOUT_MS = 25_000L
     private const val HEAL_PROBE_RESERVE_MS = 3_500L
     private const val MIN_CONNECT_CANDIDATE_BUDGET_MS = 2_000L
-    @VisibleForTesting
     internal const val MIN_PROMOTION_CONNECT_RESERVE_MS = 8_000L
     private const val LOOPBACK_CONNECT_TIMEOUT_MS = 2_500L
     private const val MAX_DNS_HOST_LENGTH = 253
@@ -232,13 +232,14 @@ object DeviceOwnerPromoter {
                 } catch (te: TimeoutCancellationException) {
                     currentCoroutineContext().ensureActive()
                     activeOperationHandle?.transitionStage(ActivationOperationStage.RECOVERING)
-                    resolveTimeoutRecoveryOutcome(
+                    val resolved = resolveTimeoutRecoveryOutcome(
                         appContext = appContext,
                         te = te,
                         totalDurationMs = SystemClock.elapsedRealtime() - promotionStartTime,
                         timeoutMs = timeoutMs,
                         allowDoTimeoutSuccessRecovery = true
                     )
+                    tagPreConnectTimeoutIfResumable(resolved, keyResumable = keyResumable, ownsRecovery = true)
                 }
             }
         }
@@ -322,13 +323,14 @@ object DeviceOwnerPromoter {
                 } catch (te: TimeoutCancellationException) {
                     currentCoroutineContext().ensureActive()
                     activeOperationHandle?.transitionStage(ActivationOperationStage.RECOVERING)
-                    resolveTimeoutRecoveryOutcome(
+                    val resolved = resolveTimeoutRecoveryOutcome(
                         appContext = appContext,
                         te = te,
                         totalDurationMs = SystemClock.elapsedRealtime() - promotionStartTime,
                         timeoutMs = timeoutMs,
                         allowDoTimeoutSuccessRecovery = false
                     )
+                    tagPreConnectTimeoutIfResumable(resolved, keyResumable = keyResumable, ownsRecovery = true)
                 }
             }
         }
@@ -940,6 +942,7 @@ object DeviceOwnerPromoter {
                         checkDangerAck = checkDangerAck,
                         operationName = operationName,
                         exceptionEventName = exceptionEventName,
+                        ownsRecovery = ownsRecovery,
                         applyOuterTimeout = applyOuterTimeout,
                         allowDoTimeoutSuccessRecovery = allowDoTimeoutSuccessRecovery,
                         nowMs = nowMs,
@@ -1012,7 +1015,7 @@ object DeviceOwnerPromoter {
     @VisibleForTesting
     internal suspend fun resolveTimeoutRecoveryOutcome(
         appContext: Context,
-        te: TimeoutCancellationException,
+        te: Throwable,
         totalDurationMs: Long,
         timeoutMs: Long,
         allowDoTimeoutSuccessRecovery: Boolean,
@@ -1032,12 +1035,31 @@ object DeviceOwnerPromoter {
         finalizeLocalActivation = finalizeLocalActivation
     )
 
+    private fun tagPreConnectTimeoutIfResumable(
+        result: PromotionResult,
+        keyResumable: Boolean,
+        ownsRecovery: Boolean
+    ): PromotionResult =
+        if (ownsRecovery &&
+            result is PromotionResult.Failure &&
+            result.reason == PromotionFailureReason.OTHER &&
+            (result.cause is TimeoutCancellationException || result.cause is SocketTimeoutException) &&
+            hasPairingContext.get() &&
+            keyResumable &&
+            !promotionConnected.get()
+        ) {
+            result.copy(reason = PromotionFailureReason.CONNECT_PORT_TIMEOUT)
+        } else {
+            result
+        }
+
     private suspend fun runLockedPromotion(
         appContext: Context,
         timeoutMs: Long,
         checkDangerAck: Boolean,
         operationName: String,
         exceptionEventName: String,
+        ownsRecovery: Boolean = false,
         applyOuterTimeout: Boolean = true,
         allowDoTimeoutSuccessRecovery: Boolean = false,
         nowMs: () -> Long = { SystemClock.elapsedRealtime() },
@@ -1055,13 +1077,19 @@ object DeviceOwnerPromoter {
         } catch (te: TimeoutCancellationException) {
             // Distinguish parent cancellation/timeout from our local promotion timeout.
             currentCoroutineContext().ensureActive()
+            activeOperationHandle?.transitionStage(ActivationOperationStage.RECOVERING)
             val totalDuration = nowMs() - startTime
-            resolveTimeoutRecoveryOutcome(
+            val resolved = resolveTimeoutRecoveryOutcome(
                 appContext = appContext,
                 te = te,
                 totalDurationMs = totalDuration,
                 timeoutMs = timeoutMs,
                 allowDoTimeoutSuccessRecovery = allowDoTimeoutSuccessRecovery
+            )
+            tagPreConnectTimeoutIfResumable(
+                result = resolved,
+                keyResumable = keyResumableInRun.get(),
+                ownsRecovery = ownsRecovery
             )
         } catch (t: Throwable) {
             if (t is CancellationException) throw t

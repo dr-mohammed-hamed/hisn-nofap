@@ -120,7 +120,7 @@ object AiTelemetryReporter {
             } else if (key.equals("code", ignoreCase = true) && value.toIntOrNull() != null && value.length < 4) {
                 value
             } else {
-                if (value == "None" || value.contains("***")) value else maskIdentifier(value)
+                if (value == "None" || value.contains("***") || value.startsWith("[REDACTED")) value else maskIdentifier(value)
             }
             "$key=$masked$trailingComma"
         }
@@ -142,7 +142,12 @@ object AiTelemetryReporter {
             meta != null -> meta
             else -> "-"
         }
-        return sanitizeMarkdownCell(redactSensitiveIdentifiers(combined))
+        val redacted = if (event.tag == BlackBoxRecorder.TAG_PAIRING) {
+            redactSensitiveIdentifiers(ActivationAttemptSummary.sanitizeActivationDetail(combined))
+        } else {
+            redactSensitiveIdentifiers(combined)
+        }
+        return sanitizeMarkdownCell(redacted)
     }
 
     /**
@@ -226,7 +231,7 @@ object AiTelemetryReporter {
             cloudReadError = true
             emptyList()
         }.sortedByDescending { it.timestamp }
-        val (activationPairingEvents, _) = queryEventsSafely("activation_pairing") {
+        val (activationPairingEvents, activationReadError) = queryEventsSafely("activation_pairing") {
             diagDao.getDiagnosticEventsBlocking(80, BlackBoxRecorder.TAG_PAIRING).map { it.toDto() }
         }
 
@@ -716,7 +721,12 @@ object AiTelemetryReporter {
             pairingEvents = activationPairingEvents,
             liveState = liveActivationState
         )
-        sb.append(ActivationAttemptSummary.formatMarkdownSection(activationSummary))
+        sb.append(
+            ActivationAttemptSummary.formatMarkdownSection(
+                snapshot = activationSummary,
+                readError = activationReadError
+            )
+        )
         appendEventSection(
             sb = sb,
             title = "## 6. Curfew & Alarm Lifecycle Events (أحداث الحظر الليلي والمنبهات)",

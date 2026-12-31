@@ -469,4 +469,64 @@ class AdbTransportHardening42Test {
             }
         }
     }
+
+    @Test
+    fun finalReview_c1_watchdogTimeoutAndConcurrentCancelDuringAdbHandshake_exitsCleanlyWithoutReaderSpin() = runBlocking {
+        val (_, keyProvider) = prepareSavedKey()
+        val serverIdentity = buildPairingIdentity(keyProvider)
+        val serverCtx = buildServerSslContext(serverIdentity, rejectClientCert = false)
+        val tlsAccepted = CountDownLatch(1)
+        val stopServer = CountDownLatch(1)
+
+        ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { server ->
+            val serverThread = Thread {
+                try {
+                    server.accept().use { raw ->
+                        raw.soTimeout = 3_000
+                        val input = raw.getInputStream()
+                        val output = raw.getOutputStream()
+                        readPacket(input)
+                        writePacket(output, A_STLS, 0x01000001, 0, ByteArray(0))
+                        readPacket(input)
+                        val tls = serverCtx.socketFactory.createSocket(raw, "localhost", server.localPort, false) as SSLSocket
+                        tls.useClientMode = false
+                        tls.needClientAuth = true
+                        tls.enabledProtocols = arrayOf("TLSv1.3")
+                        tls.startHandshake()
+                        tlsAccepted.countDown()
+                        // Stall without sending encrypted CNXN so OwnedSocketGuard watchdog fires during ADB_HANDSHAKE.
+                        stopServer.await(5, TimeUnit.SECONDS)
+                        tls.close()
+                    }
+                } catch (_: Exception) {
+                }
+            }.apply { isDaemon = true; start() }
+
+            val clientScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
+            try {
+                val job = clientScope.async {
+                    AdbSessionConnector.connectTlsBounded(
+                        host = "127.0.0.1",
+                        port = server.localPort,
+                        keyProvider = keyProvider,
+                        timeoutMs = 250L
+                    )
+                }
+                assertTrue("Server must complete TLS handshake before stalling ADB CNXN", tlsAccepted.await(3, TimeUnit.SECONDS))
+                delay(240L)
+                // Race cancellation right alongside watchdog expiration.
+                job.cancel()
+                val outcome = runCatching { job.await() }
+                assertTrue("Connect must fail with CancellationException or Timeout, got $outcome", outcome.isFailure)
+                assertTrue(
+                    "All in-flight BoundedTlsPacketTransport readers/workers must unwind cleanly after watchdog+cancel",
+                    AdbSessionConnector.awaitNoInFlightWorkers(2_000L)
+                )
+            } finally {
+                clientScope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
+                stopServer.countDown()
+                serverThread.join(2_000L)
+            }
+        }
+    }
 }

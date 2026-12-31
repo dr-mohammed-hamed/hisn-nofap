@@ -9,12 +9,14 @@ import com.drmohammed.antiporn.provisioning.engine.OemPreFlightStatus
 import com.drmohammed.antiporn.provisioning.engine.PromotionResult
 import com.drmohammed.antiporn.provisioning.profiles.DeviceActivationProfile
 import com.drmohammed.antiporn.provisioning.profiles.OemFamily
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -1059,6 +1061,132 @@ class ProvisioningWizardViewModelTest {
             assertEquals(37002, manualDecision.validation.explicitManualConnectPort)
             vm.retryAlreadyPaired()
             assertEquals(listOf(0, 37002), retryCalls)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `finalReview_c4_collapsedInvalidManualConnectPort_allowsFastPathAndPassesAutoPort`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val retryCalls = mutableListOf<Int>()
+            val coordinator = com.drmohammed.antiporn.provisioning.engine.ActivationOperationCoordinator()
+            val vm = ProvisioningWizardViewModel(Application(), coordinator).apply {
+                ioDispatcher = Dispatchers.Unconfined
+                coroutineScopeOverride = scope
+                hasSavedPairingKeyCheck = { true }
+                promoteIfAlreadyPairedAction = { c ->
+                    retryCalls.add(c)
+                    PromotionResult.Success
+                }
+            }
+            vm.refreshPairingReadiness(Application())
+            vm.setManualPortExpanded(true)
+            vm.updateManualPortValidation(pairingInvalid = false, connectInvalid = true)
+            vm.updateManualPorts(null, 41234)
+            // Collapse manual fields without clearing stale invalid flag or hidden port.
+            vm.setManualPortExpanded(false)
+
+            val decision = ActivationActionPolicy.evaluate(
+                ActivationActionInput(
+                    flowMode = com.drmohammed.antiporn.provisioning.engine.WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING,
+                    screenOwner = com.drmohammed.antiporn.provisioning.engine.ActivationOperationOwner.WIZARD_UI,
+                    isWifiConnected = true,
+                    isDevOptionsEnabled = true,
+                    isWirelessDebuggingEnabled = true,
+                    hasSavedPairingKey = true,
+                    isConnectRecovery = false,
+                    resumeConnectDiscoveryAttempt = null,
+                    discoveredPairingPort = 0,
+                    discoveredConnectPort = 0,
+                    rawPairingCode = "",
+                    rawManualPairingPort = "",
+                    rawManualConnectPort = "192.168.1.5:41234",
+                    isManualPortsExpanded = vm.uiState.value.isManualPortExpanded,
+                    operationState = coordinator.state.value
+                )
+            )
+            assertTrue("Policy must enable Fast-Path when invalid manual field is collapsed", decision.fastPathEnabled)
+            vm.retryAlreadyPaired()
+            assertEquals("Collapsed invalid/hidden port must invoke engine once with auto port 0", listOf(0), retryCalls)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `finalReview_m1_inScreenCancelKeepsOwnedServiceAliveWhileScopeTeardownStopsIt`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        var stopCalls = 0
+        val coordinator = com.drmohammed.antiporn.provisioning.engine.ActivationOperationCoordinator()
+        val started = kotlinx.coroutines.CompletableDeferred<Long>()
+        val vm = ProvisioningWizardViewModel(Application(), coordinator).apply {
+            ioDispatcher = Dispatchers.Unconfined
+            coroutineScopeOverride = scope
+            isPromotionActiveCheck = { false }
+            isDeviceOwnerCheck = { false }
+            stopOwnedServiceAction = { stopCalls++ }
+        }
+        // Simulate an in-screen Cancel request transitioning coordinator to CANCELLED with cancellationRequested=true.
+        val opJob = scope.launch(Dispatchers.Default) {
+            try {
+                coordinator.runExclusive(
+                    flowMode = com.drmohammed.antiporn.provisioning.engine.WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING,
+                    owner = com.drmohammed.antiporn.provisioning.engine.ActivationOperationOwner.WIZARD_UI,
+                    kind = com.drmohammed.antiporn.provisioning.engine.ActivationOperationKind.PROMOTE_EXISTING_KEY,
+                    outcomeClassifier = com.drmohammed.antiporn.provisioning.engine.ActivationOperationCoordinator::classifyPromotionResult
+                ) { handle ->
+                    handle.transitionStage(com.drmohammed.antiporn.provisioning.engine.ActivationOperationStage.CONNECTING)
+                    started.complete(handle.operationId)
+                    kotlinx.coroutines.awaitCancellation()
+                }
+            } catch (_: CancellationException) {
+            }
+        }
+        val opId = started.await()
+        coordinator.requestCancellation(expectedOperationId = opId, requesterOwner = com.drmohammed.antiporn.provisioning.engine.ActivationOperationOwner.WIZARD_UI)
+        opJob.join()
+
+        // In-screen Cancel leaves workScope active with cancellationRequested=true -> must NOT stop the live mDNS service.
+        vm.performCancellationCleanup(connectPortSnapshot = 0)
+        assertEquals("In-screen cancel must keep mDNS foreground service alive for immediate retry", 0, stopCalls)
+
+        // When workScope itself is cancelled (onCleared teardown), owned service IS stopped.
+        scope.cancel()
+        vm.performCancellationCleanup(connectPortSnapshot = 0)
+        assertEquals("Scope teardown must stop owned service", 1, stopCalls)
+    }
+
+    @Test
+    fun `finalReview_m13_staleAsyncRecoveryRead_doesNotOverwriteNewerEnterRecoveryOrManualPort`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val readStarted = java.util.concurrent.CountDownLatch(1)
+            val allowReadFinish = java.util.concurrent.CountDownLatch(1)
+            val vm = ProvisioningWizardViewModel(Application()).apply {
+                ioDispatcher = Dispatchers.IO
+                coroutineScopeOverride = scope
+                isDeviceOwnerCheck = { false }
+                isPromotionActiveCheck = { false }
+                connectRecoveryStageReader = {
+                    readStarted.countDown()
+                    allowReadFinish.await(2, java.util.concurrent.TimeUnit.SECONDS)
+                    null
+                }
+            }
+
+            vm.loadConnectRecoveryStateAsync(Application())
+            assertTrue(readStarted.await(2, java.util.concurrent.TimeUnit.SECONDS))
+
+            // Newer notification intent enters Connect Recovery and user enters a valid manual port.
+            vm.enterConnectRecovery()
+            vm.updateManualPorts(null, 42424)
+            allowReadFinish.countDown()
+            kotlinx.coroutines.delay(100L)
+
+            assertTrue("Stale recovery read must not exit newer Connect Recovery", vm.uiState.value.isConnectRecovery)
+            assertEquals("Stale recovery read must not erase newer manual connect port", 42424, vm.uiState.value.manualConnectPort)
         } finally {
             scope.cancel()
         }

@@ -3,6 +3,7 @@ package com.drmohammed.antiporn.provisioning.engine
 import android.content.Context
 import android.os.SystemClock
 import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
+import io.github.rhythmcache.adb.AdbException
 import io.github.rhythmcache.adb.FileKeyProvider
 import io.github.rhythmcache.adb.pairing.PairingException
 import io.github.rhythmcache.adb.pairing.PairingResult
@@ -85,7 +86,7 @@ internal sealed interface PairingPhaseOutcome {
     ) : PairingPhaseOutcome
 
     data class TimedOut(
-        val timeoutException: TimeoutCancellationException,
+        val timeoutException: Throwable,
         val pairDurationMs: Long
     ) : PairingPhaseOutcome
 
@@ -307,6 +308,12 @@ internal object AdbPairingGateway {
             // Re-throw if the parent coroutine/timeout was cancelled rather than our local pairing timeout.
             currentCoroutineContext().ensureActive()
             return PairingPhaseOutcome.TimedOut(te, (nowMs() - startTimeMs).coerceAtLeast(0L))
+        } catch (ste: SocketTimeoutException) {
+            currentCoroutineContext().ensureActive()
+            return PairingPhaseOutcome.TimedOut(ste, (nowMs() - startTimeMs).coerceAtLeast(0L))
+        } catch (ate: AdbException.Timeout) {
+            currentCoroutineContext().ensureActive()
+            return PairingPhaseOutcome.TimedOut(ate, (nowMs() - startTimeMs).coerceAtLeast(0L))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

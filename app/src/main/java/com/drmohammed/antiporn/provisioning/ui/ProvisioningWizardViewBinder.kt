@@ -175,6 +175,9 @@ internal class ProvisioningWizardViewBinder {
     private var isManualPairingSectionExpanded = false
     private var isFastPathCardVisible = false
     private var isResumeConnectDiscoveryActive = false
+    private var pendingManualFocus: PendingManualFocus = PendingManualFocus.NONE
+
+    private enum class PendingManualFocus { NONE, PAIRING_PORT, CONNECT_PORT }
     private var lastChecklistPlan: WizardChecklistPlan? = null
     private var oemSettingsObserver: ContentObserver? = null
     private var adbWifiObserver: ContentObserver? = null
@@ -492,7 +495,12 @@ internal class ProvisioningWizardViewBinder {
             applyManualSectionVisibility(lastChecklistPlan)
         }
         val target = if (layoutSplitScreenMode.isVisible) etSplitManualPairingPort else etManualPairingPort
-        focusAndScrollTo(target)
+        if (target.isShown) {
+            pendingManualFocus = PendingManualFocus.NONE
+            focusAndScrollTo(target)
+        } else {
+            pendingManualFocus = PendingManualFocus.PAIRING_PORT
+        }
     }
 
     fun focusConnectPortInput() {
@@ -501,7 +509,12 @@ internal class ProvisioningWizardViewBinder {
             applyManualSectionVisibility(lastChecklistPlan)
         }
         val target = if (layoutSplitScreenMode.isVisible) etSplitManualConnectPort else etManualConnectPort
-        focusAndScrollTo(target)
+        if (target.isShown) {
+            pendingManualFocus = PendingManualFocus.NONE
+            focusAndScrollTo(target)
+        } else {
+            pendingManualFocus = PendingManualFocus.CONNECT_PORT
+        }
     }
 
     private fun focusAndScrollTo(target: View) {
@@ -523,7 +536,8 @@ internal class ProvisioningWizardViewBinder {
         state: ProvisioningWizardUiState,
         opState: ActivationOperationState,
         isWifiValid: Boolean,
-        hasPendingFreezeRecovery: Boolean = false
+        hasPendingFreezeRecovery: Boolean = false,
+        rawPairingCodeOverride: String? = null
     ): ActivationActionDecision {
         val isSplit = layoutSplitScreenMode.isVisible
         return ActivationActionPolicy.evaluate(
@@ -539,7 +553,7 @@ internal class ProvisioningWizardViewBinder {
                 hasPendingFreezeRecovery = hasPendingFreezeRecovery,
                 discoveredPairingPort = state.discoveredPairingPort,
                 discoveredConnectPort = state.discoveredConnectPort,
-                rawPairingCode = inputSyncHelper.rawPairingCode(isSplit),
+                rawPairingCode = rawPairingCodeOverride ?: inputSyncHelper.rawPairingCode(isSplit),
                 rawManualPairingPort = inputSyncHelper.rawManualPairingPort(isSplit),
                 rawManualConnectPort = inputSyncHelper.rawManualConnectPort(isSplit),
                 isManualPortsExpanded = state.isManualPortExpanded,
@@ -710,6 +724,19 @@ internal class ProvisioningWizardViewBinder {
         btnSplitToggleManualPorts.isEnabled = !decision.isBusy
         layoutManualPorts.visibility = inputsVis
         layoutSplitManualPorts.visibility = inputsVis
+        if (showManualPorts && pendingManualFocus != PendingManualFocus.NONE) {
+            val target = when (pendingManualFocus) {
+                PendingManualFocus.PAIRING_PORT -> if (layoutSplitScreenMode.isVisible) etSplitManualPairingPort else etManualPairingPort
+                PendingManualFocus.CONNECT_PORT -> if (layoutSplitScreenMode.isVisible) etSplitManualConnectPort else etManualConnectPort
+                PendingManualFocus.NONE -> null
+            }
+            pendingManualFocus = PendingManualFocus.NONE
+            target?.post {
+                if (target.isAttachedToWindow && target.isShown) {
+                    focusAndScrollTo(target)
+                }
+            }
+        }
         val connectHint = context.getString(
             if (state.isConnectRecovery) R.string.provisioning_connect_recovery_hint
             else R.string.provisioning_manual_connect_port_hint
@@ -850,12 +877,23 @@ internal class ProvisioningWizardViewBinder {
         statusRenderer.updateRadarUi(context, state, isDiscoveryDenied, isDiscoveryUnavailable)
     }
 
-    fun updateMultiWindowUi(context: Context, isInMultiWindow: Boolean, state: ProvisioningWizardUiState) {
+    fun updateMultiWindowUi(
+        context: Context,
+        isInMultiWindow: Boolean,
+        state: ProvisioningWizardUiState,
+        opState: ActivationOperationState = ActivationOperationState()
+    ) {
         val showSplit = isInMultiWindow && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R
         layoutSplitScreenMode.visibility = if (showSplit) View.VISIBLE else View.GONE
         layoutStandardWizard.visibility = if (showSplit) View.GONE else View.VISIBLE
         inputSyncHelper.syncForMultiWindowMode(showSplit)
-        updateRadarUi(context, state)
+        val decision = evaluateDecision(state = state, opState = opState, isWifiValid = true)
+        updateRadarUi(
+            context,
+            state,
+            isDiscoveryDenied = decision.isPairingDiscoveryDenied || decision.isConnectDiscoveryDenied,
+            isDiscoveryUnavailable = decision.isDiscoveryUnavailable
+        )
     }
 
     fun setPromotionButtonsBusy(@StringRes busyTextRes: Int?) {

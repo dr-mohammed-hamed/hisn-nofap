@@ -5,6 +5,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
@@ -15,6 +16,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.Closeable
 import java.security.KeyPair
@@ -87,11 +89,18 @@ class AdbConnection private constructor(
                 }
             }
 
-            withTimeoutOrNull(handshakeTimeoutMs) {
-                handshakeResult.await()
-            } ?: run {
+            try {
+                withTimeoutOrNull(handshakeTimeoutMs) {
+                    handshakeResult.await()
+                } ?: run {
+                    scope.cancel()
+                    runCatching { transport.close() }
+                    throw AdbException.Timeout("ADB CNXN/AUTH handshake timed out")
+                }
+            } catch (t: Throwable) {
                 scope.cancel()
-                throw AdbException.Timeout("ADB CNXN/AUTH handshake timed out")
+                runCatching { transport.close() }
+                throw t
             }
 
             return AdbConnection(
@@ -261,11 +270,16 @@ class AdbConnection private constructor(
                     }
                 }
 
-            readerJob.join()
-            regJob.cancel()
-            cmdJob.cancel()
-            streamsMutex.withLock { streams.clear() }
-            transport.close()
+            try {
+                readerJob.join()
+            } finally {
+                regJob.cancel()
+                cmdJob.cancel()
+                withContext(NonCancellable) {
+                    streamsMutex.withLock { streams.clear() }
+                }
+                runCatching { transport.close() }
+            }
         }
 
         private suspend fun dispatch(
