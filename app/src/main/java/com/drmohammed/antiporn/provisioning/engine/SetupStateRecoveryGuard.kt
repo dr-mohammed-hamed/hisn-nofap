@@ -5,6 +5,7 @@ import android.os.Build
 import android.os.UserManager
 import android.provider.Settings
 import androidx.annotation.VisibleForTesting
+import com.drmohammed.antiporn.core.settings.SafeSecureSettingsGateway
 import timber.log.Timber
 
 /**
@@ -123,7 +124,7 @@ internal object SetupStateRecoveryGuard {
             Settings.Secure.getInt(ctx.contentResolver, SETTING_USER_SETUP_COMPLETE, 1)
         },
         userSetupWriter: (Context, Int) -> Boolean = { ctx, value ->
-            Settings.Secure.putInt(ctx.contentResolver, SETTING_USER_SETUP_COMPLETE, value)
+            SafeSecureSettingsGateway.putSecureIntIfChanged(ctx, SETTING_USER_SETUP_COMPLETE, value)
         },
         isPendingDirectBootChecker: (Context) -> Boolean = { ctx ->
             isPendingDirectBoot(ctx)
@@ -158,7 +159,7 @@ internal object SetupStateRecoveryGuard {
             Settings.Global.getInt(ctx.contentResolver, Settings.Global.DEVICE_PROVISIONED, 1)
         },
         userSetupWriter: (Context, Int) -> Boolean = { ctx, value ->
-            Settings.Secure.putInt(ctx.contentResolver, SETTING_USER_SETUP_COMPLETE, value)
+            SafeSecureSettingsGateway.putSecureIntIfChanged(ctx, SETTING_USER_SETUP_COMPLETE, value)
         },
         isUserUnlockedChecker: (Context) -> Boolean = { ctx ->
             isUserUnlocked(ctx)

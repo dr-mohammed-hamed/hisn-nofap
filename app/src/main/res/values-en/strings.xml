@@ -1349,6 +1349,7 @@
     <string name="feature_name_recents_lock_guard">Recents Lock Guard</string>
     <string name="switch_recents_lock_guard">Protect App Lock in Recents</string>
     <string name="desc_recents_lock_guard">Blocks removing the Recents padlock on Hisn so your phone cannot kill it in the background.</string>
+    <string name="other_recents_lock_guard_banking_hint">While Recents Lock Guard is active, open banking apps from Safe Banking or their safe shortcut so they work without conflicts.</string>
     <string name="dialog_recents_lock_guard_title">Enable Recents Lock Guard</string>
     <string name="dialog_recents_lock_guard_msg">Before enabling:\n1. Open Recent Apps and lock the Hisn card with the padlock icon (or via Security → Lock apps).\n2. Once enabled, Hisn blocks attempts to remove this lock.\n\nIf a banking app won\'t open, launch it from Settings → Safe Banking.</string>
     <string name="dialog_recents_lock_guard_non_aggressive_oem_note">\n\nNote: Your phone is already protected automatically. You only need this if the system closes Hisn in the background.</string>
@@ -1734,6 +1735,10 @@
     <string name="banking_mode_hint_vision_ai_active">Vision Guard AI is currently active and may conflict with direct banking launch; opening from here will pause it temporarily.</string>
     <string name="banking_mode_hint_word_shield_all_apps">Word Shield All Apps mode is active — open banking apps from here or their safe shortcut; protection pauses momentarily and resumes automatically when you leave.</string>
     <string name="banking_mode_hint_word_shield_all_apps_qr">Word Shield All Apps mode is active — open banking apps from here or their safe shortcut, then tap the notification once to restore the shield afterwards.</string>
+    <string name="banking_mode_hint_recents_lock_guard">Recents Lock Guard is active and keeps Accessibility awake — open banking apps from here or their safe shortcut; protection pauses momentarily and resumes automatically when you leave.</string>
+    <string name="banking_mode_hint_recents_lock_guard_qr">Recents Lock Guard is active and keeps Accessibility awake — open banking apps from here or their safe shortcut, then tap the notification once to restore the shield afterwards.</string>
+    <string name="banking_mode_hint_recents_and_all_apps">Recents Lock Guard and Word Shield All Apps mode are both active — open banking apps from here or their safe shortcut; protection pauses momentarily and resumes automatically when you leave.</string>
+    <string name="banking_mode_hint_recents_and_all_apps_qr">Recents Lock Guard and Word Shield All Apps mode are both active — open banking apps from here or their safe shortcut, then tap the notification once to restore the shield afterwards.</string>
 
     <!-- Universal Private Space & Secure Folder Danger Modal -->
     <string name="dialog_danger_private_space_title">Critical Warning: Permanent Data Loss Risk</string>

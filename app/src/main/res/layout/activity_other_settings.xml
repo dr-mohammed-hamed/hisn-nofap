@@ -511,6 +511,44 @@
                         android:textAppearance="@style/TextAppearance.Hisn.Caption"
                         android:textColor="?attr/colorOnSurfaceVariant" />
 
+                    <!-- Banking Compatibility Hint for Recents Lock Guard -->
+                    <com.google.android.material.card.MaterialCardView
+                        android:id="@+id/cardRecentsLockGuardBankingHint"
+                        style="@style/Widget.Hisn.Card.StatusWarning"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:visibility="gone"
+                        tools:visibility="visible">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal"
+                            android:paddingHorizontal="12dp"
+                            android:paddingVertical="10dp">
+
+                            <ImageView
+                                android:layout_width="18dp"
+                                android:layout_height="18dp"
+                                android:layout_marginEnd="10dp"
+                                android:contentDescription="@null"
+                                android:src="@drawable/ic_bank"
+                                app:tint="?attr/colorOnCautionContainer" />
+
+                            <TextView
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:lineSpacingExtra="2dp"
+                                android:text="@string/other_recents_lock_guard_banking_hint"
+                                android:textAlignment="viewStart"
+                                android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                                android:textColor="?attr/colorOnCautionContainer" />
+                        </LinearLayout>
+                    </com.google.android.material.card.MaterialCardView>
+
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnRecentsLockGuardHowItWorks"
                         style="@style/Widget.Material3.Button.TonalButton"

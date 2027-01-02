@@ -1,13 +1,11 @@
 package com.drmohammed.antiporn.curfew
 
-import android.app.AppOpsManager
 import android.content.Context
 import android.content.pm.PackageManager
-import android.os.Build
-import android.os.Process
 import android.os.SystemClock
 import android.util.Log
 import com.drmohammed.antiporn.core.policy.AppPolicyRegistry
+import com.drmohammed.antiporn.core.util.UsageStatsAccessChecker
 import com.drmohammed.antiporn.data.repository.ApprovalRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -40,22 +38,8 @@ object ZeroTrustForegroundWatcher {
     /**
      * Verifies if the special PACKAGE_USAGE_STATS AppOp permission is granted to this app.
      */
-    @Suppress("DEPRECATION")
-    fun hasUsageStatsPermission(context: Context): Boolean {
-        return try {
-            val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as? AppOpsManager ?: return false
-            val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                appOps.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName)
-            } else {
-                @Suppress("DEPRECATION")
-                appOps.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName)
-            }
-            mode == AppOpsManager.MODE_ALLOWED
-        } catch (e: Exception) {
-            Log.w(TAG, "Failed to check usage stats permission", e)
-            false
-        }
-    }
+    fun hasUsageStatsPermission(context: Context): Boolean =
+        UsageStatsAccessChecker.hasUsageStatsPermission(context)
 
     /**
      * Returns true if there are currently any unapproved applications waiting for guardian approval.

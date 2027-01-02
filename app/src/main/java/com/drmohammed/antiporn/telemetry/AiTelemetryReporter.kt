@@ -558,7 +558,7 @@ object AiTelemetryReporter {
             else ->
                 "Single Profile$reliabilityNote"
         }
-        val canWriteSecure = com.drmohammed.antiporn.accessibility.control.AccessibilitySelfActivator.canWriteSecureSettings(appContext)
+        val canWriteSecure = com.drmohammed.antiporn.core.settings.SafeSecureSettingsGateway.canWriteSecureSettings(appContext)
         val isDnsBlockedUnaffiliated = com.drmohammed.antiporn.curfew.CurfewVpnDnsBridge.isPrivateDnsBlockedByUnaffiliatedUsers(appContext)
         val profilesCountDisplay = if (combinedProfileIds.isNotEmpty()) {
             "$totalProfilesCount ${combinedProfileIds.toList()}"

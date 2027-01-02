@@ -1,14 +1,13 @@
 package com.drmohammed.antiporn.apptimer.engine
 
-import android.app.AppOpsManager
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.os.Build
-import android.os.Process
 import com.drmohammed.antiporn.apptimer.data.AppTimerActiveSessionStore
 import com.drmohammed.antiporn.apptimer.data.AppTimerRepository
 import com.drmohammed.antiporn.apptimer.time.AppTimerDateBoundaryHelper
+import com.drmohammed.antiporn.core.util.UsageStatsAccessChecker
 import timber.log.Timber
 
 /**
@@ -30,22 +29,8 @@ object AppTimerUsageStatsSyncer {
     internal const val TYPE_SCREEN_NON_INTERACTIVE = 16
     internal const val TYPE_SHUTDOWN = 26
 
-    fun hasUsageStatsPermission(context: Context): Boolean {
-        return try {
-            val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as? AppOpsManager ?: return false
-            val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                @Suppress("DEPRECATION")
-                appOps.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName)
-            } else {
-                @Suppress("DEPRECATION")
-                appOps.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName)
-            }
-            mode == AppOpsManager.MODE_ALLOWED
-        } catch (e: Exception) {
-            Timber.tag(TAG).d(e, "Failed checking OPSTR_GET_USAGE_STATS")
-            false
-        }
-    }
+    fun hasUsageStatsPermission(context: Context): Boolean =
+        UsageStatsAccessChecker.hasUsageStatsPermission(context)
 
     /**
      * Reads [UsageStatsManager.queryEvents] once across a bounded window `[fromEpochMs, toEpochMs]`

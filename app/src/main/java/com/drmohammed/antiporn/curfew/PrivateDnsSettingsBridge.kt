@@ -5,8 +5,8 @@ import android.content.Context
 import android.os.Build
 import android.os.UserManager
 import android.provider.Settings
-import com.drmohammed.antiporn.accessibility.control.AccessibilitySelfActivator
 import com.drmohammed.antiporn.core.network.DnsFilteringValidator
+import com.drmohammed.antiporn.core.settings.SafeSecureSettingsGateway
 import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
 import com.drmohammed.antiporn.telemetry.DpmErrorType
@@ -119,7 +119,7 @@ internal object PrivateDnsSettingsBridge {
     fun hasUnclearableHostilePrivateDns(context: Context): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false
         if (!isPrivateDnsBlockedByUnaffiliatedUsers(context)) return false
-        if (AccessibilitySelfActivator.canWriteSecureSettings(context)) return false
+        if (SafeSecureSettingsGateway.canWriteSecureSettings(context)) return false
         return getBlockingNonFamilyPrivateDnsHost(context) != null
     }
 
@@ -212,13 +212,13 @@ internal object PrivateDnsSettingsBridge {
     }
 
     fun writePrivateDnsAtomic(context: Context, mode: String, specifier: String): Boolean {
-        if (!AccessibilitySelfActivator.canWriteSecureSettings(context)) {
+        if (!SafeSecureSettingsGateway.canWriteSecureSettings(context)) {
             directGlobalWriteDenied = true
             Timber.tag(TAG).d("writePrivateDnsAtomic: skipped, WRITE_SECURE_SETTINGS is denied")
             return false
         }
         val putGlobal: (String, String) -> Boolean = { key, value ->
-            Settings.Global.putString(context.contentResolver, key, value)
+            SafeSecureSettingsGateway.putGlobalStringDirect(context, key, value)
         }
         if (!SafeDpmGateway.isDeviceOwner(context) || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
             val ok = writePrivateDnsPairOrdered(mode, specifier, putGlobal)
@@ -231,17 +231,17 @@ internal object PrivateDnsSettingsBridge {
     }
 
     fun writeGlobalSettingWithAtomicUnlock(context: Context, key: String, value: String): Boolean {
-        if (!AccessibilitySelfActivator.canWriteSecureSettings(context)) {
+        if (!SafeSecureSettingsGateway.canWriteSecureSettings(context)) {
             directGlobalWriteDenied = true
             Timber.tag(TAG).d("writeGlobalSettingWithAtomicUnlock: skipped, WRITE_SECURE_SETTINGS is denied")
             return false
         }
         val isDnsKey = key == "private_dns_mode" || key == "private_dns_specifier"
         if (!isDnsKey || !SafeDpmGateway.isDeviceOwner(context) || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-            return Settings.Global.putString(context.contentResolver, key, value)
+            return SafeSecureSettingsGateway.putGlobalStringDirect(context, key, value)
         }
         return executeWithDnsRestrictionUnlock(context, "writeGlobalSettingWithAtomicUnlock") {
-            Settings.Global.putString(context.contentResolver, key, value)
+            SafeSecureSettingsGateway.putGlobalStringDirect(context, key, value)
         }
     }
 

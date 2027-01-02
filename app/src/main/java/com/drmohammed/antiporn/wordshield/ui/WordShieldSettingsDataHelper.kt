@@ -4,7 +4,6 @@ import android.app.Application
 import android.content.pm.PackageManager
 import com.drmohammed.antiporn.accessibility.control.AccessibilityPolicyCoordinator
 import com.drmohammed.antiporn.accessibility.control.AccessibilityReconcileResult
-import com.drmohammed.antiporn.accessibility.control.OnDemandA11yController
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.model.PolicyMergeUtils
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
@@ -209,15 +208,11 @@ internal object WordShieldSettingsDataHelper {
         var reconcileResult: AccessibilityReconcileResult? = null
         if (success) {
             WordShieldAccessibilityModule.getInstance().onPolicyUpdated(updatedPolicy)
-            if (AccessibilityPolicyCoordinator.isAccessibilityRequired(updatedPolicy)) {
-                OnDemandA11yController.clearStandbyState(app)
-            }
-            val rawReconcile = AccessibilityPolicyCoordinator.reconcile(app, updatedPolicy)
-            reconcileResult = if (!wasA11yActiveBeforeSave && rawReconcile is AccessibilityReconcileResult.AlreadyActive) {
-                AccessibilityReconcileResult.EnabledSilently
-            } else {
-                rawReconcile
-            }
+            reconcileResult = AccessibilityPolicyCoordinator.reconcileAfterPolicyChange(
+                context = app,
+                policy = updatedPolicy,
+                wasProtectedBeforeChange = wasA11yActiveBeforeSave
+            )
         }
         return Triple(success, updatedPolicy, reconcileResult)
     }

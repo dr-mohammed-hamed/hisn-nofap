@@ -12,9 +12,12 @@ import androidx.fragment.app.FragmentActivity
 import com.drmohammed.antiporn.MainActivity
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.accessibility.control.SilentActivationEligibility
+import com.drmohammed.antiporn.accessibility.ui.AccessibilityActivationGate
+import com.drmohammed.antiporn.accessibility.ui.AccessibilityActivationOutcome
 import com.drmohammed.antiporn.accessibility.ui.AccessibilityOnboardingBottomSheet
 import com.drmohammed.antiporn.banking.BankingShortcutHelper
 import com.drmohammed.antiporn.core.freeze.AppFreezeLeaseManager
+import com.drmohammed.antiporn.core.locale.withAppLocale
 import com.drmohammed.antiporn.curfew.CurfewAppResolver
 import com.drmohammed.antiporn.curfew.CurfewEnforcer
 import com.drmohammed.antiporn.fortress.engine.EffectiveRestrictionResolver
@@ -73,6 +76,23 @@ object NotificationActionRouter {
     private const val LOCK_PAYLOAD_PREFIX = "lock|"
     private const val TAG = "AntiPorn_NotifRouter"
     private val routerIoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    internal val openA11yActionInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    @androidx.annotation.VisibleForTesting
+    @Volatile
+    internal var resolveA11yActionOverride: ((Context) -> AccessibilityActivationOutcome)? = null
+
+    @androidx.annotation.VisibleForTesting
+    @Volatile
+    internal var openA11yDispatcherOverride: kotlinx.coroutines.CoroutineDispatcher? = null
+
+    @androidx.annotation.VisibleForTesting
+    @Volatile
+    internal var openA11yMainDispatcherOverride: kotlinx.coroutines.CoroutineDispatcher? = null
+
+    @androidx.annotation.VisibleForTesting
+    @Volatile
+    internal var openA11ySettingsFallbackOverride: ((Context) -> Unit)? = null
     const val EXTRA_NAVIGATE_TAB = "extra_navigate_tab"
     const val TAB_HOME = 0
     const val TAB_ASSISTANT = 1
@@ -282,43 +302,84 @@ object NotificationActionRouter {
             }
 
             NotificationActionType.OPEN_ACCESSIBILITY_SETTINGS -> {
+                if (!openA11yActionInFlight.compareAndSet(false, true)) return
                 val appCtx = context.applicationContext ?: context
-                routerIoScope.launch {
-                    val isEligible = runCatching {
-                        SilentActivationEligibility.isEligible(appCtx)
-                    }.onFailure { error ->
-                        Timber.tag(TAG).w(error, "Failed checking silent activation eligibility from notification action")
-                    }.getOrDefault(false)
-                    withContext(Dispatchers.Main) {
-                        if (isEligible) {
-                            val onboardingIntent = Intent(appCtx, MainActivity::class.java).apply {
-                                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-                                putExtra(
-                                    MainActivity.EXTRA_OPEN_A11Y_ONBOARDING_REASON,
-                                    AccessibilityOnboardingBottomSheet.REASON_GENERAL
-                                )
-                                putExtra(
-                                    BankingShortcutHelper.EXTRA_LAUNCH_TOKEN,
-                                    BankingShortcutHelper.getOrCreateLaunchToken(appCtx)
-                                )
+                val ioDisp = openA11yDispatcherOverride ?: Dispatchers.IO
+                val mainDisp = openA11yMainDispatcherOverride ?: Dispatchers.Main
+                routerIoScope.launch(ioDisp) {
+                    try {
+                        val outcome = resolveA11yActionOverride?.invoke(appCtx)
+                            ?: resolveAccessibilityNotificationAction(appCtx)
+                        if (outcome != AccessibilityActivationOutcome.REQUIRES_MANUAL_ACTIVATION) {
+                            if (outcome == AccessibilityActivationOutcome.ENABLED_SILENTLY) {
+                                withContext(mainDisp) {
+                                    Toast.makeText(
+                                        appCtx.withAppLocale(),
+                                        R.string.a11y_onboarding_enabled_success_toast,
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
                             }
-                            runCatching {
-                                appCtx.startActivity(onboardingIntent)
-                            }.onFailure { error ->
-                                Timber.tag(TAG).w(error, "Failed opening MainActivity A11y onboarding from notification")
-                                openSystemSettings(
+                            return@launch
+                        }
+                        val isEligible = runCatching {
+                            SilentActivationEligibility.isEligible(appCtx)
+                        }.onFailure { error ->
+                            Timber.tag(TAG).w(error, "Failed checking silent activation eligibility from notification action")
+                        }.getOrDefault(false)
+                        val launchToken = if (isEligible) {
+                            runCatching { BankingShortcutHelper.getOrCreateLaunchToken(appCtx) }
+                                .onFailure { error ->
+                                    Timber.tag(TAG).w(error, "Failed generating launch token from notification action")
+                                }
+                                .getOrNull()
+                        } else {
+                            null
+                        }
+                        withContext(mainDisp) {
+                            if (shouldLaunchOnboarding(isEligible, launchToken)) {
+                                val onboardingIntent = Intent(appCtx, MainActivity::class.java).apply {
+                                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                                    putExtra(
+                                        MainActivity.EXTRA_OPEN_A11Y_ONBOARDING_REASON,
+                                        AccessibilityOnboardingBottomSheet.REASON_GENERAL
+                                    )
+                                    putExtra(
+                                        BankingShortcutHelper.EXTRA_LAUNCH_TOKEN,
+                                        launchToken
+                                    )
+                                }
+                                runCatching {
+                                    appCtx.startActivity(onboardingIntent)
+                                }.onFailure { error ->
+                                    Timber.tag(TAG).w(error, "Failed opening MainActivity A11y onboarding from notification")
+                                    openA11ySettingsFallbackOverride?.invoke(appCtx) ?: openSystemSettings(
+                                        context = appCtx,
+                                        action = Settings.ACTION_ACCESSIBILITY_SETTINGS,
+                                        failureLog = "Failed opening Accessibility Settings from notification"
+                                    )
+                                }
+                            } else {
+                                openA11ySettingsFallbackOverride?.invoke(appCtx) ?: openSystemSettings(
                                     context = appCtx,
                                     action = Settings.ACTION_ACCESSIBILITY_SETTINGS,
                                     failureLog = "Failed opening Accessibility Settings from notification"
                                 )
                             }
-                        } else {
-                            openSystemSettings(
+                        }
+                    } catch (ce: kotlinx.coroutines.CancellationException) {
+                        throw ce
+                    } catch (e: Exception) {
+                        Timber.tag(TAG).w(e, "Failed handling OPEN_ACCESSIBILITY_SETTINGS notification action")
+                        withContext(mainDisp) {
+                            openA11ySettingsFallbackOverride?.invoke(appCtx) ?: openSystemSettings(
                                 context = appCtx,
                                 action = Settings.ACTION_ACCESSIBILITY_SETTINGS,
                                 failureLog = "Failed opening Accessibility Settings from notification"
                             )
                         }
+                    } finally {
+                        openA11yActionInFlight.set(false)
                     }
                 }
             }
@@ -336,6 +397,16 @@ object NotificationActionRouter {
             }
         }
     }
+
+    internal fun shouldLaunchOnboarding(isEligible: Boolean, launchToken: String?): Boolean =
+        isEligible && !launchToken.isNullOrBlank()
+
+    internal fun resolveAccessibilityNotificationAction(appCtx: Context): AccessibilityActivationOutcome =
+        AccessibilityActivationGate.ensureActivatedOrRequireManual(
+            context = appCtx,
+            allowDirectEnableWhenPolicyNotRequired = false,
+            source = "notification_action"
+        )
 
     private fun openSystemSettings(context: Context, action: String, failureLog: String) {
         val intent = Intent(action).apply {

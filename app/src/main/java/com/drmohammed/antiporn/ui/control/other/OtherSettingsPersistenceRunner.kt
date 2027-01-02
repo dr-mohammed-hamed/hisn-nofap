@@ -1,7 +1,10 @@
 package com.drmohammed.antiporn.ui.control.other
 
 import android.content.Context
+import androidx.annotation.VisibleForTesting
 import com.drmohammed.antiporn.accessibility.control.AccessibilityPolicyCoordinator
+import com.drmohammed.antiporn.accessibility.control.AccessibilityReconcileResult
+import com.drmohammed.antiporn.banking.BankingAppRegistry
 import com.drmohammed.antiporn.core.engine.ProtectionEngine
 import com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
@@ -11,6 +14,7 @@ import com.drmohammed.antiporn.core.util.BatteryExemptionHelper
 import com.drmohammed.antiporn.core.util.RecentsExclusionController
 import com.drmohammed.antiporn.data.repository.AccountabilityRepository
 import com.drmohammed.antiporn.data.repository.PolicyRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import timber.log.Timber
@@ -39,7 +43,8 @@ internal object OtherSettingsPersistenceRunner {
     data class SaveOutcome(
         val savedPolicy: DevicePolicyBundle?,
         val isOwner: Boolean,
-        val needsA11yOnboarding: Boolean
+        val needsA11yOnboarding: Boolean,
+        val showRecentsBankingHint: Boolean = false
     )
 
     suspend fun persistAndReconcile(
@@ -48,6 +53,15 @@ internal object OtherSettingsPersistenceRunner {
     ): SaveOutcome {
         val policyRepo = PolicyRepository.getInstance(appContext)
         val prevRecentsLockGuard = snapshot.initialPolicy.isRecentsLockGuardEnabled
+        val wasProtectedBeforeSave = if (
+            !snapshot.isRemote &&
+            !prevRecentsLockGuard &&
+            snapshot.recentsLockGuardEnabled
+        ) {
+            AccessibilityPolicyCoordinator.isEffectivelyProtectedByAccessibility(appContext)
+        } else {
+            true
+        }
 
         val finalSavedPolicy = withContext(NonCancellable) {
             if (snapshot.isRemote) {
@@ -104,13 +118,20 @@ internal object OtherSettingsPersistenceRunner {
         } else {
             false
         }
-        val needsA11yOnboarding = if (
-            finalSavedPolicy != null &&
-            !snapshot.isRemote &&
-            !prevRecentsLockGuard &&
-            finalSavedPolicy.isRecentsLockGuardEnabled
-        ) {
-            !AccessibilityPolicyCoordinator.isEffectivelyProtectedByAccessibility(appContext)
+        val needsA11yOnboarding = if (finalSavedPolicy != null) {
+            resolveNeedsA11yOnboardingForRecentsChange(
+                isRemote = snapshot.isRemote,
+                prevRecentsLockGuard = prevRecentsLockGuard,
+                newRecentsLockGuard = finalSavedPolicy.isRecentsLockGuardEnabled,
+                wasProtectedBeforeSave = wasProtectedBeforeSave,
+                reconcileAction = { wasProtected ->
+                    AccessibilityPolicyCoordinator.reconcileAfterPolicyChange(
+                        context = appContext,
+                        policy = finalSavedPolicy,
+                        wasProtectedBeforeChange = wasProtected
+                    )
+                }
+            )
         } else {
             false
         }
@@ -125,10 +146,59 @@ internal object OtherSettingsPersistenceRunner {
             RecentsExclusionController.syncTaskExclusionOffMain(appContext, excludeFromRecents)
         }
 
+        val showRecentsBankingHint = if (finalSavedPolicy != null) {
+            resolveShowRecentsBankingHint(
+                isRemote = snapshot.isRemote,
+                prevRecentsLockGuard = prevRecentsLockGuard,
+                newRecentsLockGuard = finalSavedPolicy.isRecentsLockGuardEnabled,
+                hasInstalledBankingApps = {
+                    BankingAppRegistry.getInstalledPureBankingPackages(appContext).isNotEmpty()
+                }
+            )
+        } else {
+            false
+        }
+
         return SaveOutcome(
             savedPolicy = finalSavedPolicy,
             isOwner = isOwner,
-            needsA11yOnboarding = needsA11yOnboarding
+            needsA11yOnboarding = needsA11yOnboarding,
+            showRecentsBankingHint = showRecentsBankingHint
         )
+    }
+
+    @VisibleForTesting
+    internal fun resolveShowRecentsBankingHint(
+        isRemote: Boolean,
+        prevRecentsLockGuard: Boolean,
+        newRecentsLockGuard: Boolean,
+        hasInstalledBankingApps: () -> Boolean
+    ): Boolean {
+        if (isRemote || prevRecentsLockGuard || !newRecentsLockGuard) return false
+        return runCatching { hasInstalledBankingApps() }.getOrDefault(false)
+    }
+
+    @VisibleForTesting
+    internal fun resolveNeedsA11yOnboardingForRecentsChange(
+        isRemote: Boolean,
+        prevRecentsLockGuard: Boolean,
+        newRecentsLockGuard: Boolean,
+        wasProtectedBeforeSave: Boolean,
+        reconcileAction: (wasProtectedBeforeChange: Boolean) -> AccessibilityReconcileResult
+    ): Boolean {
+        if (isRemote || prevRecentsLockGuard == newRecentsLockGuard) {
+            return false
+        }
+        val reconcileResult = try {
+            reconcileAction(wasProtectedBeforeSave)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Timber.tag(TAG).e(e, "Post-save RecentsLockGuard a11y reconcile failed; policy already persisted")
+            return !prevRecentsLockGuard && newRecentsLockGuard && !wasProtectedBeforeSave
+        }
+        return !prevRecentsLockGuard &&
+            newRecentsLockGuard &&
+            reconcileResult is AccessibilityReconcileResult.NeedsManualActivation
     }
 }

@@ -98,7 +98,8 @@ object WordShieldScopeResolver {
         "com.sec.android.app.camera",
         "com.android.camera",
         "com.android.camera2",
-        "com.google.android.GoogleCamera"
+        "com.google.android.GoogleCamera",
+        "com.samsung.android.biometrics.app.setting"
     )
 
     fun detectBrowsersFromInventory(apps: List<InstalledAppDto>): Set<String> =

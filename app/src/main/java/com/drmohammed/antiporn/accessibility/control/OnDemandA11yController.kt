@@ -1,12 +1,10 @@
 package com.drmohammed.antiporn.accessibility.control
 
-import android.app.AppOpsManager
 import android.content.Context
 import android.content.SharedPreferences
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
-import android.os.Process
 import android.os.SystemClock
 import android.provider.Settings
 import androidx.annotation.VisibleForTesting
@@ -18,6 +16,7 @@ import com.drmohammed.antiporn.ai.core.policy.AiExemptionRegistry
 import com.drmohammed.antiporn.banking.BankingAppRegistry
 import com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
+import com.drmohammed.antiporn.core.util.UsageStatsAccessChecker
 import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.core.policy.AppPolicyRegistry
 import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
@@ -49,7 +48,8 @@ internal data class OnDemandDeps(
     var wakeWatcher: ((Context) -> Unit)? = null,
     var watcherHealthy: ((Context) -> Boolean)? = null,
     var ensureWatcherAlive: ((Context) -> Unit)? = null,
-    var recorder: ((Context, String, Boolean, String?) -> Unit)? = null
+    var recorder: ((Context, String, Boolean, String?) -> Unit)? = null,
+    var latestUsageForeground: ((Context) -> String?)? = null
 )
 
 object OnDemandA11yController {
@@ -356,17 +356,7 @@ object OnDemandA11yController {
     private fun hasUsageAccess(c: Context): Boolean {
         val o = deps.hasUsageStats
         if (o != null) return o(c)
-        return try {
-            val ops = app(c).getSystemService(Context.APP_OPS_SERVICE) as? AppOpsManager ?: return false
-            val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                @Suppress("DEPRECATION")
-                ops.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), app(c).packageName)
-            } else {
-                @Suppress("DEPRECATION")
-                ops.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), app(c).packageName)
-            }
-            mode == AppOpsManager.MODE_ALLOWED
-        } catch (e: Exception) { false }
+        return UsageStatsAccessChecker.hasUsageStatsPermission(c)
     }
 
     fun isEligibleForOnDemand(context: Context, bundle: DevicePolicyBundle): Boolean {
@@ -422,8 +412,16 @@ object OnDemandA11yController {
         ) {
             return true
         }
-        val extraModuleReasons = AccessibilityModuleRegistry.collectRequiredReasons(bundle, sdkInt) - BUILTIN_PACKAGE_SCOPED_REASONS
-        if (extraModuleReasons.isNotEmpty()) return true
+        if (AccessibilityModuleRegistry.anyExtraModuleRequiresPackage(
+                context = c,
+                policy = bundle,
+                packageName = pkg,
+                sdkInt = sdkInt,
+                builtinReasons = BUILTIN_PACKAGE_SCOPED_REASONS
+            )
+        ) {
+            return true
+        }
         return false
     }
 
@@ -487,6 +485,22 @@ object OnDemandA11yController {
         // في وضع WordShield الشامل (ALL_APPS) لا نُدخل الخدمة في السبات على الشاشة الرئيسية أو داخل حصن أو التطبيقات غير المستثناة
         // لتجنب دورات disableSelf/enableSilently، بينما يستمر الإخفاء الفوري للتطبيقات البنكية (0ms).
         if (isWordShieldAllAppsActive(bundle) && !isBanking) return
+        val isLauncher = !isBanking && (deps.launcherCheck?.invoke(c, fg) ?: LauncherPackageCache.isDefaultLauncher(c, fg))
+        if (!isBanking && !isLauncher) {
+            val recentUsagePkg = deps.latestUsageForeground?.invoke(c)
+                ?: UsageStatsForegroundResolver.resolveLatestForegroundPackage(c)
+            if (!recentUsagePkg.isNullOrBlank() &&
+                recentUsagePkg != fg &&
+                requiresAccessibilityForPackage(c, bundle, recentUsagePkg)
+            ) {
+                Timber.tag(TAG).d(
+                    "Aborting OnDemand standby: non-launcher fg=%s masks targeted UsageStats pkg=%s",
+                    fg,
+                    recentUsagePkg
+                )
+                return
+            }
+        }
         val (shouldWakeWatcher, loggedFg) = synchronized(standbyLock) {
             if (expectedGen != standbyGeneration) return
             persist(c, true)

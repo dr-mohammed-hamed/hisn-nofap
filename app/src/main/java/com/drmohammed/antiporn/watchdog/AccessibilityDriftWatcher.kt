@@ -8,6 +8,7 @@ import android.os.HandlerThread
 import android.os.Process
 import android.os.SystemClock
 import android.provider.Settings
+import com.drmohammed.antiporn.accessibility.HisnAccessibilityService
 import com.drmohammed.antiporn.accessibility.control.AccessibilityPolicyCoordinator
 import com.drmohammed.antiporn.accessibility.control.AccessibilitySelfActivator
 import com.drmohammed.antiporn.accessibility.control.OnDemandA11yController
@@ -29,15 +30,14 @@ internal class AccessibilityDriftWatcher(
 
     companion object {
         private const val TAG = "AntiPorn_A11yDriftWatch"
-        internal const val RATE_LIMIT_MS = 1_500L
-        internal const val FAILURE_WINDOW_MS = 30_000L
-        internal const val MAX_CONSECUTIVE_FAILURES = 3
-        internal const val BACKOFF_DURATION_MS = 60_000L
-        private const val MAX_AUTO_BACKOFF_CYCLES = 1
-
-        private fun saturatingAdd(baseMs: Long, deltaMs: Long): Long =
-            if (deltaMs > 0L && baseMs > Long.MAX_VALUE - deltaMs) Long.MAX_VALUE else baseMs + deltaMs
-
+        internal const val RATE_LIMIT_MS = AccessibilityDriftBackoffTracker.RATE_LIMIT_MS
+        internal const val FAILURE_WINDOW_MS = AccessibilityDriftBackoffTracker.FAILURE_WINDOW_MS
+        internal const val MAX_CONSECUTIVE_FAILURES = AccessibilityDriftBackoffTracker.MAX_CONSECUTIVE_FAILURES
+        internal const val BACKOFF_DURATION_MS = AccessibilityDriftBackoffTracker.BACKOFF_DURATION_MS
+        internal const val UNVERIFIED_HEAL_WINDOW_MS = AccessibilityDriftBackoffTracker.UNVERIFIED_HEAL_WINDOW_MS
+        internal const val MAX_UNVERIFIED_HEALS = AccessibilityDriftBackoffTracker.MAX_UNVERIFIED_HEALS
+        internal const val UNVERIFIED_HEAL_BACKOFF_MS = AccessibilityDriftBackoffTracker.UNVERIFIED_HEAL_BACKOFF_MS
+        private const val MAX_AUTO_BACKOFF_CYCLES = AccessibilityDriftBackoffTracker.MAX_AUTO_BACKOFF_CYCLES
         private val fallbackLogged = AtomicBoolean(false)
 
         private fun safeElapsedRealtime(): Long {
@@ -54,27 +54,15 @@ internal class AccessibilityDriftWatcher(
 
     private val lifecycleLock = Any()
     private val healLock = Any()
-    private val retryLock = Any()
     private val activeGeneration = AtomicLong(0L)
 
     @Volatile
     private var registeredRuntimeGeneration: Long = 0L
 
     private var a11yObserverThread: HandlerThread? = null
-    private var a11yObserverHandler: Handler? = null
     private var a11yObserver: ContentObserver? = null
-    private var pendingRetryRunnable: Runnable? = null
-    private var pendingRetryDueMs: Long = Long.MAX_VALUE
-
-    private var lastHealGeneration: Long = -1L
-    private var hasAttempted: Boolean = false
-    private var lastAttemptMs: Long = -1L
-    private var isInBackoff: Boolean = false
-    private var backoffUntilMs: Long = -1L
-    private var postBackoffRetryScheduled: Boolean = false
-    private var consecutiveBackoffCycles: Int = 0
-    private val inSyncRetry = ThreadLocal.withInitial { false }
-    private val failureTimestamps = ArrayDeque<Long>()
+    private val retryScheduler = AccessibilityDriftRetryScheduler(scheduleRetry)
+    private val tracker = AccessibilityDriftBackoffTracker()
 
     fun register(appContext: Context, gen: Long) {
         val safeContext = appContext.applicationContext ?: appContext
@@ -124,14 +112,12 @@ internal class AccessibilityDriftWatcher(
                     resolver.registerContentObserver(accessibilityEnabledUri, false, observer)
                 }
                 a11yObserverThread = observerThread
-                synchronized(retryLock) {
-                    a11yObserverHandler = observerHandler
-                }
+                retryScheduler.setHandler(observerHandler)
                 a11yObserver = observer
                 Timber.tag(TAG).i("ContentObserver registered for Accessibility settings on dedicated HandlerThread")
             } catch (e: Exception) {
                 activeGeneration.incrementAndGet()
-                cancelPendingRetry()
+                retryScheduler.cancelPendingRetry()
                 try {
                     safeContext.contentResolver?.unregisterContentObserver(observer)
                 } catch (cleanupErr: Exception) {
@@ -143,9 +129,7 @@ internal class AccessibilityDriftWatcher(
                     Timber.tag(TAG).w(quitErr, "Error quitting accessibility observer thread during cleanup")
                 }
                 a11yObserver = null
-                synchronized(retryLock) {
-                    a11yObserverHandler = null
-                }
+                retryScheduler.setHandler(null)
                 a11yObserverThread = null
                 Timber.tag(TAG).e(e, "Failed to register ContentObserver for Accessibility settings")
             }
@@ -156,7 +140,7 @@ internal class AccessibilityDriftWatcher(
         val safeContext = appContext.applicationContext ?: appContext
         synchronized(lifecycleLock) {
             activeGeneration.incrementAndGet()
-            cancelPendingRetry()
+            retryScheduler.cancelPendingRetry()
             a11yObserver?.let { observer ->
                 try {
                     val resolver = safeContext.contentResolver
@@ -169,9 +153,7 @@ internal class AccessibilityDriftWatcher(
                 }
                 a11yObserver = null
             }
-            synchronized(retryLock) {
-                a11yObserverHandler = null
-            }
+            retryScheduler.setHandler(null)
             a11yObserverThread?.let { thread ->
                 try {
                     thread.quitSafely()
@@ -181,108 +163,6 @@ internal class AccessibilityDriftWatcher(
                 a11yObserverThread = null
             }
         }
-    }
-
-    private fun cancelPendingRetry() {
-        synchronized(retryLock) {
-            val pending = pendingRetryRunnable
-            if (pending != null) {
-                a11yObserverHandler?.removeCallbacks(pending)
-                pendingRetryRunnable = null
-                pendingRetryDueMs = Long.MAX_VALUE
-            }
-            postBackoffRetryScheduled = false
-        }
-    }
-
-    private fun isPostBackoffRetryScheduled(): Boolean = synchronized(retryLock) { postBackoffRetryScheduled }
-
-    private fun setPostBackoffRetryScheduled(value: Boolean) {
-        synchronized(retryLock) {
-            postBackoffRetryScheduled = value
-        }
-    }
-
-    private fun scheduleCoalescedRetry(
-        delayMs: Long,
-        nowMs: Long,
-        retryAction: () -> Unit
-    ): Boolean {
-        val safeDelayMs = delayMs.coerceAtLeast(1L)
-        val dueMs = saturatingAdd(nowMs, safeDelayMs)
-        lateinit var runnable: Runnable
-        runnable = Runnable {
-            val shouldRun = synchronized(retryLock) {
-                if (pendingRetryRunnable !== runnable) {
-                    false
-                } else {
-                    pendingRetryRunnable = null
-                    pendingRetryDueMs = Long.MAX_VALUE
-                    true
-                }
-            }
-            if (!shouldRun) return@Runnable
-            retryAction()
-        }
-
-        val customScheduler = scheduleRetry
-        val handler = synchronized(retryLock) {
-            val currentPending = pendingRetryRunnable
-            if (currentPending != null && pendingRetryDueMs <= dueMs) {
-                return false
-            }
-            val observerHandler = a11yObserverHandler
-            if (customScheduler == null && observerHandler == null) {
-                Timber.tag(TAG).w("No observer handler available to schedule accessibility drift retry (delayMs=$safeDelayMs)")
-                return false
-            }
-            if (currentPending != null) {
-                observerHandler?.removeCallbacks(currentPending)
-            }
-            pendingRetryRunnable = runnable
-            pendingRetryDueMs = dueMs
-            observerHandler
-        }
-
-        if (customScheduler != null) {
-            if (inSyncRetry.get() == true) {
-                synchronized(retryLock) {
-                    if (pendingRetryRunnable === runnable) {
-                        pendingRetryRunnable = null
-                        pendingRetryDueMs = Long.MAX_VALUE
-                    }
-                }
-                Timber.tag(TAG).w("Skipped re-entrant synchronous accessibility drift retry (delayMs=$safeDelayMs)")
-                return false
-            }
-            return try {
-                inSyncRetry.set(true)
-                customScheduler(safeDelayMs) { runnable.run() }
-                true
-            } catch (e: Exception) {
-                synchronized(retryLock) {
-                    if (pendingRetryRunnable === runnable) {
-                        pendingRetryRunnable = null
-                        pendingRetryDueMs = Long.MAX_VALUE
-                    }
-                }
-                Timber.tag(TAG).e(e, "Custom retry scheduler threw while scheduling accessibility drift retry")
-                false
-            } finally {
-                inSyncRetry.set(false)
-            }
-        }
-        if (handler != null && handler.postDelayed(runnable, safeDelayMs)) {
-            return true
-        }
-        synchronized(retryLock) {
-            if (pendingRetryRunnable === runnable) {
-                pendingRetryRunnable = null
-                pendingRetryDueMs = Long.MAX_VALUE
-            }
-        }
-        Timber.tag(TAG).w("Failed posting accessibility drift retry (delayMs=$safeDelayMs)")
-        return false
     }
 
     internal fun evaluateAndHeal(
@@ -303,36 +183,35 @@ internal class AccessibilityDriftWatcher(
         },
         recordA11y: (Context, String, Boolean, String?) -> Unit = { ctx, action, ok, details ->
             BlackBoxRecorder.recordA11y(ctx, action = action, isSuccess = ok, details = details)
-        }
+        },
+        isRebindToggleActive: () -> Boolean = { AccessibilitySelfActivator.isRebindToggleActive() },
+        isServiceConnected: () -> Boolean = { HisnAccessibilityService.instance != null },
+        enableSilentlyRebind: (Context) -> Boolean = { AccessibilitySelfActivator.enableSilently(it, forceRebindToggle = true) },
+        lastServiceConnectedAtMs: () -> Long = { HisnAccessibilityService.lastConnectedElapsedMs }
     ): Boolean = synchronized(healLock) {
         val safeContext = appContext.applicationContext ?: appContext
         val currentGen = activeGeneration.get()
         if (gen != currentGen) return false
         if (runtimeGen != null && !isActiveGeneration(runtimeGen)) return false
-        if (lastHealGeneration != currentGen) {
-            lastHealGeneration = currentGen
-            hasAttempted = false
-            lastAttemptMs = -1L
-            isInBackoff = false
-            backoffUntilMs = -1L
-            setPostBackoffRetryScheduled(false)
-            consecutiveBackoffCycles = 0
-            failureTimestamps.clear()
+        if (tracker.lastHealGeneration != currentGen) {
+            tracker.reset(currentGen)
+            retryScheduler.setPostBackoffRetryScheduled(false)
         }
         if (isTeardownInProgress() ||
             isIntentionalDisableActive() ||
+            isRebindToggleActive() ||
             isCloaked(safeContext) ||
             isOnDemandStandby(safeContext) ||
             !isAccessibilityRequired(safeContext) ||
             isServiceEnabledInSettings(safeContext) ||
             !canWriteSecureSettings(safeContext)
         ) {
-            cancelPendingRetry()
+            retryScheduler.cancelPendingRetry()
             return false
         }
 
         val scheduleRetryEval: (Long, Long) -> Boolean = { delayMs, nowMs ->
-            scheduleCoalescedRetry(delayMs = delayMs, nowMs = nowMs) {
+            retryScheduler.scheduleCoalescedRetry(delayMs = delayMs, nowMs = nowMs) {
                 if (gen != activeGeneration.get() || (runtimeGen != null && !isActiveGeneration(runtimeGen))) {
                     return@scheduleCoalescedRetry
                 }
@@ -351,7 +230,11 @@ internal class AccessibilityDriftWatcher(
                         canWriteSecureSettings = canWriteSecureSettings,
                         enableSilently = enableSilently,
                         cancelStaleNotifications = cancelStaleNotifications,
-                        recordA11y = recordA11y
+                        recordA11y = recordA11y,
+                        isRebindToggleActive = isRebindToggleActive,
+                        isServiceConnected = isServiceConnected,
+                        enableSilentlyRebind = enableSilentlyRebind,
+                        lastServiceConnectedAtMs = lastServiceConnectedAtMs
                     )
                 } catch (e: Exception) {
                     Timber.tag(TAG).e(e, "Error handling scheduled accessibility drift retry (uri=$uri)")
@@ -360,27 +243,24 @@ internal class AccessibilityDriftWatcher(
         }
 
         val now = clockMs()
-        if (isInBackoff) {
-            val remainingBackoffMs = backoffUntilMs - now
+        if (tracker.isInBackoff) {
+            val remainingBackoffMs = tracker.backoffUntilMs - now
             if (remainingBackoffMs > 0L) {
-                if (consecutiveBackoffCycles < MAX_AUTO_BACKOFF_CYCLES && !isPostBackoffRetryScheduled()) {
-                    val scheduled = scheduleRetryEval(remainingBackoffMs, now)
-                    if (scheduled) {
-                        setPostBackoffRetryScheduled(true)
-                        consecutiveBackoffCycles++
+                if (tracker.consecutiveBackoffCycles < MAX_AUTO_BACKOFF_CYCLES && !retryScheduler.isPostBackoffRetryScheduled()) {
+                    if (scheduleRetryEval(remainingBackoffMs, now)) {
+                        retryScheduler.setPostBackoffRetryScheduled(true)
+                        tracker.markBackoffCycleScheduled()
                     }
                 }
                 return false
             }
-            isInBackoff = false
-            backoffUntilMs = -1L
-            setPostBackoffRetryScheduled(false)
+            tracker.clearExpiredBackoff()
+            retryScheduler.setPostBackoffRetryScheduled(false)
         }
 
-        val elapsed = now - lastAttemptMs
-        if (hasAttempted && elapsed in 0L until RATE_LIMIT_MS) {
-            val remainingMs = (RATE_LIMIT_MS - elapsed).coerceAtLeast(1L)
-            scheduleRetryEval(remainingMs, now)
+        val elapsed = now - tracker.lastAttemptMs
+        if (tracker.hasAttempted && elapsed in 0L until RATE_LIMIT_MS) {
+            scheduleRetryEval((RATE_LIMIT_MS - elapsed).coerceAtLeast(1L), now)
             return false
         }
 
@@ -388,41 +268,46 @@ internal class AccessibilityDriftWatcher(
             (runtimeGen != null && !isActiveGeneration(runtimeGen)) ||
             isTeardownInProgress() ||
             isIntentionalDisableActive() ||
+            isRebindToggleActive() ||
             isCloaked(safeContext) ||
             isOnDemandStandby(safeContext) ||
             !isAccessibilityRequired(safeContext)
         ) {
-            cancelPendingRetry()
+            retryScheduler.cancelPendingRetry()
             return false
         }
 
-        hasAttempted = true
-        lastAttemptMs = now
+        val connectedNow = isServiceConnected()
+        if (tracker.checkUnboundProgress(now, connectedNow, lastServiceConnectedAtMs())) {
+            retryScheduler.cancelPendingRetry()
+            Timber.tag(TAG).w(
+                "Accessibility drift healed $MAX_UNVERIFIED_HEALS times without binding; entering ${UNVERIFIED_HEAL_BACKOFF_MS}ms backoff"
+            )
+            recordA11y(
+                safeContext,
+                "A11Y_DRIFT_UNBOUND_BACKOFF",
+                false,
+                "backoffMs=$UNVERIFIED_HEAL_BACKOFF_MS, unverifiedHeals=$MAX_UNVERIFIED_HEALS"
+            )
+            return false
+        }
 
-        val healed = enableSilently(safeContext)
-        recordA11y(safeContext, "A11Y_DRIFT_FAST_HEAL", healed, "uri=$uri")
+        tracker.markAttempt(now)
+        val useRebindToggle = tracker.shouldUseRebindToggle(connectedNow)
+        val healed = if (useRebindToggle) enableSilentlyRebind(safeContext) else enableSilently(safeContext)
+        val details = if (useRebindToggle) "uri=$uri; rebindRequested=true" else "uri=$uri"
+        recordA11y(safeContext, "A11Y_DRIFT_FAST_HEAL", healed, details)
 
         if (healed) {
-            cancelPendingRetry()
-            failureTimestamps.clear()
-            isInBackoff = false
-            backoffUntilMs = -1L
-            setPostBackoffRetryScheduled(false)
-            consecutiveBackoffCycles = 0
+            retryScheduler.cancelPendingRetry()
+            tracker.onHealSuccess(now, isServiceConnected())
+            retryScheduler.setPostBackoffRetryScheduled(false)
             cancelStaleNotifications(safeContext)
-            Timber.tag(TAG).i("Accessibility drift fast-healed silently (uri=$uri)")
+            Timber.tag(TAG).i("Accessibility drift fast-healed silently ($details)")
             return true
         }
 
-        while (failureTimestamps.isNotEmpty() && (now - failureTimestamps.first()) > FAILURE_WINDOW_MS) {
-            failureTimestamps.removeFirst()
-        }
-        failureTimestamps.addLast(now)
-
-        if (failureTimestamps.size >= MAX_CONSECUTIVE_FAILURES) {
-            backoffUntilMs = saturatingAdd(now, BACKOFF_DURATION_MS)
-            isInBackoff = true
-            failureTimestamps.clear()
+        if (tracker.onHealFailure(now)) {
             Timber.tag(TAG).w(
                 "Accessibility drift fast-heal failed $MAX_CONSECUTIVE_FAILURES times; entering ${BACKOFF_DURATION_MS}ms backoff"
             )
@@ -432,20 +317,16 @@ internal class AccessibilityDriftWatcher(
                 false,
                 "backoffMs=$BACKOFF_DURATION_MS, failures=$MAX_CONSECUTIVE_FAILURES"
             )
-            if (consecutiveBackoffCycles < MAX_AUTO_BACKOFF_CYCLES) {
+            if (tracker.consecutiveBackoffCycles < MAX_AUTO_BACKOFF_CYCLES) {
                 val scheduled = scheduleRetryEval(BACKOFF_DURATION_MS, now)
-                setPostBackoffRetryScheduled(scheduled)
-                if (scheduled) {
-                    consecutiveBackoffCycles++
-                }
+                retryScheduler.setPostBackoffRetryScheduled(scheduled)
+                if (scheduled) tracker.markBackoffCycleScheduled()
             } else {
-                setPostBackoffRetryScheduled(false)
-                Timber.tag(TAG).w("Skipping auto post-backoff retry after $consecutiveBackoffCycles failed cycle(s); waiting for external drift event")
+                retryScheduler.setPostBackoffRetryScheduled(false)
+                Timber.tag(TAG).w("Skipping auto post-backoff retry after ${tracker.consecutiveBackoffCycles} failed cycle(s); waiting for external drift event")
             }
         } else {
-            Timber.tag(TAG).w(
-                "Accessibility drift fast-heal failed (uri=$uri, recentFailures=${failureTimestamps.size})"
-            )
+            Timber.tag(TAG).w("Accessibility drift fast-heal failed (uri=$uri, recentFailures=${tracker.recentFailureCount})")
         }
         return false
     }

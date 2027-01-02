@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.provider.Settings
 import androidx.annotation.VisibleForTesting
+import com.drmohammed.antiporn.core.settings.SafeSecureSettingsGateway
 import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
 import com.drmohammed.antiporn.telemetry.SafeDpmGateway
 import timber.log.Timber
@@ -82,7 +83,7 @@ object DeveloperOptionsDisabler {
                     if (override != null) {
                         override(appCtx, key, 0)
                     } else {
-                        Settings.Global.putInt(appCtx.contentResolver, key, 0)
+                        SafeSecureSettingsGateway.putGlobalIntIfChanged(appCtx, key, 0)
                     }
                 } catch (se: SecurityException) {
                     Timber.tag(TAG).w(se, "SecurityException writing $key via Settings.Global")

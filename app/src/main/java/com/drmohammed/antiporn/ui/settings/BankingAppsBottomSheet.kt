@@ -7,7 +7,6 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.drmohammed.antiporn.R
@@ -21,6 +20,7 @@ import com.drmohammed.antiporn.banking.BankingCloakManager
 import com.drmohammed.antiporn.banking.BankingShortcutHelper
 import com.drmohammed.antiporn.banking.DeveloperOptionsDisabler
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
+import com.drmohammed.antiporn.core.settings.SafeSecureSettingsGateway
 import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.databinding.BottomSheetBankingAppsBinding
 import com.drmohammed.antiporn.provisioning.ui.SilentActivationUpgradeActivity
@@ -253,27 +253,19 @@ class BankingAppsBottomSheet : BottomSheetDialogFragment() {
         }
     }
 
-    private data class BannerStatus(
-        val devOptsEnabled: Boolean,
-        val isA11yActiveOrEnabled: Boolean,
-        val canWriteSecure: Boolean,
-        val isSilentEligible: Boolean,
-        val isVisionAiRunning: Boolean,
-        val isWordShieldAllAppsActive: Boolean
-    )
-
-    private fun readBannerStatus(appCtx: android.content.Context): BannerStatus {
+    private fun readBannerStatus(appCtx: android.content.Context): BankingBannerStatus {
         val policy = runCatching { PolicyRepository.getInstance(appCtx).getCurrentPolicy() }.getOrNull()
-        return BannerStatus(
+        return BankingBannerStatus(
             devOptsEnabled = BankingCloakManager.isDeveloperOptionsEnabled(appCtx),
             isA11yActiveOrEnabled = HisnAccessibilityService.instance != null ||
                 AccessibilitySelfActivator.isServiceEnabledInSettings(appCtx),
-            canWriteSecure = AccessibilitySelfActivator.canWriteSecureSettings(appCtx),
+            canWriteSecure = SafeSecureSettingsGateway.canWriteSecureSettings(appCtx),
             isSilentEligible = SilentActivationEligibility.isEligible(appCtx),
             isVisionAiRunning = isVisionAiActiveOrStandby(appCtx, policy),
             isWordShieldAllAppsActive = policy?.wordShieldConfig?.let {
                 it.isEffectivelyActive() && it.scopeMode == WordShieldScopeMode.ALL_APPS
-            } ?: false
+            } ?: false,
+            isRecentsLockGuardEnabled = policy?.isRecentsLockGuardEnabled == true
         )
     }
 
@@ -303,12 +295,9 @@ class BankingAppsBottomSheet : BottomSheetDialogFragment() {
         return policy?.isScreenAiEnabledGlobally == true && OnDemandA11yController.isStandbyHealthy(appCtx)
     }
 
-    private fun updateWarningBanners(status: BannerStatus) {
+    private fun updateWarningBanners(status: BankingBannerStatus) {
         binding.cardBankingDevOptsWarning.visibility = if (status.devOptsEnabled) View.VISIBLE else View.GONE
-        val suppressContradictoryHomeHint = status.devOptsEnabled &&
-            !status.isVisionAiRunning &&
-            !status.isA11yActiveOrEnabled
-        if (suppressContradictoryHomeHint) {
+        if (BankingModeHintResolver.shouldSuppressModeHint(status)) {
             binding.cardBankingModeHint.visibility = View.GONE
         } else {
             binding.cardBankingModeHint.visibility = View.VISIBLE
@@ -316,60 +305,32 @@ class BankingAppsBottomSheet : BottomSheetDialogFragment() {
         }
     }
 
-    private fun bindBankingModeHint(status: BannerStatus) {
-        val ctx = context ?: return
-        val showUpgradeBtn = !status.isVisionAiRunning && !status.canWriteSecure && status.isSilentEligible
-        binding.btnUpgradeSilentBanking.visibility = if (showUpgradeBtn) View.VISIBLE else View.GONE
-        when {
-            status.isVisionAiRunning -> {
-                val amber = ContextCompat.getColor(ctx, R.color.status_orange)
-                val amberBg = ContextCompat.getColor(ctx, R.color.status_orange_bg)
-                binding.tvBankingModeHint.setText(R.string.banking_mode_hint_vision_ai_active)
-                binding.tvBankingModeHint.setTextColor(amber)
-                binding.cardBankingModeHint.setCardBackgroundColor(amberBg)
-                binding.cardBankingModeHint.strokeColor = amber
-            }
-            status.isWordShieldAllAppsActive && status.isA11yActiveOrEnabled -> {
-                val onCautionContainer = MaterialColors.getColor(binding.root, R.attr.colorOnCautionContainer)
-                val cautionContainer = MaterialColors.getColor(binding.root, R.attr.colorCautionContainer)
-                val caution = MaterialColors.getColor(binding.root, R.attr.colorCaution)
-                val msgRes = if (status.canWriteSecure) {
-                    R.string.banking_mode_hint_word_shield_all_apps
-                } else {
-                    R.string.banking_mode_hint_word_shield_all_apps_qr
-                }
-                binding.tvBankingModeHint.setText(msgRes)
-                binding.tvBankingModeHint.setTextColor(onCautionContainer)
-                binding.cardBankingModeHint.setCardBackgroundColor(cautionContainer)
-                binding.cardBankingModeHint.strokeColor = caution
-            }
-            !status.isA11yActiveOrEnabled -> {
-                val green = ContextCompat.getColor(ctx, R.color.status_green)
-                val greenBg = ContextCompat.getColor(ctx, R.color.status_green_bg)
-                binding.tvBankingModeHint.setText(R.string.banking_mode_hint_a11y_off)
-                binding.tvBankingModeHint.setTextColor(green)
-                binding.cardBankingModeHint.setCardBackgroundColor(greenBg)
-                binding.cardBankingModeHint.strokeColor = green
-            }
-            status.canWriteSecure -> {
-                val onSecondaryContainer = MaterialColors.getColor(binding.root, com.google.android.material.R.attr.colorOnSecondaryContainer)
-                val containerBg = MaterialColors.getColor(binding.root, com.google.android.material.R.attr.colorSecondaryContainer)
-                val outline = MaterialColors.getColor(binding.root, com.google.android.material.R.attr.colorOutlineVariant)
-                binding.tvBankingModeHint.setText(R.string.banking_mode_hint_a11y_on_adb)
-                binding.tvBankingModeHint.setTextColor(onSecondaryContainer)
-                binding.cardBankingModeHint.setCardBackgroundColor(containerBg)
-                binding.cardBankingModeHint.strokeColor = outline
-            }
-            else -> {
-                val onSurface = MaterialColors.getColor(binding.root, com.google.android.material.R.attr.colorOnSurface)
-                val amber = ContextCompat.getColor(ctx, R.color.status_orange)
-                val amberBg = ContextCompat.getColor(ctx, R.color.status_orange_bg)
-                binding.tvBankingModeHint.setText(R.string.banking_mode_hint_a11y_on_qr)
-                binding.tvBankingModeHint.setTextColor(onSurface)
-                binding.cardBankingModeHint.setCardBackgroundColor(amberBg)
-                binding.cardBankingModeHint.strokeColor = amber
-            }
+    private fun bindBankingModeHint(status: BankingBannerStatus) {
+        val presentation = BankingModeHintResolver.resolve(status)
+        binding.btnUpgradeSilentBanking.visibility =
+            if (presentation.showUpgradeSilentButton) View.VISIBLE else View.GONE
+
+        val (textAttr, bgAttr, strokeAttr) = when (presentation.tone) {
+            BankingHintTone.CAUTION -> Triple(
+                R.attr.colorOnCautionContainer,
+                R.attr.colorCautionContainer,
+                R.attr.colorCaution
+            )
+            BankingHintTone.SUCCESS -> Triple(
+                R.attr.colorOnSuccessContainer,
+                R.attr.colorSuccessContainer,
+                R.attr.colorSuccess
+            )
+            BankingHintTone.SECONDARY -> Triple(
+                com.google.android.material.R.attr.colorOnSecondaryContainer,
+                com.google.android.material.R.attr.colorSecondaryContainer,
+                com.google.android.material.R.attr.colorOutlineVariant
+            )
         }
+        binding.tvBankingModeHint.setText(presentation.messageRes)
+        binding.tvBankingModeHint.setTextColor(MaterialColors.getColor(binding.root, textAttr))
+        binding.cardBankingModeHint.setCardBackgroundColor(MaterialColors.getColor(binding.root, bgAttr))
+        binding.cardBankingModeHint.strokeColor = MaterialColors.getColor(binding.root, strokeAttr)
     }
 
     override fun onCancel(dialog: DialogInterface) {

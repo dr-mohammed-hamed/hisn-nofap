@@ -1,5 +1,6 @@
 package com.drmohammed.antiporn.banking
 
+import android.app.Activity
 import android.app.AlarmManager
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -18,19 +19,25 @@ import com.drmohammed.antiporn.accessibility.HisnAccessibilityService
 import com.drmohammed.antiporn.accessibility.control.AccessibilityPolicyCoordinator
 import com.drmohammed.antiporn.accessibility.control.AccessibilityReconcileResult
 import com.drmohammed.antiporn.accessibility.control.AccessibilitySelfActivator
+import com.drmohammed.antiporn.accessibility.control.SilentActivationEligibility
 import com.drmohammed.antiporn.accessibility.ui.AccessibilityActivationGate
 import com.drmohammed.antiporn.accessibility.ui.AccessibilityActivationOutcome
 import com.drmohammed.antiporn.accessibility.control.OnDemandA11yController
+import com.drmohammed.antiporn.accessibility.filter.OemTransientOverlayPackages
 import com.drmohammed.antiporn.core.locale.withAppLocale
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.notification.manager.NotificationPrivacyHelper
 import com.drmohammed.antiporn.notification.registry.NotificationRegistry
 import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
 import java.lang.ref.WeakReference
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import timber.log.Timber
 
 /**
@@ -59,6 +66,7 @@ object BankingCloakManager {
     private const val NOTIF_CLOAK_ACTIVE_REQUEST_CODE = 4002
     private const val NOTIF_MANUAL_RESTORE_REQUEST_CODE = 4003
     private const val CLOAK_LAUNCH_GRACE_MS = 2_500L
+    private const val POST_BANKING_A11Y_RECOVERY_TIMEOUT_MS = 2_500L
     private const val CLOAK_PREFS_NAME = "hisn_banking_cloak_prefs"
     private const val KEY_ACTIVE_TARGET_PACKAGE = "active_target_package"
     private const val KEY_VISION_PROJECTION_STOPPED_FOR_BANKING = "vision_projection_stopped_for_banking"
@@ -101,6 +109,18 @@ object BankingCloakManager {
     internal var viewUriIntentFactory: (Uri) -> Intent = { uri ->
         Intent(Intent.ACTION_VIEW, uri)
     }
+
+    @VisibleForTesting
+    @Volatile
+    internal var postBankingIoDispatcherOverride: kotlinx.coroutines.CoroutineDispatcher? = null
+
+    @VisibleForTesting
+    @Volatile
+    internal var openPostSessionRecoveryUiOverride: ((Context, Boolean, String?, Boolean) -> Boolean)? = null
+
+    @VisibleForTesting
+    @Volatile
+    internal var manualRestoreNotificationOverride: ((Context) -> Unit)? = null
 
     private fun getMainHandlerOrNull(): Handler? {
         cachedMainHandler?.let { return it }
@@ -208,8 +228,9 @@ object BankingCloakManager {
     /**
      * يتحقق مما إذا كانت الحزمة تنتمي لقائمة الحزم المستثناة العابرة.
      */
-    fun isIgnoredPackage(packageName: String): Boolean {
-        return packageName in DEFAULT_IGNORED_PACKAGES
+    fun isIgnoredPackage(packageName: String, context: Context? = null): Boolean {
+        return packageName in DEFAULT_IGNORED_PACKAGES ||
+            OemTransientOverlayPackages.isOemTransientOverlay(context, packageName)
     }
 
     /**
@@ -706,13 +727,14 @@ object BankingCloakManager {
             return
         }
 
+        val appContext = context.applicationContext ?: context
         if (newForegroundPackage.isNotBlank() &&
             newForegroundPackage != targetPackage &&
-            newForegroundPackage != context.packageName &&
-            !isIgnoredPackage(newForegroundPackage)
+            newForegroundPackage != appContext.packageName &&
+            !isIgnoredPackage(newForegroundPackage, appContext)
         ) {
             Timber.tag(TAG).i("Foreground switched to $newForegroundPackage while cloaked for $targetPackage; restoring protection")
-            restoreProtection(context)
+            restoreProtection(appContext)
         }
     }
 
@@ -774,7 +796,7 @@ object BankingCloakManager {
             context = appContext,
             action = "BANKING_CLOAK_RESTORED",
             isSuccess = true,
-            details = "result=${result::class.java.simpleName}"
+            details = "result=${result.logTag}"
         )
 
         Timber.tag(TAG).i("Safe banking session concluded; reconcile result=$result")
@@ -784,11 +806,17 @@ object BankingCloakManager {
      * يُستدعى عند نقر المستخدم على إشعار الوضع البنكي في أجهزة QR OOBE (بدون WRITE_SECURE_SETTINGS)
      * لمسح حالة التخفي ومحاولة التفعيل الصامت على خيط IO قبل فتح إعدادات إمكانية الوصول.
      */
-    fun handleOpenAccessibilityAfterBanking(context: Context) {
+    fun handleOpenAccessibilityAfterBanking(
+        context: Context,
+        onComplete: (() -> Unit)? = null
+    ) {
         val appContext = context.applicationContext ?: context
+        val wasActivityCaller = context is Activity
+        val launchContextRef = WeakReference(context)
         val wasProjectionPaused: Boolean
+        val requestGen: Long
         synchronized(this) {
-            cloakGeneration++
+            requestGen = ++cloakGeneration
             cloakGraceUntilElapsedMs = 0L
             cancelPendingLaunch()
             cancelRestoreAlarm(appContext)
@@ -803,18 +831,105 @@ object BankingCloakManager {
         }
         maybeShowVisionAiResumeNotification(appContext, wasProjectionPaused)
 
-        cloakIoScope.launch {
-            val outcome = AccessibilityActivationGate.ensureActivatedOrRequireManual(
-                context = appContext,
-                allowDirectEnableWhenPolicyNotRequired = false,
-                source = "banking_notif_restore"
-            )
-            if (outcome != AccessibilityActivationOutcome.REQUIRES_MANUAL_ACTIVATION) {
-                Timber.tag(TAG).i("Accessibility restored without manual settings after banking session (outcome=$outcome)")
-                return@launch
-            }
+        val ioDispatcher = postBankingIoDispatcherOverride
+        val launchBlock: suspend kotlinx.coroutines.CoroutineScope.() -> Unit = {
+            var recoveryHandled = false
+            try {
+                val completed = withTimeoutOrNull(POST_BANKING_A11Y_RECOVERY_TIMEOUT_MS) {
+                    val outcome = try {
+                        AccessibilityActivationGate.ensureActivatedOrRequireManual(
+                            context = appContext,
+                            allowDirectEnableWhenPolicyNotRequired = false,
+                            source = "banking_notif_restore"
+                        )
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (e: Exception) {
+                        Timber.tag(TAG).w(e, "AccessibilityActivationGate threw after banking session")
+                        AccessibilityActivationOutcome.REQUIRES_MANUAL_ACTIVATION
+                    }
+                    if (outcome != AccessibilityActivationOutcome.REQUIRES_MANUAL_ACTIVATION) {
+                        recoveryHandled = true
+                        Timber.tag(TAG).i("Accessibility restored without manual settings after banking session (outcome=$outcome)")
+                        if (outcome == AccessibilityActivationOutcome.ENABLED_SILENTLY && getMainHandlerOrNull() != null) {
+                            withContext(Dispatchers.Main + NonCancellable) {
+                                Toast.makeText(
+                                    appContext.withAppLocale(),
+                                    R.string.a11y_onboarding_enabled_success_toast,
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        }
+                        return@withTimeoutOrNull true
+                    }
 
-            BankingCloakRecoveryLauncher.openPostSessionRecoveryUi(appContext)
+                    if (cloakGeneration != requestGen || isCloaked(appContext)) {
+                        Timber.tag(TAG).d("Aborting post-banking recovery UI: superseded or re-cloaked")
+                        recoveryHandled = true
+                        return@withTimeoutOrNull true
+                    }
+                    val isEligible = runCatching { SilentActivationEligibility.isEligible(appContext) }
+                        .onFailure { Timber.tag(TAG).w(it, "Failed checking silent activation eligibility after banking") }
+                        .getOrDefault(false)
+                    val launchToken = if (isEligible) {
+                        runCatching { BankingShortcutHelper.getOrCreateLaunchToken(appContext) }
+                            .onFailure { Timber.tag(TAG).w(it, "Failed generating launch token after banking") }
+                            .getOrNull()
+                    } else {
+                        null
+                    }
+                    if (cloakGeneration != requestGen || isCloaked(appContext)) {
+                        Timber.tag(TAG).d("Aborting post-banking recovery UI after eligibility check: superseded or re-cloaked")
+                        recoveryHandled = true
+                        return@withTimeoutOrNull true
+                    }
+
+                    val targetContext: Context = if (wasActivityCaller) {
+                        val liveCaller = launchContextRef.get() as? Activity
+                        if (liveCaller == null || liveCaller.isFinishing || liveCaller.isDestroyed) {
+                            Timber.tag(TAG).w("Caller activity gone before post-banking recovery UI; falling back to notification")
+                            return@withTimeoutOrNull null
+                        }
+                        liveCaller
+                    } else {
+                        appContext
+                    }
+                    val canOpenOnboarding = isEligible && !launchToken.isNullOrBlank()
+                    val launcher = openPostSessionRecoveryUiOverride
+                        ?: { ctx, eligible, token, reqLive ->
+                            BankingCloakRecoveryLauncher.openPostSessionRecoveryUi(
+                                context = ctx,
+                                isSilentEligible = eligible,
+                                launchToken = token,
+                                requireLiveActivity = reqLive
+                            )
+                        }
+                    val launched = if (getMainHandlerOrNull() != null) {
+                        withContext(Dispatchers.Main) {
+                            launcher(targetContext, canOpenOnboarding, launchToken, wasActivityCaller)
+                        }
+                    } else {
+                        launcher(targetContext, canOpenOnboarding, launchToken, wasActivityCaller)
+                    }
+                    recoveryHandled = launched
+                    if (launched) true else null
+                }
+
+                if (completed == null && !recoveryHandled && cloakGeneration == requestGen && !isCloaked(appContext)) {
+                    withContext(NonCancellable) {
+                        Timber.tag(TAG).w("Post-banking A11y recovery timed out or skipped; re-posting manual restore notification")
+                        val notifyOverride = manualRestoreNotificationOverride
+                        if (notifyOverride != null) notifyOverride(appContext) else showManualRestoreNotification(appContext)
+                    }
+                }
+            } finally {
+                onComplete?.invoke()
+            }
+        }
+        if (ioDispatcher != null) {
+            cloakIoScope.launch(ioDispatcher, block = launchBlock)
+        } else {
+            cloakIoScope.launch(block = launchBlock)
         }
     }
 
@@ -936,14 +1051,19 @@ object BankingCloakManager {
     private fun showManualRestoreNotification(appContext: Context) {
         try {
             val manager = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-            val settingsIntent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+            val tapIntent = Intent(appContext, SafeBankingLauncherActivity::class.java).apply {
+                action = ACTION_OPEN_A11Y_AFTER_BANKING
+                putExtra(
+                    BankingShortcutHelper.EXTRA_LAUNCH_TOKEN,
+                    BankingShortcutHelper.getOrCreateLaunchToken(appContext)
+                )
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             val pendingIntent = PendingIntent.getActivity(
                 appContext,
                 NOTIF_MANUAL_RESTORE_REQUEST_CODE,
-                settingsIntent,
+                tapIntent,
                 flags
             )
 

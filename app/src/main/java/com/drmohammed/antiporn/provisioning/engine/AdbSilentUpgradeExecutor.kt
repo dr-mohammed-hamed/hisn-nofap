@@ -1,9 +1,7 @@
 package com.drmohammed.antiporn.provisioning.engine
 
-import android.app.AppOpsManager
 import android.content.Context
 import android.os.Build
-import android.os.Process
 import android.provider.Settings
 import androidx.annotation.VisibleForTesting
 import com.drmohammed.antiporn.R
@@ -178,20 +176,8 @@ internal object AdbSilentUpgradeExecutor {
         return PromotionResult.Success
     }
 
-    private fun checkUsageStatsAppOp(context: Context): Boolean = try {
-        val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as? AppOpsManager ?: return false
-        val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            @Suppress("DEPRECATION")
-            appOps.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName)
-        } else {
-            @Suppress("DEPRECATION")
-            appOps.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName)
-        }
-        mode == AppOpsManager.MODE_ALLOWED
-    } catch (e: Exception) {
-        Timber.tag(TAG).d(e, "Failed verifying GET_USAGE_STATS via AppOpsManager")
-        false
-    }
+    private fun checkUsageStatsAppOp(context: Context): Boolean =
+        com.drmohammed.antiporn.core.util.UsageStatsAccessChecker.hasUsageStatsPermission(context)
 
     /**
      * Re-verifies all silent-upgrade safety preconditions inside `promotionMutex` before
@@ -374,12 +360,11 @@ object SilentUpgradePostProcessor {
                 runCatching { disableWifiOverride(appCtx) }.getOrDefault(false)
             } else {
                 try {
-                    val resolver = appCtx.contentResolver
-                    if (resolver != null) {
-                        Settings.Global.putInt(resolver, "adb_wifi_enabled", 0)
-                    } else {
-                        false
-                    }
+                    com.drmohammed.antiporn.core.settings.SafeSecureSettingsGateway.putGlobalIntIfChanged(
+                        appCtx,
+                        "adb_wifi_enabled",
+                        0
+                    )
                 } catch (e: Exception) {
                     Timber.tag(TAG).w(e, "Failed turning off Wireless Debugging after silent upgrade")
                     false

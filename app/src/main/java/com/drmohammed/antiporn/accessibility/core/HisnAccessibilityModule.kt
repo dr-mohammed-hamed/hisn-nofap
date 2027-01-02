@@ -1,6 +1,7 @@
 package com.drmohammed.antiporn.accessibility.core
 
 import android.accessibilityservice.AccessibilityService
+import android.content.Context
 import android.os.Build
 import android.view.accessibility.AccessibilityEvent
 import com.drmohammed.antiporn.accessibility.control.AccessibilityRequirementReason
@@ -36,6 +37,20 @@ interface HisnAccessibilityModule {
     val onboardingReasonResId: Int? get() = null
 
     fun isRequired(policy: DevicePolicyBundle, sdkInt: Int = Build.VERSION.SDK_INT): Boolean
+
+    /**
+     * Optional per-package scope declaration for [com.drmohammed.antiporn.accessibility.control.OnDemandA11yController].
+     *
+     * Return:
+     * - `false` if this module explicitly does NOT need Accessibility for [packageName].
+     * - `true` if this module needs Accessibility for [packageName].
+     * - `null` (default) to be treated conservatively as needing Accessibility whenever [isRequired] is `true`.
+     */
+    fun requiresAccessibilityForPackage(
+        context: Context,
+        policy: DevicePolicyBundle,
+        packageName: String
+    ): Boolean? = null
 
     fun requiredEventTypes(foregroundPackage: String?): Int = 0
 

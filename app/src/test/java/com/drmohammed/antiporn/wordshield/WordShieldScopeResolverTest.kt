@@ -261,12 +261,20 @@ class WordShieldScopeResolverTest {
             "com.sec.android.app.camera",
             "com.android.camera",
             "com.android.camera2",
-            "com.google.android.GoogleCamera"
+            "com.google.android.GoogleCamera",
+            "com.samsung.android.biometrics.app.setting"
         )
         assertEquals(expectedExempt, WordShieldScopeResolver.PURE_NON_SEARCHABLE_UTILITY_PACKAGES)
         expectedExempt.forEach { pkg ->
             assertFalse("Expected $pkg exempt in ALL_APPS", WordShieldScopeResolver.isPackageTargeted(context, config, pkg))
         }
+        assertFalse(
+            WordShieldScopeResolver.isPackageTargeted(
+                context,
+                config,
+                "com.samsung.android.biometrics.app.setting"
+            )
+        )
 
         val mustStayTargeted = listOf(
             CALCULATOR,

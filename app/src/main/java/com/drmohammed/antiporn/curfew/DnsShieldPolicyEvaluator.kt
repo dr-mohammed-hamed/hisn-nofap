@@ -5,11 +5,11 @@ import android.content.Context
 import android.os.Build
 import android.os.UserManager
 import com.drmohammed.antiporn.R
-import com.drmohammed.antiporn.accessibility.control.AccessibilitySelfActivator
 import com.drmohammed.antiporn.core.engine.SecondaryProfileDetector
 import com.drmohammed.antiporn.core.model.ShieldResult
 import com.drmohammed.antiporn.core.model.ShieldStatus
 import com.drmohammed.antiporn.core.network.PhysicalNetworkResolver
+import com.drmohammed.antiporn.core.settings.SafeSecureSettingsGateway
 import com.drmohammed.antiporn.shields.DnsShield
 import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
 import com.drmohammed.antiporn.telemetry.SafeDpmGateway
@@ -28,7 +28,7 @@ internal object DnsShieldPolicyEvaluator {
             sdkInt = Build.VERSION.SDK_INT,
             isBlocked = isBlocked,
             hasVerifiedFamilyDns = PrivateDnsSettingsBridge.hasActiveVerifiedFamilyDns(context),
-            canWriteSecure = AccessibilitySelfActivator.canWriteSecureSettings(context),
+            canWriteSecure = SafeSecureSettingsGateway.canWriteSecureSettings(context),
             hasBlockingNonFamilyHost = PrivateDnsSettingsBridge.getBlockingNonFamilyPrivateDnsHost(context) != null
         )
     }
@@ -61,7 +61,7 @@ internal object DnsShieldPolicyEvaluator {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return UnaffiliatedDnsNoticeState.NONE
         val unaffiliatedBlocked = PrivateDnsSettingsBridge.isPrivateDnsBlockedByUnaffiliatedUsers(context)
         if (!unaffiliatedBlocked) return UnaffiliatedDnsNoticeState.NONE
-        if (AccessibilitySelfActivator.canWriteSecureSettings(context)) return UnaffiliatedDnsNoticeState.NONE
+        if (SafeSecureSettingsGateway.canWriteSecureSettings(context)) return UnaffiliatedDnsNoticeState.NONE
         return evaluateUnaffiliatedDnsNoticeStateInternal(
             unaffiliatedBlocked = unaffiliatedBlocked,
             canWriteSecure = false,
@@ -112,7 +112,7 @@ internal object DnsShieldPolicyEvaluator {
             sdkInt = Build.VERSION.SDK_INT,
             isDeviceOwner = SafeDpmGateway.isDeviceOwner(context),
             unaffiliatedBlocked = PrivateDnsSettingsBridge.isPrivateDnsBlockedByUnaffiliatedUsers(context),
-            canWriteSecure = AccessibilitySelfActivator.canWriteSecureSettings(context),
+            canWriteSecure = SafeSecureSettingsGateway.canWriteSecureSettings(context),
             globalMode = PrivateDnsSettingsBridge.readGlobalSetting(context, "private_dns_mode"),
             globalHost = PrivateDnsSettingsBridge.readGlobalSetting(context, "private_dns_specifier"),
             blockingHostileHost = PrivateDnsSettingsBridge.getBlockingNonFamilyPrivateDnsHost(context),
@@ -247,7 +247,7 @@ internal object DnsShieldPolicyEvaluator {
                     ShieldStatus.Active(context.getString(R.string.shield_dns_unaffiliated_users_notice, currentActiveHost, targetHost))
                 } else {
                     val blockingHost = PrivateDnsSettingsBridge.getBlockingNonFamilyPrivateDnsHost(context)
-                    val canWriteSecure = if (blockingHost != null) AccessibilitySelfActivator.canWriteSecureSettings(context) else false
+                    val canWriteSecure = if (blockingHost != null) SafeSecureSettingsGateway.canWriteSecureSettings(context) else false
                     val cloneSummary = SecondaryProfileDetector.formatClonedAppsSummary(context)
                         ?: context.getString(R.string.shield_dns_cloned_app_default)
                     if (blockingHost != null && !canWriteSecure) {
@@ -274,7 +274,7 @@ internal object DnsShieldPolicyEvaluator {
     ): ShieldStatus {
         val unaffiliatedBlocked = PrivateDnsSettingsBridge.isPrivateDnsBlockedByUnaffiliatedUsers(context)
         val blockingHost = if (unaffiliatedBlocked) PrivateDnsSettingsBridge.getBlockingNonFamilyPrivateDnsHost(context) else null
-        val canWriteSecure = if (blockingHost != null) AccessibilitySelfActivator.canWriteSecureSettings(context) else false
+        val canWriteSecure = if (blockingHost != null) SafeSecureSettingsGateway.canWriteSecureSettings(context) else false
         if (unaffiliatedBlocked && blockingHost != null && !canWriteSecure) {
             val cloneSummary = SecondaryProfileDetector.formatClonedAppsSummary(context)
                 ?: context.getString(R.string.shield_dns_cloned_app_default)

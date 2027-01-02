@@ -238,11 +238,11 @@ internal object PolicyColdStartReconciler {
         runCatching { WaqfaSessionManager.getInstance(appContext).updateConfig(effectivePolicy.waqfaConfig) }
             .onFailure { Timber.tag(TAG).w(it, "Failed updating Waqfa config after cold-start Room reconcile") }
         runCatching {
-            if (AccessibilityPolicyCoordinator.isAccessibilityRequired(effectivePolicy)) {
-                com.drmohammed.antiporn.accessibility.control.OnDemandA11yController
-                    .clearStandbyState(appContext)
-            }
-            AccessibilityPolicyCoordinator.reconcile(appContext, effectivePolicy)
+            AccessibilityPolicyCoordinator.reconcileAfterPolicyChange(
+                context = appContext,
+                policy = effectivePolicy,
+                wasProtectedBeforeChange = true
+            )
         }
             .onFailure { Timber.tag(TAG).w(it, "Failed reconciling accessibility after cold-start Room reconcile") }
         runCatching {

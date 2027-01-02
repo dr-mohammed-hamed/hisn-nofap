@@ -20,6 +20,8 @@ class AccessibilityDriftWatcherTest {
         val details: String?
     )
 
+    private var simulatedLastConnectedAtMs: Long = -1L
+
     private fun invokeEvaluate(
         watcher: AccessibilityDriftWatcher,
         teardown: Boolean = false,
@@ -29,10 +31,12 @@ class AccessibilityDriftWatcherTest {
         alreadyEnabled: Boolean = false,
         canWriteSecure: Boolean = true,
         enableResult: Boolean = true,
+        serviceConnectsAfterHeal: Boolean = true,
+        lastServiceConnectedAtMs: () -> Long = { simulatedLastConnectedAtMs },
         onEnable: () -> Unit = {},
         recorded: MutableList<RecordedA11yEvent> = mutableListOf()
     ): Boolean {
-        return watcher.evaluateAndHeal(
+        val healed = watcher.evaluateAndHeal(
             appContext = dummyContext,
             isTeardownInProgress = { teardown },
             isIntentionalDisableActive = { intentionalDisable },
@@ -40,7 +44,12 @@ class AccessibilityDriftWatcherTest {
             isAccessibilityRequired = { required },
             isServiceEnabledInSettings = { alreadyEnabled },
             canWriteSecureSettings = { canWriteSecure },
+            lastServiceConnectedAtMs = lastServiceConnectedAtMs,
             enableSilently = {
+                onEnable()
+                enableResult
+            },
+            enableSilentlyRebind = {
                 onEnable()
                 enableResult
             },
@@ -48,6 +57,10 @@ class AccessibilityDriftWatcherTest {
                 recorded.add(RecordedA11yEvent(action, ok, details))
             }
         )
+        if (healed && serviceConnectsAfterHeal) {
+            simulatedLastConnectedAtMs = Long.MAX_VALUE
+        }
+        return healed
     }
 
     @Test
@@ -479,5 +492,280 @@ class AccessibilityDriftWatcherTest {
         now += 100L
         assertFalse(invokeEvaluate(watcher, enableResult = true, onEnable = { enableCalls++ }))
         assertEquals(1, scheduled.size)
+    }
+
+    @Test
+    fun evaluateAndHeal_enters15mBackoffAfterThreeUnboundHealsAndTriggersOneRebindToggle() {
+        var now = 10_000L
+        var normalEnableCalls = 0
+        var rebindEnableCalls = 0
+        val recorded = mutableListOf<RecordedA11yEvent>()
+        val watcher = AccessibilityDriftWatcher(isActiveGeneration = { true }, clockMs = { now })
+
+        fun runCall(): Boolean = watcher.evaluateAndHeal(
+            appContext = dummyContext,
+            isTeardownInProgress = { false },
+            isIntentionalDisableActive = { false },
+            isRebindToggleActive = { false },
+            isCloaked = { false },
+            isOnDemandStandby = { false },
+            isAccessibilityRequired = { true },
+            isServiceEnabledInSettings = { false },
+            canWriteSecureSettings = { true },
+            isServiceConnected = { false },
+            lastServiceConnectedAtMs = { -1L },
+            enableSilently = {
+                normalEnableCalls++
+                true
+            },
+            enableSilentlyRebind = {
+                rebindEnableCalls++
+                true
+            },
+            recordA11y = { _, action, ok, details ->
+                recorded.add(RecordedA11yEvent(action, ok, details))
+            }
+        )
+
+        // Heal 1 (normal) at t=10_000
+        assertTrue(runCall())
+        assertEquals(1, normalEnableCalls)
+        assertEquals(0, rebindEnableCalls)
+
+        // Heal 2 after rate-limit window (unverifiedCount=1 -> triggers single rebind toggle)
+        now += AccessibilityDriftWatcher.RATE_LIMIT_MS
+        assertTrue(runCall())
+        assertEquals(1, normalEnableCalls)
+        assertEquals(1, rebindEnableCalls)
+        assertTrue(recorded.last().details?.contains("rebindRequested=true") == true)
+
+        // Heal 3 after rate-limit window (unverifiedCount=2 -> normal enable)
+        now += AccessibilityDriftWatcher.RATE_LIMIT_MS
+        assertTrue(runCall())
+        assertEquals(2, normalEnableCalls)
+        assertEquals(1, rebindEnableCalls)
+
+        // 4th check after rate-limit window records 3rd unverified heal -> enters 15m backoff
+        now += AccessibilityDriftWatcher.RATE_LIMIT_MS
+        assertFalse(runCall())
+        assertEquals(2, normalEnableCalls)
+        assertEquals(1, rebindEnableCalls)
+        assertEquals("A11Y_DRIFT_UNBOUND_BACKOFF", recorded.last().action)
+        assertFalse(recorded.last().isSuccess)
+
+        // Suppressed during 15m backoff
+        now += AccessibilityDriftWatcher.UNVERIFIED_HEAL_BACKOFF_MS - 1L
+        assertFalse(runCall())
+        assertEquals(2, normalEnableCalls)
+        assertEquals(1, rebindEnableCalls)
+
+        // Allowed again once 15m backoff expires
+        now += 1L
+        assertTrue(runCall())
+        assertEquals(3, normalEnableCalls)
+    }
+
+    @Test
+    fun evaluateAndHeal_resetsUnboundCounterOnceServiceConnects() {
+        var now = 10_000L
+        var connected = false
+        var lastConnectedAt = -1L
+        var normalEnableCalls = 0
+        var rebindEnableCalls = 0
+        val recorded = mutableListOf<RecordedA11yEvent>()
+        val watcher = AccessibilityDriftWatcher(isActiveGeneration = { true }, clockMs = { now })
+
+        fun runCall(): Boolean = watcher.evaluateAndHeal(
+            appContext = dummyContext,
+            isTeardownInProgress = { false },
+            isIntentionalDisableActive = { false },
+            isRebindToggleActive = { false },
+            isCloaked = { false },
+            isOnDemandStandby = { false },
+            isAccessibilityRequired = { true },
+            isServiceEnabledInSettings = { false },
+            canWriteSecureSettings = { true },
+            isServiceConnected = { connected },
+            lastServiceConnectedAtMs = { lastConnectedAt },
+            enableSilently = {
+                normalEnableCalls++
+                true
+            },
+            enableSilentlyRebind = {
+                rebindEnableCalls++
+                true
+            },
+            recordA11y = { _, action, ok, details ->
+                recorded.add(RecordedA11yEvent(action, ok, details))
+            }
+        )
+
+        // Two unbound heals (normal + rebind toggle)
+        assertTrue(runCall())
+        now += AccessibilityDriftWatcher.RATE_LIMIT_MS
+        assertTrue(runCall())
+        assertEquals(1, normalEnableCalls)
+        assertEquals(1, rebindEnableCalls)
+
+        // Service connects briefly -> resets unbound tracker
+        now += AccessibilityDriftWatcher.RATE_LIMIT_MS
+        connected = true
+        lastConnectedAt = now
+        assertTrue(runCall())
+        assertEquals(2, normalEnableCalls)
+        assertEquals(1, rebindEnableCalls)
+
+        // Subsequent unbound heals start fresh (no backoff)
+        connected = false
+        now += AccessibilityDriftWatcher.RATE_LIMIT_MS
+        assertTrue(runCall())
+        now += AccessibilityDriftWatcher.RATE_LIMIT_MS
+        assertTrue(runCall())
+        assertFalse(recorded.any { it.action == "A11Y_DRIFT_UNBOUND_BACKOFF" })
+    }
+
+    @Test
+    fun evaluateAndHeal_healthyServiceBindingBetweenFourTogglesNeverEntersBackoff() {
+        var now = 10_000L
+        var lastConnectedAt = -1L
+        var enableCalls = 0
+        val recorded = mutableListOf<RecordedA11yEvent>()
+        val watcher = AccessibilityDriftWatcher(isActiveGeneration = { true }, clockMs = { now })
+
+        repeat(4) {
+            val healed = watcher.evaluateAndHeal(
+                appContext = dummyContext,
+                isTeardownInProgress = { false },
+                isIntentionalDisableActive = { false },
+                isRebindToggleActive = { false },
+                isCloaked = { false },
+                isOnDemandStandby = { false },
+                isAccessibilityRequired = { true },
+                isServiceEnabledInSettings = { false },
+                canWriteSecureSettings = { true },
+                isServiceConnected = { false },
+                lastServiceConnectedAtMs = { lastConnectedAt },
+                enableSilently = {
+                    enableCalls++
+                    true
+                },
+                recordA11y = { _, action, ok, details ->
+                    recorded.add(RecordedA11yEvent(action, ok, details))
+                }
+            )
+            assertTrue("Expected heal #${it + 1} to succeed", healed)
+            // Simulate Android binding 200ms after silent enable before the next user toggle 5s later.
+            lastConnectedAt = now + 200L
+            now += 5_000L
+        }
+
+        assertEquals(4, enableCalls)
+        assertFalse(recorded.any { it.action == "A11Y_DRIFT_UNBOUND_BACKOFF" })
+    }
+
+    @Test
+    fun evaluateAndHeal_rapidOemStripLoopEveryTwoSecondsTriggersRebindAnd15mUnboundBackoffWithoutAutoRetry() {
+        var now = 10_000L
+        var normalEnableCalls = 0
+        var rebindEnableCalls = 0
+        val scheduled = mutableListOf<Pair<Long, () -> Unit>>()
+        val recorded = mutableListOf<RecordedA11yEvent>()
+        val watcher = AccessibilityDriftWatcher(
+            isActiveGeneration = { true },
+            clockMs = { now },
+            scheduleRetry = { delayMs, action -> scheduled.add(delayMs to action) }
+        )
+
+        fun runStrip(): Boolean = watcher.evaluateAndHeal(
+            appContext = dummyContext,
+            isTeardownInProgress = { false },
+            isIntentionalDisableActive = { false },
+            isRebindToggleActive = { false },
+            isCloaked = { false },
+            isOnDemandStandby = { false },
+            isAccessibilityRequired = { true },
+            isServiceEnabledInSettings = { false },
+            canWriteSecureSettings = { true },
+            isServiceConnected = { false },
+            lastServiceConnectedAtMs = { -1L },
+            enableSilently = {
+                normalEnableCalls++
+                true
+            },
+            enableSilentlyRebind = {
+                rebindEnableCalls++
+                true
+            },
+            recordA11y = { _, action, ok, details ->
+                recorded.add(RecordedA11yEvent(action, ok, details))
+            }
+        )
+
+        // Sub-1.5s burst from the first strip must stay rate-limited and NOT double-count.
+        assertTrue(runStrip())
+        now += 500L
+        assertFalse(runStrip())
+        assertEquals(1, normalEnableCalls)
+        assertEquals(0, rebindEnableCalls)
+        scheduled.clear()
+
+        // Strip #2 at +2s total (passes 1.5s rate limit, <4s) -> counts unbound #1, triggers 1 rebind toggle.
+        now += 1_500L
+        assertTrue(runStrip())
+        assertEquals(1, normalEnableCalls)
+        assertEquals(1, rebindEnableCalls)
+
+        // Strip #3 at +2s -> counts unbound #2, normal heal.
+        now += 2_000L
+        assertTrue(runStrip())
+        assertEquals(2, normalEnableCalls)
+        assertEquals(1, rebindEnableCalls)
+
+        // Strip #4 at +2s -> counts unbound #3 -> enters 15m backoff with NO auto-retry.
+        now += 2_000L
+        assertFalse(runStrip())
+        assertEquals("A11Y_DRIFT_UNBOUND_BACKOFF", recorded.last().action)
+        assertTrue("Unbound backoff must not schedule auto-retry on Drift #4", scheduled.isEmpty())
+
+        // Strip #5 during 15m backoff must NOT schedule an inconsistent auto-retry either.
+        now += 2_000L
+        assertFalse(runStrip())
+        assertTrue("Unbound backoff must not schedule auto-retry on Drift #5", scheduled.isEmpty())
+    }
+
+    @Test
+    fun evaluateAndHeal_skipsWhenRebindToggleIsActive() {
+        var enableCalls = 0
+        var rebindCalls = 0
+        val recorded = mutableListOf<RecordedA11yEvent>()
+        val watcher = AccessibilityDriftWatcher(isActiveGeneration = { true }, clockMs = { 10_000L })
+
+        val result = watcher.evaluateAndHeal(
+            appContext = dummyContext,
+            isTeardownInProgress = { false },
+            isIntentionalDisableActive = { false },
+            isRebindToggleActive = { true },
+            isCloaked = { false },
+            isOnDemandStandby = { false },
+            isAccessibilityRequired = { true },
+            isServiceEnabledInSettings = { false },
+            canWriteSecureSettings = { true },
+            enableSilently = {
+                enableCalls++
+                true
+            },
+            enableSilentlyRebind = {
+                rebindCalls++
+                true
+            },
+            recordA11y = { _, action, ok, details ->
+                recorded.add(RecordedA11yEvent(action, ok, details))
+            }
+        )
+
+        assertFalse(result)
+        assertEquals(0, enableCalls)
+        assertEquals(0, rebindCalls)
+        assertTrue(recorded.isEmpty())
     }
 }

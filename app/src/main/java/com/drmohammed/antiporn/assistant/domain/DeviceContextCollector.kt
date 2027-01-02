@@ -6,13 +6,12 @@ import android.net.NetworkCapabilities
 import android.os.Build
 import android.provider.Settings
 import androidx.core.content.pm.PackageInfoCompat
-import com.drmohammed.antiporn.accessibility.HisnAccessibilityService
 import com.drmohammed.antiporn.accessibility.control.AccessibilityPolicyCoordinator
-import com.drmohammed.antiporn.accessibility.control.AccessibilitySelfActivator
 import com.drmohammed.antiporn.banking.BankingAppRegistry
 import com.drmohammed.antiporn.core.engine.ProtectionEngine
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.network.AppNetworkHealthMonitor
+import com.drmohammed.antiporn.core.settings.SafeSecureSettingsGateway
 import com.drmohammed.antiporn.core.util.BatteryExemptionHelper
 import com.drmohammed.antiporn.curfew.CurfewEnforcer
 import com.drmohammed.antiporn.data.repository.PolicyRepository
@@ -126,8 +125,7 @@ object DeviceContextCollector {
                 .onFailure { Timber.tag(TAG).w(it, "Failed to check Device Owner") }
                 .getOrDefault(false),
             isAccessibilityEnabled = runCatching {
-                HisnAccessibilityService.instance != null ||
-                    AccessibilitySelfActivator.isServiceEnabledInSettings(appContext)
+                AccessibilityPolicyCoordinator.isEffectivelyProtectedByAccessibility(appContext)
             }.onFailure { Timber.tag(TAG).w(it, "Failed to check Accessibility state") }
                 .getOrDefault(false),
             isAccessibilityRequired = runCatching {
@@ -135,7 +133,7 @@ object DeviceContextCollector {
             }.onFailure { Timber.tag(TAG).w(it, "Failed to check Accessibility requirement") }
                 .getOrDefault(false),
             hasWriteSecureSettings = runCatching {
-                AccessibilitySelfActivator.canWriteSecureSettings(appContext)
+                SafeSecureSettingsGateway.canWriteSecureSettings(appContext)
             }.onFailure { Timber.tag(TAG).w(it, "Failed to check WRITE_SECURE_SETTINGS") }
                 .getOrDefault(false),
             isPrivateDnsActive = privateDnsActive,

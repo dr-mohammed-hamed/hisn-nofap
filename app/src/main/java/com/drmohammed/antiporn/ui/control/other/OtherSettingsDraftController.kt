@@ -51,7 +51,7 @@ internal class OtherSettingsDraftController(
 
     var isSaving = false
         private set
-    private var hasQueuedLocalSave = false
+    private val pendingLocalSave = OtherSettingsPendingLocalSaveState()
     private var lastBatteryExemptionPromptTime = 0L
     private var hasPendingResultOk = false
     private var pendingResultPolicyJson: String? = null
@@ -166,21 +166,12 @@ internal class OtherSettingsDraftController(
     }
 
     fun commitLocalOrDraftChange() {
-        if (isRemote) {
-            updateSaveButtonState()
-            return
-        }
+        if (isRemote) { updateSaveButtonState(); return }
         if (!DeviceOwnerSaveGate.requireDeviceOwnerOrPrompt(activity)) {
-            lockDelegate.clearAllDraftAuthorizations()
-            bindInitialPolicy()
-            updateSaveButtonState()
-            return
+            lockDelegate.clearAllDraftAuthorizations(); bindInitialPolicy(); updateSaveButtonState(); return
         }
-        if (isSaving || !hasUnsavedChanges()) {
-            if (isSaving && hasUnsavedChanges()) hasQueuedLocalSave = true
-            updateSaveButtonState()
-            return
-        }
+        if (isSaving) { pendingLocalSave.onSaveRequestedWhileSaving(); updateSaveButtonState(); return }
+        if (!hasUnsavedChanges()) { updateSaveButtonState(); return }
         executeSaveChanges()
     }
 
@@ -221,6 +212,7 @@ internal class OtherSettingsDraftController(
                 views.setSwitchSilently(views.switchRecentsLockGuard, isStrengthen)
                 isRecentsLockGuardEnabled = isStrengthen
                 views.updateBackgroundKeepAliveOemHint(isBackgroundKeepAliveEnabled)
+                views.updateRecentsLockGuardBankingHint(isRecentsLockGuardEnabled)
             }
             else -> return
         }
@@ -246,6 +238,7 @@ internal class OtherSettingsDraftController(
         views.setSwitchSilently(views.switchRecentsLockGuard, false)
         isRecentsLockGuardEnabled = false
         views.updateBackgroundKeepAliveOemHint(isBackgroundKeepAliveEnabled)
+        views.updateRecentsLockGuardBankingHint(false)
         updateSaveButtonState()
     }
 
@@ -282,10 +275,9 @@ internal class OtherSettingsDraftController(
                     if (activity.isFinishing || activity.isDestroyed) return@withContext
                     isSaving = false
                     if (finalSavedPolicy != null) {
-                        handleSaveSuccess(finalSavedPolicy, prevKeepAlive, outcome.isOwner, outcome.needsA11yOnboarding)
+                        handleSaveSuccess(finalSavedPolicy, prevKeepAlive, outcome.isOwner, outcome.needsA11yOnboarding, outcome.showRecentsBankingHint)
                     } else {
-                        hasQueuedLocalSave = false
-                        showSaveFailed()
+                        clearPendingSaveFlags(); showSaveFailed()
                     }
                 }
             } catch (e: Exception) {
@@ -293,19 +285,19 @@ internal class OtherSettingsDraftController(
                 Timber.tag(TAG).e(e, "Error saving other settings")
                 withContext(Dispatchers.Main) {
                     if (activity.isFinishing || activity.isDestroyed) return@withContext
-                    isSaving = false
-                    hasQueuedLocalSave = false
-                    showSaveFailed()
+                    isSaving = false; clearPendingSaveFlags(); showSaveFailed()
                 }
             }
         }
     }
 
+    private fun clearPendingSaveFlags() {
+        pendingLocalSave.clear()
+    }
+
     private fun handleSaveSuccess(
-        finalSavedPolicy: DevicePolicyBundle,
-        prevKeepAlive: Boolean,
-        isOwner: Boolean,
-        needsA11yOnboarding: Boolean
+        finalSavedPolicy: DevicePolicyBundle, prevKeepAlive: Boolean, isOwner: Boolean,
+        needsA11yOnboarding: Boolean, showRecentsBankingHint: Boolean
     ) {
         lockDelegate.clearAllDraftAuthorizations()
         val updatedJson = finalSavedPolicy.toJson()
@@ -314,30 +306,31 @@ internal class OtherSettingsDraftController(
         }
         activity.setResult(Activity.RESULT_OK, resultIntent)
         if (!isRemote) {
-            initialPolicy = finalSavedPolicy
-            hasPendingResultOk = true
-            pendingResultPolicyJson = updatedJson
-            if (hasQueuedLocalSave && hasUnsavedChanges()) {
-                hasQueuedLocalSave = false
-                executeSaveChanges()
-                return
+            initialPolicy = finalSavedPolicy; hasPendingResultOk = true; pendingResultPolicyJson = updatedJson
+            pendingLocalSave.accumulateFromSaveSuccess(
+                needsA11yOnboarding = needsA11yOnboarding,
+                showRecentsBankingHint = showRecentsBankingHint,
+                batteryExemptionTriggered = isOwner && !prevKeepAlive && finalSavedPolicy.isBackgroundKeepAliveEnabled
+            )
+            if (pendingLocalSave.shouldRunQueuedSave(hasUnsavedChanges())) {
+                executeSaveChanges(); return
             }
-            hasQueuedLocalSave = false
-            bindInitialPolicy()
-            updateSaveButtonState()
-            HisnFeedback.show(views.rootLayout, R.string.toast_self_policy_saved, HisnFeedback.Severity.SUCCESS)
-            if (isOwner && !prevKeepAlive && finalSavedPolicy.isBackgroundKeepAliveEnabled) {
+            val settled = pendingLocalSave.consumeSettledPrompts(finalSavedPolicy)
+            bindInitialPolicy(); updateSaveButtonState()
+            if (settled.showBankingHint && !settled.showOnboarding) {
+                HisnFeedback.show(views.rootLayout, R.string.other_recents_lock_guard_banking_hint, HisnFeedback.Severity.INFO)
+            } else {
+                HisnFeedback.show(views.rootLayout, R.string.toast_self_policy_saved, HisnFeedback.Severity.SUCCESS)
+            }
+            if (settled.showBatteryPrompt) {
                 val now = SystemClock.elapsedRealtime()
                 if (now - lastBatteryExemptionPromptTime > 800L) {
                     lastBatteryExemptionPromptTime = now
                     BatteryExemptionHelper.requestExemptionIfNeeded(activity)
                 }
             }
-            if (needsA11yOnboarding && !activity.supportFragmentManager.isStateSaved) {
-                AccessibilityOnboardingBottomSheet.showIfNotShowing(
-                    activity.supportFragmentManager,
-                    AccessibilityOnboardingBottomSheet.REASON_RECENTS_LOCK_GUARD
-                )
+            if (settled.showOnboarding && !activity.supportFragmentManager.isStateSaved) {
+                AccessibilityOnboardingBottomSheet.showIfNotShowing(activity.supportFragmentManager, AccessibilityOnboardingBottomSheet.REASON_RECENTS_LOCK_GUARD)
             }
             return
         }

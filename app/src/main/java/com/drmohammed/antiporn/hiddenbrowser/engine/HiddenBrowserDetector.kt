@@ -6,6 +6,7 @@ import android.graphics.Rect
 import com.drmohammed.antiporn.accessibility.util.AccessibilityTreeWalker
 import com.drmohammed.antiporn.core.policy.AppPolicyRegistry
 import com.drmohammed.antiporn.wordshield.engine.InstalledBrowsersCache
+import com.drmohammed.antiporn.wordshield.engine.WordShieldScopeResolver
 import timber.log.Timber
 
 /**
@@ -77,6 +78,13 @@ object HiddenBrowserDetector {
             return true
         }
         return packageName in AppPolicyRegistry.getTargetBrowserPackages()
+    }
+
+    fun isBrowserPackageWithoutIpc(packageName: String?): Boolean {
+        if (packageName.isNullOrBlank()) return false
+        if (InstalledBrowsersCache.peekIsInstalledBrowser(packageName) == true) return true
+        return packageName in AppPolicyRegistry.getTargetBrowserPackages() ||
+            packageName in WordShieldScopeResolver.KNOWN_BROWSER_PACKAGES
     }
 
     fun isCustomTabClassName(className: String?): Boolean {

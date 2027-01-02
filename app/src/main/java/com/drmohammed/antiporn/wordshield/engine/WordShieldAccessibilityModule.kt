@@ -294,6 +294,13 @@ class WordShieldAccessibilityModule internal constructor(
         return WordShieldScopeResolver.isPackageTargeted(resolveAppContext(service), snapshot.config, packageName)
     }
 
+    fun mayBeTargetedForBackgroundScan(service: AccessibilityService, packageName: String): Boolean {
+        val snapshot = state
+        if (!snapshot.config.isEffectivelyActive() || packageName.isBlank()) return false
+        if (packageName == ownPackageProvider(service) || BankingAppRegistry.isAllowed(packageName)) return false
+        return WordShieldScopeResolver.mayPackageBeTargetedWithoutIpc(snapshot.config, packageName)
+    }
+
     fun evaluateFromBackground(
         service: AccessibilityService,
         packageName: String,
@@ -426,7 +433,9 @@ class WordShieldAccessibilityModule internal constructor(
                     service = service,
                     pkg = pkg,
                     config = moduleSnapshot.config,
-                    isBlankObservation = snapshot.eventText.isBlank() && snapshot.contentDescription.isNullOrBlank()
+                    isBlankObservation = !snapshot.hasNonBlankClickText &&
+                        snapshot.eventText.isBlank() &&
+                        snapshot.contentDescription.isNullOrBlank()
                 )
                 ModuleDispatchResult.OBSERVED
             }

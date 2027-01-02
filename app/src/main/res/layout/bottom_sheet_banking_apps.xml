@@ -74,9 +74,9 @@
         android:layout_height="wrap_content"
         android:layout_marginBottom="12dp"
         android:visibility="gone"
-        app:cardBackgroundColor="@color/status_orange_bg"
+        app:cardBackgroundColor="?attr/colorCautionContainer"
         app:cardCornerRadius="14dp"
-        app:strokeColor="@color/status_orange"
+        app:strokeColor="?attr/colorCaution"
         app:strokeWidth="1dp"
         tools:visibility="visible">
 
@@ -93,7 +93,7 @@
                 android:layout_height="wrap_content"
                 android:text="@string/banking_dev_opts_warning_title"
                 android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
-                android:textColor="@color/status_orange" />
+                android:textColor="?attr/colorOnCautionContainer" />
 
             <TextView
                 android:id="@+id/tvBankingDevOptsWarningDesc"
@@ -103,7 +103,7 @@
                 android:lineSpacingExtra="2dp"
                 android:text="@string/banking_dev_opts_warning_msg"
                 android:textAppearance="@style/TextAppearance.Hisn.Caption"
-                android:textColor="?attr/colorOnSurface" />
+                android:textColor="?attr/colorOnCautionContainer" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnDisableDevOptions"

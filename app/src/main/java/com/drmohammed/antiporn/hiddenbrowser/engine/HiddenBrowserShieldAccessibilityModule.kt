@@ -14,6 +14,7 @@ import com.drmohammed.antiporn.accessibility.util.AccessibilityThrottle
 import com.drmohammed.antiporn.banking.BankingAppRegistry
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.hiddenbrowser.model.HiddenBrowserShieldConfig
+import com.drmohammed.antiporn.wordshield.engine.InstalledBrowsersCache
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -38,9 +39,7 @@ class HiddenBrowserShieldAccessibilityModule internal constructor(
     private val eventPackageNameProvider: (AccessibilityEvent) -> String? = { it.packageName?.toString() },
     private val eventWindowIdProvider: (AccessibilityEvent) -> Int = { it.windowId },
     private val eventTypeProvider: (AccessibilityEvent) -> Int = { it.eventType },
-    private val browserPackageChecker: (Context?, String?) -> Boolean = { ctx, pkg ->
-        HiddenBrowserDetector.isBrowserPackage(ctx, pkg)
-    },
+    private val browserPackageChecker: (Context?, String?) -> Boolean = DEFAULT_BROWSER_PACKAGE_CHECKER,
     private val customTabClassChecker: (String?) -> Boolean = { className ->
         HiddenBrowserDetector.isCustomTabClassName(className)
     },
@@ -95,7 +94,10 @@ class HiddenBrowserShieldAccessibilityModule internal constructor(
     @Volatile private var activeCustomTabHostPackage: String? = null
     private val retryLock = Any()
     @Volatile private var retryJob: Job? = null
+    @Volatile private var coldCacheVerifyJob: Job? = null
     @Volatile private var backgroundDelayedScheduler: ((Long, Runnable) -> Boolean)? = null
+    @androidx.annotation.VisibleForTesting
+    @Volatile internal var coldCacheBrowserVerifierOverride: ((Context?, String?) -> Boolean)? = null
 
     private val moduleScope = CoroutineScope(SupervisorJob() + retryDispatcher)
     private val contentThrottle = AccessibilityThrottle(clockMs)
@@ -127,7 +129,22 @@ class HiddenBrowserShieldAccessibilityModule internal constructor(
 
     override fun onPolicyUpdated(policy: DevicePolicyBundle) {
         val normalized = policy.hiddenBrowserShieldConfig.normalized()
+        val wasActive = state.config.isEffectivelyActive()
         state = ModuleState(policy = policy, config = normalized)
+        if (!normalized.isEffectivelyActive()) {
+            cancelPendingRetry()
+            lastNonBrowserPackage = null
+            activeCustomTabWindowId = -1
+            activeCustomTabHostPackage = null
+        } else if (!wasActive) {
+            val fg = currentForegroundPackage
+            if (!fg.isNullOrBlank() &&
+                fg !in TRANSIENT_SYSTEM_PACKAGES &&
+                !isBrowserPackageForFastPath(appContextRef, fg)
+            ) {
+                lastNonBrowserPackage = fg
+            }
+        }
         Timber.tag(TAG).i(
             "HiddenBrowserShield policy updated: enabled=%b, rules=%d, reaction=%s",
             normalized.isEnabled,
@@ -177,8 +194,31 @@ class HiddenBrowserShieldAccessibilityModule internal constructor(
         val currentState = state
         val config = currentState.config
         val policy = currentState.policy
+        if (!config.isEffectivelyActive()) {
+            return ModuleDispatchResult.IGNORED to false
+        }
 
-        if (!browserPackageChecker(ctx, packageName)) {
+        val isBrowser = isBrowserPackageForFastPath(ctx, packageName)
+        val isColdCacheCustomTabCandidate =
+            browserPackageChecker === DEFAULT_BROWSER_PACKAGE_CHECKER &&
+                !isBrowser &&
+                packageName != lastNonBrowserPackage &&
+                !BankingAppRegistry.isAllowed(packageName) &&
+                InstalledBrowsersCache.peekIsInstalledBrowser(packageName) == null &&
+                customTabClassChecker(className)
+        if (isColdCacheCustomTabCandidate) {
+            val eventWindowId = event?.let(eventWindowIdProvider) ?: -1
+            scheduleColdCacheCustomTabVerification(
+                service = service,
+                ctx = ctx,
+                packageName = packageName,
+                className = className,
+                eventWindowId = eventWindowId,
+                alreadyBlockedByHigherPriority = alreadyBlockedByHigherPriority
+            )
+            return ModuleDispatchResult.OBSERVED to false
+        }
+        if (!isBrowser) {
             if (packageName !in TRANSIENT_SYSTEM_PACKAGES) {
                 lastNonBrowserPackage = packageName
             }
@@ -290,6 +330,74 @@ class HiddenBrowserShieldAccessibilityModule internal constructor(
         )
     }
 
+    private fun isBrowserPackageForFastPath(ctx: Context?, packageName: String): Boolean =
+        if (browserPackageChecker !== DEFAULT_BROWSER_PACKAGE_CHECKER) {
+            browserPackageChecker(ctx, packageName)
+        } else {
+            HiddenBrowserDetector.isBrowserPackageWithoutIpc(packageName)
+        }
+
+    private fun scheduleColdCacheCustomTabVerification(
+        service: AccessibilityService,
+        ctx: Context?,
+        packageName: String,
+        className: String?,
+        eventWindowId: Int,
+        alreadyBlockedByHigherPriority: Boolean
+    ) {
+        synchronized(retryLock) {
+            coldCacheVerifyJob?.cancel()
+            coldCacheVerifyJob = moduleScope.launch(retryDispatcher) {
+                val confirmedBrowser = coldCacheBrowserVerifierOverride?.invoke(ctx, packageName)
+                    ?: browserPackageChecker(ctx, packageName)
+                val latestState = state
+                if (currentForegroundPackage != packageName || !latestState.config.isEffectivelyActive()) {
+                    return@launch
+                }
+                if (confirmedBrowser) {
+                    handleBrowserCustomTabForegroundByWindowId(
+                        service = service,
+                        ctx = ctx,
+                        packageName = packageName,
+                        className = className,
+                        eventWindowId = eventWindowId,
+                        config = latestState.config,
+                        policy = latestState.policy,
+                        alreadyBlockedByHigherPriority = alreadyBlockedByHigherPriority
+                    )
+                } else {
+                    if (packageName !in TRANSIENT_SYSTEM_PACKAGES) {
+                        lastNonBrowserPackage = packageName
+                    }
+                    if (alreadyBlockedByHigherPriority ||
+                        BankingAppRegistry.isAllowed(packageName) ||
+                        !latestState.config.isWebViewTargeted(packageName) ||
+                        adActivityChecker(className)
+                    ) {
+                        return@launch
+                    }
+                    if (inAppBrowserActivityChecker(className)) {
+                        tryTriggerReaction(
+                            service = service,
+                            hostPackage = packageName,
+                            kind = HiddenBrowserKind.IN_APP_ACTIVITY,
+                            config = latestState.config,
+                            policy = latestState.policy,
+                            isStillVisibleCheck = { currentForegroundPackage == packageName }
+                        )
+                    } else {
+                        evaluateWebViewFromBackground(
+                            service = service,
+                            packageName = packageName,
+                            scheduleRetryIfAbsent = true,
+                            isStillValid = { currentForegroundPackage == packageName }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     private fun handleBrowserCustomTabForeground(
         service: AccessibilityService,
         ctx: Context?,
@@ -312,8 +420,42 @@ class HiddenBrowserShieldAccessibilityModule internal constructor(
             }
             return ModuleDispatchResult.IGNORED
         }
-
         val eventWindowId = event?.let(eventWindowIdProvider) ?: -1
+        return handleBrowserCustomTabForegroundByWindowId(
+            service = service,
+            ctx = ctx,
+            packageName = packageName,
+            className = className,
+            eventWindowId = eventWindowId,
+            config = config,
+            policy = policy,
+            alreadyBlockedByHigherPriority = alreadyBlockedByHigherPriority
+        )
+    }
+
+    private fun handleBrowserCustomTabForegroundByWindowId(
+        service: AccessibilityService,
+        ctx: Context?,
+        packageName: String,
+        className: String?,
+        eventWindowId: Int,
+        config: HiddenBrowserShieldConfig,
+        policy: DevicePolicyBundle,
+        alreadyBlockedByHigherPriority: Boolean
+    ): ModuleDispatchResult {
+        if (alreadyBlockedByHigherPriority || !config.isEffectivelyActive()) {
+            activeCustomTabWindowId = -1
+            activeCustomTabHostPackage = null
+            return ModuleDispatchResult.IGNORED
+        }
+        if (!customTabClassChecker(className)) {
+            if (className != null) {
+                activeCustomTabWindowId = -1
+                activeCustomTabHostPackage = null
+            }
+            return ModuleDispatchResult.IGNORED
+        }
+
         val hostPackage = resolveCustomTabHost(config, eventWindowId) ?: return ModuleDispatchResult.IGNORED
 
         return if (tryTriggerReaction(
@@ -324,7 +466,8 @@ class HiddenBrowserShieldAccessibilityModule internal constructor(
                 policy = policy,
                 isStillVisibleCheck = {
                     currentForegroundPackage == packageName &&
-                        browserPackageChecker(ctx, currentForegroundPackage)
+                        (coldCacheBrowserVerifierOverride?.invoke(ctx, currentForegroundPackage)
+                            ?: browserPackageChecker(ctx, currentForegroundPackage))
                 }
             )
         ) {
@@ -467,6 +610,8 @@ class HiddenBrowserShieldAccessibilityModule internal constructor(
         synchronized(retryLock) {
             retryJob?.cancel()
             retryJob = null
+            coldCacheVerifyJob?.cancel()
+            coldCacheVerifyJob = null
         }
     }
 
@@ -515,6 +660,9 @@ class HiddenBrowserShieldAccessibilityModule internal constructor(
                 instance ?: HiddenBrowserShieldAccessibilityModule().also { instance = it }
             }
 
+        private val DEFAULT_BROWSER_PACKAGE_CHECKER: (Context?, String?) -> Boolean = { ctx, pkg ->
+            HiddenBrowserDetector.isBrowserPackage(ctx, pkg)
+        }
         private val DEFAULT_WEBVIEW_PRESENCE_CHECKER: (AccessibilityService, Int, Int) -> Boolean = { service, w, h ->
             HiddenBrowserDetector.isLargeVisibleWebViewPresent(service, w, h)
         }

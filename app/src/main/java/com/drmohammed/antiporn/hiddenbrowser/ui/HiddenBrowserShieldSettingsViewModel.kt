@@ -379,15 +379,11 @@ class HiddenBrowserShieldSettingsViewModel(
             var reconcileResult: AccessibilityReconcileResult? = null
             if (success) {
                 AccessibilityModuleRegistry.notifyPolicyUpdated(updatedPolicy)
-                if (AccessibilityPolicyCoordinator.isAccessibilityRequired(updatedPolicy)) {
-                    OnDemandA11yController.clearStandbyState(app)
-                }
-                val rawReconcile = AccessibilityPolicyCoordinator.reconcile(app, updatedPolicy)
-                reconcileResult = if (!wasA11yActiveBeforeSave && rawReconcile is AccessibilityReconcileResult.AlreadyActive) {
-                    AccessibilityReconcileResult.EnabledSilently
-                } else {
-                    rawReconcile
-                }
+                reconcileResult = AccessibilityPolicyCoordinator.reconcileAfterPolicyChange(
+                    context = app,
+                    policy = updatedPolicy,
+                    wasProtectedBeforeChange = wasA11yActiveBeforeSave
+                )
             }
             Triple(success, updatedPolicy, reconcileResult)
         }

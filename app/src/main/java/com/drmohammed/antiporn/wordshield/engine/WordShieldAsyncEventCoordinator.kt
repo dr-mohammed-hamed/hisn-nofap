@@ -91,7 +91,8 @@ internal class WordShieldAsyncEventCoordinator(
                         it.eventText == snapshot.eventText &&
                         it.contentDescription == snapshot.contentDescription &&
                         it.sourceSensitivityChecked == snapshot.sourceSensitivityChecked &&
-                        it.isSourceSensitiveOrEditable == snapshot.isSourceSensitiveOrEditable
+                        it.isSourceSensitiveOrEditable == snapshot.isSourceSensitiveOrEditable &&
+                        it.hasNonBlankClickText == snapshot.hasNonBlankClickText
                 }
                 if (!isDuplicate) {
                     enqueueBoundedClickLocked(snapshot)
@@ -142,26 +143,36 @@ internal class WordShieldAsyncEventCoordinator(
 
     private fun enqueueBoundedClickLocked(snapshot: WordShieldAsyncEventSnapshot) {
         if (pendingClickQueue.size >= MAX_PENDING_CLICKS) {
-            val blankIdx = pendingClickQueue.indexOfFirst {
-                it.eventText.isBlank() && it.contentDescription.isNullOrBlank()
+            val strippedBenignIdx = pendingClickQueue.indexOfFirst {
+                it.hasNonBlankClickText &&
+                    it.eventText.isBlank() &&
+                    it.contentDescription.isNullOrBlank() &&
+                    !isBlockedClick(it)
             }
-            if (blankIdx >= 0) {
-                pendingClickQueue.removeAt(blankIdx)
+            if (strippedBenignIdx >= 0) {
+                pendingClickQueue.removeAt(strippedBenignIdx)
             } else {
-                val nonBlockedIdx = pendingClickQueue.indexOfFirst { !isBlockedClick(it) }
-                if (nonBlockedIdx >= 0) {
-                    pendingClickQueue.removeAt(nonBlockedIdx)
+                val blankIdx = pendingClickQueue.indexOfFirst {
+                    !it.hasNonBlankClickText && it.eventText.isBlank() && it.contentDescription.isNullOrBlank()
+                }
+                if (blankIdx >= 0) {
+                    pendingClickQueue.removeAt(blankIdx)
                 } else {
-                    if (!isBlockedClick(snapshot)) return
-                    if (snapshot.sourceSensitivityChecked && !snapshot.isSourceSensitiveOrEditable) {
-                        val unverifiedIdx = pendingClickQueue.indexOfFirst { !it.sourceSensitivityChecked }
-                        if (unverifiedIdx >= 0) {
-                            pendingClickQueue.removeAt(unverifiedIdx)
+                    val nonBlockedIdx = pendingClickQueue.indexOfFirst { !isBlockedClick(it) }
+                    if (nonBlockedIdx >= 0) {
+                        pendingClickQueue.removeAt(nonBlockedIdx)
+                    } else {
+                        if (!isBlockedClick(snapshot)) return
+                        if (snapshot.sourceSensitivityChecked && !snapshot.isSourceSensitiveOrEditable) {
+                            val unverifiedIdx = pendingClickQueue.indexOfFirst { !it.sourceSensitivityChecked }
+                            if (unverifiedIdx >= 0) {
+                                pendingClickQueue.removeAt(unverifiedIdx)
+                            } else {
+                                return
+                            }
                         } else {
                             return
                         }
-                    } else {
-                        return
                     }
                 }
             }

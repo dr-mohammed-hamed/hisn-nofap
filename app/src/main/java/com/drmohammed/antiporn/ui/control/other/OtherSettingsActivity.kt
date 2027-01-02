@@ -172,6 +172,7 @@ class OtherSettingsActivity : AppCompatActivity() {
                         views.setSwitchSilently(views.switchRecentsLockGuard, true)
                         draft.isRecentsLockGuardEnabled = true
                         views.updateBackgroundKeepAliveOemHint(draft.isBackgroundKeepAliveEnabled)
+                        views.updateRecentsLockGuardBankingHint(true)
                         draft.commitLocalOrDraftChange()
                     }
                 }

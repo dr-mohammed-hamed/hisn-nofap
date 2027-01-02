@@ -1,8 +1,8 @@
 package com.drmohammed.antiporn.provisioning.engine
 
 import android.content.Context
-import android.provider.Settings
 import androidx.annotation.VisibleForTesting
+import com.drmohammed.antiporn.core.settings.SafeSecureSettingsGateway
 import com.drmohammed.antiporn.provisioning.engine.AdbShellValidation.ADMIN_COMPONENT_REGEX
 import com.drmohammed.antiporn.provisioning.engine.AdbShellValidation.DPM_BEGIN_MARKER
 import com.drmohammed.antiporn.provisioning.engine.AdbShellValidation.DPM_END_MARKER
@@ -104,7 +104,11 @@ internal object AtomicSetupBypassRunner {
         canWriteSecureSettingsChecker: (Context) -> Boolean,
         apkPathProvider: (Context) -> String? = { it.applicationInfo?.sourceDir },
         userSetupWriter: (Context, Int) -> Boolean = { ctx, value ->
-            userId == 0 && Settings.Secure.putInt(ctx.contentResolver, SetupStateRecoveryGuard.SETTING_USER_SETUP_COMPLETE, value)
+            userId == 0 && SafeSecureSettingsGateway.putSecureIntIfChanged(
+                ctx,
+                SetupStateRecoveryGuard.SETTING_USER_SETUP_COMPLETE,
+                value
+            )
         },
         recoveryRepair: (Context) -> Boolean = { ctx -> SetupStateRecoveryGuard.repairIfStuck(ctx) }
     ): SetupBypassOutcome {

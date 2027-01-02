@@ -141,6 +141,24 @@ class BankingCloakManagerTest {
         assertTrue(BankingCloakManager.isIgnoredPackage("com.vivo.fingerprint"))
         assertTrue(BankingCloakManager.isIgnoredPackage("com.vivo.fingerprintui"))
 
+        // OEM transient floating overlays must never uncloak active banking sessions when verified as system apps
+        val oem = com.drmohammed.antiporn.accessibility.filter.OemTransientOverlayPackages
+        try {
+            oem.clearForTesting()
+            oem.isMainThread = { false }
+            oem.applicationFlagsProvider = { _, _ -> android.content.pm.ApplicationInfo.FLAG_SYSTEM }
+            assertTrue(BankingCloakManager.isIgnoredPackage("com.transsion.smartpanel", dummyContext))
+            assertTrue(BankingCloakManager.isIgnoredPackage("com.samsung.android.app.cocktailbarservice", dummyContext))
+            assertTrue(BankingCloakManager.isIgnoredPackage("com.oplus.smartsidebar", dummyContext))
+            // Sideloaded spoof with FLAG_SYSTEM unset must fail closed
+            oem.clearForTesting()
+            oem.isMainThread = { false }
+            oem.applicationFlagsProvider = { _, _ -> 0 }
+            assertFalse(BankingCloakManager.isIgnoredPackage("com.transsion.smartpanel", dummyContext))
+        } finally {
+            oem.clearForTesting()
+        }
+
         assertFalse(BankingCloakManager.isIgnoredPackage("com.android.chrome"))
         assertFalse(BankingCloakManager.isIgnoredPackage("com.egyptianbanks.instapay"))
         assertFalse(BankingCloakManager.isIgnoredPackage("com.google.android.youtube"))
@@ -764,6 +782,94 @@ class BankingCloakManagerTest {
         assertFalse(BankingCloakManager.isCloaked(ctx))
     }
 
+    @Test
+    fun testHandleOpenAccessibilityAfterBanking_invokesOnCompleteOnSuccessAndFailure() {
+        val prefs = InMemorySharedPreferences()
+        val ctx = DummyBankingContext(sharedPrefs = prefs)
+        val enabledLatch = java.util.concurrent.CountDownLatch(1)
+        val threwLatch = java.util.concurrent.CountDownLatch(1)
+        try {
+            com.drmohammed.antiporn.accessibility.ui.AccessibilityActivationGate.deps =
+                com.drmohammed.antiporn.accessibility.ui.AccessibilityActivationGateDeps(
+                    isCloaked = { false },
+                    isEffectivelyProtected = { false },
+                    resolvePolicy = { com.drmohammed.antiporn.core.model.DevicePolicyBundle.defaultPolicy() },
+                    isAccessibilityRequired = { true },
+                    reconcile = { _, _ ->
+                        com.drmohammed.antiporn.accessibility.control.AccessibilityReconcileResult.EnabledSilently
+                    },
+                    cancelStaleNotifications = { }
+                )
+            BankingCloakManager.handleOpenAccessibilityAfterBanking(
+                context = ctx,
+                onComplete = { enabledLatch.countDown() }
+            )
+            assertTrue(enabledLatch.await(3, java.util.concurrent.TimeUnit.SECONDS))
+
+            com.drmohammed.antiporn.accessibility.ui.AccessibilityActivationGate.deps =
+                com.drmohammed.antiporn.accessibility.ui.AccessibilityActivationGateDeps(
+                    isCloaked = { throw RuntimeException("boom") }
+                )
+            BankingCloakManager.handleOpenAccessibilityAfterBanking(
+                context = ctx,
+                onComplete = { threwLatch.countDown() }
+            )
+            assertTrue(threwLatch.await(3, java.util.concurrent.TimeUnit.SECONDS))
+        } finally {
+            com.drmohammed.antiporn.accessibility.ui.AccessibilityActivationGate.resetForTesting()
+        }
+    }
+
+    @Test
+    fun testHandleOpenAccessibilityAfterBanking_supersededGenerationSkipsRecoveryUiAndStillCompletes() {
+        val prefs = InMemorySharedPreferences()
+        val ctx = DummyBankingContext(sharedPrefs = prefs).apply {
+            installedPackages.add(BankingCloakManager.INSTAPAY_PACKAGE)
+        }
+        val gateEntered = java.util.concurrent.CountDownLatch(1)
+        val allowGateReturn = java.util.concurrent.CountDownLatch(1)
+        val completed = java.util.concurrent.CountDownLatch(1)
+        try {
+            com.drmohammed.antiporn.accessibility.ui.AccessibilityActivationGate.deps =
+                com.drmohammed.antiporn.accessibility.ui.AccessibilityActivationGateDeps(
+                    isCloaked = { false },
+                    isEffectivelyProtected = { false },
+                    resolvePolicy = { com.drmohammed.antiporn.core.model.DevicePolicyBundle.defaultPolicy() },
+                    isAccessibilityRequired = { true },
+                    reconcile = { _, _ ->
+                        gateEntered.countDown()
+                        allowGateReturn.await(2, java.util.concurrent.TimeUnit.SECONDS)
+                        com.drmohammed.antiporn.accessibility.control.AccessibilityReconcileResult.NeedsManualActivation(
+                            setOf(com.drmohammed.antiporn.accessibility.control.AccessibilityRequirementReason.PAGE_SHIELD)
+                        )
+                    },
+                    canWriteSecureSettings = { false },
+                    cancelStaleNotifications = { },
+                    recordTelemetry = { _, _, _, _ -> }
+                )
+
+            BankingCloakManager.handleOpenAccessibilityAfterBanking(
+                context = ctx,
+                onComplete = { completed.countDown() }
+            )
+            assertTrue(gateEntered.await(2, java.util.concurrent.TimeUnit.SECONDS))
+            // Simulate a newer banking cloak starting mid-flight (bumps cloakGeneration)
+            BankingCloakManager.launchSafely(ctx, BankingCloakManager.INSTAPAY_PACKAGE)
+            allowGateReturn.countDown()
+
+            assertTrue(completed.await(3, java.util.concurrent.TimeUnit.SECONDS))
+            // Recovery UI must NOT have launched a settings/onboarding activity
+            val launchedRecovery = ctx.startedActivities.any {
+                it.action == android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS
+            }
+            assertFalse(launchedRecovery)
+        } finally {
+            allowGateReturn.countDown()
+            com.drmohammed.antiporn.accessibility.ui.AccessibilityActivationGate.resetForTesting()
+            BankingCloakManager.clearForTeardown(ctx)
+        }
+    }
+
     // =========================================================================
     // Test Doubles & Mocks
     // =========================================================================
@@ -983,5 +1089,146 @@ class BankingCloakManagerTest {
         override fun setApplicationCategoryHint(packageName: String, categoryHint: Int) {}
         override fun getPackageInstaller(): PackageInstaller = throw UnsupportedOperationException()
         override fun canRequestPackageInstalls(): Boolean = false
+    }
+
+    @Test
+    fun openPostSessionRecoveryUi_fallsBackToSettingsWhenTokenNullOrBlank_andReturnsLaunchOutcome() {
+        val startedActions = mutableListOf<String?>()
+        val fakeSettingsIntent = object : Intent() {
+            override fun getAction(): String = android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS
+        }
+        val ctx = object : ContextWrapper(null) {
+            override fun getApplicationContext(): Context = this
+            override fun getPackageName(): String = "com.drmohammed.antiporn"
+            override fun startActivity(intent: Intent?) {
+                startedActions.add(intent?.action)
+            }
+        }
+        try {
+            BankingCloakRecoveryLauncher.settingsIntentFactoryOverride = { fakeSettingsIntent }
+
+            // Null token -> must fall back to ACTION_ACCESSIBILITY_SETTINGS (never MainActivity onboarding)
+            assertTrue(
+                BankingCloakRecoveryLauncher.openPostSessionRecoveryUi(
+                    context = ctx,
+                    isSilentEligible = true,
+                    launchToken = null
+                )
+            )
+            // Blank token -> must fall back to ACTION_ACCESSIBILITY_SETTINGS
+            assertTrue(
+                BankingCloakRecoveryLauncher.openPostSessionRecoveryUi(
+                    context = ctx,
+                    isSilentEligible = true,
+                    launchToken = "   "
+                )
+            )
+            assertEquals(
+                listOf(
+                    android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS,
+                    android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS
+                ),
+                startedActions
+            )
+
+            // When startActivity throws -> returns false cleanly
+            val throwingCtx = object : ContextWrapper(null) {
+                override fun getApplicationContext(): Context = this
+                override fun getPackageName(): String = "com.drmohammed.antiporn"
+                override fun startActivity(intent: Intent?) {
+                    throw SecurityException("BAL blocked")
+                }
+            }
+            assertFalse(
+                BankingCloakRecoveryLauncher.openPostSessionRecoveryUi(
+                    context = throwingCtx,
+                    isSilentEligible = true,
+                    launchToken = null
+                )
+            )
+        } finally {
+            BankingCloakRecoveryLauncher.settingsIntentFactoryOverride = null
+        }
+    }
+
+    @Test
+    fun openPostSessionRecoveryUi_whenRequireLiveActivityAndCallerNotLive_returnsFalseWithoutStartingActivity() {
+        var started = false
+        val appCtx = object : ContextWrapper(null) {
+            override fun getApplicationContext(): Context = this
+            override fun getPackageName(): String = "com.drmohammed.antiporn"
+            override fun startActivity(intent: Intent?) {
+                started = true
+            }
+        }
+
+        assertFalse(
+            BankingCloakRecoveryLauncher.openPostSessionRecoveryUi(
+                context = appCtx,
+                isSilentEligible = false,
+                launchToken = null,
+                requireLiveActivity = true
+            )
+        )
+        assertFalse(started)
+    }
+
+    @Test
+    fun handleOpenAccessibilityAfterBanking_handlesFailureAndEnabledSilentlyAndStaleActivity() {
+        val gate = com.drmohammed.antiporn.accessibility.ui.AccessibilityActivationGate
+        var notifyCount = 0
+        var launcherCalls = 0
+        val dispatcher = kotlinx.coroutines.Dispatchers.Unconfined
+        try {
+            BankingCloakManager.postBankingIoDispatcherOverride = dispatcher
+            BankingCloakManager.manualRestoreNotificationOverride = { notifyCount++ }
+
+            // 1. Launcher returns false -> re-posts manual restore notification
+            gate.deps = com.drmohammed.antiporn.accessibility.ui.AccessibilityActivationGateDeps(
+                isCloaked = { false },
+                isEffectivelyProtected = { false },
+                resolvePolicy = { com.drmohammed.antiporn.core.model.DevicePolicyBundle.defaultPolicy() },
+                isAccessibilityRequired = { true },
+                reconcile = { _, _ ->
+                    com.drmohammed.antiporn.accessibility.control.AccessibilityReconcileResult.NeedsManualActivation(
+                        setOf(com.drmohammed.antiporn.accessibility.control.AccessibilityRequirementReason.PAGE_SHIELD)
+                    )
+                },
+                canWriteSecureSettings = { false },
+                cancelStaleNotifications = { },
+                recordTelemetry = { _, _, _, _ -> }
+            )
+            BankingCloakManager.openPostSessionRecoveryUiOverride = { _, _, _, _ ->
+                launcherCalls++
+                false
+            }
+            val done1 = java.util.concurrent.CountDownLatch(1)
+            BankingCloakManager.handleOpenAccessibilityAfterBanking(dummyContext) { done1.countDown() }
+            assertTrue(done1.await(2, java.util.concurrent.TimeUnit.SECONDS))
+            assertEquals(1, launcherCalls)
+            assertEquals(1, notifyCount)
+
+            // 2. ENABLED_SILENTLY -> recoveryHandled=true, does NOT launch recovery UI or re-post notification
+            gate.deps = com.drmohammed.antiporn.accessibility.ui.AccessibilityActivationGateDeps(
+                isCloaked = { false },
+                isEffectivelyProtected = { false },
+                resolvePolicy = { com.drmohammed.antiporn.core.model.DevicePolicyBundle.defaultPolicy() },
+                isAccessibilityRequired = { true },
+                reconcile = { _, _ ->
+                    com.drmohammed.antiporn.accessibility.control.AccessibilityReconcileResult.EnabledSilently
+                },
+                cancelStaleNotifications = { }
+            )
+            val done2 = java.util.concurrent.CountDownLatch(1)
+            BankingCloakManager.handleOpenAccessibilityAfterBanking(dummyContext) { done2.countDown() }
+            assertTrue(done2.await(2, java.util.concurrent.TimeUnit.SECONDS))
+            assertEquals(1, launcherCalls)
+            assertEquals(1, notifyCount)
+        } finally {
+            BankingCloakManager.postBankingIoDispatcherOverride = null
+            BankingCloakManager.openPostSessionRecoveryUiOverride = null
+            BankingCloakManager.manualRestoreNotificationOverride = null
+            gate.resetForTesting()
+        }
     }
 }

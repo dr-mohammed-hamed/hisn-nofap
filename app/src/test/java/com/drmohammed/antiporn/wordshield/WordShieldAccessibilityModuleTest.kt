@@ -1731,4 +1731,60 @@ class WordShieldAccessibilityModuleTest {
             OnDemandA11yController.resetForTesting()
         }
     }
+
+    @Test
+    fun strippedBenignClickInTargetedApp_doesNotScheduleBlankClickSafetyScan_whileGenuineBlankClickDoes() {
+        val scheduled = mutableListOf<Pair<Long, Runnable>>()
+        val service = dummyService()
+        val module = WordShieldAccessibilityModule(
+            activeServiceProvider = { service },
+            clockMs = { fakeClockMs },
+            ownPackageProvider = { "com.drmohammed.antiporn" },
+            selfSuppressionChecker = { _, _ -> false },
+            deepBrowserChecker = { _, _ -> false },
+            trailingScheduler = { delayMs, runnable -> scheduled.add(delayMs to runnable) }
+        )
+        module.onPolicyUpdated(
+            DevicePolicyBundle.defaultPolicy().copy(
+                wordShieldConfig = WordShieldConfig(
+                    isEnabled = true,
+                    blockedWords = listOf("xnxx"),
+                    scopeMode = WordShieldScopeMode.SMART_AUTO,
+                    targetPackages = listOf("com.example.targeted")
+                )
+            )
+        )
+        module.onForegroundStateReset("com.example.targeted")
+
+        // Match-gated stripped benign non-blank click: hasNonBlankClickText=true, eventText=""
+        val strippedBenignClick = requireNotNull(
+            WordShieldFastEventEvaluator.captureFromPrimitives(
+                eventType = AccessibilityEvent.TYPE_VIEW_CLICKED,
+                packageName = "com.example.targeted",
+                className = "android.widget.TextView",
+                windowId = 1,
+                isPassword = false,
+                removedCount = 0,
+                addedCount = 0,
+                eventText = "",
+                contentDescription = null,
+                epoch = 1L,
+                hasNonBlankClickText = true
+            )
+        )
+        assertTrue(module.enqueueEventFromMainThread(service, strippedBenignClick))
+        assertEquals(1, scheduled.size)
+        scheduled.removeAt(0).second.run()
+        assertTrue("Stripped benign click must not schedule blank-click scans", scheduled.isEmpty())
+
+        // Genuine blank click: hasNonBlankClickText=false, eventText=""
+        val genuineBlankClick = strippedBenignClick.copy(hasNonBlankClickText = false)
+        assertTrue(module.enqueueEventFromMainThread(service, genuineBlankClick))
+        assertEquals(1, scheduled.size)
+        scheduled.removeAt(0).second.run()
+        assertEquals(
+            WordShieldAccessibilityModule.BLANK_CLICK_TARGETED_APP_DELAYS_MS,
+            scheduled.map { it.first }
+        )
+    }
 }

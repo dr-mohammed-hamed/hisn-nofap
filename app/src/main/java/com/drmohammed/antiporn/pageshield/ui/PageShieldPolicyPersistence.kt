@@ -3,7 +3,6 @@ package com.drmohammed.antiporn.pageshield.ui
 import android.app.Application
 import com.drmohammed.antiporn.accessibility.control.AccessibilityPolicyCoordinator
 import com.drmohammed.antiporn.accessibility.control.AccessibilityReconcileResult
-import com.drmohammed.antiporn.accessibility.control.OnDemandA11yController
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.model.PolicyMergeUtils
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
@@ -104,15 +103,11 @@ internal object PageShieldPolicyPersistence {
         if (success) {
             PageShieldAccessibilityHook.getInstance().updateConfig(updatedPolicy.pageShieldConfig)
             reconcileResult = try {
-                if (AccessibilityPolicyCoordinator.isAccessibilityRequired(updatedPolicy)) {
-                    OnDemandA11yController.clearStandbyState(app)
-                }
-                val rawReconcile = AccessibilityPolicyCoordinator.reconcile(app, updatedPolicy)
-                if (!wasA11yActiveBeforeSave && rawReconcile is AccessibilityReconcileResult.AlreadyActive) {
-                    AccessibilityReconcileResult.EnabledSilently
-                } else {
-                    rawReconcile
-                }
+                AccessibilityPolicyCoordinator.reconcileAfterPolicyChange(
+                    context = app,
+                    policy = updatedPolicy,
+                    wasProtectedBeforeChange = wasA11yActiveBeforeSave
+                )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

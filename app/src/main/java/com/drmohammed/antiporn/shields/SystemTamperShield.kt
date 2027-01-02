@@ -14,6 +14,7 @@ import com.drmohammed.antiporn.core.contract.ProtectionShield
 import com.drmohammed.antiporn.core.engine.ProtectionEngine
 import com.drmohammed.antiporn.core.model.ShieldResult
 import com.drmohammed.antiporn.core.model.ShieldStatus
+import com.drmohammed.antiporn.core.settings.SafeSecureSettingsGateway
 import com.drmohammed.antiporn.curfew.CurfewConfig
 import com.drmohammed.antiporn.data.repository.PolicyRepository
 import java.util.TimeZone
@@ -76,14 +77,10 @@ object SystemTamperShield : ProtectionShield {
             }
             // Supplementary direct user switcher deactivation via Settings.Global (Check-Before-Write)
             try {
-                if (Settings.Global.getInt(context.contentResolver, "user_switcher_enabled", 1) != 0) {
-                    Settings.Global.putInt(context.contentResolver, "user_switcher_enabled", 0)
-                }
-                if (Settings.Global.getInt(context.contentResolver, "guest_user_enabled", 1) != 0) {
-                    Settings.Global.putInt(context.contentResolver, "guest_user_enabled", 0)
-                }
+                SafeSecureSettingsGateway.putGlobalIntIfChanged(context, "user_switcher_enabled", 0)
+                SafeSecureSettingsGateway.putGlobalIntIfChanged(context, "guest_user_enabled", 0)
             } catch (e: Exception) {
-                Log.w(TAG, "User switcher global settings disable: ${e.message}")
+                Timber.tag(TAG).w(e, "User switcher global settings disable: %s", e.message)
             }
 
             // 4. Prevent uninstalling the protection app from device UI (Works for DO and PO)
@@ -234,15 +231,11 @@ object SystemTamperShield : ProtectionShield {
                         dpm.setGlobalSetting(admin, Settings.Global.AUTO_TIME, "1")
                         dpm.setGlobalSetting(admin, Settings.Global.AUTO_TIME_ZONE, "0")
                     } else {
-                        if (Settings.Global.getInt(context.contentResolver, Settings.Global.AUTO_TIME, 0) != 1) {
-                            Settings.Global.putInt(context.contentResolver, Settings.Global.AUTO_TIME, 1)
-                        }
-                        if (Settings.Global.getInt(context.contentResolver, Settings.Global.AUTO_TIME_ZONE, 1) != 0) {
-                            Settings.Global.putInt(context.contentResolver, Settings.Global.AUTO_TIME_ZONE, 0)
-                        }
+                        SafeSecureSettingsGateway.putGlobalIntIfChanged(context, Settings.Global.AUTO_TIME, 1)
+                        SafeSecureSettingsGateway.putGlobalIntIfChanged(context, Settings.Global.AUTO_TIME_ZONE, 0)
                     }
                 } catch (e: Exception) {
-                    Log.w(TAG, "Could not write Global auto time settings", e)
+                    Timber.tag(TAG).w(e, "Could not write Global auto time settings")
                 }
             } else {
                 // Time lock is NOT enabled by supervisor: Lift user restriction and allow user manual/auto time

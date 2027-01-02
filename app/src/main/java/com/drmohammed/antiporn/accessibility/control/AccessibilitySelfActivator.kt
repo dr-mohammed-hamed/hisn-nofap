@@ -1,14 +1,15 @@
 package com.drmohammed.antiporn.accessibility.control
 
-import android.Manifest
 import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Looper
 import android.provider.Settings
-import androidx.core.content.ContextCompat
+import androidx.annotation.VisibleForTesting
 import com.drmohammed.antiporn.accessibility.HisnAccessibilityService
+import com.drmohammed.antiporn.core.settings.SafeSecureSettingsGateway
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.telemetry.SafeDpmGateway
 import timber.log.Timber
@@ -29,6 +30,8 @@ object AccessibilitySelfActivator {
     private const val DEFAULT_CLOAK_DURATION_MS = 180_000L
     internal const val MAX_CLOAK_DURATION_MS = 10L * 60L * 1000L
     private const val INTENTIONAL_DISABLE_GRACE_MS = 5_000L
+    private const val REBIND_TOGGLE_SETTLE_GRACE_MS = 1_500L
+    private const val REBIND_TOGGLE_PAUSE_MS = 120L
     private val fallbackMonoOriginNanos: Long = System.nanoTime()
 
     @Volatile
@@ -38,6 +41,8 @@ object AccessibilitySelfActivator {
     @Volatile
     private var cloakExpiresAtMs: Long = 0L
 
+    private val cloakStateLock = Any()
+    private val settingsWriteLock = Any()
     private val intentionalDisableLock = Any()
 
     @Volatile
@@ -46,6 +51,24 @@ object AccessibilitySelfActivator {
 
     @Volatile
     private var intentionalDisableMarkedAtMs: Long = -1L
+
+    private val rebindToggleLock = Any()
+
+    @Volatile
+    private var isRebindToggleInProgress: Boolean = false
+
+    @Volatile
+    private var rebindToggleEndedAtMs: Long = -1L
+
+    @Volatile
+    private var lastEnableSilentlySucceededAtMs: Long = -1L
+
+    private fun isOnMainThreadSafely(): Boolean = try {
+        val mainLooper = Looper.getMainLooper()
+        mainLooper != null && Looper.myLooper() === mainLooper
+    } catch (_: RuntimeException) {
+        false
+    }
 
     private fun safeElapsedRealtime(): Long {
         return try {
@@ -108,6 +131,35 @@ object AccessibilitySelfActivator {
         }
     }
 
+    fun isRebindToggleActive(): Boolean {
+        synchronized(rebindToggleLock) {
+            if (isRebindToggleInProgress) return true
+            val endedAt = rebindToggleEndedAtMs
+            if (endedAt < 0L) return false
+            val elapsed = safeElapsedRealtime() - endedAt
+            if (elapsed !in 0L..REBIND_TOGGLE_SETTLE_GRACE_MS) {
+                rebindToggleEndedAtMs = -1L
+                return false
+            }
+            return true
+        }
+    }
+
+    fun hasRecentSilentEnable(graceMs: Long = 5_000L): Boolean {
+        val succeededAt = lastEnableSilentlySucceededAtMs
+        if (succeededAt < 0L || graceMs <= 0L) return false
+        return (safeElapsedRealtime() - succeededAt) in 0L until graceMs
+    }
+
+    @VisibleForTesting
+    internal fun clearRebindAndEnableTrackingForTesting() {
+        synchronized(rebindToggleLock) {
+            isRebindToggleInProgress = false
+            rebindToggleEndedAtMs = -1L
+            lastEnableSilentlySucceededAtMs = -1L
+        }
+    }
+
     fun getServiceComponent(context: Context): ComponentName {
         return ComponentName(context.applicationContext ?: context, HisnAccessibilityService::class.java)
     }
@@ -115,18 +167,8 @@ object AccessibilitySelfActivator {
     /**
      * يتحقق مما إذا كان التطبيق يمتلك صلاحية WRITE_SECURE_SETTINGS رسمياً.
      */
-    fun canWriteSecureSettings(context: Context): Boolean {
-        return try {
-            val appContext = context.applicationContext ?: context
-            ContextCompat.checkSelfPermission(
-                appContext,
-                Manifest.permission.WRITE_SECURE_SETTINGS
-            ) == PackageManager.PERMISSION_GRANTED
-        } catch (e: Exception) {
-            Timber.tag(TAG).w(e, "Could not check WRITE_SECURE_SETTINGS permission")
-            false
-        }
-    }
+    fun canWriteSecureSettings(context: Context): Boolean =
+        SafeSecureSettingsGateway.canWriteSecureSettings(context)
 
     /**
      * يتحقق مما إذا كانت هناك راية تخفي بنكي محفوظة (دون مسحها)،
@@ -148,15 +190,14 @@ object AccessibilitySelfActivator {
      * يتحقق من حالة التخفي البنكي المؤقت سواء في الذاكرة أو المخزنة في SharedPreferences،
      * ويقوم تلقائياً بمسح الحالة إذا انقضت مهلة الانتهاء أو تغير عداد إقلاع النظام.
      */
-    @Synchronized
-    fun isCloaked(context: Context): Boolean {
+    fun isCloaked(context: Context): Boolean = synchronized(cloakStateLock) {
         val appContext = context.applicationContext ?: context
         val now = currentTrustedNow(appContext)
 
         if (isTemporarilyCloaked) {
             val memExpiry = cloakExpiresAtMs
             if (memExpiry <= 0L || now >= memExpiry) {
-                clearCloakState(appContext)
+                clearCloakStateLocked(appContext)
                 return false
             }
             return true
@@ -180,12 +221,12 @@ object AccessibilitySelfActivator {
         val currBoot = currentBootCount(appContext)
         if (savedBoot != -1 && currBoot != -1 && savedBoot != currBoot) {
             Timber.tag(TAG).i("Clearing stale banking cloak state after device reboot (savedBoot=$savedBoot, currBoot=$currBoot)")
-            clearCloakState(appContext)
+            clearCloakStateLocked(appContext)
             return false
         }
 
         if (expiresAt <= 0L || now >= expiresAt) {
-            clearCloakState(appContext)
+            clearCloakStateLocked(appContext)
             return false
         }
 
@@ -197,23 +238,26 @@ object AccessibilitySelfActivator {
     /**
      * يجدد مهلة التخفي المؤقت أثناء استمرار المستخدم داخل التطبيق البنكي.
      */
-    @Synchronized
-    fun refreshCloakExpiry(context: Context, cloakDurationMs: Long = DEFAULT_CLOAK_DURATION_MS) {
-        val appContext = context.applicationContext ?: context
-        if (isCloaked(appContext)) {
-            persistCloakState(appContext, cloakDurationMs)
+    fun refreshCloakExpiry(context: Context, cloakDurationMs: Long = DEFAULT_CLOAK_DURATION_MS) =
+        synchronized(cloakStateLock) {
+            val appContext = context.applicationContext ?: context
+            if (isCloaked(appContext)) {
+                persistCloakStateLocked(appContext, cloakDurationMs)
+            }
         }
-    }
 
     /**
      * يمسح حالة التخفي البنكي المؤقت من الذاكرة والتخزين الدائم.
      */
-    @Synchronized
-    fun clearCloakState(context: Context) {
+    fun clearCloakState(context: Context) = synchronized(cloakStateLock) {
+        val appContext = context.applicationContext ?: context
+        clearCloakStateLocked(appContext)
+    }
+
+    private fun clearCloakStateLocked(appContext: Context) {
         isTemporarilyCloaked = false
         cloakExpiresAtMs = 0L
         try {
-            val appContext = context.applicationContext ?: context
             appContext.getSharedPreferences(CLOAK_PREFS_NAME, Context.MODE_PRIVATE)
                 .edit()
                 .putBoolean(KEY_IS_CLOAKED, false)
@@ -225,7 +269,12 @@ object AccessibilitySelfActivator {
         }
     }
 
-    private fun persistCloakState(appContext: Context, cloakDurationMs: Long) {
+    private fun persistCloakState(appContext: Context, cloakDurationMs: Long) =
+        synchronized(cloakStateLock) {
+            persistCloakStateLocked(appContext, cloakDurationMs)
+        }
+
+    private fun persistCloakStateLocked(appContext: Context, cloakDurationMs: Long) {
         val boundedDuration = cloakDurationMs.coerceIn(1_000L, MAX_CLOAK_DURATION_MS)
         val expiresAt = currentTrustedNow(appContext) + boundedDuration
         val bootCount = currentBootCount(appContext)
@@ -268,21 +317,39 @@ object AccessibilitySelfActivator {
     /**
      * يتحقق مما إذا كانت الخدمة مفعلة ومسجلة في إعدادات نظام أندرويد.
      */
+    private fun resolveServiceNames(appContext: Context): Pair<String, String> {
+        val component = getServiceComponent(appContext)
+        val longName = try {
+            component.flattenToString()
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Could not flatten component to string; using fallback")
+            "${appContext.packageName}/${HisnAccessibilityService::class.java.name}"
+        }
+        val shortName = try {
+            component.flattenToShortString()
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Could not flatten component to short string; using fallback")
+            "${appContext.packageName}/.accessibility.HisnAccessibilityService"
+        }
+        return longName to shortName
+    }
+
     fun isServiceEnabledInSettings(context: Context): Boolean {
         return try {
             val appContext = context.applicationContext ?: context
-            val resolver = appContext.contentResolver ?: return false
-            val isGlobalEnabled = Settings.Secure.getInt(resolver, Settings.Secure.ACCESSIBILITY_ENABLED, 0) == 1
+            val isGlobalEnabled = SafeSecureSettingsGateway.getSecureInt(
+                appContext,
+                Settings.Secure.ACCESSIBILITY_ENABLED,
+                0
+            ) == 1
             if (!isGlobalEnabled) return false
 
-            val enabledServices = Settings.Secure.getString(
-                resolver,
+            val enabledServices = SafeSecureSettingsGateway.getSecureString(
+                appContext,
                 Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
             ).orEmpty()
 
-            val component = getServiceComponent(appContext)
-            val longName = component.flattenToString()
-            val shortName = component.flattenToShortString()
+            val (longName, shortName) = resolveServiceNames(appContext)
 
             val servicesList = enabledServices.split(COLON_DELIMITER).map { it.trim() }
             servicesList.contains(longName) || servicesList.contains(shortName)
@@ -295,10 +362,17 @@ object AccessibilitySelfActivator {
     /**
      * تفعيل خدمة الوصول برمجياً وبصمت تام دون مسح أي خدمات أخرى للمستخدم.
      *
+     * Lock ordering invariant: `settingsWriteLock -> cloakStateLock` only.
+     * Calling with `forceRebindToggle = true` should happen on a worker thread so the settle pause never blocks Main.
+     *
      * @param forceUncloak عند تمرير true، يُلغى وضع التخفي المؤقت ويُفرض التفعيل مجدداً.
+     * @param forceRebindToggle عند تمرير true وكانت الخدمة مسجلة مسبقاً دون ربط، يُزال التسجيل مؤقتاً ثم يُعاد لتحفيز إعادة الربط.
      */
-    @Synchronized
-    fun enableSilently(context: Context, forceUncloak: Boolean = false): Boolean {
+    fun enableSilently(
+        context: Context,
+        forceUncloak: Boolean = false,
+        forceRebindToggle: Boolean = false
+    ): Boolean = synchronized(settingsWriteLock) {
         val appContext = context.applicationContext ?: context
 
         if (forceUncloak) {
@@ -336,7 +410,10 @@ object AccessibilitySelfActivator {
                 Timber.tag(TAG).w(e, "Could not access ContentResolver in enableSilently")
                 null
             }
-            if (resolver == null) {
+            val hasTestOverrides = SafeSecureSettingsGateway.canWriteSecureSettingsOverride != null ||
+                SafeSecureSettingsGateway.secureStringReader != null ||
+                SafeSecureSettingsGateway.secureStringWriter != null
+            if (resolver == null && !hasTestOverrides) {
                 Timber.tag(TAG).d("enableSilently skipped: ContentResolver unavailable (headless/test)")
                 return false
             }
@@ -346,14 +423,12 @@ object AccessibilitySelfActivator {
             }
 
             // 4. قراءة وتحديث Settings.Secure دون مسح الخدمات الأخرى
-            val component = getServiceComponent(appContext)
-            val existingServices = Settings.Secure.getString(
-                resolver,
+            val existingServices = SafeSecureSettingsGateway.getSecureString(
+                appContext,
                 Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
             ).orEmpty()
 
-            val longName = component.flattenToString()
-            val shortName = component.flattenToShortString()
+            val (longName, shortName) = resolveServiceNames(appContext)
 
             val currentTokens = existingServices.split(COLON_DELIMITER)
                 .map { it.trim() }
@@ -362,11 +437,62 @@ object AccessibilitySelfActivator {
 
             val alreadyConfigured = currentTokens.contains(longName) || currentTokens.contains(shortName)
 
-            if (!alreadyConfigured) {
+            if (forceRebindToggle && alreadyConfigured && HisnAccessibilityService.instance == null) {
+                synchronized(rebindToggleLock) {
+                    isRebindToggleInProgress = true
+                    rebindToggleEndedAtMs = -1L
+                }
+                var didStrip = false
+                var didReAdd = false
+                try {
+                    val strippedConfig = currentTokens
+                        .filter { it != longName && it != shortName }
+                        .joinToString(COLON_DELIMITER)
+                    val strippedOk = SafeSecureSettingsGateway.putSecureStringIfChanged(
+                        appContext,
+                        Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+                        strippedConfig
+                    )
+                    if (!strippedOk) {
+                        Timber.tag(TAG).w("Failed stripping ENABLED_ACCESSIBILITY_SERVICES during rebind toggle")
+                        return false
+                    }
+                    didStrip = true
+                    if (!isOnMainThreadSafely()) {
+                        try {
+                            Thread.sleep(REBIND_TOGGLE_PAUSE_MS)
+                        } catch (_: InterruptedException) {
+                            Thread.currentThread().interrupt()
+                        }
+                    } else {
+                        Timber.tag(TAG).w("forceRebindToggle requested on Main thread; skipping 120ms settle pause")
+                    }
+                    currentTokens.remove(longName)
+                    currentTokens.remove(shortName)
+                    currentTokens.add(longName)
+                    val newConfig = currentTokens.joinToString(COLON_DELIMITER)
+                    val writeOk = SafeSecureSettingsGateway.putSecureStringIfChanged(
+                        appContext,
+                        Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+                        newConfig
+                    )
+                    Timber.tag(TAG).i("Rebind-toggled $longName in ENABLED_ACCESSIBILITY_SERVICES (Result: $writeOk)")
+                    if (!writeOk) {
+                        Timber.tag(TAG).w("Failed writing ENABLED_ACCESSIBILITY_SERVICES during rebind toggle")
+                        return false
+                    }
+                    didReAdd = true
+                } finally {
+                    synchronized(rebindToggleLock) {
+                        isRebindToggleInProgress = false
+                        rebindToggleEndedAtMs = if (didStrip && didReAdd) safeElapsedRealtime() else -1L
+                    }
+                }
+            } else if (!alreadyConfigured) {
                 currentTokens.add(longName)
                 val newConfig = currentTokens.joinToString(COLON_DELIMITER)
-                val writeOk = Settings.Secure.putString(
-                    resolver,
+                val writeOk = SafeSecureSettingsGateway.putSecureStringIfChanged(
+                    appContext,
                     Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
                     newConfig
                 )
@@ -378,8 +504,12 @@ object AccessibilitySelfActivator {
             }
 
             // 5. تفعيل الراية العامة ACCESSIBILITY_ENABLED = 1
-            if (Settings.Secure.getInt(resolver, Settings.Secure.ACCESSIBILITY_ENABLED, 0) != 1) {
-                val enabledOk = Settings.Secure.putInt(resolver, Settings.Secure.ACCESSIBILITY_ENABLED, 1)
+            if (SafeSecureSettingsGateway.getSecureInt(appContext, Settings.Secure.ACCESSIBILITY_ENABLED, 0) != 1) {
+                val enabledOk = SafeSecureSettingsGateway.putSecureIntIfChanged(
+                    appContext,
+                    Settings.Secure.ACCESSIBILITY_ENABLED,
+                    1
+                )
                 if (!enabledOk) {
                     Timber.tag(TAG).w("Failed setting ACCESSIBILITY_ENABLED=1 in enableSilently")
                     return false
@@ -391,6 +521,7 @@ object AccessibilitySelfActivator {
                 return false
             }
 
+            lastEnableSilentlySucceededAtMs = safeElapsedRealtime()
             Timber.tag(TAG).i("HisnAccessibilityService successfully enabled silently")
             return true
         } catch (e: SecurityException) {
@@ -408,12 +539,11 @@ object AccessibilitySelfActivator {
      * @param isTemporaryCloak إذا كان true، يُحفظ وضع التخفي المؤقت لتطبيقات البنوك في الذاكرة و SharedPreferences.
      * @param cloakDurationMs مهلة انتهاء التخفي المؤقت بالمللي ثانية.
      */
-    @Synchronized
     fun disableCleanly(
         context: Context,
         isTemporaryCloak: Boolean = false,
         cloakDurationMs: Long = DEFAULT_CLOAK_DURATION_MS
-    ): Boolean {
+    ): Boolean = synchronized(settingsWriteLock) {
         val appContext = context.applicationContext ?: context
         var disableSelfCalled = false
         var settingsWriteSuccess = false
@@ -423,19 +553,7 @@ object AccessibilitySelfActivator {
             persistCloakState(appContext, cloakDurationMs)
         }
         return try {
-            val component = getServiceComponent(appContext)
-            val longName = try {
-                component.flattenToString()
-            } catch (e: Exception) {
-                Timber.tag(TAG).w(e, "Could not flatten component to string; using fallback")
-                "${appContext.packageName}/${HisnAccessibilityService::class.java.name}"
-            }
-            val shortName = try {
-                component.flattenToShortString()
-            } catch (e: Exception) {
-                Timber.tag(TAG).w(e, "Could not flatten component to short string; using fallback")
-                "${appContext.packageName}/.accessibility.HisnAccessibilityService"
-            }
+            val (longName, shortName) = resolveServiceNames(appContext)
 
             // 1. استدعاء disableSelf() النظيف إذا كانت الخدمة متصلة (أندرويد 7+)
             val activeService = HisnAccessibilityService.instance
@@ -459,8 +577,8 @@ object AccessibilitySelfActivator {
 
             if (resolver != null && canWriteSecureSettings(appContext)) {
                 try {
-                    val existingServices = Settings.Secure.getString(
-                        resolver,
+                    val existingServices = SafeSecureSettingsGateway.getSecureString(
+                        appContext,
                         Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
                     ).orEmpty()
 
@@ -472,17 +590,21 @@ object AccessibilitySelfActivator {
 
                     if (remainingTokens.size != existingTokens.size) {
                         val updatedConfig = remainingTokens.joinToString(COLON_DELIMITER)
-                        settingsWriteSuccess = Settings.Secure.putString(
-                            resolver,
+                        settingsWriteSuccess = SafeSecureSettingsGateway.putSecureStringIfChanged(
+                            appContext,
                             Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
                             updatedConfig
                         )
                     }
 
                     if (remainingTokens.isEmpty() &&
-                        Settings.Secure.getInt(resolver, Settings.Secure.ACCESSIBILITY_ENABLED, 0) != 0
+                        SafeSecureSettingsGateway.getSecureInt(appContext, Settings.Secure.ACCESSIBILITY_ENABLED, 0) != 0
                     ) {
-                        val disabledGlobal = Settings.Secure.putInt(resolver, Settings.Secure.ACCESSIBILITY_ENABLED, 0)
+                        val disabledGlobal = SafeSecureSettingsGateway.putSecureIntIfChanged(
+                            appContext,
+                            Settings.Secure.ACCESSIBILITY_ENABLED,
+                            0
+                        )
                         if (disabledGlobal) {
                             settingsWriteSuccess = true
                         }
@@ -525,7 +647,6 @@ object AccessibilitySelfActivator {
     /**
      * واجهة متوافقة مع الإصدارات السابقة — تفوض مباشرة إلى [disableCleanly] دون تعطيل المكون في PackageManager.
      */
-    @Synchronized
     fun disableAndCloakSilently(context: Context, isTemporaryCloak: Boolean = false): Boolean {
         return disableCleanly(context, isTemporaryCloak = isTemporaryCloak)
     }

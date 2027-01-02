@@ -17,6 +17,7 @@ import com.drmohammed.antiporn.ai.service.ScreenAiProjectionService
 import com.drmohammed.antiporn.banking.BankingCloakManager
 import com.drmohammed.antiporn.core.network.dns.DnsResilienceManager
 import com.drmohammed.antiporn.core.policy.AppPolicyRegistry
+import com.drmohammed.antiporn.core.settings.SafeSecureSettingsGateway
 import com.drmohammed.antiporn.curfew.CurfewBlackholeVpnService
 import com.drmohammed.antiporn.curfew.CurfewConfig
 import com.drmohammed.antiporn.curfew.CurfewEnforcer
@@ -377,15 +378,15 @@ internal object DeviceOwnerUnwindHelper {
         }
         if (isDeviceOwner && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             runStepSafely("restoreGlobalPrivateDns") {
-                Settings.Global.putString(appContext.contentResolver, "private_dns_mode", "opportunistic")
-                Settings.Global.putString(appContext.contentResolver, "private_dns_specifier", "")
+                SafeSecureSettingsGateway.putGlobalStringIfChanged(appContext, "private_dns_mode", "opportunistic")
+                SafeSecureSettingsGateway.putGlobalStringIfChanged(appContext, "private_dns_specifier", "")
             }
         }
 
         if (isDeviceOwner) {
             runStepSafely("restoreUserSwitcher") {
-                Settings.Global.putInt(appContext.contentResolver, "user_switcher_enabled", 1)
-                Settings.Global.putInt(appContext.contentResolver, "guest_user_enabled", 1)
+                SafeSecureSettingsGateway.putGlobalIntIfChanged(appContext, "user_switcher_enabled", 1)
+                SafeSecureSettingsGateway.putGlobalIntIfChanged(appContext, "guest_user_enabled", 1)
             }
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -405,8 +406,8 @@ internal object DeviceOwnerUnwindHelper {
                 dpm.setGlobalSetting(admin, Settings.Global.AUTO_TIME_ZONE, "1")
             }
             runStepSafely("restoreContentResolverTimeSettings") {
-                Settings.Global.putInt(appContext.contentResolver, Settings.Global.AUTO_TIME, 1)
-                Settings.Global.putInt(appContext.contentResolver, Settings.Global.AUTO_TIME_ZONE, 1)
+                SafeSecureSettingsGateway.putGlobalIntIfChanged(appContext, Settings.Global.AUTO_TIME, 1)
+                SafeSecureSettingsGateway.putGlobalIntIfChanged(appContext, Settings.Global.AUTO_TIME_ZONE, 1)
             }
         }
 

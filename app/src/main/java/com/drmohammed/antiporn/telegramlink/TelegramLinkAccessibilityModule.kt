@@ -9,8 +9,10 @@ import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.accessibility.control.AccessibilityRequirementReason
 import com.drmohammed.antiporn.accessibility.core.HisnAccessibilityModule
 import com.drmohammed.antiporn.accessibility.core.ModuleDispatchResult
+import com.drmohammed.antiporn.accessibility.filter.LauncherPackageCache
 import com.drmohammed.antiporn.accessibility.guard.RecentsLockGuardPackages
 import com.drmohammed.antiporn.accessibility.util.AccessibilityThrottle
+import com.drmohammed.antiporn.banking.BankingAppRegistry
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.wordshield.engine.BrowserUrlBarExtractor
 import com.drmohammed.antiporn.wordshield.engine.InstalledBrowsersCache
@@ -94,6 +96,18 @@ class TelegramLinkAccessibilityModule internal constructor(
             packageName.isNotBlank() &&
             !isIgnoredSystemOrLauncherPackage(packageName) &&
             isBrowserPackage(packageName)
+
+    fun mayBeTargetedForBackgroundScan(packageName: String): Boolean {
+        if (!snapshot.isRedirectActive || packageName.isBlank()) return false
+        if (packageName == appContextRef?.packageName ||
+            BankingAppRegistry.isAllowed(packageName) ||
+            isIgnoredSystemOrLauncherPackage(packageName) ||
+            LauncherPackageCache.peekIsDefaultLauncher(packageName)
+        ) {
+            return false
+        }
+        return InstalledBrowsersCache.peekIsInstalledBrowser(packageName) ?: true
+    }
 
     private fun isBrowserPackage(packageName: String): Boolean {
         val ctx = appContextRef

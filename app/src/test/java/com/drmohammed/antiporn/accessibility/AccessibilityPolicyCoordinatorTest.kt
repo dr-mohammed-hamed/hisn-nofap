@@ -674,4 +674,135 @@ class AccessibilityPolicyCoordinatorTest {
         assertFalse(module.isRequired(vpnOnPolicy))
         assertTrue(module.isRequired(vpnOffPolicy))
     }
+
+    @Test
+    fun reconcileResult_exposesStableR8SafeLogTagsAndToString() {
+        assertEquals("NOT_REQUIRED_ALREADY_OFF", AccessibilityReconcileResult.NotRequiredAlreadyOff.logTag)
+        assertEquals("NOT_REQUIRED_ALREADY_OFF", AccessibilityReconcileResult.NotRequiredAlreadyOff.toString())
+        assertEquals("DISABLED_CLEANLY", AccessibilityReconcileResult.DisabledCleanly.logTag)
+        assertEquals("DISABLED_CLEANLY", AccessibilityReconcileResult.DisabledCleanly.toString())
+        assertEquals("ALREADY_ACTIVE", AccessibilityReconcileResult.AlreadyActive.logTag)
+        assertEquals("ALREADY_ACTIVE", AccessibilityReconcileResult.AlreadyActive.toString())
+        assertEquals("ENABLED_SILENTLY", AccessibilityReconcileResult.EnabledSilently.logTag)
+        assertEquals("ENABLED_SILENTLY", AccessibilityReconcileResult.EnabledSilently.toString())
+        assertEquals("SKIPPED_CLOAKED", AccessibilityReconcileResult.SkippedCloaked.logTag)
+        assertEquals("SKIPPED_CLOAKED", AccessibilityReconcileResult.SkippedCloaked.toString())
+
+        val manual = AccessibilityReconcileResult.NeedsManualActivation(
+            setOf(AccessibilityRequirementReason.PAGE_SHIELD, AccessibilityRequirementReason.WAQFA_INSTANT)
+        )
+        assertEquals("NEEDS_MANUAL_ACTIVATION", manual.logTag)
+        assertEquals("NEEDS_MANUAL_ACTIVATION(reasons=PAGE_SHIELD,WAQFA_INSTANT)", manual.toString())
+    }
+
+    @Test
+    fun reconcileAfterPolicyChange_clearsStandbyAndNormalizesAlreadyActiveWhenNewlyProtected() {
+        val prefs = object : android.content.SharedPreferences {
+            private val values = mutableMapOf<String, Any?>()
+            override fun getAll(): MutableMap<String, *> = HashMap(values)
+            override fun getString(key: String?, defValue: String?): String? = values[key] as? String ?: defValue
+            override fun getStringSet(key: String?, defValues: MutableSet<String>?): MutableSet<String>? = defValues
+            override fun getInt(key: String?, defValue: Int): Int = values[key] as? Int ?: defValue
+            override fun getLong(key: String?, defValue: Long): Long = values[key] as? Long ?: defValue
+            override fun getFloat(key: String?, defValue: Float): Float = values[key] as? Float ?: defValue
+            override fun getBoolean(key: String?, defValue: Boolean): Boolean = values[key] as? Boolean ?: defValue
+            override fun contains(key: String?): Boolean = values.containsKey(key)
+            override fun edit(): android.content.SharedPreferences.Editor = object : android.content.SharedPreferences.Editor {
+                override fun putString(key: String?, value: String?) = also { key?.let { k -> values[k] = value } }
+                override fun putStringSet(key: String?, value: MutableSet<String>?) = also { key?.let { k -> values[k] = value } }
+                override fun putInt(key: String?, value: Int) = also { key?.let { k -> values[k] = value } }
+                override fun putLong(key: String?, value: Long) = also { key?.let { k -> values[k] = value } }
+                override fun putFloat(key: String?, value: Float) = also { key?.let { k -> values[k] = value } }
+                override fun putBoolean(key: String?, value: Boolean) = also { key?.let { k -> values[k] = value } }
+                override fun remove(key: String?) = also { key?.let { k -> values.remove(k) } }
+                override fun clear() = also { values.clear() }
+                override fun commit(): Boolean = true
+                override fun apply() {}
+            }
+            override fun registerOnSharedPreferenceChangeListener(listener: android.content.SharedPreferences.OnSharedPreferenceChangeListener?) {}
+            override fun unregisterOnSharedPreferenceChangeListener(listener: android.content.SharedPreferences.OnSharedPreferenceChangeListener?) {}
+        }
+        val scheduler = object : com.drmohammed.antiporn.accessibility.control.OnDemandA11yController.StandbyScheduler {
+            var pending: Runnable? = null
+            override fun postDelayed(runnable: Runnable, delayMs: Long): Boolean {
+                pending = runnable
+                return true
+            }
+            override fun removeCallbacks(runnable: Runnable) {
+                if (pending === runnable) pending = null
+            }
+        }
+        val policy = DevicePolicyBundle.defaultPolicy().copy(
+            pageShieldConfig = activePageShieldConfig()
+        )
+        com.drmohammed.antiporn.accessibility.control.OnDemandA11yController.resetForTesting()
+        com.drmohammed.antiporn.accessibility.control.OnDemandA11yController.deps =
+            com.drmohammed.antiporn.accessibility.control.OnDemandDeps(
+                canWriteSecure = { true },
+                hasUsageStats = { true },
+                sdkInt = { Build.VERSION_CODES.UPSIDE_DOWN_CAKE },
+                accessibilityRequired = { true },
+                launcherCheck = { _, _ -> false },
+                bankingCheck = { false },
+                policyProvider = { policy },
+                prefsProvider = { prefs },
+                bootCount = { 1 },
+                scheduler = scheduler,
+                foregroundProvider = { "com.android.calculator2" },
+                watcherHealthy = { true },
+                disable = { true },
+                enable = { true },
+                wakeWatcher = { },
+                recorder = { _, _, _, _ -> }
+            )
+        try {
+            com.drmohammed.antiporn.accessibility.control.OnDemandA11yController.onForegroundObservedByA11y(
+                dummyContext,
+                "com.android.calculator2"
+            )
+            scheduler.pending?.run()
+            assertTrue(com.drmohammed.antiporn.accessibility.control.OnDemandA11yController.isStandbyDormant(dummyContext))
+
+            AccessibilityPolicyCoordinator.reconcileOverride = { _, _ -> AccessibilityReconcileResult.AlreadyActive }
+            val resultWhenNewlyProtected = AccessibilityPolicyCoordinator.reconcileAfterPolicyChange(
+                context = dummyContext,
+                policy = policy,
+                wasProtectedBeforeChange = false
+            )
+            assertFalse(com.drmohammed.antiporn.accessibility.control.OnDemandA11yController.isStandbyDormant(dummyContext))
+            assertEquals(AccessibilityReconcileResult.EnabledSilently, resultWhenNewlyProtected)
+
+            val resultWhenAlreadyProtected = AccessibilityPolicyCoordinator.reconcileAfterPolicyChange(
+                context = dummyContext,
+                policy = policy,
+                wasProtectedBeforeChange = true
+            )
+            assertEquals(AccessibilityReconcileResult.AlreadyActive, resultWhenAlreadyProtected)
+
+            // Guard: when teardown is in progress, standby must NOT be cleared.
+            com.drmohammed.antiporn.accessibility.control.OnDemandA11yController.onForegroundObservedByA11y(
+                dummyContext,
+                "com.android.calculator2"
+            )
+            scheduler.pending?.run()
+            assertTrue(com.drmohammed.antiporn.accessibility.control.OnDemandA11yController.isStandbyDormant(dummyContext))
+            com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard.isTeardownInProgress = true
+            try {
+                AccessibilityPolicyCoordinator.reconcileAfterPolicyChange(dummyContext, policy, wasProtectedBeforeChange = false)
+                assertTrue(com.drmohammed.antiporn.accessibility.control.OnDemandA11yController.isStandbyDormant(dummyContext))
+            } finally {
+                com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard.isTeardownInProgress = false
+            }
+
+            // Guard: when banking cloak is active, standby must NOT be cleared.
+            AccessibilitySelfActivator.disableCleanly(dummyContext, isTemporaryCloak = true)
+            assertTrue(AccessibilitySelfActivator.isCloaked(dummyContext))
+            AccessibilityPolicyCoordinator.reconcileAfterPolicyChange(dummyContext, policy, wasProtectedBeforeChange = false)
+            assertTrue(com.drmohammed.antiporn.accessibility.control.OnDemandA11yController.isStandbyDormant(dummyContext))
+        } finally {
+            AccessibilityPolicyCoordinator.reconcileOverride = null
+            AccessibilitySelfActivator.clearCloakState(dummyContext)
+            com.drmohammed.antiporn.accessibility.control.OnDemandA11yController.resetForTesting()
+        }
+    }
 }

@@ -21,11 +21,13 @@ class AccessibilitySelfActivatorTest {
         TrustedTimeProvider.resetForTesting()
         TrustedTimeProvider.elapsedRealtimeProvider = { fakeElapsedMs }
         AccessibilitySelfActivator.clearIntentionalDisable()
+        AccessibilitySelfActivator.clearRebindAndEnableTrackingForTesting()
     }
 
     @After
     fun tearDown() {
         AccessibilitySelfActivator.clearIntentionalDisable()
+        AccessibilitySelfActivator.clearRebindAndEnableTrackingForTesting()
         TrustedTimeProvider.resetForTesting()
         TrustedTimeProvider.elapsedRealtimeProvider = { SystemClock.elapsedRealtime() }
     }
@@ -105,5 +107,140 @@ class AccessibilitySelfActivatorTest {
             "com.drmohammed.antiporn.accessibility.HisnAccessibilityService",
             HisnAccessibilityService::class.java.name
         )
+    }
+
+    @Test
+    fun testRebindToggleGuardIsIndependentOfIntentionalDisableAndExpires() {
+        assertFalse(AccessibilitySelfActivator.isRebindToggleActive())
+        assertFalse(AccessibilitySelfActivator.isIntentionalDisableActive())
+
+        val inProgressField = AccessibilitySelfActivator::class.java.getDeclaredField("isRebindToggleInProgress")
+        inProgressField.isAccessible = true
+        val endedAtField = AccessibilitySelfActivator::class.java.getDeclaredField("rebindToggleEndedAtMs")
+        endedAtField.isAccessible = true
+
+        // While rebind toggle is in progress, intentional disable must remain false
+        inProgressField.setBoolean(AccessibilitySelfActivator, true)
+        assertTrue(AccessibilitySelfActivator.isRebindToggleActive())
+        assertFalse(AccessibilitySelfActivator.isIntentionalDisableActive())
+
+        // After toggle ends, grace window stays active for 1500ms then expires
+        inProgressField.setBoolean(AccessibilitySelfActivator, false)
+        endedAtField.setLong(AccessibilitySelfActivator, fakeElapsedMs)
+        fakeElapsedMs += 1_500L
+        assertTrue(AccessibilitySelfActivator.isRebindToggleActive())
+        assertFalse(AccessibilitySelfActivator.isIntentionalDisableActive())
+
+        fakeElapsedMs += 1L
+        assertFalse(AccessibilitySelfActivator.isRebindToggleActive())
+    }
+
+    @Test
+    fun testHasRecentSilentEnableTracksMonotonicGraceWindow() {
+        assertFalse(AccessibilitySelfActivator.hasRecentSilentEnable(5_000L))
+
+        val lastEnabledField = AccessibilitySelfActivator::class.java.getDeclaredField("lastEnableSilentlySucceededAtMs")
+        lastEnabledField.isAccessible = true
+        lastEnabledField.setLong(AccessibilitySelfActivator, fakeElapsedMs)
+
+        assertTrue(AccessibilitySelfActivator.hasRecentSilentEnable(5_000L))
+        fakeElapsedMs += 4_999L
+        assertTrue(AccessibilitySelfActivator.hasRecentSilentEnable(5_000L))
+        fakeElapsedMs += 1L
+        assertFalse(AccessibilitySelfActivator.hasRecentSilentEnable(5_000L))
+        // Non-positive grace window always returns false
+        assertFalse(AccessibilitySelfActivator.hasRecentSilentEnable(0L))
+    }
+
+    @Test
+    fun testEnableSilentlyRebindToggle_returnsFalseAndDoesNotStampGraceWhenStripWriteFails() {
+        val dummyContext = object : android.content.ContextWrapper(null) {
+            override fun getApplicationContext(): android.content.Context = this
+            override fun getPackageName(): String = "com.drmohammed.antiporn"
+            override fun getContentResolver(): android.content.ContentResolver? = null
+        }
+        val inProgressField = AccessibilitySelfActivator::class.java.getDeclaredField("isRebindToggleInProgress")
+        inProgressField.isAccessible = true
+        val gateway = com.drmohammed.antiporn.core.settings.SafeSecureSettingsGateway
+        val svcName = "com.drmohammed.antiporn/${HisnAccessibilityService::class.java.name}"
+        try {
+            var writeCalls = 0
+            gateway.canWriteSecureSettingsOverride = { true }
+            gateway.secureStringReader = { _, _ -> svcName }
+            gateway.secureIntReader = { _, _ -> 1 }
+            gateway.secureStringWriter = { _, _, _ ->
+                writeCalls++
+                false
+            }
+
+            assertFalse(AccessibilitySelfActivator.enableSilently(dummyContext, forceRebindToggle = true))
+            assertEquals(1, writeCalls)
+            assertFalse(inProgressField.getBoolean(AccessibilitySelfActivator))
+            assertFalse(AccessibilitySelfActivator.isRebindToggleActive())
+
+            writeCalls = 0
+            gateway.secureStringWriter = { _, _, _ ->
+                writeCalls++
+                throw SecurityException("denied")
+            }
+            assertFalse(AccessibilitySelfActivator.enableSilently(dummyContext, forceRebindToggle = true))
+            assertEquals(1, writeCalls)
+            assertFalse(inProgressField.getBoolean(AccessibilitySelfActivator))
+            assertFalse(AccessibilitySelfActivator.isRebindToggleActive())
+        } finally {
+            gateway.resetForTesting()
+            AccessibilitySelfActivator.clearRebindAndEnableTrackingForTesting()
+        }
+    }
+
+    @Test
+    fun testEnableSilentlyRebindToggle_doesNotStampGraceWhenReAddFails_andStampsGraceOnSuccess() {
+        val dummyContext = object : android.content.ContextWrapper(null) {
+            override fun getApplicationContext(): android.content.Context = this
+            override fun getPackageName(): String = "com.drmohammed.antiporn"
+            override fun getContentResolver(): android.content.ContentResolver? = null
+        }
+        val inProgressField = AccessibilitySelfActivator::class.java.getDeclaredField("isRebindToggleInProgress")
+        inProgressField.isAccessible = true
+        val gateway = com.drmohammed.antiporn.core.settings.SafeSecureSettingsGateway
+        val svcName = "com.drmohammed.antiporn/${HisnAccessibilityService::class.java.name}"
+        try {
+            var writeCalls = 0
+            var storedServices = svcName
+            gateway.canWriteSecureSettingsOverride = { true }
+            gateway.secureStringReader = { _, _ -> storedServices }
+            gateway.secureIntReader = { _, _ -> 1 }
+            // Strip succeeds (call 1), re-add fails (call 2)
+            gateway.secureStringWriter = { _, _, value ->
+                writeCalls++
+                if (writeCalls == 1) {
+                    storedServices = value
+                    true
+                } else {
+                    false
+                }
+            }
+
+            assertFalse(AccessibilitySelfActivator.enableSilently(dummyContext, forceRebindToggle = true))
+            assertEquals(2, writeCalls)
+            assertFalse(inProgressField.getBoolean(AccessibilitySelfActivator))
+            assertFalse(AccessibilitySelfActivator.isRebindToggleActive())
+
+            // Both strip and re-add succeed -> returns true and stamps rebind grace window
+            writeCalls = 0
+            storedServices = svcName
+            gateway.secureStringWriter = { _, _, value ->
+                writeCalls++
+                storedServices = value
+                true
+            }
+            assertTrue(AccessibilitySelfActivator.enableSilently(dummyContext, forceRebindToggle = true))
+            assertEquals(2, writeCalls)
+            assertFalse(inProgressField.getBoolean(AccessibilitySelfActivator))
+            assertTrue(AccessibilitySelfActivator.isRebindToggleActive())
+        } finally {
+            gateway.resetForTesting()
+            AccessibilitySelfActivator.clearRebindAndEnableTrackingForTesting()
+        }
     }
 }

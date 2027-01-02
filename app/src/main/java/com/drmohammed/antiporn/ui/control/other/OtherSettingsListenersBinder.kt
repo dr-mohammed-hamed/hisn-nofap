@@ -106,11 +106,13 @@ internal class OtherSettingsListenersBinder(
                 ) {
                     draft.isRecentsLockGuardEnabled = false
                     views.updateBackgroundKeepAliveOemHint(draft.isBackgroundKeepAliveEnabled)
+                    views.updateRecentsLockGuardBankingHint(false)
                     if (isRemote) draft.updateSaveButtonState() else draft.commitLocalOrDraftChange()
                 }
             } else {
                 draft.isRecentsLockGuardEnabled = isChecked
                 views.updateBackgroundKeepAliveOemHint(draft.isBackgroundKeepAliveEnabled)
+                views.updateRecentsLockGuardBankingHint(isChecked)
                 draft.commitLocalOrDraftChange()
             }
         }

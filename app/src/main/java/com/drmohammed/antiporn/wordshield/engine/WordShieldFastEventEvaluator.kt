@@ -25,7 +25,8 @@ data class WordShieldAsyncEventSnapshot(
     val sourceSensitivityChecked: Boolean = false,
     val isSourceSensitiveOrEditable: Boolean = false,
     val matchedBlockedEventText: Boolean = false,
-    val matchedMatcherRevision: Long = 0L
+    val matchedMatcherRevision: Long = 0L,
+    val hasNonBlankClickText: Boolean = false
 )
 
 internal enum class ClickSourceCheck { NOT_AVAILABLE, SAFE_NON_EDITABLE, EDITABLE_OR_SENSITIVE }
@@ -130,6 +131,7 @@ object WordShieldFastEventEvaluator {
         var sourceSensitiveOrEditable = false
         var matchedBlocked = false
         var matchedRev = 0L
+        var hasNonBlankClickText = false
         if (isTextChanged) {
             if (textMatcher != null) {
                 val rawText = safeRead("text-change event.text", "") { eventTextReader(event) }
@@ -141,31 +143,41 @@ object WordShieldFastEventEvaluator {
                 if (boundedText.isNotBlank() && textMatcher(boundedText)) {
                     when (textSourceChecker(event)) {
                         ClickSourceCheck.EDITABLE_OR_SENSITIVE -> return null
-                        ClickSourceCheck.SAFE_NON_EDITABLE -> {
-                            sourceChecked = true; matchedBlocked = true; matchedRev = matcherRevision
-                        }
-                        ClickSourceCheck.NOT_AVAILABLE -> {
-                            sourceChecked = false; matchedBlocked = true; matchedRev = matcherRevision
-                        }
+                        ClickSourceCheck.SAFE_NON_EDITABLE -> { sourceChecked = true; matchedBlocked = true; matchedRev = matcherRevision }
+                        ClickSourceCheck.NOT_AVAILABLE -> { sourceChecked = false; matchedBlocked = true; matchedRev = matcherRevision }
                     }
                 }
             }
         } else if (!isEditableInputClass(className)) {
-            eventText = safeRead("event.text", "") { eventTextReader(event) }
-            contentDesc = safeRead("event.contentDescription", null) { contentDescReader(event) }
-            if (eventText.isNotBlank() || !contentDesc.isNullOrBlank()) {
+            val rawClickText = safeRead("event.text", "") { eventTextReader(event) }
+            val rawContentDesc = safeRead("event.contentDescription", null) { contentDescReader(event) }
+            val candidateText = StringBuilder().apply {
+                WordShieldClickExtractor.appendBounded(this, rawClickText)
+                WordShieldClickExtractor.appendBounded(this, rawContentDesc)
+            }.toString().trim()
+            hasNonBlankClickText = candidateText.isNotBlank()
+            if (hasNonBlankClickText && (textMatcher == null || textMatcher(candidateText))) {
+                eventText = rawClickText
+                contentDesc = rawContentDesc
                 when (clickSourceChecker(event)) {
                     ClickSourceCheck.EDITABLE_OR_SENSITIVE -> {
                         eventText = ""; contentDesc = null; sourceChecked = true; sourceSensitiveOrEditable = true
                     }
-                    ClickSourceCheck.SAFE_NON_EDITABLE -> sourceChecked = true
-                    ClickSourceCheck.NOT_AVAILABLE -> sourceChecked = false
+                    ClickSourceCheck.SAFE_NON_EDITABLE -> {
+                        sourceChecked = true
+                        if (textMatcher != null) { matchedBlocked = true; matchedRev = matcherRevision }
+                    }
+                    ClickSourceCheck.NOT_AVAILABLE -> {
+                        sourceChecked = false
+                        if (textMatcher != null) { matchedBlocked = true; matchedRev = matcherRevision }
+                    }
                 }
             }
         }
         return captureFromPrimitives(
             eventType, pkg, className, windowId, false, removedCount, addedCount,
-            eventText, contentDesc, epoch, sourceChecked, sourceSensitiveOrEditable, matchedBlocked, matchedRev
+            eventText, contentDesc, epoch, sourceChecked, sourceSensitiveOrEditable,
+            matchedBlocked, matchedRev, hasNonBlankClickText
         )
     }
 
@@ -219,29 +231,23 @@ object WordShieldFastEventEvaluator {
         sourceSensitivityChecked: Boolean = false,
         isSourceSensitiveOrEditable: Boolean = false,
         matchedBlockedEventText: Boolean = false,
-        matchedMatcherRevision: Long = 0L
+        matchedMatcherRevision: Long = 0L,
+        hasNonBlankClickText: Boolean = false
     ): WordShieldAsyncEventSnapshot? {
         if (isPassword || packageName.isNullOrBlank()) return null
-        if (eventType != AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED &&
-            eventType != AccessibilityEvent.TYPE_VIEW_CLICKED
-        ) return null
+        if (eventType != AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED && eventType != AccessibilityEvent.TYPE_VIEW_CLICKED) return null
         val stripText = eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED || isSourceSensitiveOrEditable
         val safeMatched = matchedBlockedEventText && !isSourceSensitiveOrEditable
         return WordShieldAsyncEventSnapshot(
-            packageName = packageName,
-            className = className,
-            eventType = eventType,
-            windowId = windowId,
-            isPassword = false,
-            removedCount = removedCount,
-            addedCount = addedCount,
+            packageName = packageName, className = className, eventType = eventType,
+            windowId = windowId, isPassword = false, removedCount = removedCount, addedCount = addedCount,
             eventText = if (stripText) "" else eventText,
             contentDescription = if (stripText) null else contentDescription,
-            epoch = epoch,
-            sourceSensitivityChecked = sourceSensitivityChecked,
+            epoch = epoch, sourceSensitivityChecked = sourceSensitivityChecked,
             isSourceSensitiveOrEditable = isSourceSensitiveOrEditable,
             matchedBlockedEventText = safeMatched,
-            matchedMatcherRevision = if (safeMatched) matchedMatcherRevision else 0L
+            matchedMatcherRevision = if (safeMatched) matchedMatcherRevision else 0L,
+            hasNonBlankClickText = hasNonBlankClickText
         )
     }
 
@@ -337,15 +343,14 @@ object WordShieldFastEventEvaluator {
         if (isEditableInputClass(snapshot.className) || snapshot.isSourceSensitiveOrEditable) {
             return ClickEvalOutcome.EDITABLE_SKIPPED
         }
-        // Only fall back to FOCUS_INPUT when clicked source was unavailable; positively verified
-        // non-sensitive clicks must not be suppressed by an unrelated focused password field.
-        if (!snapshot.sourceSensitivityChecked && isFocusedSensitive()) return ClickEvalOutcome.IGNORED
-        if (shouldAbort()) return ClickEvalOutcome.IGNORED
         val text = extractClickText(snapshot)
-        if (text.isNotBlank() && matcher.containsBlockedWord(text)) {
-            return if (shouldAbort()) ClickEvalOutcome.IGNORED else ClickEvalOutcome.MATCHED
+        if (text.isBlank() || !matcher.containsBlockedWord(text)) {
+            return ClickEvalOutcome.OBSERVED_NO_MATCH
         }
-        return ClickEvalOutcome.OBSERVED_NO_MATCH
+        // Only fall back to FOCUS_INPUT when clicked source was unavailable and text matched a blocked word;
+        // positively verified non-sensitive clicks must not be suppressed by an unrelated focused password field.
+        if (!snapshot.sourceSensitivityChecked && isFocusedSensitive()) return ClickEvalOutcome.IGNORED
+        return if (shouldAbort()) ClickEvalOutcome.IGNORED else ClickEvalOutcome.MATCHED
     }
 
     internal fun evaluateTextChangeAsync(

@@ -778,4 +778,175 @@ class WordShieldFastEventEvaluatorTest {
         assertTrue(mergedMatch.sourceSensitivityChecked)
         assertEquals(5, mergedMatch.addedCount)
     }
+
+    @Test
+    fun captureSnapshotInternal_clickMatchGated_zeroSourceChecksAndStripsRawTextOnBenignClick() {
+        var sourceChecks = 0
+        var matcherCalls = 0
+        var focusChecks = 0
+
+        val benignClick = requireNotNull(
+            WordShieldFastEventEvaluator.captureSnapshotInternal(
+                event = "evt",
+                epoch = 12L,
+                eventTypeReader = { AccessibilityEvent.TYPE_VIEW_CLICKED },
+                isPasswordReader = { false },
+                packageNameReader = { "com.android.chrome" },
+                classNameReader = { "android.widget.TextView" },
+                windowIdReader = { 4 },
+                removedCountReader = { 0 },
+                addedCountReader = { 0 },
+                eventTextReader = { "Weather forecast" },
+                contentDescReader = { "Open card" },
+                clickSourceChecker = {
+                    sourceChecks++
+                    ClickSourceCheck.SAFE_NON_EDITABLE
+                },
+                textMatcher = {
+                    matcherCalls++
+                    matcher.containsBlockedWord(it)
+                },
+                matcherRevision = 9L
+            )
+        )
+
+        assertEquals(1, matcherCalls)
+        assertEquals(0, sourceChecks)
+        assertTrue(benignClick.hasNonBlankClickText)
+        assertEquals("", benignClick.eventText)
+        assertNull(benignClick.contentDescription)
+        assertFalse(benignClick.sourceSensitivityChecked)
+        assertFalse(benignClick.isSourceSensitiveOrEditable)
+        assertFalse(benignClick.matchedBlockedEventText)
+        assertEquals(0L, benignClick.matchedMatcherRevision)
+
+        // Non-matching click also performs 0 FOCUS_INPUT Binder IPC
+        val outcome = WordShieldFastEventEvaluator.evaluateClickAsync(
+            snapshot = benignClick,
+            matcher = matcher,
+            shouldAbort = { false },
+            isFocusedSensitive = {
+                focusChecks++
+                true
+            }
+        )
+        assertEquals(ClickEvalOutcome.OBSERVED_NO_MATCH, outcome)
+        assertEquals(0, focusChecks)
+    }
+
+    @Test
+    fun captureSnapshotInternal_clickMatchGated_checksSourceAndMatchesOnBlockedClick() {
+        var sourceChecks = 0
+        val blockedClick = requireNotNull(
+            WordShieldFastEventEvaluator.captureSnapshotInternal(
+                event = "evt",
+                epoch = 12L,
+                eventTypeReader = { AccessibilityEvent.TYPE_VIEW_CLICKED },
+                isPasswordReader = { false },
+                packageNameReader = { "com.android.chrome" },
+                classNameReader = { "android.widget.TextView" },
+                windowIdReader = { 5 },
+                removedCountReader = { 0 },
+                addedCountReader = { 0 },
+                eventTextReader = { "open" },
+                contentDescReader = { "facebook suggestion" },
+                clickSourceChecker = {
+                    sourceChecks++
+                    ClickSourceCheck.SAFE_NON_EDITABLE
+                },
+                textMatcher = { matcher.containsBlockedWord(it) },
+                matcherRevision = 9L
+            )
+        )
+
+        assertEquals(1, sourceChecks)
+        assertTrue(blockedClick.hasNonBlankClickText)
+        assertTrue(blockedClick.sourceSensitivityChecked)
+        assertFalse(blockedClick.isSourceSensitiveOrEditable)
+        assertTrue(blockedClick.matchedBlockedEventText)
+        assertEquals(9L, blockedClick.matchedMatcherRevision)
+        assertEquals("open", blockedClick.eventText)
+        assertEquals("facebook suggestion", blockedClick.contentDescription)
+        assertEquals(
+            ClickEvalOutcome.MATCHED,
+            WordShieldFastEventEvaluator.evaluateClickAsync(
+                snapshot = blockedClick,
+                matcher = matcher,
+                shouldAbort = { false },
+                isFocusedSensitive = { true }
+            )
+        )
+
+        // Unavailable source still sets matchedBlockedEventText when matcher hits
+        val unverifiedBlocked = requireNotNull(
+            WordShieldFastEventEvaluator.captureSnapshotInternal(
+                event = "evt",
+                epoch = 12L,
+                eventTypeReader = { AccessibilityEvent.TYPE_VIEW_CLICKED },
+                isPasswordReader = { false },
+                packageNameReader = { "com.android.chrome" },
+                classNameReader = { "android.widget.TextView" },
+                windowIdReader = { 6 },
+                removedCountReader = { 0 },
+                addedCountReader = { 0 },
+                eventTextReader = { "xnxx" },
+                contentDescReader = { null },
+                clickSourceChecker = {
+                    sourceChecks++
+                    ClickSourceCheck.NOT_AVAILABLE
+                },
+                textMatcher = { matcher.containsBlockedWord(it) },
+                matcherRevision = 9L
+            )
+        )
+        assertEquals(2, sourceChecks)
+        assertTrue(unverifiedBlocked.hasNonBlankClickText)
+        assertFalse(unverifiedBlocked.sourceSensitivityChecked)
+        assertTrue(unverifiedBlocked.matchedBlockedEventText)
+        assertEquals(9L, unverifiedBlocked.matchedMatcherRevision)
+    }
+
+    @Test
+    fun captureSnapshotInternal_clickMatchGated_sensitiveBlockedClickFailsClosed() {
+        var sourceChecks = 0
+        val sensitiveBlocked = requireNotNull(
+            WordShieldFastEventEvaluator.captureSnapshotInternal(
+                event = "evt",
+                epoch = 12L,
+                eventTypeReader = { AccessibilityEvent.TYPE_VIEW_CLICKED },
+                isPasswordReader = { false },
+                packageNameReader = { "com.example.app" },
+                classNameReader = { "android.view.View" },
+                windowIdReader = { 7 },
+                removedCountReader = { 0 },
+                addedCountReader = { 0 },
+                eventTextReader = { "xnxx" },
+                contentDescReader = { "password hint" },
+                clickSourceChecker = {
+                    sourceChecks++
+                    ClickSourceCheck.EDITABLE_OR_SENSITIVE
+                },
+                textMatcher = { matcher.containsBlockedWord(it) },
+                matcherRevision = 9L
+            )
+        )
+
+        assertEquals(1, sourceChecks)
+        assertTrue(sensitiveBlocked.hasNonBlankClickText)
+        assertTrue(sensitiveBlocked.sourceSensitivityChecked)
+        assertTrue(sensitiveBlocked.isSourceSensitiveOrEditable)
+        assertFalse(sensitiveBlocked.matchedBlockedEventText)
+        assertEquals(0L, sensitiveBlocked.matchedMatcherRevision)
+        assertEquals("", sensitiveBlocked.eventText)
+        assertNull(sensitiveBlocked.contentDescription)
+        assertEquals(
+            ClickEvalOutcome.EDITABLE_SKIPPED,
+            WordShieldFastEventEvaluator.evaluateClickAsync(
+                snapshot = sensitiveBlocked,
+                matcher = matcher,
+                shouldAbort = { false },
+                isFocusedSensitive = { false }
+            )
+        )
+    }
 }

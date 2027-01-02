@@ -11,6 +11,7 @@ import android.graphics.Rect
 import android.os.Build
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
+import androidx.annotation.VisibleForTesting
 import androidx.core.content.ContextCompat
 import com.drmohammed.antiporn.accessibility.bus.ForegroundAppEventBus
 import com.drmohammed.antiporn.accessibility.control.AccessibilityPolicyCoordinator
@@ -173,6 +174,12 @@ class HisnAccessibilityService : AccessibilityService() {
         }
 
         instance = this
+        windowFilter.warmUpAsync()
+        lastConnectedElapsedMs = try {
+            SystemClock.elapsedRealtime()
+        } catch (_: RuntimeException) {
+            System.nanoTime() / 1_000_000L
+        }
         val connectEpoch = backgroundDispatcher.bumpEpochAndCancel()
         val bgScheduler: (Long, Runnable) -> Boolean = { delayMs, runnable ->
             backgroundDispatcher.scheduleEpochTask(delayMs) { shouldAbort ->
@@ -851,12 +858,12 @@ class HisnAccessibilityService : AccessibilityService() {
                     }
                     is WordShieldAccessibilityModule -> {
                         module.onForegroundStateReset(packageName)
-                        if (!actionTaken && module.isTargetedForBackgroundScan(this, packageName)) {
+                        if (!actionTaken && module.mayBeTargetedForBackgroundScan(this, packageName)) {
                             scheduleWordShieldBg = true
                         }
                     }
                     is com.drmohammed.antiporn.telegramlink.TelegramLinkAccessibilityModule -> {
-                        if (!actionTaken && module.isTargetedForBackgroundScan(packageName)) {
+                        if (!actionTaken && module.mayBeTargetedForBackgroundScan(packageName)) {
                             scheduleTelegramLinkBg = true
                         }
                     }
@@ -1097,6 +1104,15 @@ class HisnAccessibilityService : AccessibilityService() {
         @Volatile
         var instance: HisnAccessibilityService? = null
             private set
+
+        @Volatile
+        var lastConnectedElapsedMs: Long = -1L
+            private set
+
+        @VisibleForTesting
+        internal fun setLastConnectedElapsedMsForTesting(value: Long) {
+            lastConnectedElapsedMs = value
+        }
 
         @Volatile
         var isStandaloneAiActive: Boolean = false

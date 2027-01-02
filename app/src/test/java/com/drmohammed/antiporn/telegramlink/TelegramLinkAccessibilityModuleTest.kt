@@ -6,7 +6,9 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.view.accessibility.AccessibilityEvent
 import com.drmohammed.antiporn.accessibility.core.ModuleDispatchResult
+import com.drmohammed.antiporn.accessibility.filter.LauncherPackageCache
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
+import com.drmohammed.antiporn.wordshield.engine.InstalledBrowsersCache
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -257,5 +259,57 @@ class TelegramLinkAccessibilityModuleTest {
         assertEquals(0, module.requiredEventTypes("com.whatsapp"))
         assertEquals(0, module.requiredFlags("com.whatsapp"))
         assertFalse(module.isTargetedForBackgroundScan("com.whatsapp"))
+    }
+
+    @Test
+    fun mayBeTargetedForBackgroundScan_usesZeroIpcCachesWithoutInvokingBrowserChecker() {
+        var checkerCalls = 0
+        val module = TelegramLinkAccessibilityModule(
+            clockMs = { fakeClockMs },
+            browserChecker = { _, _ ->
+                checkerCalls++
+                true
+            },
+            urlBarExtractor = { _, _ -> fakeUrlBarText },
+            launcher = { _, _, _ -> true }
+        )
+        try {
+            LauncherPackageCache.clearForTesting()
+            InstalledBrowsersCache.setInstalledBrowsersForTesting(setOf("com.cached.browser"))
+
+            // Inactive redirect -> always false
+            module.onPolicyUpdated(DevicePolicyBundle(isTelegramWebBlocked = false))
+            assertFalse(module.mayBeTargetedForBackgroundScan("com.cached.browser"))
+            assertEquals(0, checkerCalls)
+
+            module.onPolicyUpdated(DevicePolicyBundle(isTelegramWebBlocked = true))
+            // Banking and cached default launcher excluded
+            assertFalse(module.mayBeTargetedForBackgroundScan("com.egyptianbanks.instapay"))
+            seedCachedDefaultLauncher("com.test.launcher")
+            assertFalse(module.mayBeTargetedForBackgroundScan("com.test.launcher"))
+
+            // Warm browser cache decides true/false with 0 browserChecker calls
+            assertTrue(module.mayBeTargetedForBackgroundScan("com.cached.browser"))
+            assertFalse(module.mayBeTargetedForBackgroundScan("com.whatsapp"))
+
+            // Cold browser cache returns true conservatively so background worker verifies & warms cache
+            InstalledBrowsersCache.setInstalledBrowsersForTesting(null)
+            assertTrue(module.mayBeTargetedForBackgroundScan("com.unknown.app"))
+            assertEquals(0, checkerCalls)
+        } finally {
+            LauncherPackageCache.clearForTesting()
+            InstalledBrowsersCache.setInstalledBrowsersForTesting(null)
+        }
+    }
+
+    private fun seedCachedDefaultLauncher(packageName: String) {
+        val cacheClass = LauncherPackageCache::class.java
+        val entryClass = cacheClass.declaredClasses.first { it.simpleName == "CacheEntry" }
+        val ctor = entryClass.getDeclaredConstructor(String::class.java, Long::class.javaPrimitiveType)
+        ctor.isAccessible = true
+        val entry = ctor.newInstance(packageName, System.nanoTime() / 1_000_000L)
+        val field = cacheClass.getDeclaredField("cacheEntry")
+        field.isAccessible = true
+        field.set(LauncherPackageCache, entry)
     }
 }

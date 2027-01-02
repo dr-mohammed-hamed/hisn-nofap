@@ -1,12 +1,10 @@
 package com.drmohammed.antiporn.waqfa.migration
 
-import android.Manifest
 import android.content.Context
-import android.content.pm.PackageManager
 import androidx.annotation.VisibleForTesting
-import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
+import com.drmohammed.antiporn.core.settings.SafeSecureSettingsGateway
 import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
 import com.drmohammed.antiporn.telemetry.SafeDpmGateway
 import com.drmohammed.antiporn.waqfa.model.WaqfaConfig
@@ -251,12 +249,7 @@ object WaqfaDefaultsMigrator {
         }
 
         val isDeviceOwner = runCatching { SafeDpmGateway.isDeviceOwner(appContext) }.getOrDefault(false)
-        val hasWss = runCatching {
-            ContextCompat.checkSelfPermission(
-                appContext,
-                Manifest.permission.WRITE_SECURE_SETTINGS
-            ) == PackageManager.PERMISSION_GRANTED
-        }.getOrDefault(false)
+        val hasWss = SafeSecureSettingsGateway.canWriteSecureSettings(appContext)
 
         if (!isDeviceOwner || !hasWss) {
             return MigrationResult(policy, preDhikrMigrated = false, autoSeeded = false, seededPackages = emptySet())

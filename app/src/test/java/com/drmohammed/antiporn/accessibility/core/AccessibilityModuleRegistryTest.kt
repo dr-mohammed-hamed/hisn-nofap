@@ -1,6 +1,8 @@
 package com.drmohammed.antiporn.accessibility.core
 
 import android.accessibilityservice.AccessibilityService
+import android.content.Context
+import android.content.ContextWrapper
 import android.view.accessibility.AccessibilityEvent
 import com.drmohammed.antiporn.accessibility.control.AccessibilityPolicyCoordinator
 import com.drmohammed.antiporn.accessibility.control.AccessibilityRequirementReason
@@ -424,5 +426,148 @@ class AccessibilityModuleRegistryTest {
         )
         assertEquals(0, AccessibilityModuleRegistry.computeRequiredEventTypes("com.other.app"))
         assertEquals(0, AccessibilityModuleRegistry.computeRequiredFlags("com.other.app"))
+    }
+
+    @Test
+    fun anyExtraModuleRequiresPackage_respectsExplicitPackageScopeAndDefaultsConservatively() {
+        val ctx = object : ContextWrapper(null) {
+            override fun getApplicationContext(): Context = this
+            override fun getPackageName(): String = "com.drmohammed.antiporn"
+        }
+        val policy = DevicePolicyBundle.defaultPolicy()
+
+        // Builtin reason module returning true must be skipped
+        AccessibilityModuleRegistry.register(
+            createStubModule(
+                id = "builtin_mod",
+                priority = 5,
+                reason = AccessibilityRequirementReason.PAGE_SHIELD,
+                required = true
+            )
+        )
+        assertFalse(
+            AccessibilityModuleRegistry.anyExtraModuleRequiresPackage(
+                context = ctx,
+                policy = policy,
+                packageName = "com.other.app",
+                sdkInt = 34,
+                builtinReasons = setOf(AccessibilityRequirementReason.PAGE_SHIELD)
+            )
+        )
+
+        // Extra module explicitly opting out for pkg
+        AccessibilityModuleRegistry.register(object : HisnAccessibilityModule {
+            override val moduleId = "scoped_opt_out"
+            override val priority = 10
+            override val requirementReason = AccessibilityRequirementReason.CUSTOM_SHIELD
+            override fun isRequired(policy: DevicePolicyBundle, sdkInt: Int) = true
+            override fun requiresAccessibilityForPackage(
+                context: Context,
+                policy: DevicePolicyBundle,
+                packageName: String
+            ): Boolean? = packageName == "com.target.app"
+        })
+        assertFalse(
+            AccessibilityModuleRegistry.anyExtraModuleRequiresPackage(
+                context = ctx,
+                policy = policy,
+                packageName = "com.other.app",
+                sdkInt = 34,
+                builtinReasons = setOf(AccessibilityRequirementReason.PAGE_SHIELD)
+            )
+        )
+        assertTrue(
+            AccessibilityModuleRegistry.anyExtraModuleRequiresPackage(
+                context = ctx,
+                policy = policy,
+                packageName = "com.target.app",
+                sdkInt = 34,
+                builtinReasons = setOf(AccessibilityRequirementReason.PAGE_SHIELD)
+            )
+        )
+
+        // Default null return is conservative -> true
+        AccessibilityModuleRegistry.register(object : HisnAccessibilityModule {
+            override val moduleId = "default_null_mod"
+            override val priority = 20
+            override val requirementReason = AccessibilityRequirementReason.CUSTOM_SHIELD
+            override fun isRequired(policy: DevicePolicyBundle, sdkInt: Int) = true
+        })
+        assertTrue(
+            AccessibilityModuleRegistry.anyExtraModuleRequiresPackage(
+                context = ctx,
+                policy = policy,
+                packageName = "com.other.app",
+                sdkInt = 34
+            )
+        )
+
+        // Exception in requiresAccessibilityForPackage fails safe -> true
+        AccessibilityModuleRegistry.clearForTesting()
+        AccessibilityModuleRegistry.register(object : HisnAccessibilityModule {
+            override val moduleId = "throwing_scope_mod"
+            override val priority = 10
+            override val requirementReason = AccessibilityRequirementReason.CUSTOM_SHIELD
+            override fun isRequired(policy: DevicePolicyBundle, sdkInt: Int) = true
+            override fun requiresAccessibilityForPackage(
+                context: Context,
+                policy: DevicePolicyBundle,
+                packageName: String
+            ): Boolean? = throw IllegalStateException("scope boom")
+        })
+        assertTrue(
+            AccessibilityModuleRegistry.anyExtraModuleRequiresPackage(
+                context = ctx,
+                policy = policy,
+                packageName = "com.other.app",
+                sdkInt = 34
+            )
+        )
+
+        // isRequired == false must NOT invoke requiresAccessibilityForPackage
+        AccessibilityModuleRegistry.clearForTesting()
+        var scopeCalled = false
+        AccessibilityModuleRegistry.register(object : HisnAccessibilityModule {
+            override val moduleId = "not_required_mod"
+            override val priority = 10
+            override val requirementReason = AccessibilityRequirementReason.CUSTOM_SHIELD
+            override fun isRequired(policy: DevicePolicyBundle, sdkInt: Int) = false
+            override fun requiresAccessibilityForPackage(
+                context: Context,
+                policy: DevicePolicyBundle,
+                packageName: String
+            ): Boolean? {
+                scopeCalled = true
+                return true
+            }
+        })
+        assertFalse(
+            AccessibilityModuleRegistry.anyExtraModuleRequiresPackage(
+                context = ctx,
+                policy = policy,
+                packageName = "com.target.app",
+                sdkInt = 34
+            )
+        )
+        assertFalse(scopeCalled)
+
+        // isRequired throwing fails safe -> true
+        AccessibilityModuleRegistry.clearForTesting()
+        AccessibilityModuleRegistry.register(object : HisnAccessibilityModule {
+            override val moduleId = "throwing_required_mod"
+            override val priority = 10
+            override val requirementReason = AccessibilityRequirementReason.CUSTOM_SHIELD
+            override fun isRequired(policy: DevicePolicyBundle, sdkInt: Int): Boolean {
+                throw IllegalStateException("required boom")
+            }
+        })
+        assertTrue(
+            AccessibilityModuleRegistry.anyExtraModuleRequiresPackage(
+                context = ctx,
+                policy = policy,
+                packageName = "com.other.app",
+                sdkInt = 34
+            )
+        )
     }
 }

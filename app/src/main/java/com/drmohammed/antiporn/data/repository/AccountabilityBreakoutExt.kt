@@ -5,10 +5,9 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.VisibleForTesting
 import com.drmohammed.antiporn.R
-import com.drmohammed.antiporn.accessibility.HisnAccessibilityService
-import com.drmohammed.antiporn.accessibility.control.AccessibilitySelfActivator
 import com.drmohammed.antiporn.core.locale.withAppLocale
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
+import com.drmohammed.antiporn.core.settings.SafeSecureSettingsGateway
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.curfew.CurfewForegroundWatcher
 import com.drmohammed.antiporn.telemetry.AiTelemetryReporter
@@ -175,7 +174,7 @@ internal fun collectWardCapabilityFields(
     val hasA11y = com.drmohammed.antiporn.accessibility.control.AccessibilityPolicyCoordinator
         .isEffectivelyProtectedByAccessibility(appContext)
     val hasUsageStats = CurfewForegroundWatcher.hasUsageStatsPermission(appContext)
-    val canWriteSecure = AccessibilitySelfActivator.canWriteSecureSettings(appContext)
+    val canWriteSecure = SafeSecureSettingsGateway.canWriteSecureSettings(appContext)
 
     val fields = mutableMapOf<String, Any>(
         "wardHasAccessibilityService" to hasA11y,

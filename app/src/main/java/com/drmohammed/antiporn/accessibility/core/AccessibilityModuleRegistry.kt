@@ -1,6 +1,7 @@
 package com.drmohammed.antiporn.accessibility.core
 
 import android.accessibilityservice.AccessibilityService
+import android.content.Context
 import android.os.Build
 import android.view.accessibility.AccessibilityEvent
 import androidx.annotation.VisibleForTesting
@@ -180,6 +181,45 @@ object AccessibilityModuleRegistry {
             } catch (e: Exception) {
                 Timber.tag(TAG).e(e, "Error in isRequired for module=%s", module.moduleId)
             }
+        }
+        return false
+    }
+
+    /**
+     * Returns `true` if any registered module outside [builtinReasons] is required by [policy]
+     * and does NOT explicitly opt out of [packageName] via
+     * [HisnAccessibilityModule.requiresAccessibilityForPackage].
+     *
+     * Conservative fail-safe: `null` return values and thrown exceptions are treated as `true`.
+     */
+    fun anyExtraModuleRequiresPackage(
+        context: Context,
+        policy: DevicePolicyBundle,
+        packageName: String,
+        sdkInt: Int = Build.VERSION.SDK_INT,
+        builtinReasons: Set<AccessibilityRequirementReason> = emptySet()
+    ): Boolean {
+        for (module in modules) {
+            if (module.requirementReason in builtinReasons) continue
+            val required = try {
+                module.isRequired(policy, sdkInt)
+            } catch (e: Exception) {
+                Timber.tag(TAG).e(e, "Error in isRequired for module=%s", module.moduleId)
+                return true
+            }
+            if (!required) continue
+            val scoped = try {
+                module.requiresAccessibilityForPackage(context, policy, packageName)
+            } catch (e: Exception) {
+                Timber.tag(TAG).e(
+                    e,
+                    "Error in requiresAccessibilityForPackage for module=%s pkg=%s",
+                    module.moduleId,
+                    packageName
+                )
+                return true
+            }
+            if (scoped != false) return true
         }
         return false
     }

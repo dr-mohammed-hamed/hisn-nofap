@@ -4,14 +4,17 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Build
+import android.os.SystemClock
 import android.os.UserManager
 import android.provider.Settings
+import androidx.annotation.VisibleForTesting
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.accessibility.HisnAccessibilityService
 import com.drmohammed.antiporn.accessibility.control.AccessibilityPolicyCoordinator
 import com.drmohammed.antiporn.accessibility.control.AccessibilityReconcileResult
 import com.drmohammed.antiporn.accessibility.control.AccessibilitySelfActivator
 import com.drmohammed.antiporn.accessibility.control.OnDemandA11yController
+import com.drmohammed.antiporn.accessibility.ui.AccessibilityActivationGate
 import com.drmohammed.antiporn.core.engine.ProtectionEngine
 import com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard
 import com.drmohammed.antiporn.core.model.ShieldStatus
@@ -46,6 +49,96 @@ import java.util.TimeZone
 internal object ProtectionAuditEngine {
 
     private const val TAG = "AntiPorn_WatchAudit"
+    internal const val ZOMBIE_REBIND_COOLDOWN_MS = 15L * 60_000L
+    internal const val ZOMBIE_REBIND_GRACE_MS = 5_000L
+
+    @Volatile
+    private var lastZombieRebindMonoMs: Long = -ZOMBIE_REBIND_COOLDOWN_MS
+
+    @Volatile
+    private var firstUnboundZombieObservedMonoMs: Long = -1L
+
+    internal enum class ZombieRebindDecision {
+        SKIP,
+        SCHEDULE_FOLLOWUP,
+        TRIGGER_NOW
+    }
+
+    @VisibleForTesting
+    internal fun resetZombieRebindTrackingForTesting() {
+        firstUnboundZombieObservedMonoMs = -1L
+        lastZombieRebindMonoMs = -ZOMBIE_REBIND_COOLDOWN_MS
+    }
+
+    @VisibleForTesting
+    internal fun recordZombieRebindOutcome(nowMonoMs: Long, succeeded: Boolean) {
+        firstUnboundZombieObservedMonoMs = -1L
+        if (succeeded) {
+            lastZombieRebindMonoMs = nowMonoMs
+        }
+    }
+
+    @VisibleForTesting
+    internal fun evaluateZombieRebind(
+        isBound: Boolean,
+        isEnabledInSettings: Boolean,
+        isStandbyOrWakePending: Boolean,
+        isRebindToggleActive: Boolean,
+        hasRecentSilentEnable: Boolean,
+        isWithinDirectEnableGrace: Boolean,
+        canWriteSecureSettings: Boolean,
+        nowMonoMs: Long,
+        lastConnectedMonoMs: Long = -1L
+    ): ZombieRebindDecision {
+        if (isBound ||
+            !isEnabledInSettings ||
+            isStandbyOrWakePending ||
+            isRebindToggleActive ||
+            hasRecentSilentEnable ||
+            isWithinDirectEnableGrace ||
+            !canWriteSecureSettings
+        ) {
+            firstUnboundZombieObservedMonoMs = -1L
+            return ZombieRebindDecision.SKIP
+        }
+        val cooldownElapsed = nowMonoMs - lastZombieRebindMonoMs
+        val inCooldown = cooldownElapsed in 0L until ZOMBIE_REBIND_COOLDOWN_MS
+        val firstObserved = firstUnboundZombieObservedMonoMs
+        if (firstObserved < 0L || nowMonoMs < firstObserved || lastConnectedMonoMs >= firstObserved) {
+            firstUnboundZombieObservedMonoMs = nowMonoMs
+            return if (inCooldown) ZombieRebindDecision.SKIP else ZombieRebindDecision.SCHEDULE_FOLLOWUP
+        }
+        if ((nowMonoMs - firstObserved) < ZOMBIE_REBIND_GRACE_MS) {
+            return ZombieRebindDecision.SKIP
+        }
+        if (inCooldown) {
+            return ZombieRebindDecision.SKIP
+        }
+        return ZombieRebindDecision.TRIGGER_NOW
+    }
+
+    @VisibleForTesting
+    internal fun shouldTriggerZombieRebind(
+        isBound: Boolean,
+        isEnabledInSettings: Boolean,
+        isStandbyOrWakePending: Boolean,
+        isRebindToggleActive: Boolean,
+        hasRecentSilentEnable: Boolean,
+        isWithinDirectEnableGrace: Boolean,
+        canWriteSecureSettings: Boolean,
+        nowMonoMs: Long,
+        lastConnectedMonoMs: Long = -1L
+    ): Boolean = evaluateZombieRebind(
+        isBound = isBound,
+        isEnabledInSettings = isEnabledInSettings,
+        isStandbyOrWakePending = isStandbyOrWakePending,
+        isRebindToggleActive = isRebindToggleActive,
+        hasRecentSilentEnable = hasRecentSilentEnable,
+        isWithinDirectEnableGrace = isWithinDirectEnableGrace,
+        canWriteSecureSettings = canWriteSecureSettings,
+        nowMonoMs = nowMonoMs,
+        lastConnectedMonoMs = lastConnectedMonoMs
+    ) == ZombieRebindDecision.TRIGGER_NOW
 
     fun runAudit(appContext: Context, scheduleCheck: (Long) -> Unit) {
         if (!ProtectionEngine.isDeviceOwner(appContext)) {
@@ -109,7 +202,7 @@ internal object ProtectionAuditEngine {
         if (desyncReasons.isNotEmpty()) {
             reEnforceDesyncedProtection(appContext, desyncReasons)
         }
-        inspectAndReconcileAccessibility(appContext)
+        inspectAndReconcileAccessibility(appContext, scheduleCheck)
         com.drmohammed.antiporn.fortress.engine.FortressKioskReconciler.reconcile(
             appContext,
             relaunchHost = false
@@ -381,28 +474,63 @@ internal object ProtectionAuditEngine {
         }
     }
 
-    private fun inspectAndReconcileAccessibility(appContext: Context) {
-        if (ProtectionTransitionGuard.isTeardownInProgress) return
-        if (AccessibilitySelfActivator.isIntentionalDisableActive()) return
-        if (AccessibilitySelfActivator.isCloaked(appContext)) return
+    private fun inspectAndReconcileAccessibility(
+        appContext: Context,
+        scheduleCheck: (Long) -> Unit
+    ) {
+        if (ProtectionTransitionGuard.isTeardownInProgress ||
+            AccessibilitySelfActivator.isIntentionalDisableActive() ||
+            AccessibilitySelfActivator.isCloaked(appContext)
+        ) {
+            firstUnboundZombieObservedMonoMs = -1L
+            return
+        }
         if (OnDemandA11yController.isStandbyDormant(appContext)) {
             if (OnDemandA11yController.ensureStandbyWatcherAlive(appContext)) {
+                firstUnboundZombieObservedMonoMs = -1L
                 return
             }
         }
-        if (OnDemandA11yController.isStandbyHealthy(appContext)) return
-        if (!AccessibilityPolicyCoordinator.isAccessibilityRequired(appContext)) return
+        if (OnDemandA11yController.isStandbyHealthy(appContext) ||
+            !AccessibilityPolicyCoordinator.isAccessibilityRequired(appContext)
+        ) {
+            firstUnboundZombieObservedMonoMs = -1L
+            return
+        }
 
-        val isActive = HisnAccessibilityService.instance != null ||
-            AccessibilitySelfActivator.isServiceEnabledInSettings(appContext)
-        if (!isActive && AccessibilitySelfActivator.canWriteSecureSettings(appContext)) {
+        val isBound = HisnAccessibilityService.instance != null
+        val isEnabledInSettings = AccessibilitySelfActivator.isServiceEnabledInSettings(appContext)
+        val nowMono = try { SystemClock.elapsedRealtime() } catch (_: RuntimeException) { System.nanoTime() / 1_000_000L }
+        val decision = evaluateZombieRebind(
+            isBound = isBound,
+            isEnabledInSettings = isEnabledInSettings,
+            isStandbyOrWakePending = OnDemandA11yController.isStandbyOrWakePending(appContext),
+            isRebindToggleActive = AccessibilitySelfActivator.isRebindToggleActive(),
+            hasRecentSilentEnable = AccessibilitySelfActivator.hasRecentSilentEnable(ZOMBIE_REBIND_GRACE_MS),
+            isWithinDirectEnableGrace = AccessibilityActivationGate.isWithinDirectEnableGraceWindow(),
+            canWriteSecureSettings = AccessibilitySelfActivator.canWriteSecureSettings(appContext),
+            nowMonoMs = nowMono,
+            lastConnectedMonoMs = HisnAccessibilityService.lastConnectedElapsedMs
+        )
+        if (!isBound && !isEnabledInSettings && AccessibilitySelfActivator.canWriteSecureSettings(appContext)) {
             val result = AccessibilityPolicyCoordinator.reconcile(appContext)
             BlackBoxRecorder.recordA11y(
                 context = appContext,
                 action = "WATCHDOG_AUDIT_RECONCILE",
                 isSuccess = result is AccessibilityReconcileResult.EnabledSilently ||
                     result is AccessibilityReconcileResult.AlreadyActive,
-                details = "result=${result::class.simpleName}"
+                details = "result=${result.logTag}"
+            )
+        } else if (decision == ZombieRebindDecision.SCHEDULE_FOLLOWUP) {
+            scheduleCheck(ZOMBIE_REBIND_GRACE_MS)
+        } else if (decision == ZombieRebindDecision.TRIGGER_NOW) {
+            val rebound = AccessibilitySelfActivator.enableSilently(appContext, forceRebindToggle = true)
+            recordZombieRebindOutcome(nowMono, rebound)
+            BlackBoxRecorder.recordA11y(
+                context = appContext,
+                action = "WATCHDOG_AUDIT_ZOMBIE_REBIND",
+                isSuccess = rebound,
+                details = "rebindRequested=true"
             )
         }
     }

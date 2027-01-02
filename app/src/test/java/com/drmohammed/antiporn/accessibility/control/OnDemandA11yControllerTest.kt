@@ -796,4 +796,108 @@ class OnDemandA11yControllerTest {
         assertEquals(600L, scheduler.lastDelayMs)
         assertTrue(scheduler.pending != null)
     }
+
+    @Test
+    fun enterIfIdle_abortsStandbyWhenNonLauncherOverlayMasksTargetedUsageActivity() {
+        val overlayPkg = "com.vendor.unknownoverlay"
+        policy = policy.copy(
+            wordShieldConfig = WordShieldConfig(
+                isEnabled = true,
+                blockedWords = listOf("word"),
+                scopeMode = WordShieldScopeMode.SMART_AUTO
+            )
+        )
+        var disableCalls = 0
+        var usageLookupCalls = 0
+        OnDemandA11yController.deps = OnDemandA11yController.deps.copy(
+            foregroundProvider = { overlayPkg },
+            latestUsageForeground = {
+                usageLookupCalls++
+                "com.android.chrome"
+            },
+            disable = {
+                disableCalls++
+                true
+            }
+        )
+
+        OnDemandA11yController.onForegroundObservedByA11y(context, overlayPkg)
+        scheduler.runPending()
+
+        assertEquals(1, usageLookupCalls)
+        assertEquals(0, disableCalls)
+        assertFalse(OnDemandA11yController.isStandbyDormant(context))
+    }
+
+    @Test
+    fun enterIfIdle_stillEntersStandbyImmediatelyForBankingAndLauncherEvenIfUsageLagsOnTarget() {
+        policy = policy.copy(
+            wordShieldConfig = WordShieldConfig(
+                isEnabled = true,
+                blockedWords = listOf("word"),
+                scopeMode = WordShieldScopeMode.SMART_AUTO
+            )
+        )
+        var disableCalls = 0
+        var usageLookupCalls = 0
+        OnDemandA11yController.deps = OnDemandA11yController.deps.copy(
+            foregroundProvider = { BANKING },
+            latestUsageForeground = {
+                usageLookupCalls++
+                "com.android.chrome"
+            },
+            disable = {
+                disableCalls++
+                true
+            }
+        )
+
+        OnDemandA11yController.onForegroundObservedByA11y(context, BANKING)
+        assertEquals(0L, scheduler.lastDelayMs)
+        scheduler.runPending()
+        assertEquals(0, usageLookupCalls)
+        assertEquals(1, disableCalls)
+        assertTrue(OnDemandA11yController.isStandbyDormant(context))
+
+        OnDemandA11yController.clearStandbyState(context)
+        OnDemandA11yController.deps = OnDemandA11yController.deps.copy(
+            foregroundProvider = { LAUNCHER }
+        )
+        OnDemandA11yController.onForegroundObservedByA11y(context, LAUNCHER)
+        scheduler.runPending()
+        assertEquals(0, usageLookupCalls)
+        assertEquals(2, disableCalls)
+        assertTrue(OnDemandA11yController.isStandbyDormant(context))
+    }
+
+    @Test
+    fun requiresAccessibilityForPackage_delegatesToExtraModulesWhileExemptingBankingLauncherAndSystem() {
+        try {
+            com.drmohammed.antiporn.accessibility.core.AccessibilityModuleRegistry.clearForTesting()
+            com.drmohammed.antiporn.accessibility.core.AccessibilityModuleRegistry.register(
+                object : com.drmohammed.antiporn.accessibility.core.HisnAccessibilityModule {
+                    override val moduleId = "extra_scoped_test"
+                    override val priority = 99
+                    override val requirementReason =
+                        com.drmohammed.antiporn.accessibility.control.AccessibilityRequirementReason.CUSTOM_SHIELD
+                    override fun isRequired(policy: DevicePolicyBundle, sdkInt: Int) = true
+                    override fun requiresAccessibilityForPackage(
+                        context: Context,
+                        policy: DevicePolicyBundle,
+                        packageName: String
+                    ): Boolean? = packageName == "com.extra.target"
+                }
+            )
+
+            assertTrue(requires("com.extra.target"))
+            assertFalse(requires("com.other.unscoped"))
+            assertFalse(requires(BANKING))
+            assertFalse(requires(LAUNCHER))
+            assertFalse(requires("com.android.systemui"))
+            assertFalse(requires(context.packageName))
+            assertFalse(requires("android"))
+        } finally {
+            com.drmohammed.antiporn.accessibility.core.AccessibilityModuleRegistry.clearForTesting()
+        }
+    }
 }

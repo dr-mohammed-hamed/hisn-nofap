@@ -4,10 +4,8 @@ import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Context
 import android.os.Build
-import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityWindowInfo
-import android.view.inputmethod.InputMethodManager
 import androidx.annotation.VisibleForTesting
 import com.drmohammed.antiporn.accessibility.HisnAccessibilityService
 import com.drmohammed.antiporn.accessibility.core.AccessibilityCapabilitiesManager
@@ -22,16 +20,16 @@ import timber.log.Timber
 class TransientWindowEventFilter(private val context: Context) {
 
     private val appContext = context.applicationContext ?: context
-
-    @Volatile
-    private var lastImeCacheTimeMs: Long = 0L
-
-    @Volatile
-    private var cachedImePackages: Set<String> = emptySet()
+    private val imeCache = ImePackageCache(appContext)
 
     @VisibleForTesting
     @Volatile
     internal var canInspectInteractiveWindowsOverride: ((AccessibilityService) -> Boolean)? = null
+
+    fun warmUpAsync() {
+        imeCache.warmUpAsync()
+        OemTransientOverlayPackages.warmUpAsync(appContext)
+    }
 
     /**
      * يفحص ما إذا كان الحدث وارداً من نافذة عابرة أو لوحة مفاتيح يجب تجاهلها.
@@ -47,13 +45,24 @@ class TransientWindowEventFilter(private val context: Context) {
             return true
         }
 
+        if (OemTransientOverlayPackages.isOemTransientOverlay(appContext, packageName)) {
+            Timber.tag(TAG).d("Ignored OEM transient overlay package: $packageName ($className)")
+            return true
+        }
+
         // 2. استثناء النوافذ المنبثقة التافهة (Popups / Toasts)
         if (className != null && (className.contains("Toast") || className.contains("PopupWindow"))) {
             Timber.tag(TAG).d("Ignored popup / toast window: $className")
             return true
         }
 
-        // 3. استثناء لوحات المفاتيح المفعلة بالجهاز ديناميكياً (مع كاش 60 ثانية لتفادي استهلاك Binder IPC)
+        // 3. استثناء نوافذ لوحة المفاتيح الصريحة أثناء برودة الكاش (دون مطابقة أنشطة الإعدادات InputMethod*)
+        if (className != null && (className.contains("SoftInputWindow") || className.contains("InputMethodService"))) {
+            Timber.tag(TAG).d("Ignored transient IME window class: $packageName ($className)")
+            return true
+        }
+
+        // 4. استثناء لوحات المفاتيح المفعلة بالجهاز ديناميكياً (مع كاش 60 ثانية لتفادي استهلاك Binder IPC)
         if (isImePackage(packageName)) {
             Timber.tag(TAG).d("Ignored transient IME event: $packageName ($className)")
             return true
@@ -186,6 +195,9 @@ class TransientWindowEventFilter(private val context: Context) {
         if (isRecentsGuardActive) return false
         if (ownPackage.isBlank() || packageName == ownPackage) return false
         if (packageName == SYSTEM_UI_PACKAGE || packageName == ANDROID_FRAMEWORK_PACKAGE) return false
+        if (LauncherPackageCache.peekIsDefaultLauncher(packageName) &&
+            !isSuspiciousThirdPartyOverlayClass(className)
+        ) return true
         if (className.isNullOrBlank()) return false
         return !isSuspiciousThirdPartyOverlayClass(className) && className.endsWith("Activity")
     }
@@ -354,33 +366,10 @@ class TransientWindowEventFilter(private val context: Context) {
         }
     }
 
-    private fun isImePackage(packageName: String): Boolean {
-        val now = try {
-            SystemClock.elapsedRealtime()
-        } catch (_: RuntimeException) {
-            System.currentTimeMillis()
-        }
-        if (lastImeCacheTimeMs == 0L || (now - lastImeCacheTimeMs > IME_CACHE_TTL_MS)) {
-            cachedImePackages = fetchEnabledImePackages()
-            lastImeCacheTimeMs = now
-        }
-        return cachedImePackages.contains(packageName)
-    }
-
-    private fun fetchEnabledImePackages(): Set<String> {
-        return try {
-            val imm = appContext.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-            val imes = imm?.enabledInputMethodList ?: emptyList()
-            imes.mapNotNull { it?.packageName?.takeIf { p -> p.isNotBlank() } }.toSet()
-        } catch (e: Exception) {
-            Timber.tag(TAG).w(e, "Failed resolving enabled input method packages")
-            emptySet()
-        }
-    }
+    private fun isImePackage(packageName: String): Boolean = imeCache.isImePackage(packageName)
 
     companion object {
         private const val TAG = "AntiPorn_WindowFilter"
-        private const val IME_CACHE_TTL_MS = 60_000L // دقيقة واحدة
         private const val SYSTEM_UI_PACKAGE = "com.android.systemui"
         private const val ANDROID_FRAMEWORK_PACKAGE = "android"
         private const val BLUR_OVERLAY_CLASS_NAME = "com.drmohammed.antiporn.ai.overlay.BlurOverlayView"

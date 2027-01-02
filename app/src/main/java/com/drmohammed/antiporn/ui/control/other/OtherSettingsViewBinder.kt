@@ -49,6 +49,7 @@ internal class OtherSettingsViewBinder(
     lateinit var btnPinGalaxyStoreShortcut: MaterialButton
     lateinit var switchBackgroundKeepAlive: MaterialSwitch
     lateinit var switchRecentsLockGuard: MaterialSwitch
+    lateinit var cardRecentsLockGuardBankingHint: View
     lateinit var btnRecentsLockGuardHowItWorks: MaterialButton
     lateinit var switchBlockTethering: MaterialSwitch
     lateinit var tvBackgroundKeepAliveOemHint: TextView
@@ -92,6 +93,7 @@ internal class OtherSettingsViewBinder(
 
         switchBackgroundKeepAlive = activity.findViewById<MaterialSwitch>(R.id.switchBackgroundKeepAlive).apply { isSaveEnabled = false }
         switchRecentsLockGuard = activity.findViewById<MaterialSwitch>(R.id.switchRecentsLockGuard).apply { isSaveEnabled = false }
+        cardRecentsLockGuardBankingHint = activity.findViewById(R.id.cardRecentsLockGuardBankingHint)
         btnRecentsLockGuardHowItWorks = activity.findViewById(R.id.btnRecentsLockGuardHowItWorks)
         tvBackgroundKeepAliveOemHint = activity.findViewById(R.id.tvBackgroundKeepAliveOemHint)
         cardBottomBarOtherSettings = activity.findViewById(R.id.cardBottomBarOtherSettings)
@@ -112,6 +114,7 @@ internal class OtherSettingsViewBinder(
             switchRecentsLockGuard.isChecked = draft.isRecentsLockGuardEnabled
             switchBlockTethering.isChecked = draft.isTetheringBlocked
             updateBackgroundKeepAliveOemHint(draft.isBackgroundKeepAliveEnabled)
+            updateRecentsLockGuardBankingHint(draft.isRecentsLockGuardEnabled)
             updateTimezoneViews(draft.selectedTimeZoneId)
         } finally {
             isProgrammaticUpdate = false
@@ -130,6 +133,11 @@ internal class OtherSettingsViewBinder(
     fun updateBackgroundKeepAliveOemHint(isBackgroundKeepAliveEnabled: Boolean) {
         val showHint = isBackgroundKeepAliveEnabled && !isRemote && BatteryExemptionHelper.isAggressiveOemRom()
         tvBackgroundKeepAliveOemHint.visibility = if (showHint) View.VISIBLE else View.GONE
+    }
+
+    fun updateRecentsLockGuardBankingHint(isRecentsLockGuardEnabled: Boolean) {
+        val showHint = isRecentsLockGuardEnabled && !isRemote
+        cardRecentsLockGuardBankingHint.visibility = if (showHint) View.VISIBLE else View.GONE
     }
 
     fun updateTimezoneViews(selectedTimeZoneId: String) {

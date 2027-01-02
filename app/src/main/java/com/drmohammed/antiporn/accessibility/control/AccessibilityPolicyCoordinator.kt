@@ -33,13 +33,20 @@ enum class AccessibilityRequirementReason {
 /**
  * نتيجة مطابقة حالة خدمة الوصول مع السياسة النشطة الحالية.
  */
-sealed class AccessibilityReconcileResult {
-    object NotRequiredAlreadyOff : AccessibilityReconcileResult()
-    object DisabledCleanly : AccessibilityReconcileResult()
-    object AlreadyActive : AccessibilityReconcileResult()
-    object EnabledSilently : AccessibilityReconcileResult()
-    object SkippedCloaked : AccessibilityReconcileResult()
-    data class NeedsManualActivation(val reasons: Set<AccessibilityRequirementReason>) : AccessibilityReconcileResult()
+sealed class AccessibilityReconcileResult(val logTag: String) {
+    override fun toString(): String = logTag
+
+    object NotRequiredAlreadyOff : AccessibilityReconcileResult("NOT_REQUIRED_ALREADY_OFF")
+    object DisabledCleanly : AccessibilityReconcileResult("DISABLED_CLEANLY")
+    object AlreadyActive : AccessibilityReconcileResult("ALREADY_ACTIVE")
+    object EnabledSilently : AccessibilityReconcileResult("ENABLED_SILENTLY")
+    object SkippedCloaked : AccessibilityReconcileResult("SKIPPED_CLOAKED")
+    data class NeedsManualActivation(
+        val reasons: Set<AccessibilityRequirementReason>
+    ) : AccessibilityReconcileResult("NEEDS_MANUAL_ACTIVATION") {
+        override fun toString(): String =
+            "$logTag(reasons=${reasons.joinToString(",") { it.name }})"
+    }
 }
 
 /**
@@ -61,6 +68,10 @@ object AccessibilityPolicyCoordinator {
     @VisibleForTesting
     @Volatile
     internal var policyResolverOverride: ((Context) -> DevicePolicyBundle?)? = null
+
+    @VisibleForTesting
+    @Volatile
+    internal var reconcileOverride: ((Context, DevicePolicyBundle) -> AccessibilityReconcileResult)? = null
 
     /**
      * يحسب مجموعة الأسباب التي تتطلب تفعيل خدمة الوصول بناءً على [policy] وإصدار أندرويد.
@@ -258,6 +269,33 @@ object AccessibilityPolicyCoordinator {
     }
 
     /**
+     * Centralized post-policy-change reconciliation: clears any active OnDemand standby latch
+     * when the updated policy requires Accessibility, runs [reconcile], and normalizes
+     * [AccessibilityReconcileResult.AlreadyActive] to [AccessibilityReconcileResult.EnabledSilently]
+     * when the device was not effectively protected prior to the policy change.
+     */
+    @Synchronized
+    fun reconcileAfterPolicyChange(
+        context: Context,
+        policy: DevicePolicyBundle,
+        wasProtectedBeforeChange: Boolean = true
+    ): AccessibilityReconcileResult {
+        val appContext = context.applicationContext ?: context
+        if (isAccessibilityRequired(policy) &&
+            !com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard.isTeardownInProgress &&
+            !AccessibilitySelfActivator.isCloaked(appContext)
+        ) {
+            OnDemandA11yController.clearStandbyState(appContext)
+        }
+        val rawReconcile = reconcileOverride?.invoke(appContext, policy) ?: reconcile(appContext, policy)
+        return if (!wasProtectedBeforeChange && rawReconcile is AccessibilityReconcileResult.AlreadyActive) {
+            AccessibilityReconcileResult.EnabledSilently
+        } else {
+            rawReconcile
+        }
+    }
+
+    /**
      * يُستدعى عند تغير قدرات الجهاز أو اتصال الخدمة لإبلاغ مستمع المزامنة المسجل.
      */
     fun notifyCapabilitiesChanged(context: Context, recordTamper: Boolean = false) {
@@ -276,6 +314,7 @@ object AccessibilityPolicyCoordinator {
     fun onServiceDisconnected(context: Context) {
         val appContext = context.applicationContext ?: context
         if (AccessibilitySelfActivator.isIntentionalDisableActive() ||
+            AccessibilitySelfActivator.isRebindToggleActive() ||
             AccessibilitySelfActivator.isCloaked(appContext) ||
             OnDemandA11yController.isStandbyHealthy(appContext)
         ) {

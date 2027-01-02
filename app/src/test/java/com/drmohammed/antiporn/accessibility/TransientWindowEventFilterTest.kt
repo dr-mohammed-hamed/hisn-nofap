@@ -8,6 +8,7 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityWindowInfo
 import com.drmohammed.antiporn.accessibility.HisnAccessibilityService
 import com.drmohammed.antiporn.accessibility.core.AccessibilityCapabilitiesManager
+import com.drmohammed.antiporn.accessibility.filter.LauncherPackageCache
 import com.drmohammed.antiporn.accessibility.filter.TransientWindowEventFilter
 import com.drmohammed.antiporn.accessibility.guard.RecentsLockGuardModule
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
@@ -560,5 +561,107 @@ class TransientWindowEventFilterTest {
         val info = unsafe.allocateInstance(AccessibilityServiceInfo::class.java) as AccessibilityServiceInfo
         info.flags = flags
         return info
+    }
+
+    @Test
+    fun isNonApplicationOrSelfOverlayEvent_ignoresOemTransientOverlaysWithZeroWindowsCalls() {
+        val filter = TransientWindowEventFilter(createDummyContext())
+        val dummyEvent = allocateDummyEvent()
+        var windowsCalls = 0
+        val service = object : AccessibilityService() {
+            override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+            override fun onInterrupt() {}
+            override fun getWindows(): List<AccessibilityWindowInfo> {
+                windowsCalls++
+                return emptyList()
+            }
+        }
+        filter.canInspectInteractiveWindowsOverride = { true }
+        val oemOverlays = listOf(
+            "com.transsion.smartpanel",
+            "com.transsion.dynamicbar",
+            "com.transsion.aod",
+            "com.samsung.android.game.gametools",
+            "com.samsung.android.app.cocktailbarservice",
+            "miui.systemui.plugin",
+            "com.miui.freeform",
+            "com.oplus.smartsidebar",
+            "com.coloros.smartsidebar",
+            "com.heytap.speechassist"
+        )
+        try {
+            com.drmohammed.antiporn.accessibility.filter.OemTransientOverlayPackages.clearForTesting()
+            com.drmohammed.antiporn.accessibility.filter.OemTransientOverlayPackages.isMainThread = { false }
+            com.drmohammed.antiporn.accessibility.filter.OemTransientOverlayPackages.applicationFlagsProvider = { _, _ ->
+                android.content.pm.ApplicationInfo.FLAG_SYSTEM
+            }
+            oemOverlays.forEach { pkg ->
+                assertTrue("Expected OEM overlay ignored: $pkg", filter.isTransientOrIgnored(pkg, "android.widget.FrameLayout"))
+                assertTrue(
+                    "Expected OEM overlay dropped with 0 windows IPC: $pkg",
+                    filter.isNonApplicationOrSelfOverlayEvent(service, dummyEvent, pkg, "android.widget.FrameLayout")
+                )
+            }
+            assertEquals(0, windowsCalls)
+        } finally {
+            com.drmohammed.antiporn.accessibility.filter.OemTransientOverlayPackages.clearForTesting()
+            filter.canInspectInteractiveWindowsOverride = null
+        }
+    }
+
+    @Test
+    fun isTransientOrIgnored_filtersExplicitImeWindowClassesWithoutFilteringSettingsActivities() {
+        val filter = TransientWindowEventFilter(createDummyContext())
+        assertTrue(filter.isTransientOrIgnored("com.google.android.inputmethod.latin", "android.inputmethodservice.SoftInputWindow"))
+        assertTrue(filter.isTransientOrIgnored("com.samsung.android.honeyboard", "com.samsung.android.honeyboard.service.InputMethodService"))
+        assertFalse(filter.isTransientOrIgnored("com.android.settings", "com.android.settings.Settings\$InputMethodAndLanguageSettingsActivity"))
+    }
+
+    @Test
+    fun shouldSkipWindowsInspection_skipsCachedDefaultLauncherOnlyWhenGuardInactive() {
+        val ownPkg = "com.drmohammed.antiporn"
+        val launcherPkg = "com.test.defaultlauncher"
+        val filter = TransientWindowEventFilter(createDummyContext(ownPkg))
+        try {
+            LauncherPackageCache.clearForTesting()
+            seedCachedDefaultLauncher(launcherPkg)
+            assertTrue(
+                filter.shouldSkipWindowsInspection(
+                    packageName = launcherPkg,
+                    ownPackage = ownPkg,
+                    className = "android.widget.FrameLayout",
+                    isRecentsGuardActive = false
+                )
+            )
+            assertFalse(
+                filter.shouldSkipWindowsInspection(
+                    packageName = launcherPkg,
+                    ownPackage = ownPkg,
+                    className = "android.widget.FrameLayout",
+                    isRecentsGuardActive = true
+                )
+            )
+            assertFalse(
+                filter.shouldSkipWindowsInspection(
+                    packageName = launcherPkg,
+                    ownPackage = ownPkg,
+                    className = "com.example.FloatingOverlayView",
+                    isRecentsGuardActive = false
+                )
+            )
+        } finally {
+            LauncherPackageCache.clearForTesting()
+        }
+    }
+
+    private fun seedCachedDefaultLauncher(packageName: String) {
+        val cacheClass = LauncherPackageCache::class.java
+        val entryClass = cacheClass.declaredClasses.first { it.simpleName == "CacheEntry" }
+        val ctor = entryClass.getDeclaredConstructor(String::class.java, Long::class.javaPrimitiveType)
+        ctor.isAccessible = true
+        val entry = ctor.newInstance(packageName, System.nanoTime() / 1_000_000L)
+        val field = cacheClass.getDeclaredField("cacheEntry")
+        field.isAccessible = true
+        field.set(LauncherPackageCache, entry)
     }
 }

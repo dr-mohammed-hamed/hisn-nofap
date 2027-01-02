@@ -402,9 +402,11 @@ internal object AdbPostPromotionVerifier {
                 Timber.tag(TAG).w(e, "ADB restore of user_setup_complete failed")
             }
             try {
-                appContext.contentResolver?.let { resolver ->
-                    Settings.Secure.putInt(resolver, "user_setup_complete", 1)
-                }
+                com.drmohammed.antiporn.core.settings.SafeSecureSettingsGateway.putSecureIntIfChanged(
+                    appContext,
+                    SetupStateRecoveryGuard.SETTING_USER_SETUP_COMPLETE,
+                    1
+                )
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 Timber.tag(TAG).w(e, "ContentResolver restore of user_setup_complete failed")
