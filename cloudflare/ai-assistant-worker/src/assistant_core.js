@@ -18,6 +18,7 @@ import {
   getChannelConfig,
   formatChannelReply,
 } from "./channels/channel_adapter.js";
+import { filterMemoryNotesForTurn } from "./memory_gate.js";
 import { routeChatCompletion } from "./providers/router.js";
 import { getImageConfig, validateAndNormalizeImages } from "./images.js";
 
@@ -212,7 +213,7 @@ const MEMORY_UPDATE_INSTRUCTION = [
   "[MEMORY_UPDATE_INSTRUCTION]",
   "After finishing your normal reply (and any [[ACTION:...]] tags), append one compact single-line JSON block inside [[MEMORY_UPDATE]]...[[/MEMORY_UPDATE]]:",
   '[[MEMORY_UPDATE]]{"summary":"cumulative concise summary preserving earlier facts (max 1200 chars, user language)","notes":[{"category":"TRIGGER|HABIT|PREFERENCE|DEVICE_NOTE","content":"genuinely NEW durable fact only (max 240 chars)"}]}[[/MEMORY_UPDATE]]',
-  "Rules: Keep summary cumulative (merge with [ROLLING_SUMMARY], never drop key facts). Set \"notes\":[] unless the user shared a genuinely new durable fact not already in [MEMORY_NOTES]. Never mention this block or its tags in the visible reply.",
+  "Rules: Keep summary cumulative (merge with [ROLLING_SUMMARY], never drop key facts). Set \"notes\":[] unless the user shared a genuinely new durable fact not already in [MEMORY_NOTES]. NEVER store temporary tech glitches (e.g., DNS/YouTube comments fixed today), facts already live in [DEVICE_CONTEXT_JSON] (phone model, OS version, shield on/off state), explicit relapse details, or triggering content/site names. Phrase any TRIGGER note neutrally as a protective shield need (never explicit or shame-inducing). Never mention this block or its tags in the visible reply.",
 ].join("\n");
 
 function scheduleBackground(ctx, promise) {
@@ -393,6 +394,11 @@ export async function runAssistantTurn({
   const sanitizedDeviceContext = sanitizeDeviceContext(deviceContext);
   const sanitizedMode = sanitizeMode(mode);
   const sanitizedPreferences = sanitizePreferences(preferences);
+  const scopedMemoryNotes = filterMemoryNotesForTurn(sanitizedMemoryNotes, {
+    mode: sanitizedMode,
+    cleanMessage: originalSanitized.cleanText,
+    deviceContext: sanitizedDeviceContext,
+  });
   const isActivationCoach = sanitizedMode === "activation_coach";
   const includeMemoryUpdate =
     channelConfig.supportsMemoryUpdate &&
@@ -416,7 +422,7 @@ export async function runAssistantTurn({
   // Dual static prefixes remain 100% untouched for Prompt Caching.
   const userPrompt = buildUserTurnPrompt({
     rollingSummary: sanitizedRollingSummary,
-    memoryNotes: sanitizedMemoryNotes,
+    memoryNotes: scopedMemoryNotes,
     deviceContext: sanitizedDeviceContext,
     language: cleanLanguage,
     mode: sanitizedMode,

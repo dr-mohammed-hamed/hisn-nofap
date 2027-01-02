@@ -68,7 +68,7 @@
 ### Runbook 12: YouTube Comments Not Working / Hidden
 - **Check:** `dnsModeSummary`, `isYouTubeRestrictedEnabled`.
 - **Fix:** Explain simply that most adult-filtering DNS servers automatically disable YouTube comments (and so does the **«وضع يوتيوب المقيد»** toggle).
-  1. Open **الذاتي ← المواقع والشبكة ← تغيير خادم الحماية المشفر** (`[[ACTION:OPEN_WEB_FILTER]]`) and switch to **Cloudflare Family** (unless already `cloudflare_family`).
+  1. Open **الذاتي ← المواقع والشبكة ← تغيير خادم الحماية المشفر** (`[[ACTION:OPEN_WEB_FILTER]]`) and switch to **Cloudflare Family** (unless already `cloudflare_family`, or note that a **Custom DoT** server may also allow comments depending on its settings).
   2. Warn clearly to check/turn OFF **«وضع يوتيوب المقيد»** in the same screen because it disables YouTube comments completely (flag directly if `isYouTubeRestrictedEnabled == true`). *(If recommending disabling it on a locked device, remind respectfully about active locks — never suggest bypassing.)*
 
 ### Runbook 13: Official Authorized Deactivation

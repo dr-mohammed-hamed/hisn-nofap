@@ -38,6 +38,12 @@ import {
   buildCoachHotspotKey,
 } from "../src/assistant_core.js";
 import { formatChannelReply, getChannelConfig, normalizeChannel } from "../src/channels/channel_adapter.js";
+import {
+  filterMemoryNotesForTurn,
+  isExplicitMemoryInspection,
+  isRecoveryOrLoopholeTurn,
+  isShieldAlreadyClosingNote,
+} from "../src/memory_gate.js";
 import { getDeviceQuotaStatus, refundDeviceDailyQuota, checkAndIncrementRateLimits } from "../src/security.js";
 
 const BASE_ENV = {
@@ -2610,6 +2616,92 @@ describe("Hisn AI Assistant Worker (Multimodal + Free-Plan KV Optimization)", ()
 
       const huge = formatChannelReply("س".repeat(5000), [], "telegram");
       assert.ok(huge.text.length <= 4096);
+    });
+
+    it("hard-gates TRIGGER/HABIT memory notes outside recovery turns and auto-suppresses closed shields", async () => {
+      const sampleNotes = [
+        "[PREFERENCE] يفضل الرد باللهجة المصرية المختصرة",
+        "[DEVICE_NOTE] يستخدم DNS مخصص للعمل",
+        "[TRIGGER] نقطة ضعف: فتح يوتيوب من جوه واتساب (المتصفح المخفي)",
+        "[HABIT] يترك الهاتف خارج الغرفة قبل النوم",
+      ];
+
+      // 1. Closing / thanks turn ("رجعت ياباشا تسلم") -> HARD-DROPS TRIGGER & HABIT, keeps PREFERENCE/DEVICE_NOTE
+      const thanksFiltered = filterMemoryNotesForTurn(sampleNotes, {
+        mode: "chat",
+        cleanMessage: "رجعت ياباشا تسلم",
+        deviceContext: { isHiddenBrowserShieldEnabled: false },
+      });
+      assert.equal(thanksFiltered.length, 2);
+      assert.ok(thanksFiltered.every((n) => n.startsWith("[PREFERENCE]") || n.startsWith("[DEVICE_NOTE]")));
+
+      // 2. Tech-support turn ("تعليقات يوتيوب لا تعمل") -> HARD-DROPS TRIGGER & HABIT
+      const techFiltered = filterMemoryNotesForTurn(sampleNotes, {
+        mode: "chat",
+        cleanMessage: "تعليقات يوتيوب لا تعمل",
+        deviceContext: { isHiddenBrowserShieldEnabled: false },
+      });
+      assert.equal(techFiltered.length, 2);
+      assert.equal(isRecoveryOrLoopholeTurn({ mode: "chat", cleanMessage: "تعليقات يوتيوب لا تعمل" }), false);
+
+      // 3. Recovery / loophole turn with shield OFF -> TRIGGER & HABIT are included
+      const loopholeOpen = filterMemoryNotesForTurn(sampleNotes, {
+        mode: "loophole_audit",
+        cleanMessage: "عايز أسد نقاط ضعفي",
+        deviceContext: { isHiddenBrowserShieldEnabled: false },
+      });
+      assert.equal(loopholeOpen.length, 4);
+
+      // 4. Shield-Bound Auto-Suppression: when isHiddenBrowserShieldEnabled === true, WhatsApp/YouTube TRIGGER is suppressed
+      assert.equal(
+        isShieldAlreadyClosingNote("فتح يوتيوب من جوه واتساب (المتصفح المخفي)", {
+          isHiddenBrowserShieldEnabled: true,
+        }),
+        true
+      );
+      const loopholeClosed = filterMemoryNotesForTurn(sampleNotes, {
+        mode: "loophole_audit",
+        cleanMessage: "عايز أسد نقاط ضعفي",
+        deviceContext: { isHiddenBrowserShieldEnabled: true },
+      });
+      assert.equal(loopholeClosed.length, 3);
+      assert.ok(loopholeClosed.every((n) => !n.startsWith("[TRIGGER]")));
+
+      // 5. Explicit memory inspection ("إنت فاكر عني إيه؟") -> returns ALL notes for full transparency
+      assert.equal(isExplicitMemoryInspection("إنت فاكر عني إيه؟"), true);
+      const inspectAll = filterMemoryNotesForTurn(sampleNotes, {
+        mode: "chat",
+        cleanMessage: "إنت فاكر عني إيه؟",
+        deviceContext: { isHiddenBrowserShieldEnabled: true },
+      });
+      assert.equal(inspectAll.length, 4);
+
+      // 6. End-to-end /v1/chat check: outgoing prompt on "رجعت ياباشا تسلم" never includes the TRIGGER note
+      let capturedPrompt = "";
+      const worker = createWorkerHandler({
+        fetchImpl: async (_url, init) => {
+          const body = JSON.parse(init.body);
+          capturedPrompt = body.messages[body.messages.length - 1].content;
+          return new Response(
+            JSON.stringify({ choices: [{ message: { content: "الحمد لله، بالتوفيق دايماً!" } }] }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        },
+      });
+      const res = await worker.fetch(
+        makeChatRequest({
+          message: "رجعت ياباشا تسلم",
+          memoryNotes: [
+            { category: "PREFERENCE", content: "يفضل اللهجة المصرية" },
+            { category: "TRIGGER", content: "فتح يوتيوب من جوه واتساب" },
+          ],
+          deviceContext: { isHiddenBrowserShieldEnabled: false },
+        }),
+        BASE_ENV
+      );
+      assert.equal(res.status, 200);
+      assert.ok(capturedPrompt.includes("يفضل اللهجة المصرية"));
+      assert.ok(!capturedPrompt.includes("فتح يوتيوب من جوه واتساب"));
     });
   });
 });
