@@ -129,10 +129,17 @@ class NewInstallFreezeCatalogTest {
     }
 
     @Test
-    fun matchesCategory_highRiskPlatforms_matchesTeraBoxVariants() {
+    fun matchesCategory_highRiskPlatforms_matchesTeraBoxAndCloudPlayerVariants() {
         assertTrue(NewInstallFreezeCatalog.matchesCategory("com.dubox.drive", NewInstallFreezeCatalog.CAT_HIGH_RISK_PLATFORMS))
         assertTrue(NewInstallFreezeCatalog.matchesCategory("com.terabox.android", NewInstallFreezeCatalog.CAT_HIGH_RISK_PLATFORMS))
         assertTrue(NewInstallFreezeCatalog.matchesCategory("com.terabox.drive", NewInstallFreezeCatalog.CAT_HIGH_RISK_PLATFORMS))
+        assertTrue(NewInstallFreezeCatalog.matchesCategory("com.linkbox.plus.android", NewInstallFreezeCatalog.CAT_HIGH_RISK_PLATFORMS))
+        assertTrue(NewInstallFreezeCatalog.matchesCategory("com.linkbox.app", NewInstallFreezeCatalog.CAT_HIGH_RISK_PLATFORMS))
+        assertTrue(NewInstallFreezeCatalog.matchesCategory("iplayer.and.new.com", NewInstallFreezeCatalog.CAT_HIGH_RISK_PLATFORMS))
+        assertTrue(NewInstallFreezeCatalog.matchesCategory("iplayer.link.mdisk.terabox.com", NewInstallFreezeCatalog.CAT_HIGH_RISK_PLATFORMS))
+        assertTrue(NewInstallFreezeCatalog.matchesCategory("com.lite.tera.iplayerbox", NewInstallFreezeCatalog.CAT_HIGH_RISK_PLATFORMS))
+        assertTrue(NewInstallFreezeCatalog.matchesCategory("com.vibecast.vistata", NewInstallFreezeCatalog.CAT_HIGH_RISK_PLATFORMS))
+        assertFalse(NewInstallFreezeCatalog.matchesCategory("site.qifen.tv_radio", NewInstallFreezeCatalog.CAT_HIGH_RISK_PLATFORMS))
         assertFalse(NewInstallFreezeCatalog.matchesCategory("com.google.android.calculator", NewInstallFreezeCatalog.CAT_HIGH_RISK_PLATFORMS))
     }
 

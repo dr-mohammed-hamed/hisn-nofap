@@ -93,7 +93,13 @@ object NewInstallFreezeCatalog {
     val HIGH_RISK_PLATFORM_PACKAGES: Set<String> = setOf(
         "com.dubox.drive",
         "com.terabox.android",
-        "com.terabox.drive"
+        "com.terabox.drive",
+        "com.linkbox.plus.android",
+        "com.linkbox.app",
+        "iplayer.and.new.com",
+        "iplayer.link.mdisk.terabox.com",
+        "com.lite.tera.iplayerbox",
+        "com.vibecast.vistata"
     )
 
     val CATEGORIES: List<FreezeCategorySpec> by lazy {
@@ -169,6 +175,12 @@ object NewInstallFreezeCatalog {
         CatalogAppEntry("com.dubox.drive", "TeraBox", CAT_HIGH_RISK_PLATFORMS),
         CatalogAppEntry("com.terabox.android", "TeraBox", CAT_HIGH_RISK_PLATFORMS),
         CatalogAppEntry("com.terabox.drive", "TeraBox Drive", CAT_HIGH_RISK_PLATFORMS),
+        CatalogAppEntry("com.linkbox.plus.android", "TeleDisk (LinkBox / TeleBox)", CAT_HIGH_RISK_PLATFORMS),
+        CatalogAppEntry("com.linkbox.app", "LinkBox (Legacy)", CAT_HIGH_RISK_PLATFORMS),
+        CatalogAppEntry("iplayer.and.new.com", "lPlayer - Offline Video Player", CAT_HIGH_RISK_PLATFORMS),
+        CatalogAppEntry("iplayer.link.mdisk.terabox.com", "iPlayer (MDisk / TeraBox)", CAT_HIGH_RISK_PLATFORMS),
+        CatalogAppEntry("com.lite.tera.iplayerbox", "iPlayer Lite", CAT_HIGH_RISK_PLATFORMS),
+        CatalogAppEntry("com.vibecast.vistata", "Lplayer-VistaWave", CAT_HIGH_RISK_PLATFORMS),
         // Browsers
         CatalogAppEntry("com.opera.browser", "Opera", CAT_PROXY_BROWSERS),
         CatalogAppEntry("com.opera.mini.native", "Opera Mini", CAT_PROXY_BROWSERS),
