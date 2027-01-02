@@ -13,6 +13,8 @@ import com.drmohammed.antiporn.assistant.data.remote.MAX_IMAGES_PER_MESSAGE
 import com.drmohammed.antiporn.assistant.data.remote.SuggestedMemoryNote
 import com.drmohammed.antiporn.core.security.SensitiveTextFieldCipher
 import com.drmohammed.antiporn.data.repository.PolicyRepository
+import com.drmohammed.antiporn.plus.data.PlusAppearanceStore
+import com.drmohammed.antiporn.plus.domain.PlusEntitlementManager
 import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -91,7 +93,9 @@ class AssistantRepository(
     context: Context,
     private val dao: AssistantDao,
     private val apiClient: AssistantApiClient,
-    private val selfControlLockStore: SelfControlLockStore? = null
+    private val selfControlLockStore: SelfControlLockStore? = null,
+    private val plusEntitlementManager: PlusEntitlementManager? = null,
+    private val plusAppearanceStore: PlusAppearanceStore? = null
 ) {
     private val appContext: Context = context.applicationContext
 
@@ -305,7 +309,10 @@ class AssistantRepository(
             }
             val deviceContext = DeviceContextCollector.collect(
                 context = appContext,
-                hasAnySelfControlLock = hasLocks
+                hasAnySelfControlLock = hasLocks,
+                selfControlLockStore = selfControlLockStore,
+                plusEntitlementManager = plusEntitlementManager,
+                plusAppearanceStore = plusAppearanceStore
             )
             val rollingSummary = if (isIncognito) {
                 ""

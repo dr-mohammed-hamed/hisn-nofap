@@ -24,6 +24,9 @@ MINUTE_LIMIT_PER_DEVICE = "6"
 PLUS_DAILY_LIMIT_PER_DEVICE = "60"
 PLUS_IMAGE_DAILY_LIMIT_PER_DEVICE = "15"
 PLUS_PAID_DAILY_CAP = "2000"
+# Secondary KB-First Google Search daily limits
+CHAT_WEB_SEARCH_DAILY_LIMIT = "3"
+PLUS_CHAT_WEB_SEARCH_DAILY_LIMIT = "8"
 # Note: Cloudflare Workers Free plan allows ~1,000 KV writes/day (~500 requests/day at <= 2 writes/req).
 # GLOBAL_DAILY_REQUEST_CAP is set higher for Workers Paid headroom; on Free plan, KV quota triggers first.
 GLOBAL_DAILY_REQUEST_CAP = "10000"

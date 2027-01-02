@@ -72,3 +72,6 @@ scripts/waqf_config.json
 # Large Guide Source PDF & Duplicate Slide Exports
 docs/Hisn_report.pdf
 docs/hisn_report_slides/
+
+# Local Release APKs (uploaded to R2, never committed)
+releases/

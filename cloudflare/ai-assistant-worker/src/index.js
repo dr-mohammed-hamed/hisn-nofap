@@ -15,8 +15,8 @@ import {
 import { verifyPlusTokenHeader } from "./plus_token.js";
 import { getImageConfig, validateAndNormalizeImages } from "./images.js";
 import { getConfiguredProvidersSummary } from "./providers/router.js";
-import { sanitizeMode, sanitizeDeviceContext } from "./guardrails.js";
-import { runAssistantTurn, shouldUseCoachWebSearch } from "./assistant_core.js";
+import { sanitizeMode, sanitizeDeviceContext, sanitizeUserMessage } from "./guardrails.js";
+import { runAssistantTurn, shouldUseWebSearch } from "./assistant_core.js";
 import { PaidQuotaCoordinator } from "./paid_quota_do.js";
 
 export { runAssistantTurn, PaidQuotaCoordinator };
@@ -399,7 +399,13 @@ export function createWorkerHandler({ fetchImpl = globalThis.fetch } = {}) {
           const sanitizedDeviceContext = sanitizeDeviceContext(parsed.deviceContext);
           const isActivationCoach = sanitizedMode === "activation_coach";
           const isDeviceOwner = sanitizedDeviceContext?.isDeviceOwner === true;
-          const wantWebSearch = shouldUseCoachWebSearch(sanitizedMode, sanitizedDeviceContext);
+          const cleanMessageForSearch =
+            typeof parsed.message === "string" ? sanitizeUserMessage(parsed.message).cleanText : "";
+          const wantWebSearch = shouldUseWebSearch(
+            sanitizedMode,
+            sanitizedDeviceContext,
+            cleanMessageForSearch
+          );
           const rateLimitNowMs = Date.now();
           const plusCheck = safeInstallId && safeInstallId !== "anon"
             ? await verifyPlusTokenHeader(
@@ -503,7 +509,7 @@ export function createWorkerHandler({ fetchImpl = globalThis.fetch } = {}) {
               mode: parsed.mode,
               preferences: parsed.preferences,
               sessionId: parsed.sessionId,
-              allowWebSearch: Boolean(rateResult.coachWebSearchAllowed),
+              allowWebSearch: Boolean(rateResult.webSearchAllowed),
               preloadedMetrics: rateResult.metrics,
               metricsLoaded: Boolean(rateResult.metricsLoaded),
               metricsCorrupt: Boolean(rateResult.metricsCorrupt),
@@ -517,7 +523,7 @@ export function createWorkerHandler({ fetchImpl = globalThis.fetch } = {}) {
               hasImages,
               isActivationCoach,
               isDeviceOwner,
-              requestWebSearch: Boolean(rateResult.coachWebSearchAllowed),
+              requestWebSearch: Boolean(rateResult.webSearchAllowed),
             });
             console.warn(
               JSON.stringify({
@@ -539,7 +545,7 @@ export function createWorkerHandler({ fetchImpl = globalThis.fetch } = {}) {
           }
 
           // Refund web-search slot if Gemini search was skipped, failed, or returned ungrounded output.
-          if (rateResult.coachWebSearchAllowed && !turn.usedWebSearch) {
+          if (rateResult.webSearchAllowed && !turn.usedWebSearch) {
             await refundDeviceDailyQuota(env, installId, rateLimitNowMs, {
               hasImages,
               isActivationCoach,

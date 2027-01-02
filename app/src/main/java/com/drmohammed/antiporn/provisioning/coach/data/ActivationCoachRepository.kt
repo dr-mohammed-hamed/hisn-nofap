@@ -11,11 +11,14 @@ import com.drmohammed.antiporn.assistant.data.remote.ImageProcessingResult
 import com.drmohammed.antiporn.assistant.domain.AssembledContextWindow
 import com.drmohammed.antiporn.assistant.domain.AssistantImageProcessor
 import com.drmohammed.antiporn.assistant.domain.DeviceContextCollector
+import com.drmohammed.antiporn.plus.data.PlusAppearanceStore
+import com.drmohammed.antiporn.plus.domain.PlusEntitlementManager
 import com.drmohammed.antiporn.provisioning.coach.model.ActivationCoachSessionState
 import com.drmohammed.antiporn.provisioning.coach.model.CoachAction
 import com.drmohammed.antiporn.provisioning.coach.model.CoachAiState
 import com.drmohammed.antiporn.provisioning.coach.model.CoachErrorCode
 import com.drmohammed.antiporn.provisioning.coach.model.CoachReply
+import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -31,7 +34,10 @@ class ActivationCoachRepository(
     context: Context,
     private val apiClient: AssistantApiClient,
     private val imageProcessor: AssistantImageProcessor,
-    private val stateStore: ActivationCoachStateStore
+    private val stateStore: ActivationCoachStateStore,
+    private val selfControlLockStore: SelfControlLockStore? = null,
+    private val plusEntitlementManager: PlusEntitlementManager? = null,
+    private val plusAppearanceStore: PlusAppearanceStore? = null
 ) {
 
     private val appContext: Context = context.applicationContext
@@ -121,7 +127,19 @@ class ActivationCoachRepository(
             val startStep = snapshot.wizardStep
             val oemInfo = OemRomDetector.detect()
             val extras = buildCoachExtras(snapshot, oemInfo, fromPip = fromPip)
-            val baseContext = DeviceContextCollector.collect(appContext)
+            val hasLocks = runCatching {
+                selfControlLockStore?.let { store ->
+                    store.clearExpiredTimeLockIfElapsed()
+                    store.hasAnyActiveLock()
+                } ?: false
+            }.getOrDefault(false)
+            val baseContext = DeviceContextCollector.collect(
+                context = appContext,
+                hasAnySelfControlLock = hasLocks,
+                selfControlLockStore = selfControlLockStore,
+                plusEntitlementManager = plusEntitlementManager,
+                plusAppearanceStore = plusAppearanceStore
+            )
             val enrichedContext = baseContext.copy(activationCoachExtras = extras)
 
             val history = stateStore.getMiniHistory()

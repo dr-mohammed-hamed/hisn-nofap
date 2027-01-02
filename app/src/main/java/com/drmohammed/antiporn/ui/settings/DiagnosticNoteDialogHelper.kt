@@ -21,12 +21,22 @@ object DiagnosticNoteDialogHelper {
     fun show(
         context: Context,
         onSend: (userNote: String?) -> Unit,
-        onCancel: (() -> Unit)? = null
+        onCancel: (() -> Unit)? = null,
+        prefillNote: String? = null
     ): AlertDialog {
         val binding = DialogDiagnosticNoteBinding.inflate(LayoutInflater.from(context))
         binding.etDiagnosticNote.filters = arrayOf(
             InputFilter.LengthFilter(TelemetryUserNoteFormatter.MAX_USER_NOTE_CHARS)
         )
+        val trimmedPrefill = prefillNote?.trim().orEmpty()
+        val initialText = if (trimmedPrefill.isNotEmpty()) {
+            trimmedPrefill.take(TelemetryUserNoteFormatter.MAX_USER_NOTE_CHARS).also { safePrefill ->
+                binding.etDiagnosticNote.setText(safePrefill)
+                binding.etDiagnosticNote.setSelection(safePrefill.length)
+            }
+        } else {
+            ""
+        }
 
         var handled = false
         val dialog = MaterialAlertDialogBuilder(context)
@@ -45,7 +55,10 @@ object DiagnosticNoteDialogHelper {
         val guard = HisnEditableDialogGuard(
             context = context,
             dialog = dialog,
-            isDirty = { !handled && binding.etDiagnosticNote.text?.isNotBlank() == true },
+            isDirty = {
+                val current = binding.etDiagnosticNote.text?.toString().orEmpty()
+                !handled && current != initialText && (current.isNotBlank() || initialText.isNotEmpty())
+            },
             onConfirmDiscard = {
                 if (!handled) {
                     handled = true

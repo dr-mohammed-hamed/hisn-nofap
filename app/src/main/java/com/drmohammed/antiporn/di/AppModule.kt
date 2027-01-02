@@ -146,11 +146,30 @@ val appModule = module {
         )
     }
     single { com.drmohammed.antiporn.assistant.domain.AssistantImageProcessor(androidContext()) }
-    single { com.drmohammed.antiporn.assistant.domain.AssistantRepository(androidContext(), get(), get(), get()) }
+    single {
+        com.drmohammed.antiporn.assistant.domain.AssistantRepository(
+            context = androidContext(),
+            dao = get(),
+            apiClient = get(),
+            selfControlLockStore = get(),
+            plusEntitlementManager = get(),
+            plusAppearanceStore = get()
+        )
+    }
     single { com.drmohammed.antiporn.provisioning.coach.data.ActivationCoachStateStore(androidContext()) }
     single { com.drmohammed.antiporn.provisioning.engine.ActivationOperationCoordinator.defaultInstance() }
     single { com.drmohammed.antiporn.ui.onboarding.PostDoOnboardingStore(androidContext()) }
-    single { com.drmohammed.antiporn.provisioning.coach.data.ActivationCoachRepository(androidContext(), get(), get(), get()) }
+    single {
+        com.drmohammed.antiporn.provisioning.coach.data.ActivationCoachRepository(
+            context = androidContext(),
+            apiClient = get(),
+            imageProcessor = get(),
+            stateStore = get(),
+            selfControlLockStore = get(),
+            plusEntitlementManager = get(),
+            plusAppearanceStore = get()
+        )
+    }
     single { com.drmohammed.antiporn.waqfa.data.WaqfaRetreatStatsStore(androidContext()) }
     single { com.drmohammed.antiporn.waqfa.data.WaqfaDailyOpenStatsStore(androidContext()) }
     single { com.drmohammed.antiporn.waqfa.data.WaqfaDhikrStatsStore(androidContext()) }

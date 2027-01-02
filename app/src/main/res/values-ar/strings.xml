@@ -1221,6 +1221,17 @@
     <string name="assistant_action_banking">الدخول البنكي الآمن</string>
     <string name="assistant_action_vision_ai">فحص الشاشة الذكي</string>
     <string name="assistant_action_report_bug">إرسال تقرير تشخيصي</string>
+    <string name="assistant_action_hisn_plus">فتح حِصْن بلس</string>
+    <string name="assistant_action_plus_studio">فتح استوديو التخصيص</string>
+    <string name="assistant_action_lock_vault">خزنة المفاتيح والأقفال</string>
+    <string name="assistant_action_hidden_browser">درع المتصفحات المخفية</string>
+    <string name="assistant_action_app_groups">مجموعات التطبيقات</string>
+    <string name="assistant_action_screen_time">تحليلات وقت الشاشة</string>
+    <string name="assistant_action_notification_settings">إعدادات الإشعارات</string>
+    <string name="assistant_action_ota_updates">تحديثات التطبيق</string>
+    <string name="assistant_action_diagnostic_logs">السجلات التشخيصية</string>
+    <string name="assistant_action_app_info_settings">معلومات التطبيق</string>
+    <string name="assistant_action_telegram_community">مجتمع حصن على تيليجرام</string>
 
     <!-- Home Tab Hero & Status -->
     <string name="home_shield_active">حماية حِصن نشطة</string>

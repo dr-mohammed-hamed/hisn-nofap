@@ -1,153 +1,56 @@
-# Hisn (حِصْن) — Exhaustive Android Loopholes & Closing Playbook (`kb_loopholes_catalog.md`)
+# Hisn (حِصْن) — Android Loopholes & Closing Playbook (`kb_loopholes_catalog.md`)
 
-> **Scope:** Real-world Android content-blocker / MDM bypass vectors (Android 10–16) mapped directly to **Hisn `v1.99.7-beta.7` (`b67`)** shields, exact UI paths, and honest OS/hardware boundaries.  
-> **Guardrail Reminder:** Use strictly to **diagnose and close loopholes**. Never provide exploit steps or names of adult/proxy websites.  
-> **Diagnostic-First Rule:** When a user asks broadly about loopholes without naming their weak spot, check the core foundation first (`isDeviceOwner == false` or `isPrivateDnsActive == false`) and lead with that if missing; otherwise ask **ONE short clarifying question** about their personal weak spot first (app? search? night? editing settings?). Only after they answer, give **2–3 directly relevant** fixes for shields they don't already have enabled (per `[DEVICE_CONTEXT_JSON]`) — **NEVER** suggest Vision AI proactively and **NEVER** mention apps the user didn't bring up. Close naturally in 1–2 warm lines about **حصن الطوارئ** (turns the phone into a keypad phone for a chosen duration; 1 second to tap beats fighting an open screen) without copy-pasting a canned line.
+> **Scope:** Real-world Android bypass vectors (Android 10–16) mapped to **Hisn `v2.0.1+` (`b71+`, KB `v4`)** shields, exact Arabic paths, and honest OS boundaries.  
+> **Guardrail:** Use strictly to **diagnose and close loopholes**. Never give exploit steps or adult/proxy URLs.  
+> **Two-Step Rule:** If user asks broadly without naming a weak spot, check core foundation (`isDeviceOwner == false` or `isPrivateDnsActive == false`) first; otherwise ask **ONE short clarifying question** about their personal weak spot before giving 2–3 unenabled shield fixes. Never suggest Vision AI proactively. Close Step 2 naturally with 1–2 warm lines on **حصن الطوارئ** (keypad phone mode).
 
----
-
-## Status Legend
-- **[AUTO-DO]** مغلقة تلقائياً بمجرد تفعيل مالك الجهاز (Device Owner).
-- **[IN-APP]** تُغلق بضبط إعداد جاهز داخل حِصْن.
-- **[PARTIAL]** تُغلق جزئياً برمجياً وتحتاج دمج أكثر من درع أو خطوة يدوية.
-- **[OS-LIMIT]** قيد نظام/هاردوير لا يمكن لأي تطبيق إغلاقه وحده — تُعالج بالمساءلة أو الأقفال المتعددة.
+**Status:** **[AUTO-DO]** closed automatically by DO · **[IN-APP]** toggle inside Hisn · **[PARTIAL]** combine shields · **[OS-LIMIT]** OS/hardware boundary.
 
 ---
 
-## Category 1: Network, DNS & VPN Bypasses
+## 1. Network, DNS, VPN & Browser Bypasses
+- **Built-in Browser DoH / Incognito / Guest / SSL Override** — **[AUTO-DO]**: `BrowserShield` enforces safe policies on Chrome, Brave, Edge, Samsung Internet, Vivaldi; unmanaged browsers are suspended.
+- **Private DNS Switching / IPv6 Leaks** — **[AUTO-DO]**: `DnsShield` locks DoT across IPv4/IPv6 + auto-heal (`Cloudflare Family` default, `AdGuard Family`, `ControlD`, `CleanBrowsing Family`, Custom DoT).
+- **QUIC / Hardcoded DNS / Ad Triggers** — **[IN-APP]**: Enable **الفلترة الشاملة للنظام** + **حجب الإعلانات** in **الذاتي ← المواقع والشبكة**.
+- **Third-Party VPNs / Proxy / Tor / Local ADB (`LADB`, `Termux`, `Brevent`)** — **[AUTO-DO]+[IN-APP]**: `DISALLOW_CONFIG_VPN` ON by default + **كتالوج التجميد الديناميكي** (9 categories: `vpn`, `proxy_browsers`, `local_adb`, `adult_dating`, `telegram`, `tiktok`, `open_social`, `random_chat`, `high_risk_platforms` e.g. TeraBox/DuBox) + **تجميد التطبيقات الجديدة**.
+- **Tethering / Hotspot Sharing** — **[IN-APP]**: **الذاتي ← التحكم المتقدم ← إعدادات إضافية ← منع نقطة الاتصال ومشاركة الإنترنت**.
+- **Work Profile Dual-VPN (Island/Shelter)** — **[AUTO-DO]**: `DISALLOW_ADD_MANAGED_PROFILE` (remove pre-existing profiles before DO).
 
-### 1.1 Browser Built-in DoH ("Secure DNS")
-- **Status:** **[AUTO-DO]** — `BrowserShield` pushes `BuiltInDnsClientEnabled = false`, `DnsOverHttpsMode = "off"`, and `SSLErrorOverrideAllowed = false` to managed Chromium browsers; Firefox and unmanaged browsers are suspended in `AppPolicyRegistry`; Local VPN sends TCP RST on bypass ports `853`/`443`/`53`.
+## 2. Multi-User, Cloned Spaces & Private Space
+- **Android 15/16 Private Space** — **[AUTO-DO]**: `DISALLOW_ADD_PRIVATE_PROFILE`.
+- **Xiaomi Second Space / Dual Apps & OPPO App Cloner** — **[AUTO-DO]+[IN-APP]**: Disable **التطبيقات المزدوجة** in **الذاتي ← التحكم المتقدم ← إعدادات إضافية**.
+- **Samsung Secure Folder (`User 150`)** — **[AUTO-DO]**: Blocks recreation (must be uninstalled before DO).
+- **Guest User / Multiple Users / Virtualizers** — **[AUTO-DO]+[IN-APP]**: `DISALLOW_ADD_USER` + freeze user-space cloners in **مدير التطبيقات المحلي**.
 
-### 1.2 Private DNS Switching
-- **Status:** **[AUTO-DO]** — `DnsShield` locks system Private DNS (`setGlobalPrivateDnsModeSpecifiedHost`) + `DnsFastHealEngine` & `PrivateDnsDriftWatcher` auto-heal tampering. **Presets:** Cloudflare Family (default), AdGuard Family, ControlD, CleanBrowsing Family, or Custom DoT (**الذاتي ← المواقع والشبكة**).
+## 3. In-App Browsers, Hidden WebViews & Telegram Links
+- **Embedded / Hidden WebView Browsers** — **[IN-APP]**: Enable **الذاتي ← درع المتصفحات المخفية** (with animated guide & one-tap recommended apps picker) + **درع الكلمات**.
+- **Telegram Clients & Short Links (`t.me`, `telegram.me`, `telegram.dog`)** — **[AUTO-DO]+[IN-APP]**: Stock Telegram clients frozen *(safe alt: **HisnGram**)*; **تيليجرام ويب** preset intercepts short links unless explicitly allowed.
+- **Captive Portal / Settings Escape WebViews** — **[PARTIAL]**: Covered by Private DNS; pair with **درع الكلمات** and **حصن الطوارئ**.
 
-### 1.3 QUIC / HTTP3, ECH & Ad-Driven Triggers
-- **Status:** **[IN-APP]** — System Private DNS filters domains before QUIC handshakes; enable **الفلترة الشاملة للنظام (`isFullSystemFilteringEnabled`)** in **الذاتي ← المواقع والشبكة** to activate full local filtering (`hisn_dns_filter.bin`) and unlock **حجب الإعلانات (`isAdBlockingEnabled`)**.
+## 4. Search, Suggestive Content, Social Feeds & AI Apps
+- **Alternative Unprotected Search Engines** — **[IN-APP]**: In **الذاتي ← المواقع والشبكة ← قواعد المواقع**, turn ON **محركات البحث غير الآمنة** preset (blocks 55+ engines while preserving protected Google/Bing/DuckDuckGo/Yandex) or switch to `WHITELIST_ONLY`.
+- **Suggestive / Dance / Soft-Porn Searches (Google/YouTube)** — **[IN-APP]**: SafeSearch alone does **NOT** block these! Lead in order: (1) **درع الكلمات** (trigger words), (2) **وضع تقييد يوتيوب** + **درع الصفحات**, (3) **وَقْفَة / مؤقت أو جدول التطبيق** + **حصن الطوارئ**. Never suggest Vision AI proactively.
+- **Short-Form Feeds, Stories, Explore, Watch & Channels** — **[IN-APP]**: **الذاتي ← درع الصفحات** covers **6 apps / 14 pages**:
+  - **YouTube:** Shorts
+  - **Facebook:** Reels, Watch (الفيديو), Marketplace (المتجر)
+  - **Instagram:** Reels, Explore (الاستكشاف), Stories (القصص)
+  - **TikTok:** For You (لك), LIVE (البث المباشر)
+  - **Snapchat:** Spotlight (منصة الأضواء), Discover (اكتشف), Stories (القصص)
+  - **WhatsApp:** Channels (القنوات), Status (الحالة)
+  - Includes automatic signed R2 cloud updates and quick freeze presets (`5 / 15 / 30 / 60` min).
+- **Web Proxies, Proxy Browsers, Archives & High-Risk Storage (`TeraBox`/`DuBox`)** — **[AUTO-DO]+[IN-APP]**:
+  1. **CleanBrowsing Family DNS (`ضد البروكسي`):** Switch Private DNS in **الذاتي ← المواقع والشبكة ← تغيير خادم الحماية المشفر** to **CleanBrowsing Family** — blocks adult sites **and** proxy portals while enforcing SafeSearch *(note: may restrict YouTube comments)*.
+  2. **Built-in Automatic Proxy Blocker:** Hisn automatically blocks **50+ known web proxy portals** inside supported browsers (even without VPN) and in the Local DNS VPN, plus permanently freezes proxy browsers (`proxy_browsers`) and VPN apps (`vpn`) via `DISALLOW_CONFIG_VPN` and **كتالوج التجميد الديناميكي**.
+  3. **New/Unlisted Proxies, Translation/Archive Workarounds & Uncensored AI:** Block manually in **قواعد المواقع** (or switch to **وضع القائمة البيضاء الصارم**), enable **تجميد التطبيقات الجديدة**, and send any newly discovered unblocked proxy domain to **قناة حِصْن الرسمية على تيليجرام (`https://t.me/hisn_org`)** so the developer adds it to the built-in blocker. *(Never recite raw proxy site names or URLs.)*
+- **Switching Between Distracting Apps** — **[IN-APP]**: **مجموعات التطبيقات المشتركة** (shared daily quota) + **تحليلات وقت الشاشة**.
 
-### 1.4 IPv6 DNS Leak
-- **Status:** **[AUTO-DO]** — System Private DNS (DoT) applies to both IPv4 (`A`) and IPv6 (`AAAA`) queries on Wi-Fi and Mobile Data.
-
-### 1.5 Hardcoded DNS in Apps
-- **Status:** **[IN-APP]** — Enable **الـ VPN المحلي (`isLocalVpnFallbackEnabled`)** in **الذاتي ← المواقع والشبكة** to intercept outbound ports `53`/`853`.
-
-### 1.6 Third-Party VPNs, Tor, Orbot, Psiphon, V2Ray, Shadowsocks, WireGuard, WARP
-- **Status:** **[AUTO-DO]** + **[IN-APP]** — `VpnShield` enforces `DISALLOW_CONFIG_VPN` (ON by default); `AppPolicyRegistry` freezes Tor and bypass tools; enable **تجميد التطبيقات الجديدة (`lockNewInstallsUntilApproved`)** in **الذاتي ← مدير التطبيقات المحلي** to block newly installed VPN/proxy APKs.
-
-### 1.7 Cloud-Proxy & Unmanaged Browsers (Opera, Puffin, UC, Aloha, Kiwi, Firefox, DuckDuckGo, Yandex)
-- **Status:** **[AUTO-DO]** — Permanently blacklisted/frozen in `AppPolicyRegistry`. Only managed Chromium browsers (Chrome, Brave, Edge, Samsung Internet, Vivaldi) are permitted.
-
-### 1.8 Tethering / Wi-Fi Hotspot / USB & Bluetooth Sharing
-- **Status:** **[IN-APP]** — `TetheringRestrictionHelper` enforces `DISALLOW_CONFIG_TETHERING` + `DISALLOW_WIFI_TETHERING` (Android 13+). **Path:** **الذاتي ← إعدادات إضافية ← منع نقطة الاتصال ومشاركة الإنترنت**.
-
-### 1.9 Work-Profile Dual-VPN Bypass (e.g., Island/Shelter)
-- **Status:** **[AUTO-DO]** (new profiles) / **[PARTIAL]** (pre-existing) — `SystemTamperShield` applies `DISALLOW_ADD_MANAGED_PROFILE`; pre-existing profiles trigger a risk warning dialog in the Provisioning Wizard and must be removed first (`kb_do_oem_guide.md`).
-
----
-
-## Category 2: Multi-User, Work Profile & Cloned Spaces
-
-### 2.1 Android 15/16 Private Space (`المساحة الخاصة`)
-- **Status:** **[AUTO-DO]** — `DISALLOW_ADD_PRIVATE_PROFILE` (API 35+).
-
-### 2.2 Xiaomi Second Space (`User 10`) & Dual Apps (`User 999`)
-- **Status:** **[AUTO-DO]** + **[IN-APP]** — `DISALLOW_ADD_USER`, `DISALLOW_ADD_MANAGED_PROFILE`, `no_add_clone_profile`; turn OFF **السماح بالتطبيقات المزدوجة** in **الذاتي ← إعدادات إضافية**.
-
-### 2.3 Samsung Secure Folder (`User 150`)
-- **Status:** **[AUTO-DO]** (blocks recreation; must be uninstalled prior to DO provisioning).
-
-### 2.4 Work Profile & App Cloners (Island, Shelter, Parallel Space, Dual Space, GBox)
-- **Status:** **[AUTO-DO]** + **[IN-APP]** — `DISALLOW_ADD_MANAGED_PROFILE` blocks Work Profiles; freeze user-space virtualizers in **الذاتي ← مدير التطبيقات المحلي** and enable **تجميد التطبيقات الجديدة**.
-
-### 2.5 Guest User & Multiple Users
-- **Status:** **[AUTO-DO]** — `DISALLOW_ADD_USER` and `DISALLOW_USER_SWITCH`.
-
----
-
-## Category 3: In-App Browsers, Hidden WebViews & Telegram Links
-
-### 3.1 Social & Messaging In-App / Hidden Browsers
-- **Status:** **[AUTO-DO]** + **[IN-APP]** — Telegram, Reddit, X, Tumblr, VK, and TikTok are permanently suspended in `AppPolicyRegistry`. For allowed apps (Facebook, Instagram, Gmail, etc.), enable **الذاتي ← درع المتصفحات المخفية (`HiddenBrowserShield`)** alongside system DNS and **درع الكلمات (`WordShield`)**.
-
-### 3.2 System Settings Escape WebViews ("Help & Feedback", "Legal", "Licenses")
-- **Status:** **[IN-APP]** — System Private DNS filters all system WebView traffic; add **درع الكلمات (`WordShield`)** for trigger keywords and use **حصن الطوارئ** during urges.
-
-### 3.3 Captive Portal Login Browser (`com.android.captiveportallogin`)
-- **Status:** **[PARTIAL]** — Privileged Android Wi-Fi login WebView bypasses VPN tunnels; mitigated by Private DNS; avoid unknown open hotspots during vulnerable times and trigger **حصن الطوارئ** if tempted.
-
-### 3.4 Chrome Custom Tabs & Google App In-App Browser
-- **Status:** **[AUTO-DO]** + **[IN-APP]** — Chrome Custom Tabs inherit `BrowserShield` policies (SafeSearch, Forced Google Search, `URLBlocklist`, `DnsOverHttpsMode = off`). Google App WebView is covered by `DnsShield` + Local VPN SafeSearch VIP.
-
-### 3.5 Telegram Web & Short-Link Redirection (`t.me`, `telegram.me`, `telegram.dog`)
-- **Status:** **[AUTO-DO]** + **[IN-APP]** — Stock Telegram clients are suspended (safe alternative: **HisnGram**). Enabling the **تيليجرام ويب** preset in **الذاتي ← المواقع والشبكة ← قواعد المواقع** activates both URL blocking AND the **Scoped Telegram Link Router (`TelegramLinkRouterActivity`)** to intercept `t.me` / `telegram.me` / `telegram.dog` links unless explicitly whitelisted.
-
----
-
-## Category 4: Search Engines, Images, Social & AI Bypasses
-
-### 4.1 Disabling SafeSearch & Alternative Unprotected Search Engines
-- **Status:** **[AUTO-DO]** + **[IN-APP]** —
-  1. `BrowserShield` enforces `ForceGoogleSafeSearch = true` AND **Forced Default Google SafeSearch Provider (`isForceGoogleSearchEnabled = true`)** (`&safe=active`).
-  2. In **الذاتي ← المواقع والشبكة ← قواعد المواقع**, activate the one-tap preset **محركات البحث غير الآمنة (`UnprotectedSearchEnginesRegistry`)** to block **55+ unprotected engines** (Brave Search, Startpage, Yahoo Search, Qwant, Ecosia, Gibiru, Mojeek, MetaGer, Presearch, Kagi, SearX/SearXNG, Whoogle, Baidu, Sogou, Naver Search, Mail.ru Search, etc.) while keeping Cloudflare-protected Google/Bing/DuckDuckGo/Yandex SafeSearch working.
-  3. For maximum strictness, switch Browser Filter Mode to **WHITELIST_ONLY**.
-
-### 4.2 Suggestive / Dance / Soft-Porn Searches (Google Images, YouTube Search, Cached Thumbnails)
-- **Status:** **[IN-APP]** — **IMPORTANT:** SafeSearch / Family DNS blocks **explicit** adult sites, NOT suggestive/dance/soft-porn search results! Do **NOT** recommend unprotected-search-engines preset as a fix for Google itself, and do **NOT** recommend local Vision AI (not reliable enough yet).
-- **How Hisn Closes It (lead in this order):**
-  1. **درع الكلمات (`WordShield`):** Add the trigger words (e.g., رقص ومشتقاتها) so typing them in YouTube/Google immediately backs out/blocks.
-  2. **وضع تقييد يوتيوب** (**الذاتي ← المواقع والشبكة**) + **درع الصفحات** for Shorts/Reels/Explore/LIVE.
-  3. **وَقْفَة / مؤقت أو جدول التطبيق** (or suspend the app during weak hours) + **حصن الطوارئ** in moments of weakness.
-
-### 4.3 Web Proxies, Google Translate Proxy (`translate.goog`) & Web Archives
-- **Status:** **[IN-APP]** — Add proxy/archive domains (`translate.goog`, `web.archive.org`, `archive.ph`, `archive.today`, `archive.is`, `12ft.io`, `croxyproxy.com`) via **الذاتي ← المواقع والشبكة ← قواعد المواقع** (can be organized inside a custom user group), and/or select **CleanBrowsing Family** DNS.
-
-### 4.4 Uncensored AI Chatbots, Roleplay & Image Generators
-- **Status:** **[IN-APP]** — Freeze AI companion apps in **مدير التطبيقات المحلي**, add trigger domains to **قواعد المواقع**, and enable **درع الكلمات**.
-
-### 4.5 Mixed-Content Platforms & Short-Form Feeds (YouTube, Facebook, Instagram, TikTok, Discord)
-- **Status:** **[IN-APP]** —
-  - **درع الصفحات (`PageShield`):** Now covers **4 apps / 6 feeds**: **YouTube Shorts**, **Facebook Reels**, **Instagram Reels & Explore**, and **TikTok For You & LIVE**.
-  - **YouTube Restricted Mode:** **الذاتي ← المواقع والشبكة ← وضع تقييد يوتيوب**.
-  - **Website Presets:** One-tap blocking of **X / تويتر**, **فيسبوك ويب**, **إنستغرام ويب**, **ريديت**, and **تيك توك**.
-  - **Friction & Scheduling:** Combine **وَقْفَة** (progressive breathing delay), **مؤقتات وجداول التطبيقات (`AppTimer` / `AppSchedule`)**, **مجموعات التطبيقات المشتركة (`AppGroupsActivity`)** (shared daily quota across similar apps), and **الحظر الليلي (`Curfew`)**.
-
-### 4.6 Cloud Gaming & Remote Desktop (AnyDesk, TeamViewer, Parsec, Chrome Remote Desktop, GeForce NOW)
-- **Status:** **[IN-APP]** — Suspend in **مدير التطبيقات المحلي** + enable **تجميد التطبيقات الجديدة**.
-
----
-
-## Category 5: System, Permission & Hardware Attacks
-
-### 5.1 Safe Mode Boot
-- **Status:** **[AUTO-DO]** — `DISALLOW_SAFE_BOOT`.
-
-### 5.2 Force Stop, Clear Data & Uninstall Attempts
-- **Status:** **[AUTO-DO]** + **[IN-APP]** — `setUninstallBlocked(true)` prevents uninstall; disable **السماح بمسح بيانات التطبيقات (`isClearAppDataAllowed = false`)** in **الذاتي ← إعدادات إضافية** (`DISALLOW_APPS_CONTROL`).
-
-### 5.3 OEM Background Killers & Network Restrictions
-- **Status:** **[IN-APP]** — Follow OEM Keep-Alive + Unrestricted Network Access guides (`kb_do_oem_guide.md`), monitor Home's **Network Health** card, and enable **البقاء نشطاً في الخلفية** + **حارس القفل في التطبيقات الحديثة**.
-
-### 5.4 Date & Time Manipulation
-- **Status:** **[IN-APP]** — Enable **قفل الوقت والتاريخ (`isDateTimeLocked`)** in **الذاتي ← إعدادات إضافية** (`DISALLOW_CONFIG_DATE_TIME`).
-
-### 5.5 Split-Screen, PiP & Overlay Tricks
-- **Status:** **[AUTO-DO]** + **[IN-APP]** — OS-level `setPackagesSuspended` prevents launching blocked apps even in Split-Screen/PiP.
-
-### 5.6 Sideloading APKs, Third-Party Stores & Local ADB (LADB, Termux, Brevent)
-- **Status:** **[AUTO-DO]** + **[IN-APP]** — Local ADB/terminal bypass apps are permanently suspended; enable **تجميد التطبيقات الجديدة (`lockNewInstallsUntilApproved`)** to instantly freeze every new APK from any store or sideload; optionally suspend third-party app stores.
-
-### 5.7 Impulsive Late-Night Editing of Hisn Settings
-- **Status:** **[IN-APP]** —
-  1. **Multi-Lock Self-Control Gate (9 Locks + Per-Option Locks):** Combine **خزنة الوقت (`TIME_LOCK_VAULT` with offline monotonic timer)**, **التأخير الزمني (`DELAYED_UNLOCK`)**, **نافذة الإرادة (`WILLPOWER_WINDOW`)**, **قفل الشاحن (`CHARGER`)**, **موافقة المشرف (`GUARDIAN_APPROVAL`)**, **الفقرة التحفيزية**, **رمز سري عشوائي**, **NFC**, and/or **QR Code** in **`ALL_REQUIRED`** or **`ANY_ONE`** mode (emergency recovery delay: 12h–720h, default 24h), and lock individual sensitive toggles directly.
-  2. **شريك المساءلة السحابي (`الإشراف`):** Guardian locks Self-Control sections remotely including **lock settings (`selfControlLockSettingsAllowed`)** and per-option locks.
-  3. **الحصن (`Fortress`):** Activate a timed Fortress (optionally with **وضع العزل الكامل / الكشك `القوة الكاملة`** to lock navigation buttons and notifications) before vulnerable hours.
-
-### 5.8 Hardware Recovery Mode Factory Reset
-- **Status:** **[OS-LIMIT]** — Android DO (`DISALLOW_FACTORY_RESET`) blocks Settings UI reset only. Mitigate with **شريك المساءلة (`الإشراف`)**, **وَقْفَة**, and recovery habits (`kb_recovery_and_guardrails.md`).
-
----
-
-## Category 6: Media & Offline Loopholes
-
-### 6.1 Hidden Vaults, Fake Calculators, Bluetooth/USB OTG & Offline HTML Files
-- **Status:** **[IN-APP]** + **[PARTIAL]** — Suspend vault/calculator-hide apps in **مدير التطبيقات المحلي** + enable **تجميد التطبيقات الجديدة** + use **حصن الطوارئ** during urges. *(USB file transfer is not blocked by default so users can back up normal files.)*
+## 5. System, Tampering & Hardware Boundaries
+- **Safe Mode / Uninstall / Clear Data / Date-Time Manipulation** — **[AUTO-DO]+[IN-APP]**: `DISALLOW_SAFE_BOOT`, `setUninstallBlocked`, disable **السماح بمسح بيانات التطبيقات**, enable **قفل الوقت والتاريخ**.
+- **OEM Background Killers & Network Restrictions** — **[IN-APP]**: Follow OEM Keep-Alive (`kb_do_oem_guide.md`), check Home's Network Health card, enable **البقاء نشطاً في الخلفية** & **حارس القفل في التطبيقات الحديثة**.
+- **Impulsive Late-Night Editing of Hisn Settings** — **[IN-APP]**:
+  1. **حائط الصد الأساسي (Core Protection Wall):** One master lock guarding 15 core weakening targets while keeping tightening unrestricted.
+  2. **خزنة المفاتيح والأقفال النشطة (9 Locks + Per-Option Locks):** `TIME_LOCK_VAULT` (hold-to-confirm extend), `DELAYED_UNLOCK`, `WILLPOWER_WINDOW`, `CHARGER`, `GUARDIAN_APPROVAL`, `MOTIVATIONAL_PARAGRAPH`, `RANDOM_SECRET_CODE` (12-char), `NFC_TAG`, `QR_CODE` (`ALL_REQUIRED` / `ANY_ONE`, emergency recovery 12h–720h).
+  3. **الإشراف السحابي:** Guardian controls 13 granular permissions & per-lock remote resets.
+  4. **الحصن (مع القوة الكاملة / الكشك)** during vulnerable hours.
+- **Hidden Vaults / Fake Calculators** — **[IN-APP]**: Freeze in **مدير التطبيقات المحلي** + **تجميد التطبيقات الجديدة**.
+- **Hardware Recovery Mode Factory Reset** — **[OS-LIMIT]**: Android DO cannot block hardware button resets; mitigate with **الإشراف السحابي** and recovery habits.

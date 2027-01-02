@@ -119,7 +119,8 @@ class AssistantFragment : Fragment() {
     private fun setupRecyclerView() {
         chatAdapter = AssistantChatAdapter(
             object : AssistantMessageCallbacks {
-                override fun onActionClick(action: SafeAiAction) = requestExecuteAction(action)
+                override fun onActionClick(action: SafeAiAction, summary: String?) =
+                    requestExecuteAction(action, summary)
 
                 override fun onCopyMessage(content: String) {
                     val clipboard = requireContext().getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
@@ -645,7 +646,7 @@ class AssistantFragment : Fragment() {
         return bitmap
     }
 
-    private fun requestExecuteAction(action: SafeAiAction) {
+    private fun requestExecuteAction(action: SafeAiAction, summary: String? = null) {
         if (action == SafeAiAction.REPORT_BUG) {
             if (!isAdded || _binding == null) return
             activeDialog?.dismiss()
@@ -655,7 +656,8 @@ class AssistantFragment : Fragment() {
                     if (isAdded && _binding != null) {
                         viewModel.executeAction(action, note)
                     }
-                }
+                },
+                prefillNote = summary
             )
         } else {
             viewModel.executeAction(action)

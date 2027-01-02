@@ -8,6 +8,7 @@
   },
   "scripts": {
     "test": "node --test",
-    "sync:kb": "node scripts/sync-kb.mjs"
+    "sync:kb": "node scripts/sync-kb.mjs",
+    "check:kb": "node scripts/sync-kb.mjs --check && node scripts/check-kb-drift.mjs"
   }
 }

@@ -621,6 +621,17 @@
     <string name="assistant_action_banking">Safe Banking</string>
     <string name="assistant_action_vision_ai">Screen AI Inspection</string>
     <string name="assistant_action_report_bug">Send Diagnostic Report</string>
+    <string name="assistant_action_hisn_plus">Open Hisn Plus</string>
+    <string name="assistant_action_plus_studio">Open Customization Studio</string>
+    <string name="assistant_action_lock_vault">Open Lock Vault</string>
+    <string name="assistant_action_hidden_browser">Hidden Browser Shield</string>
+    <string name="assistant_action_app_groups">App Groups</string>
+    <string name="assistant_action_screen_time">Screen Time Analytics</string>
+    <string name="assistant_action_notification_settings">Notification Settings</string>
+    <string name="assistant_action_ota_updates">App Updates</string>
+    <string name="assistant_action_diagnostic_logs">Diagnostic Logs</string>
+    <string name="assistant_action_app_info_settings">App Info Settings</string>
+    <string name="assistant_action_telegram_community">Hisn Telegram Community</string>
 
     <!-- Home Tab Hero & Status -->
     <string name="home_shield_active">Hisn Protection Active</string>

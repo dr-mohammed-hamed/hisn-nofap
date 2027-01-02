@@ -37,7 +37,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 interface AssistantMessageCallbacks {
-    fun onActionClick(action: SafeAiAction)
+    fun onActionClick(action: SafeAiAction, summary: String? = null)
     fun onCopyMessage(content: String)
     fun onRegenerateLastMessage()
     fun onSaveToMemory(content: String)
@@ -329,7 +329,7 @@ private fun bindActionChips(
     actionTagsJson: String,
     callbacks: AssistantMessageCallbacks
 ) {
-    val actions = AiActionRegistry.fromJsonArray(actionTagsJson)
+    val actions = AiActionRegistry.fromJsonArrayWithDetails(actionTagsJson)
     chipGroup.removeAllViews()
     if (actions.isEmpty()) {
         chipGroup.visibility = View.GONE
@@ -341,15 +341,15 @@ private fun bindActionChips(
         com.google.android.material.R.attr.colorSecondaryContainer,
         0
     )
-    actions.forEach { action ->
+    actions.forEach { parsed ->
         val chip = Chip(context).apply {
-            text = labelForAction(context, action)
+            text = labelForAction(context, parsed.action)
             isClickable = true
             isCheckable = false
             if (chipBg != 0) {
                 chipBackgroundColor = ColorStateList.valueOf(chipBg)
             }
-            setOnClickListener { callbacks.onActionClick(action) }
+            setOnClickListener { callbacks.onActionClick(parsed.action, parsed.summary) }
         }
         chipGroup.addView(chip)
     }
@@ -371,6 +371,17 @@ private fun labelForAction(context: Context, action: SafeAiAction): String {
         SafeAiAction.OPEN_BANKING_APPS -> R.string.assistant_action_banking
         SafeAiAction.OPEN_VISION_AI -> R.string.assistant_action_vision_ai
         SafeAiAction.REPORT_BUG -> R.string.assistant_action_report_bug
+        SafeAiAction.OPEN_HISN_PLUS -> R.string.assistant_action_hisn_plus
+        SafeAiAction.OPEN_PLUS_STUDIO -> R.string.assistant_action_plus_studio
+        SafeAiAction.OPEN_LOCK_VAULT -> R.string.assistant_action_lock_vault
+        SafeAiAction.OPEN_HIDDEN_BROWSER -> R.string.assistant_action_hidden_browser
+        SafeAiAction.OPEN_APP_GROUPS -> R.string.assistant_action_app_groups
+        SafeAiAction.OPEN_SCREEN_TIME -> R.string.assistant_action_screen_time
+        SafeAiAction.OPEN_NOTIFICATION_SETTINGS -> R.string.assistant_action_notification_settings
+        SafeAiAction.OPEN_OTA_UPDATES -> R.string.assistant_action_ota_updates
+        SafeAiAction.OPEN_DIAGNOSTIC_LOGS -> R.string.assistant_action_diagnostic_logs
+        SafeAiAction.OPEN_APP_INFO_SETTINGS -> R.string.assistant_action_app_info_settings
+        SafeAiAction.OPEN_TELEGRAM_COMMUNITY -> R.string.assistant_action_telegram_community
     }
     return context.getString(resId)
 }

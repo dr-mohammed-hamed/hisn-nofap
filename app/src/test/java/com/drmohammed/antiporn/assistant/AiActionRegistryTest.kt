@@ -72,4 +72,62 @@ class AiActionRegistryTest {
         assertEquals(listOf(SafeAiAction.OPEN_DO_WIZARD, SafeAiAction.OPEN_ACCOUNTABILITY), restored)
         assertTrue(AiActionRegistry.fromJsonArray("[\"UNKNOWN_EVIL_TAG\"]").isEmpty())
     }
+
+    @Test
+    fun `all 11 v4 actions are parsed and roundtripped`() {
+        val v4Actions = listOf(
+            SafeAiAction.OPEN_HISN_PLUS,
+            SafeAiAction.OPEN_PLUS_STUDIO,
+            SafeAiAction.OPEN_LOCK_VAULT,
+            SafeAiAction.OPEN_HIDDEN_BROWSER,
+            SafeAiAction.OPEN_APP_GROUPS,
+            SafeAiAction.OPEN_SCREEN_TIME,
+            SafeAiAction.OPEN_NOTIFICATION_SETTINGS,
+            SafeAiAction.OPEN_OTA_UPDATES,
+            SafeAiAction.OPEN_DIAGNOSTIC_LOGS,
+            SafeAiAction.OPEN_APP_INFO_SETTINGS,
+            SafeAiAction.OPEN_TELEGRAM_COMMUNITY
+        )
+        v4Actions.forEach { action ->
+            val (clean, parsed) = AiActionRegistry.parseTags("Try [[ACTION:${action.name}]]")
+            assertEquals("Try", clean)
+            assertEquals(1, parsed.size)
+            assertEquals(action, parsed[0].action)
+            assertEquals(listOf(action), AiActionRegistry.fromJsonArray(AiActionRegistry.toJsonArray(parsed)))
+        }
+    }
+
+    @Test
+    fun `REPORT_BUG extracts summary, roundtrips JSON, and stays backward compatible with legacy rows`() {
+        val raw = "Send a report [[ACTION:REPORT_BUG|summary=DNS | Keeps dropping on Wi-Fi | Tried restart]]"
+        val (clean, parsed) = AiActionRegistry.parseTags(raw)
+
+        assertEquals("Send a report", clean)
+        assertEquals(1, parsed.size)
+        assertEquals(SafeAiAction.REPORT_BUG, parsed[0].action)
+        assertEquals("DNS | Keeps dropping on Wi-Fi | Tried restart", parsed[0].summary)
+
+        val json = AiActionRegistry.toJsonArray(parsed)
+        assertEquals(listOf(SafeAiAction.REPORT_BUG), AiActionRegistry.fromJsonArray(json))
+
+        val details = AiActionRegistry.fromJsonArrayWithDetails(json)
+        assertEquals(1, details.size)
+        assertEquals(SafeAiAction.REPORT_BUG, details[0].action)
+        assertEquals("DNS | Keeps dropping on Wi-Fi | Tried restart", details[0].summary)
+
+        val legacy = AiActionRegistry.fromJsonArrayWithDetails("[\"REPORT_BUG\",\"OPEN_WEB_FILTER\"]")
+        assertEquals(2, legacy.size)
+        assertEquals(SafeAiAction.REPORT_BUG, legacy[0].action)
+        assertEquals(null, legacy[0].summary)
+        assertEquals(SafeAiAction.OPEN_WEB_FILTER, legacy[1].action)
+    }
+
+    @Test
+    fun `REPORT_BUG summary collapses newlines and enforces 240 char limit`() {
+        val longSummary = "a".repeat(300)
+        val extracted = AiActionRegistry.extractReportSummary("summary=line1\n\nline2   $longSummary")
+        assertTrue(extracted != null)
+        assertFalse(extracted.orEmpty().contains('\n'))
+        assertEquals(AiActionRegistry.MAX_REPORT_SUMMARY_CHARS, extracted?.length)
+    }
 }

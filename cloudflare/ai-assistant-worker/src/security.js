@@ -258,6 +258,12 @@ export function getActivationCoachLimits(env) {
   };
 }
 
+export function getChatWebSearchLimit(env, { isPlus = false } = {}) {
+  return isPlus
+    ? parsePositiveInt(env?.PLUS_CHAT_WEB_SEARCH_DAILY_LIMIT, 8)
+    : parsePositiveInt(env?.CHAT_WEB_SEARCH_DAILY_LIMIT, 3);
+}
+
 async function readKvBooleanFlag(
   env,
   kvKey,
@@ -333,7 +339,13 @@ async function readLegacyCounter(env, key, nowMs) {
 }
 
 function parseDeviceDailyValue(raw) {
-  const empty = { count: 0, imgCount: 0, coachUsed: 0, coachWebSearchUsed: 0 };
+  const empty = {
+    count: 0,
+    imgCount: 0,
+    coachUsed: 0,
+    coachWebSearchUsed: 0,
+    chatWebSearchUsed: 0,
+  };
   if (raw === null || raw === undefined) {
     return empty;
   }
@@ -356,6 +368,7 @@ function parseDeviceDailyValue(raw) {
         imgCount: toNonNegInt(parsed.imgCount),
         coachUsed: toNonNegInt(parsed.coachUsed),
         coachWebSearchUsed: toNonNegInt(parsed.coachWebSearchUsed),
+        chatWebSearchUsed: toNonNegInt(parsed.chatWebSearchUsed),
       };
     }
   } catch (err) {
@@ -371,10 +384,12 @@ async function readDeviceDailyState(env, key, nowMs) {
     return parseDeviceDailyValue(raw);
   }
   const entry = inMemoryCounters.get(key);
-  if (!entry) return { count: 0, imgCount: 0, coachUsed: 0, coachWebSearchUsed: 0 };
+  if (!entry) {
+    return { count: 0, imgCount: 0, coachUsed: 0, coachWebSearchUsed: 0, chatWebSearchUsed: 0 };
+  }
   if (entry.expiresAt <= nowMs) {
     inMemoryCounters.delete(key);
-    return { count: 0, imgCount: 0, coachUsed: 0, coachWebSearchUsed: 0 };
+    return { count: 0, imgCount: 0, coachUsed: 0, coachWebSearchUsed: 0, chatWebSearchUsed: 0 };
   }
   return parseDeviceDailyValue(entry.value);
 }
@@ -386,8 +401,10 @@ async function writeDeviceDailyState(env, key, state, nowMs) {
   };
   const coachUsed = toNonNegInt(state?.coachUsed);
   const coachWebSearchUsed = toNonNegInt(state?.coachWebSearchUsed);
+  const chatWebSearchUsed = toNonNegInt(state?.chatWebSearchUsed);
   if (coachUsed > 0) payload.coachUsed = coachUsed;
   if (coachWebSearchUsed > 0) payload.coachWebSearchUsed = coachWebSearchUsed;
+  if (chatWebSearchUsed > 0) payload.chatWebSearchUsed = chatWebSearchUsed;
   const serialized = JSON.stringify(payload);
   if (env?.RATE_LIMIT_KV && typeof env.RATE_LIMIT_KV.put === "function") {
     await env.RATE_LIMIT_KV.put(key, serialized, { expirationTtl: DEVICE_DAILY_TTL_SECONDS });
@@ -629,6 +646,7 @@ export async function getDeviceQuotaStatus(env, installId, nowMs = Date.now(), {
   const dailyLimit = isPlus ? plusDailyLimit : freeDailyLimit;
   const imageDailyLimit = isPlus ? plusImageDailyLimit : freeImageDailyLimit;
   const { coachDailyLimit, coachWebSearchLimit } = getActivationCoachLimits(env);
+  const chatWebSearchLimit = getChatWebSearchLimit(env, { isPlus });
   const safeId = sanitizeInstallId(installId);
   const dailyKey = getDeviceDailyKey(safeId, getIsoDate(nowMs));
   try {
@@ -642,6 +660,8 @@ export async function getDeviceQuotaStatus(env, installId, nowMs = Date.now(), {
       coachRemainingToday: Math.max(0, coachDailyLimit - dev.coachUsed),
       coachWebSearchLimit,
       coachWebSearchRemainingToday: Math.max(0, coachWebSearchLimit - dev.coachWebSearchUsed),
+      chatWebSearchLimit,
+      chatWebSearchRemainingToday: Math.max(0, chatWebSearchLimit - dev.chatWebSearchUsed),
     };
   } catch (err) {
     console.warn(JSON.stringify({ event: "device_quota_read_failed", errorName: err?.name || "Error" }));
@@ -654,6 +674,8 @@ export async function getDeviceQuotaStatus(env, installId, nowMs = Date.now(), {
       coachRemainingToday: null,
       coachWebSearchLimit,
       coachWebSearchRemainingToday: null,
+      chatWebSearchLimit,
+      chatWebSearchRemainingToday: null,
     };
   }
 }
@@ -685,11 +707,16 @@ export async function refundDeviceDailyQuota(
         useCoachQuota && requestWebSearch
           ? Math.max(0, dev.coachWebSearchUsed - 1)
           : dev.coachWebSearchUsed;
+      const nextChatWebSearchUsed =
+        !useCoachQuota && requestWebSearch
+          ? Math.max(0, dev.chatWebSearchUsed - 1)
+          : dev.chatWebSearchUsed;
       if (
         nextCount === dev.count &&
         nextImgCount === dev.imgCount &&
         nextCoachUsed === dev.coachUsed &&
-        nextCoachWebSearchUsed === dev.coachWebSearchUsed
+        nextCoachWebSearchUsed === dev.coachWebSearchUsed &&
+        nextChatWebSearchUsed === dev.chatWebSearchUsed
       ) {
         return;
       }
@@ -701,6 +728,7 @@ export async function refundDeviceDailyQuota(
           imgCount: nextImgCount,
           coachUsed: nextCoachUsed,
           coachWebSearchUsed: nextCoachWebSearchUsed,
+          chatWebSearchUsed: nextChatWebSearchUsed,
         },
         nowMs
       );
@@ -882,6 +910,7 @@ export async function checkAndIncrementRateLimits(
               imgCount: dev.imgCount,
               coachUsed: nextCoachUsed,
               coachWebSearchUsed: nextCoachWebSearchUsed,
+              chatWebSearchUsed: dev.chatWebSearchUsed,
             },
             nowMs
           );
@@ -927,9 +956,14 @@ export async function checkAndIncrementRateLimits(
           };
         }
 
-        // Single KV write for device daily text + image counters.
+        // Single KV write for device daily text + image + optional chat web-search counters.
+        const chatWebSearchLimit = getChatWebSearchLimit(env, { isPlus });
+        const chatWebSearchAllowed = Boolean(
+          requestWebSearch && dev.chatWebSearchUsed < chatWebSearchLimit
+        );
         const nextCount = dev.count + 1;
         const nextImgCount = dev.imgCount + (hasImages ? 1 : 0);
+        const nextChatWebSearchUsed = dev.chatWebSearchUsed + (chatWebSearchAllowed ? 1 : 0);
         await writeDeviceDailyState(
           env,
           dailyKey,
@@ -938,6 +972,7 @@ export async function checkAndIncrementRateLimits(
             imgCount: nextImgCount,
             coachUsed: dev.coachUsed,
             coachWebSearchUsed: dev.coachWebSearchUsed,
+            chatWebSearchUsed: nextChatWebSearchUsed,
           },
           nowMs
         );
@@ -955,7 +990,9 @@ export async function checkAndIncrementRateLimits(
           coachRemainingToday: Math.max(0, coachDailyLimit - dev.coachUsed),
           coachWebSearchUsed: dev.coachWebSearchUsed,
           coachWebSearchAllowed: false,
-          webSearchAllowed: false,
+          chatWebSearchLimit,
+          chatWebSearchUsed: nextChatWebSearchUsed,
+          webSearchAllowed: chatWebSearchAllowed,
           metricsLoaded: true,
           metrics,
           metricsCorrupt: metricsState.corrupt,

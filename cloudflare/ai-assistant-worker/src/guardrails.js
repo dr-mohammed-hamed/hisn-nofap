@@ -14,6 +14,22 @@ export const ALLOWED_MEMORY_CATEGORIES = new Set([
   "DEVICE_NOTE",
 ]);
 
+export const V4_ACTION_MIN_VERSION_CODE = 72;
+
+export const V4_ACTION_TAGS = new Set([
+  "OPEN_HISN_PLUS",
+  "OPEN_PLUS_STUDIO",
+  "OPEN_LOCK_VAULT",
+  "OPEN_HIDDEN_BROWSER",
+  "OPEN_APP_GROUPS",
+  "OPEN_SCREEN_TIME",
+  "OPEN_NOTIFICATION_SETTINGS",
+  "OPEN_OTA_UPDATES",
+  "OPEN_DIAGNOSTIC_LOGS",
+  "OPEN_APP_INFO_SETTINGS",
+  "OPEN_TELEGRAM_COMMUNITY",
+]);
+
 export const ALLOWED_ACTION_TAGS = new Set([
   "OPEN_DO_WIZARD",
   "OPEN_WEB_FILTER",
@@ -29,6 +45,7 @@ export const ALLOWED_ACTION_TAGS = new Set([
   "OPEN_BANKING_APPS",
   "OPEN_VISION_AI",
   "REPORT_BUG",
+  ...V4_ACTION_TAGS,
   "COACH_OPEN_DEV_OPTIONS",
   "COACH_OPEN_WIRELESS_DEBUGGING",
   "COACH_OPEN_PERMISSION_MONITOR",
@@ -42,6 +59,10 @@ export const ALLOWED_ACTION_TAGS = new Set([
 const ALLOWED_URLS = new Set([
   "https://findahelpline.com/",
   "https://findahelpline.com",
+  "https://t.me/hisn_org",
+  "https://t.me/hisn_org/",
+  "https://hisn.uk",
+  "https://hisn.uk/",
 ]);
 
 // Strip ASCII control characters except \t (0x09), \n (0x0A), \r (0x0D)
@@ -54,7 +75,7 @@ function neutralizePromptDelimiters(text) {
     .replace(/<\s*\/\s*user_message\s*>/gi, "[/user_message]")
     .replace(/<\s*user_message\s*>/gi, "[user_message]")
     .replace(
-      /\[(ROLLING_SUMMARY|MEMORY_NOTES|DEVICE_CONTEXT_JSON|PREFERRED_LANGUAGE|ASSISTANT_MODE|RESPONSE_PREFERENCES|MEMORY_UPDATE_INSTRUCTION|UNTRUSTED_IMAGE_CONTENT_BOUNDARY|ACTIVATION_COACH_INSTRUCTIONS)\]/gi,
+      /\[(ROLLING_SUMMARY|MEMORY_NOTES|DEVICE_CONTEXT_JSON|PREFERRED_LANGUAGE|ASSISTANT_MODE|RESPONSE_PREFERENCES|MEMORY_UPDATE_INSTRUCTION|UNTRUSTED_IMAGE_CONTENT_BOUNDARY|ACTIVATION_COACH_INSTRUCTIONS|WEB_SEARCH_POLICY)\]/gi,
       "($1)"
     );
 }
@@ -154,21 +175,30 @@ export const ALLOWED_DEVICE_CONTEXT_KEYS = new Set([
   "oemBrand", "romSkin", "systemLocale", "wizardStep", "isWifiConnected",
   "isDevOptionsEnabled", "isWirelessAdbEnabled", "hasPairingPort", "notifReadiness",
   "hasConflictingProfile", "lastProvisioningErrorCode", "coachRetryCount",
+  "plusStatus", "isAppLockEnabled", "isStealthIconActive", "networkHealthStatus",
+  "isDataSaverActive", "dnsModeSummary", "isFullSystemFilteringEnabled", "isAdBlockingEnabled",
+  "browserFilterMode", "isCoreWallLocked", "activeLockCount", "hasEmergencyRecoveryPending",
+  "isRecentsLockGuardEnabled", "isBackgroundKeepAliveEnabled", "lastActivationErrorCode",
+  "isBankingCloakConfigured",
 ]);
 
 export function sanitizeDeviceContext(rawCtx) {
   if (!rawCtx || typeof rawCtx !== "object" || Array.isArray(rawCtx)) return null;
   const safe = Object.create(null);
-  const entries = Object.entries(rawCtx).slice(0, 55);
+  const entries = Object.entries(rawCtx).slice(0, 75);
   for (const [key, val] of entries) {
     const cleanKey = String(key).replace(/[^a-zA-Z0-9_.-]/g, "").slice(0, 48);
     if (!ALLOWED_DEVICE_CONTEXT_KEYS.has(cleanKey)) continue;
     if (typeof val === "boolean") {
       safe[cleanKey] = val;
     } else if (typeof val === "number" && Number.isFinite(val)) {
-      safe[cleanKey] = cleanKey === "coachRetryCount"
-        ? Math.min(10, Math.max(0, Math.trunc(val)))
-        : val;
+      if (cleanKey === "coachRetryCount") {
+        safe[cleanKey] = Math.min(10, Math.max(0, Math.trunc(val)));
+      } else if (cleanKey === "activeLockCount") {
+        safe[cleanKey] = Math.min(500, Math.max(0, Math.trunc(val)));
+      } else {
+        safe[cleanKey] = val;
+      }
     } else if (typeof val === "string") {
       safe[cleanKey] = neutralizePromptDelimiters(stripControlChars(val)).trim().slice(0, 200);
     }
@@ -329,22 +359,33 @@ function redactBypassCommands(text) {
   return out;
 }
 
-function filterActionTags(text) {
+export function filterActionTags(text, { appVersionCode = null, channel = "app" } = {}) {
   const acceptedTags = [];
   const seen = new Set();
+  const parsedVersion = typeof appVersionCode === "number" ? appVersionCode : Number(appVersionCode);
+  const hasSupportedV4AppVersion =
+    appVersionCode !== null &&
+    appVersionCode !== undefined &&
+    Number.isFinite(parsedVersion) &&
+    parsedVersion >= V4_ACTION_MIN_VERSION_CODE;
+  const gateV4ForOldApp = channel === "app" && !hasSupportedV4AppVersion;
 
-  const cleanedText = text.replace(/\[\[ACTION:([A-Z0-9_]+)(?:\|summary=([^\]]*))?\]\]/g, (full, tagName, summary) => {
+  const cleanedText = text.replace(/\[\[ACTION:([A-Z0-9_]+)(?:\|([^\]]*))?\]\]/g, (full, tagName, rawSuffix) => {
     if (!ALLOWED_ACTION_TAGS.has(tagName)) {
+      return "";
+    }
+    if (gateV4ForOldApp && V4_ACTION_TAGS.has(tagName)) {
       return "";
     }
     if (acceptedTags.length >= MAX_ACTION_TAGS) {
       return "";
     }
     if (tagName === "REPORT_BUG") {
-      const cleanSummary = stripControlChars(summary || "User issue report")
+      const summaryValue = (rawSuffix || "").trim().replace(/^summary=/i, "");
+      const cleanSummary = stripControlChars(summaryValue || "User issue report")
         .replace(/[\r\n[\]]/g, " ")
         .trim()
-        .slice(0, 140);
+        .slice(0, 240);
       const formatted = cleanSummary
         ? `[[ACTION:REPORT_BUG|summary=${cleanSummary}]]`
         : "[[ACTION:REPORT_BUG]]";
@@ -366,9 +407,9 @@ function filterActionTags(text) {
   };
 }
 
-export function scrubModelOutput(rawText) {
+export function scrubModelOutput(rawText, options = {}) {
   let out = stripControlChars(rawText || "");
   out = stripDisallowedUrls(out);
   out = redactBypassCommands(out);
-  return filterActionTags(out);
+  return filterActionTags(out, options);
 }

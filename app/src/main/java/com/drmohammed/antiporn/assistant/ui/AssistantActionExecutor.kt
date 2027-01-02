@@ -33,6 +33,12 @@ internal object AssistantActionExecutor {
             }
             when (val result = AiActionRegistry.executeAction(app, action, userNote)) {
                 ActionExecutionResult.Navigated -> Unit
+                ActionExecutionResult.TelegramLinkCopied -> onEvent(
+                    AssistantFeedbackEvent(
+                        app.getString(R.string.toast_telegram_link_copied),
+                        HisnFeedback.Severity.INFO
+                    )
+                )
                 is ActionExecutionResult.ReportUploaded -> onEvent(
                     AssistantFeedbackEvent(
                         app.getString(R.string.assistant_report_uploaded, result.referenceCode),

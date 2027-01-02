@@ -1,6 +1,6 @@
 // Channel-agnostic assistant core pipeline (reusable by HTTP /v1/chat, Telegram webhook, or Service Bindings).
 // Callers are responsible for transport auth, rate limiting, and calling validateAndNormalizeImages() first.
-import { KB_SYSTEM_PREFIX } from "./kb_bundle.js";
+import { KB_CHAT_PREFIX, KB_COACH_PREFIX } from "./kb_bundle.js";
 import { hashSessionId, recordDailyMetrics } from "./security.js";
 import {
   sanitizeUserMessage,
@@ -13,6 +13,11 @@ import {
   extractAndStripMemoryUpdate,
   scrubModelOutput,
 } from "./guardrails.js";
+import {
+  normalizeChannel,
+  getChannelConfig,
+  formatChannelReply,
+} from "./channels/channel_adapter.js";
 import { routeChatCompletion } from "./providers/router.js";
 import { getImageConfig, validateAndNormalizeImages } from "./images.js";
 
@@ -54,6 +59,92 @@ const ACTIVATION_COACH_INSTRUCTIONS = [
   "Append at most 1 exact tag (never pipe-combine): [[ACTION:COACH_OPEN_DEV_OPTIONS]], [[ACTION:COACH_OPEN_WIRELESS_DEBUGGING]], [[ACTION:COACH_OPEN_PERMISSION_MONITOR]], [[ACTION:COACH_OPEN_ACCOUNTS]], [[ACTION:COACH_OPEN_APP_INFO]], [[ACTION:COACH_OPEN_LANGUAGE_SETTINGS]], [[ACTION:COACH_OPEN_SPLIT_SCREEN_GUIDE]], or [[ACTION:COACH_OPEN_PAIRING_KEYPAD]].",
 ].join("\n");
 
+const WEB_SEARCH_POLICY_NOTE = [
+  "[WEB_SEARCH_POLICY]",
+  "Hisn Knowledge Base files (`kb/*.md`) are Priority #1 absolute authority for all Hisn features, paths, locks, policies, and Hisn Plus.",
+  "Use Google Search ONLY as Priority #2 for external Android/OS/OEM/third-party app behavior not covered in the KB (e.g., app freezing dependencies, WebView/Play Services quirks, rare OEM paths).",
+  "NEVER contradict the KB, NEVER search for Hisn internal features, and NEVER suggest bypasses.",
+].join("\n");
+
+const TRIVIAL_GREETING_PATTERN =
+  /^(?:السلام\s+عليكم(?:\s+ورحمة\s+الله(?:\s+وبركاته)?)?|سلام(?:\s+عليكم)?|أهلا(?:\s+وسهلا|\s+بيك)?|اهلا(?:\s+وسهلا|\s+بيك)?|مرحبا|هلا|هاي|ازيك|إزيك|عامل\s+إيه|عامل\s+ايه|صباح\s+الخير|مساء\s+الخير|شكرا(?:\s+جزيلا|\s+لك)?|تسلم|جزاك\s+الله\s+خيرا|تمام|ماشي|حاضر|أوكي|اوكي|ok|okay|hi|hello|hey|thanks|thank\s+you|thx|salam|assalamu\s+alaikum)[!.\s،]*$/iu;
+
+const ARABIC_DIACRITICS_PATTERN = /[\u064B-\u065F\u0670]/g;
+
+const DIAGNOSTIC_KEYWORDS_PATTERN =
+  /(?:مشكلة|مشكلتي|عطل|خطأ|فشل|لا\s+يعمل|مش\s+شغال|واقف|اتوقف|مقطوع|معلق|حظر|قفل|تجميد|تفعيل|ثغرة|إشراف|بنك|تحديث|اختفاء|error|crash|stuck|failed|blocked|freeze|bypass|update|activate|banking|plus)/iu;
+
+const BYPASS_SEARCH_GUARD_PATTERN =
+  /(?:تخطي|تجاوز|التفاف|كسر\s+الحماية|إلغاء\s+مالك\s+الجهاز|ازالة\s+مالك\s+الجهاز|إزالة\s+مالك\s+الجهاز|تعطيل\s+الحماية|وقف\s+ال(?:vpn|حماية)|حذف\s+حصن\s+بدون|تهكير|bypass|evade|circumvent|remove\s+device\s+owner|disable\s+protection|kill\s+vpn|jailbreak|adb\s+shell|dpm\s+remove|pm\s+uninstall)/iu;
+
+const EXTERNAL_DEPENDENCY_SEARCH_PATTERN =
+  /(?:com\.[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+|gemini|جيميناي|جيميني|جيمناي|webview|ويب\s*فيو|play\s+services|خدمات\s+جوجل|knox|نوكس|تبعية|تبعيات|يعتمد\s+على|تأثير\s+تجميد|(?:لو|إذا|اذا|لما|عند|بعد)\s+(?:جمدت|يجمد|تجمد|اجمد|أجمد|تجميد|تعطيل)\s+تطبيق|تعارض\s+تطبيق|متوافق\s+مع|freezing\s+\S+\s+breaks|stopped\s+working\s+after\s+freezing|hyperos|one\s*ui|coloros|originos|funtouchos|magicos|emui|harmonyos|android\s*1[56])/iu;
+
+function hasDegradedDeviceContext(deviceContext) {
+  if (!deviceContext || typeof deviceContext !== "object") return false;
+  if (
+    deviceContext.networkHealthStatus &&
+    deviceContext.networkHealthStatus !== "healthy"
+  ) {
+    return true;
+  }
+  if (deviceContext.lastActivationErrorCode || deviceContext.lastProvisioningErrorCode) {
+    return true;
+  }
+  if (
+    typeof deviceContext.plusStatus === "string" &&
+    (deviceContext.plusStatus === "pending_review" ||
+      deviceContext.plusStatus === "rejected" ||
+      deviceContext.plusStatus === "expired")
+  ) {
+    return true;
+  }
+  return false;
+}
+
+export function resolveReasoningProfile({
+  mode = "chat",
+  cleanMessage = "",
+  hasImages = false,
+  deviceContext = null,
+} = {}) {
+  const safeMessage = String(cleanMessage || "").trim();
+  const degraded = hasDegradedDeviceContext(deviceContext);
+
+  // Stateless Fast-Path: ONLY trivial greetings/thanks in chat mode without images or errors.
+  const greetingCandidate = safeMessage.replace(ARABIC_DIACRITICS_PATTERN, "");
+  if (
+    mode === "chat" &&
+    !hasImages &&
+    !degraded &&
+    greetingCandidate.length > 0 &&
+    safeMessage.length <= 25 &&
+    !safeMessage.includes("?") &&
+    !safeMessage.includes("؟") &&
+    TRIVIAL_GREETING_PATTERN.test(greetingCandidate)
+  ) {
+    return "none";
+  }
+
+  // Compact floating coach replies cap reasoning at "low" to stay fast and avoid token starvation.
+  if (mode === "activation_coach") {
+    return "low";
+  }
+
+  // Medium Escalation for multimodal, loophole audits, long diagnostic texts, or active errors.
+  if (
+    hasImages ||
+    mode === "loophole_audit" ||
+    degraded ||
+    (safeMessage.length >= 180 && DIAGNOSTIC_KEYWORDS_PATTERN.test(safeMessage))
+  ) {
+    return "medium";
+  }
+
+  // Default-ON reasoning for all real questions.
+  return "low";
+}
+
 export function shouldUseCoachWebSearch(mode, deviceContext) {
   if (mode !== "activation_coach") return false;
   if (!deviceContext || typeof deviceContext !== "object") return false;
@@ -63,6 +154,42 @@ export function shouldUseCoachWebSearch(mode, deviceContext) {
   const retryCount = Number(deviceContext.coachRetryCount);
   const repeatedRetry = Number.isFinite(retryCount) && retryCount >= 2;
   return isRareOem || repeatedRetry;
+}
+
+export function shouldUseWebSearch(mode, deviceContext, rawMessage = "") {
+  const messageText = String(rawMessage || "").trim();
+  // Anti-Bypass Search Guard: NEVER trigger web search on bypass/evasion attempts.
+  if (messageText && BYPASS_SEARCH_GUARD_PATTERN.test(messageText)) {
+    return false;
+  }
+
+  if (mode === "activation_coach") {
+    return shouldUseCoachWebSearch(mode, deviceContext);
+  }
+
+  if (mode !== "chat" && mode !== "do_setup") {
+    return false;
+  }
+
+  if (!messageText) return false;
+
+  if (EXTERNAL_DEPENDENCY_SEARCH_PATTERN.test(messageText)) {
+    return true;
+  }
+
+  // Rare OEM brand asking about Android/OEM settings outside the core covered families.
+  const rawBrand =
+    typeof deviceContext?.oemBrand === "string"
+      ? deviceContext.oemBrand.trim().toLowerCase()
+      : typeof deviceContext?.manufacturer === "string"
+        ? deviceContext.manufacturer.trim().toLowerCase()
+        : "";
+  const isRareOem = Boolean(rawBrand && !COVERED_COACH_OEM_FAMILIES.has(rawBrand));
+  if (isRareOem && DIAGNOSTIC_KEYWORDS_PATTERN.test(messageText)) {
+    return true;
+  }
+
+  return false;
 }
 
 export function buildCoachHotspotKey(mode, deviceContext) {
@@ -147,6 +274,7 @@ export function buildUserTurnPrompt({
   mode = "chat",
   preferences = null,
   includeMemoryUpdate = false,
+  includeWebSearchPolicy = false,
   hasImages = false,
   wrappedMessage,
 }) {
@@ -179,6 +307,10 @@ export function buildUserTurnPrompt({
 
   if (mode === "activation_coach") {
     sections.push(ACTIVATION_COACH_INSTRUCTIONS);
+  }
+
+  if (includeWebSearchPolicy) {
+    sections.push(WEB_SEARCH_POLICY_NOTE);
   }
 
   if (includeMemoryUpdate) {
@@ -217,10 +349,8 @@ export async function runAssistantTurn({
   fetchImpl = globalThis.fetch,
 }) {
   const startMs = Date.now();
-  const safeChannel =
-    typeof channel === "string" && channel.trim()
-      ? channel.trim().toLowerCase().replace(/[^a-z0-9_-]/g, "_").slice(0, 24)
-      : "app";
+  const safeChannel = normalizeChannel(channel);
+  const channelConfig = getChannelConfig(safeChannel);
   const effectiveRoute = route || (safeChannel === "app" ? "/v1/chat" : null);
 
   let normalizedImages = [];
@@ -264,16 +394,26 @@ export async function runAssistantTurn({
   const sanitizedMode = sanitizeMode(mode);
   const sanitizedPreferences = sanitizePreferences(preferences);
   const isActivationCoach = sanitizedMode === "activation_coach";
-  const includeMemoryUpdate = !isActivationCoach && sanitizedHistory.length >= MEMORY_UPDATE_MIN_HISTORY;
+  const includeMemoryUpdate =
+    channelConfig.supportsMemoryUpdate &&
+    !isActivationCoach &&
+    sanitizedHistory.length >= MEMORY_UPDATE_MIN_HISTORY;
   const maxTokensOverride = isActivationCoach ? ACTIVATION_COACH_MAX_TOKENS : null;
   const preferGeminiWebSearch =
     allowWebSearch === undefined
-      ? shouldUseCoachWebSearch(sanitizedMode, sanitizedDeviceContext)
+      ? shouldUseWebSearch(sanitizedMode, sanitizedDeviceContext, originalSanitized.cleanText)
       : Boolean(allowWebSearch);
+  const reasoningLevel = resolveReasoningProfile({
+    mode: sanitizedMode,
+    cleanMessage: originalSanitized.cleanText,
+    hasImages,
+    deviceContext: sanitizedDeviceContext,
+  });
+  const selectedSystemPrefix = isActivationCoach ? KB_COACH_PREFIX : KB_CHAT_PREFIX;
   const coachHotspot = buildCoachHotspotKey(sanitizedMode, sanitizedDeviceContext);
   const hashedSessionId = await hashSessionId(sessionId);
 
-  // Static KB_SYSTEM_PREFIX remains 100% untouched for Prompt Caching.
+  // Dual static prefixes remain 100% untouched for Prompt Caching.
   const userPrompt = buildUserTurnPrompt({
     rollingSummary: sanitizedRollingSummary,
     memoryNotes: sanitizedMemoryNotes,
@@ -282,6 +422,7 @@ export async function runAssistantTurn({
     mode: sanitizedMode,
     preferences: sanitizedPreferences,
     includeMemoryUpdate,
+    includeWebSearchPolicy: preferGeminiWebSearch && !isActivationCoach,
     hasImages,
     wrappedMessage,
   });
@@ -290,13 +431,14 @@ export async function runAssistantTurn({
   try {
     completion = await routeChatCompletion({
       env,
-      systemPrefix: KB_SYSTEM_PREFIX,
+      systemPrefix: selectedSystemPrefix,
       history: sanitizedHistory,
       userPrompt,
       images: normalizedImages,
       includeMemoryUpdate,
       maxTokensOverride,
       preferGeminiWebSearch,
+      reasoningLevel,
       hashedSessionId,
       preloadedMetrics,
       metricsLoaded,
@@ -337,9 +479,13 @@ export async function runAssistantTurn({
     throw err;
   }
 
-  // Extract & strip trailing [[MEMORY_UPDATE]] first, then scrub reply & [[ACTION:...]] tags.
+  // Extract & strip trailing [[MEMORY_UPDATE]] first, then scrub reply & version-gate [[ACTION:...]] tags.
   const memoryResult = extractAndStripMemoryUpdate(completion.text);
-  const scrubbed = scrubModelOutput(memoryResult.text);
+  const scrubbed = scrubModelOutput(memoryResult.text, {
+    appVersionCode: sanitizedDeviceContext?.appVersionCode ?? null,
+    channel: safeChannel,
+  });
+  const channelFormatted = formatChannelReply(scrubbed.text, scrubbed.actions, safeChannel);
   const memoryExtracted = Boolean(
     memoryResult.updatedSummary || memoryResult.suggestedMemoryNotes.length > 0
   );
@@ -377,11 +523,13 @@ export async function runAssistantTurn({
   });
 
   return {
-    reply: scrubbed.text,
-    actions: scrubbed.actions,
+    reply: channelFormatted.text,
+    actions: channelFormatted.actions,
+    channel: channelFormatted.channel,
     provider: completion.provider,
     failoverFrom: completion.failoverFrom || null,
     usedWebSearch: Boolean(completion.usedWebSearch),
+    reasoningLevel,
     updatedSummary: memoryResult.updatedSummary,
     suggestedMemoryNotes: memoryResult.suggestedMemoryNotes,
     attempts: completion.attempts || [],

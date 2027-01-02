@@ -30,7 +30,8 @@ function isDeterministicNonBilledError(err) {
 
 export const TOTAL_DEADLINE_MS = 40_000;
 export const MIN_ATTEMPT_BUDGET_MS = 4_000;
-const SLOT_TIMEOUT_MS = 10_000;
+const SLOT_TIMEOUT_NONE_MS = 10_000;
+const SLOT_TIMEOUT_REASONING_MS = 15_000;
 const COOLDOWN_429_MS = 60_000;
 const COOLDOWN_ERROR_MS = 30_000;
 const COOLDOWN_CONFIG_MS = 300_000; // 5 min for 404/no ZDR endpoint
@@ -93,25 +94,52 @@ function modelSupportsVision(modelName) {
   return true;
 }
 
-function buildModelProfile(modelName, { includeMemoryUpdate = false } = {}) {
+function normalizeReasoningLevel(rawLevel) {
+  if (rawLevel === "none" || rawLevel === "low" || rawLevel === "medium") {
+    return rawLevel;
+  }
+  return "low";
+}
+
+function resolveSlotTimeoutMs(reasoningLevel) {
+  return reasoningLevel === "none" ? SLOT_TIMEOUT_NONE_MS : SLOT_TIMEOUT_REASONING_MS;
+}
+
+export function buildModelProfile(
+  modelName,
+  { includeMemoryUpdate = false, reasoningLevel = "low" } = {}
+) {
   const normalized = trimOrEmpty(modelName).toLowerCase();
-  // Anthropic Claude 5.5 models require adaptive thinking (reject enabled:false/effort:"none")
+  const requestedLevel = normalizeReasoningLevel(reasoningLevel);
+  const baseMaxTokens =
+    requestedLevel === "none" ? 950 : requestedLevel === "medium" ? 1850 : 1400;
+  const maxTokens = baseMaxTokens + (includeMemoryUpdate ? 450 : 0);
+
+  // Anthropic Claude 5.5 models require adaptive thinking (never send effort:"none")
   // and reject non-default sampling params (temperature/top_p/top_k).
   if (normalized.startsWith("anthropic/claude-haiku-5.5") || normalized.includes("haiku-5.5")) {
+    const claudeEffort = requestedLevel === "none" ? "low" : requestedLevel;
+    const claudeBaseMaxTokens = claudeEffort === "medium" ? 1850 : 1400;
     return {
       omitTemperature: true,
-      reasoning: { effort: "low", exclude: true },
-      maxTokens: includeMemoryUpdate ? 1800 : 1300,
+      reasoning: { effort: claudeEffort, exclude: true },
+      maxTokens: claudeBaseMaxTokens + (includeMemoryUpdate ? 450 : 0),
+      timeoutMs: resolveSlotTimeoutMs(claudeEffort),
     };
   }
   return {
     omitTemperature: false,
-    reasoning: { effort: "none", exclude: true },
-    maxTokens: includeMemoryUpdate ? 1400 : 950,
+    reasoning: { effort: requestedLevel, exclude: true },
+    maxTokens,
+    timeoutMs: resolveSlotTimeoutMs(requestedLevel),
   };
 }
 
-export function resolveProviderChain(env, { includeMemoryUpdate = false } = {}) {
+export function resolveProviderChain(
+  env,
+  { includeMemoryUpdate = false, reasoningLevel = "low" } = {}
+) {
+  const normalizedReasoning = normalizeReasoningLevel(reasoningLevel);
   const chain = [];
   const hasOpenRouter = isOpenRouterConfigured(env);
   const openRouterBaseUrl = (
@@ -140,7 +168,10 @@ export function resolveProviderChain(env, { includeMemoryUpdate = false } = {}) 
     for (const candidate of paidSlots) {
       if (!candidate.model || seenModels.has(candidate.model)) continue;
       seenModels.add(candidate.model);
-      const profile = buildModelProfile(candidate.model, { includeMemoryUpdate });
+      const profile = buildModelProfile(candidate.model, {
+        includeMemoryUpdate,
+        reasoningLevel: normalizedReasoning,
+      });
       chain.push({
         id: candidate.id,
         driver: "openai_compat",
@@ -153,7 +184,7 @@ export function resolveProviderChain(env, { includeMemoryUpdate = false } = {}) 
         model: candidate.model,
         tier: "paid",
         supportsVision: modelSupportsVision(candidate.model),
-        timeoutMs: SLOT_TIMEOUT_MS,
+        timeoutMs: profile.timeoutMs,
         omitTemperature: profile.omitTemperature,
         reasoning: profile.reasoning,
         maxTokens: profile.maxTokens,
@@ -163,6 +194,8 @@ export function resolveProviderChain(env, { includeMemoryUpdate = false } = {}) 
 
   if (isGeminiConfigured(env)) {
     const emergencyModel = trimOrEmpty(env?.GEMINI_EMERGENCY_MODEL) || "gemini-2.5-flash";
+    const baseMaxTokens =
+      normalizedReasoning === "none" ? 950 : normalizedReasoning === "medium" ? 1850 : 1400;
     chain.push({
       id: "gemini_emergency",
       driver: "gemini",
@@ -170,8 +203,9 @@ export function resolveProviderChain(env, { includeMemoryUpdate = false } = {}) 
       model: emergencyModel,
       tier: "free",
       supportsVision: modelSupportsVision(emergencyModel),
-      timeoutMs: SLOT_TIMEOUT_MS,
-      maxTokens: includeMemoryUpdate ? 1400 : 950,
+      timeoutMs: resolveSlotTimeoutMs(normalizedReasoning),
+      reasoningLevel: normalizedReasoning,
+      maxTokens: baseMaxTokens + (includeMemoryUpdate ? 450 : 0),
     });
   }
 
@@ -188,9 +222,15 @@ export function getConfiguredProvidersSummary(env) {
 }
 
 async function invokeSlot(slot, args, timeoutMs, { enableGoogleSearch = false } = {}) {
+  const slotReasoningLevel =
+    slot.driver === "gemini"
+      ? slot.reasoningLevel || "low"
+      : slot.reasoning?.effort || "low";
+  const reasoningHeadroom =
+    slotReasoningLevel === "medium" ? 1024 : slotReasoningLevel === "low" ? 512 : 0;
   const effectiveMaxTokens =
     Number.isInteger(args.maxTokensOverride) && args.maxTokensOverride > 0
-      ? args.maxTokensOverride
+      ? args.maxTokensOverride + reasoningHeadroom
       : slot.maxTokens;
   if (slot.driver === "gemini") {
     return callGemini({
@@ -203,6 +243,7 @@ async function invokeSlot(slot, args, timeoutMs, { enableGoogleSearch = false } 
       images: args.images || [],
       maxOutputTokens: effectiveMaxTokens,
       temperature: 0.35,
+      reasoningLevel: slot.reasoningLevel || "low",
       enableGoogleSearch,
       fetchImpl: args.fetchImpl,
       timeoutMs,
@@ -256,6 +297,7 @@ export async function routeChatCompletion(args) {
     metricsLoaded = false,
     maxTokensOverride = null,
     preferGeminiWebSearch = false,
+    reasoningLevel = "low",
     isPlus = false,
   } = args;
   const normalizedArgs =
@@ -263,7 +305,7 @@ export async function routeChatCompletion(args) {
       ? args
       : { ...args, maxTokensOverride: null };
   const hasImages = Array.isArray(images) && images.length > 0;
-  const chain = resolveProviderChain(env, { includeMemoryUpdate });
+  const chain = resolveProviderChain(env, { includeMemoryUpdate, reasoningLevel });
   if (chain.length === 0) {
     throw new ProviderError("No AI providers configured", {
       status: 500,
@@ -415,7 +457,7 @@ export async function routeChatCompletion(args) {
     const remainingBudgetMs = deadlineAt - Date.now();
     if (geminiSlot && remainingBudgetMs >= MIN_ATTEMPT_BUDGET_MS && !isInCooldown(geminiSlot, Date.now())) {
       firstTriedId = geminiSlot.id;
-      const attemptTimeoutMs = Math.min(geminiSlot.timeoutMs, remainingBudgetMs);
+      const attemptTimeoutMs = Math.min(geminiSlot.timeoutMs, 10_000, remainingBudgetMs);
       try {
         const result = await invokeSlot(geminiSlot, normalizedArgs, attemptTimeoutMs, {
           enableGoogleSearch: true,

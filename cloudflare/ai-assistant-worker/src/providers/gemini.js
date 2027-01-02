@@ -5,13 +5,17 @@ import { ProviderError, readBoundedJson } from "./http_utils.js";
 
 export { ProviderError };
 
-export function buildThinkingConfig(modelName) {
+export function buildThinkingConfig(modelName, reasoningLevel = "low") {
   if (typeof modelName !== "string") return undefined;
+  const level =
+    reasoningLevel === "none" || reasoningLevel === "medium" ? reasoningLevel : "low";
   if (modelName.startsWith("gemini-2.5")) {
-    return { thinkingBudget: 0 };
+    const budget = level === "none" ? 0 : level === "medium" ? 1024 : 512;
+    return { thinkingBudget: budget };
   }
   if (modelName.startsWith("gemini-3")) {
-    return { thinkingLevel: "minimal" };
+    const thinkingLevel = level === "none" ? "minimal" : level;
+    return { thinkingLevel };
   }
   return undefined;
 }
@@ -49,9 +53,10 @@ export async function callGemini({
   images = [],
   maxOutputTokens = 950,
   temperature = 0.35,
+  reasoningLevel = "low",
   enableGoogleSearch = false,
   fetchImpl = globalThis.fetch,
-  timeoutMs = 10_000,
+  timeoutMs = 15_000,
 }) {
   const apiKey = typeof env?.GEMINI_API_KEY === "string" ? env.GEMINI_API_KEY.trim() : "";
   const resolvedModel =
@@ -98,7 +103,7 @@ export async function callGemini({
     temperature,
     maxOutputTokens,
   };
-  const thinkingConfig = buildThinkingConfig(resolvedModel);
+  const thinkingConfig = buildThinkingConfig(resolvedModel, reasoningLevel);
   if (thinkingConfig !== undefined) {
     generationConfig.thinkingConfig = thinkingConfig;
   }
